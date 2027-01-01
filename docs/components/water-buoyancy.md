@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Water > Water Buoyancy**.
 | Setting | Description |
 | --- | --- |
 | Enabled | Turns buoyancy on or off. Default on. |
-| Volume | Floating volume in cubic metres, scaled with the component, 0 to 100,000. 0 sizes it automatically so the body floats about half submerged. In default water, 0.002 floats 1 kg halfway. Default 0. |
+| Volume | Floating volume in cubic metres, scaled with the component, 0 to 100,000. 0 sizes it automatically so the body floats about half submerged, whatever its Mass and Gravity Scale; a body with Gravity Scale 0 gets no lift. In default water, 0.002 floats 1 kg halfway. Default 0. |
 | Width | Size of the floating box along local X, in centimetres, 1 to 1,000,000. Default 100. |
 | Length | Size along local Z, 1 to 1,000,000. Default 100. |
 | Height | Size along local Y, 1 to 1,000,000. Default 100. |

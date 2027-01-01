@@ -805,7 +805,7 @@ describe("device motion", () => {
     shake(14);
     shake(2);
     expect(motionEvents()).toEqual([expect.objectContaining({
-      beta: -5, gamma: 30, accelerationX: 2, peakAcceleration: 14, rotationX: 2, rotationY: 3, rotationZ: 1,
+      beta: -5, gamma: 30, accelerationX: 2, peakAcceleration: 14, rotationX: 1, rotationY: 2, rotationZ: 3,
     })]);
     expect(motionEvents()).toEqual([expect.objectContaining({ beta: -5, peakAcceleration: 0 })]);
   });

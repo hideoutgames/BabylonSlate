@@ -2,6 +2,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 import { isTwoDViewCamera, unfittedCameraFar } from "./ortho-depth-fit";
+import type { SkyOwner } from "./sun-tint";
 
 /** The haze an Atmosphere shows at the horizon, linear: away from the sun, and what the sun's glow adds towards it. */
 export interface SkyFogColors {
@@ -14,7 +15,7 @@ interface SceneFog {
   /** The scene's own Fog Color, as authored. */
   authored: Color3;
   matchesSky: boolean;
-  skies: Map<object, SkyFogColors>;
+  skies: Map<SkyOwner, SkyFogColors>;
   /** `authored` as the drawn sky fades into it (`skyHaze`): linear, without a glow. */
   haze: SkyFogColors;
 }
@@ -29,7 +30,7 @@ function sceneFog(scene: Scene): SceneFog {
 
 function sky(fog: SceneFog): SkyFogColors | null {
   if (!fog.matchesSky) return null;
-  for (const colors of fog.skies.values()) return colors;
+  for (const owner of fog.skies.keys()) if (owner.drawn) return fog.skies.get(owner)!;
   return null;
 }
 
@@ -38,6 +39,11 @@ function apply(scene: Scene, fog: SceneFog): void {
   const colors = sky(fog);
   if (colors) colors.color.toGammaSpaceToRef(scene.fogColor, scene.getEngine().useExactSrgbConversions);
   else scene.fogColor.copyFrom(fog.authored);
+}
+
+/** Takes the fog's colour again once a sky came to be drawn or hidden. */
+export function refreshSkyFog(scene: Scene): void {
+  apply(scene, sceneFog(scene));
 }
 
 /** The scene's Fog Color and whether the fog takes the sky's colour instead, where an Atmosphere draws one. */
@@ -49,7 +55,7 @@ export function setSceneFogColor(scene: Scene, authored: Color3, matchesSky: boo
 }
 
 /** What `owner`'s sky colours the fog with, or null once it is gone. Copied. */
-export function setSkyFog(scene: Scene, owner: object, colors: SkyFogColors | null): void {
+export function setSkyFog(scene: Scene, owner: SkyOwner, colors: SkyFogColors | null): void {
   const fog = sceneFog(scene);
   if (colors) fog.skies.set(owner, { color: colors.color.clone(), glow: colors.glow.clone(), toSun: colors.toSun.clone() });
   else fog.skies.delete(owner);

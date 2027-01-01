@@ -35,11 +35,11 @@ import { isDirectionalLightExcluded, isIlluminatingLight } from "./light-policy"
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } from "./managed-render-resources";
 import { drawSkyAfterOpaque } from "./sky-draw-order";
 import { SKY_CAPTURE_SHADER, SKY_HAZE_UNIFORMS, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
-import { setSunTint } from "./sun-tint";
+import { setSunTint, type SkyOwner } from "./sun-tint";
 import { environmentPlaceholder } from "./haptic-lighting-block";
 import { variantSwapsTolerated } from "./variant-swaps";
 import { sceneFogGlowShare } from "./scene-fog-block";
-import { setSkyFog, skyHaze, skyHazeAmount, type SkyFogColors } from "./sky-fog";
+import { refreshSkyFog, setSkyFog, skyHaze, skyHazeAmount, type SkyFogColors } from "./sky-fog";
 import type { ResourceLease } from "./resource-cache";
 
 /** Face size of the cube that lights the Scene: a sky without its disc is smooth, and rough lighting needs no more. */
@@ -169,9 +169,10 @@ function createSkyCube(engine: AbstractEngine): (SkyCube & { target: RenderTarge
  * A Skybox's Atmosphere in one Scene: the material its mesh draws with, and the cube that lights the Scene. It follows
  * the sun light: each draw reads where the sun is, and only a sun that moved works the sky out again.
  */
-export class AtmosphereSky {
+export class AtmosphereSky implements SkyOwner {
   readonly material: ShaderMaterial;
   private readonly scene: Scene;
+  private readonly mesh: AbstractMesh;
   private readonly settings: SkyAtmosphereSettings;
   /** The engine's sky pictures, whose clouds show; null for a clear sky or pictures that failed to load. */
   private pictures: ResourceLease<CubeTexture> | null;
@@ -202,9 +203,11 @@ export class AtmosphereSky {
   private fogLinear = false;
   private readonly fogSun: SkySun = { toSun: new Vector3(), r: NaN, g: NaN, b: NaN };
   private readonly restored: ReturnType<AbstractEngine["onContextRestoredObservable"]["add"]>;
+  private readonly beforeRender: ReturnType<Scene["onBeforeRenderObservable"]["add"]>;
 
-  constructor(scene: Scene, name: string, settings: SkyAtmosphereSettings, pictures: ResourceLease<CubeTexture> | null) {
+  constructor(scene: Scene, name: string, settings: SkyAtmosphereSettings, pictures: ResourceLease<CubeTexture> | null, mesh: AbstractMesh) {
     this.scene = scene;
+    this.mesh = mesh;
     this.settings = settings;
     this.pictures = pictures;
     readSun(scene, this.sun);
@@ -246,6 +249,20 @@ export class AtmosphereSky {
       // The restored context rebuilds the uploaded tables, never what was drawn.
       this.releaseCube();
     });
+    // Before the frame's lights are written: a sky that comes to be drawn has not followed the sun while it was hidden.
+    let wasDrawn = this.drawn;
+    this.beforeRender = scene.onBeforeRenderObservable.add(() => {
+      const { drawn } = this;
+      if (drawn === wasDrawn) return;
+      wasDrawn = drawn;
+      if (drawn) this.follow();
+      refreshSkyFog(scene);
+    }, undefined, true);
+  }
+
+  /** Whether its actor, its component and what they hang from show it. */
+  get drawn(): boolean {
+    return this.mesh.isVisible && this.mesh.isEnabled();
   }
 
   /** The clouds' pictures once they can be drawn. */
@@ -464,6 +481,7 @@ export class AtmosphereSky {
     if (this.disposed) return;
     this.disposed = true;
     this.scene.getEngine().onContextRestoredObservable.remove(this.restored);
+    this.scene.onBeforeRenderObservable.remove(this.beforeRender);
     setSunTint(this.scene, this, null);
     setSkyFog(this.scene, this, null);
     this.releaseCube();
@@ -485,7 +503,7 @@ export function atmosphereSkyOf(drawn: AbstractMesh | Material | undefined): Atm
 /** A box around the eye drawing the Atmosphere, with the clouds of the engine's sky `pictures`; both go with the mesh. */
 export function createAtmosphereMesh(scene: Scene, name: string, settings: SkyAtmosphereSettings, pictures: ResourceLease<CubeTexture> | null): Mesh {
   const mesh = CreateBox(name, { size: 2 }, scene);
-  const sky = new AtmosphereSky(scene, name, settings, pictures);
+  const sky = new AtmosphereSky(scene, name, settings, pictures, mesh);
   skies.set(mesh, sky);
   skies.set(sky.material, sky);
   mesh.material = sky.material;

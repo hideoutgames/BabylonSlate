@@ -48,7 +48,7 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 | --- | --- | --- |
 | **Fog** | On in 3D | Turns distance fog on. 2D scenes start with it off. |
 | **Fog Mode** | Exponential Squared in 3D | **Linear** fades between Start and End. **Exponential** and **Exponential Squared** use Density; Exponential Squared leaves nearby objects clear and builds up faster far away. |
-| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves. Without one, or with this off, fog uses **Fog Color**. |
+| **Match Sky** | On | With an **Atmosphere** sky, fog takes the horizon's own color, brighter towards the sun, and follows it as the sun moves. Without a visible one, or with this off, fog uses **Fog Color**. |
 | **Fog Color** | Black | The color far objects fade to. A **Basic 3D** project's scene uses a light sky blue, which shows once its Atmosphere is gone or Match Sky is off. |
 | **Fog Start**, **Fog End** | 0, 10,000 | Linear only. Distances from the camera, in world units (centimetres): the default ends at 100 m. |
 | **Fog Density** | 0.000015 in 3D | Exponential modes only, per world unit (0.0015 per metre). Higher values hide nearer objects. 0 shows no fog. |
@@ -74,7 +74,7 @@ Volumetric fog is lit by directional, point and spot lights, so light shafts sho
 | **Scattering Anisotropy** | 0.2 | Positive values strengthen beams when looking toward a light. |
 | **Volumetric Resolution Scale** | 0.5 | Lower values cost less and look softer. Every quality level draws fog at half this scale, unless you set **Volumetric Detail** to **Full** ([Quality](post-processing.md#quality)), and never below a quarter of the view's width and height. The default is therefore the lowest that changes anything: raise it for sharper fog. |
 | **Volumetric Steps** | 24 | More steps reduce banding, at a higher cost. In a scene with Fog Volumes and Scene-Wide Fog on, half the steps go to each. Every quality level takes half of the steps, unless **Volumetric Detail** is **Full**. |
-| **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4. Fill and area lights never contribute. |
+| **Volumetric Light Limit** | 4 | Lights that contribute, 1 to 4: the directional light, then the point and spot lights nearest the camera. Without Scene-Wide Fog, only those that reach a Fog Volume in view count. Fill and area lights never contribute. |
 
 - Fog shows only the light that reaches it: where no directional, point or spot light does, it darkens what is behind it and stays black.
 - Light colors tint the fog. Turn on **Cast Shadows** on a light for beams that are blocked by objects.

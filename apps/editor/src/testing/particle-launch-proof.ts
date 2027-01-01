@@ -2,7 +2,8 @@
  * Test-build-only proofs of what Babylon's patched GPU simulation gives, read back from its own buffer. Launch
  * directions: each radial shape with its random numbers as they come, or all forced to 1, where a Radius Range or
  * Height Range of 1 puts every particle exactly at the shape's centre or tip. Gravity: the speed particles gain in the
- * world while their Local Space actor stands on its side, then upside down.
+ * world while their Local Space actor stands on its side, then upside down. Facing: the pixels a Local Space particle
+ * covers, on the GPU and the CPU, under an actor far from the world's origin and turned.
  */
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -40,9 +41,9 @@ function readParticles(engine: Engine, system: Internals): { data: Float32Array;
 }
 
 /** A scene that simulates `frames` twelfths of a second of a GPU system at a time, once the system is ready. */
-async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>): Promise<T> {
+async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>, size = 32): Promise<T> {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 32;
+  canvas.width = canvas.height = size;
   document.getElementById("root")!.append(canvas);
   const engine = new Engine(canvas, false);
   const scene = new Scene(engine);
@@ -138,4 +139,39 @@ export function runParticleGravityProof({ space, local }: { space: "world" | "lo
     }
     return gained;
   });
+}
+
+export type ParticleFacingOptions = { gpu: boolean; billboard: "y" | "stretched"; x: number; turned: boolean };
+
+/** Width and height, in pixels, of what one 50 by 300 particle covers 1000 in front of the camera, going up its actor. */
+export function runParticleFacingProof({ gpu, billboard, x, turned }: ParticleFacingOptions) {
+  const size = 200;
+  return withGpuScene(async (scene, engine, simulate) => {
+    scene.clearColor.set(0, 0, 0, 1);
+    const at = new Vector3(x, 0, 0), camera = scene.activeCamera as FreeCamera;
+    camera.position.set(x, 0, -1000);
+    camera.setTarget(at);
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+      emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: 12 } }, shape: { kind: "point" }, render: { blendMode: "standard", billboard },
+      initialize: { lifetime: { mode: "constant", value: 60 }, speed: { mode: "constant", value: 1 }, size: { mode: "constant", value: 50 },
+        color: { mode: "constant", color: [1, 1, 1, 1] }, scale: { enabled: true, x: { mode: "constant", value: 1 }, y: { mode: "constant", value: 6 } } },
+    }), { backend: gpu ? "transformFeedback" : "cpu", space: "local" });
+    const system = createBabylonParticleSystem("facing", scene, plan.capacity, gpu);
+    const emitter = MeshBuilder.CreateBox("emitter", { size: 0.01 }, scene);
+    emitter.position.copyFrom(at);
+    emitter.rotation.z = turned ? Math.PI / 2 : 0;
+    system.emitter = emitter;
+    applyBasicEmitterPlan(system, plan, "create");
+    system.start(0);
+    await simulate(system, 4);
+    scene.render();
+    const gl = engine._gl as WebGL2RenderingContext, pixels = new Uint8Array(size * size * 4);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const columns = new Set<number>(), rows = new Set<number>();
+    for (let at = 0; at < size * size; at += 1) if (pixels[at * 4]! > 127) {
+      columns.add(at % size);
+      rows.add(Math.floor(at / size));
+    }
+    return { width: columns.size, height: rows.size, glError: gl.getError() };
+  }, size);
 }

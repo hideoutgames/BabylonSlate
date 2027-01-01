@@ -8,6 +8,8 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import type { VolumetricLightingSettings } from "@haptic/core";
 import { HAPTIC_SHADOW_ATLAS } from "./haptic-lighting-shader";
+import { reachesFogVolume } from "./fog-volumes";
+import { spotClusterSphere } from "./light-clusters";
 import { bindHapticLights, hapticShadowViews } from "./haptic-lights";
 import {
   isAuthoredLightEnabled,
@@ -46,6 +48,16 @@ export function createVolumetricSlots(): VolumetricSlots {
 const picked: (VolumeLight | undefined)[] = [];
 const pickedDistance: number[] = [];
 
+const lampDirection = new Vector3();
+const lampSphere = { x: 0, y: 0, z: 0, radius: 0 };
+
+/** Whether a lamp at `position` may light one of the Fog Volumes selected for the view: a point light within its range, a spot light within its cone. */
+function lightsFogVolume(scene: Scene, light: PointLight | SpotLight, position: Vector3, direction: Vector3): boolean {
+  if (!(light instanceof SpotLight)) return reachesFogVolume(scene, position.x, position.y, position.z, light.range);
+  spotClusterSphere(position.x, position.y, position.z, direction.normalizeToRef(lampDirection), light.range, Math.cos(light.angle / 2), lampSphere);
+  return reachesFogVolume(scene, lampSphere.x, lampSphere.y, lampSphere.z, lampSphere.radius);
+}
+
 /** Whether `a` outranks `b` for a place among the lights taking part: directional lights first, then render
  * priority, then nearest to the camera. */
 function outranks(a: VolumeLight, distanceA: number, b: VolumeLight, distanceB: number): boolean {
@@ -67,7 +79,8 @@ function slotsBefore(a: VolumeLight, b: VolumeLight): boolean {
  * deterministic; borrowed cluster children stay eligible. Distance (with directional lights and render priority)
  * chooses which lights take part, not their slots, so lights crossing in distance keep their slots. A point or spot
  * light takes part while its range reaches within `reach` of the camera: Volumetric Distance, or the farthest bound
- * Fog Volume when that is farther. Allocates nothing once the scratch has grown to the light count.
+ * Fog Volume when that is farther. Without scene-wide density one that reaches no Fog Volume selected for the view
+ * (`selectFogVolumes`) has no fog to light and takes no slot from one that does. Allocates nothing once the scratch has grown to the light count.
  */
 export function fillVolumetricSlots(
   slots: VolumetricSlots,
@@ -100,14 +113,14 @@ export function fillVolumetricSlots(
       // A parent moved since its world matrix was cached; recomputing an unchanged one would invalidate its subtree.
       if (light.parent && !light.parent.isSynchronized()) light.parent.computeWorldMatrix(true);
       const transformed = light.computeTransformedInformation();
+      const position = transformed ? light.transformedPosition : light.position;
       const distance =
         light instanceof DirectionalLight
           ? -1
-          : Vector3.DistanceSquared(
-              transformed ? light.transformedPosition : light.position,
-              camera.globalPosition,
-            );
+          : Vector3.DistanceSquared(position, camera.globalPosition);
       if (distance > (reach + light.range) ** 2) continue;
+      if (settings.density <= 0 && !(light instanceof DirectionalLight) &&
+        !lightsFogVolume(scene, light, position, transformed ? light.transformedDirection : light.direction)) continue;
       // Insert among the best `limit` so far, shifting the tail (and dropping the last when full).
       let at = count;
       while (at > 0 && outranks(light, distance, picked[at - 1]!, pickedDistance[at - 1]!)) at--;

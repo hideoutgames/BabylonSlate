@@ -1,6 +1,6 @@
 import {
   cloneTweenValue, interpolateTweenValue, parseEasingCurve, sampleEasingCurve,
-  type EasingCurveRef, type TweenValue, type TweenValueType,
+  type EasingCurveRef, type PortalMap, type TweenValue, type TweenValueType,
 } from "@haptic/core";
 import { ActorComponent, type EngineObject } from "@haptic/object-model";
 import { TickWait } from "./tick-wait";
@@ -15,6 +15,8 @@ export type TweenReference = {
   peek?(): unknown;
   set(value: unknown): void | boolean;
   owner?: EngineObject;
+  /** Its object went through a Portal: what is written from now on is on the other side. */
+  carry?(map: PortalMap): void;
   /** Compound writes claim the same channels as their individual property writers. */
   channels?: readonly string[];
   /** World writes run after local writes, with live ancestors evaluated first. */
@@ -122,6 +124,11 @@ export class TweenRuntime {
         current.length = 0;
       }
     }
+  }
+
+  /** `object` went through a Portal: its running tweens go on out of the other one. */
+  carry(object: EngineObject, map: PortalMap): void {
+    for (const tween of this.byIdentity.get(object) ?? []) tween.reference.carry?.(map);
   }
 
   cancelInvalid(): void {

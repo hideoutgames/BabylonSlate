@@ -25,7 +25,7 @@ Select an actor, then choose **Add Component > Rendering > Skybox**. You can als
 ## Notes
 
 - World scenes only.
-- An **Atmosphere** follows the scene's first **Directional Light** that is on: its direction, color and **Intensity**. Rotate that light to change the time of day. As the sun nears the horizon the sky reddens and so does its light on surfaces, and below the horizon it gives none. Without a directional light the sky looks as it does under the sun of a **Basic 3D** project.
+- An **Atmosphere** follows the scene's first **Directional Light** that is on: its direction, color and **Intensity**. Rotate that light to change the time of day. As the sun nears the horizon the sky reddens and so does its light on surfaces, and below the horizon it gives none. Without a directional light the sky looks as it does under the sun of a **Basic 3D** project. A hidden Atmosphere changes neither the sunlight nor the fog.
 - A **Cubemap** follows its actor's position, rotation and scale: rotate the actor to turn the sky. An Atmosphere surrounds the camera and ignores its actor's transform.
 - It always draws behind the scene, even beyond the camera's Far Clip.
 - It cannot be picked in the viewport. Select it in the **Outliner**. The default Skybox is locked, so unlock it first.

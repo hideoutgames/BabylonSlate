@@ -89,7 +89,7 @@ export interface WaterBodyProperties {
 
 export interface WaterBuoyancyProperties {
   enabled: boolean;
-  /** Displaced volume in cubic metres (water density is kg/m³); zero selects twice the body's mass divided by it. */
+  /** Displaced volume in cubic metres (water density is kg/m³); zero selects twice the body's mass, times its Gravity Scale, divided by it. */
   volume: number;
   width: number;
   length: number;
