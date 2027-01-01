@@ -1105,9 +1105,9 @@ export class ParticleService {
     }
   }
 
+  /** Ends every effect, at a change of Scene. The time scale stays: the worker keeps its own and sends only changes. */
   resetSession(): void {
     for (const entry of this.live.values()) this.retire(entry);
-    this.timeScale = 1;
     for (const warm of this.warmSystems.values()) {
       this.retireWarm(warm, false);
       for (const effect of warm.programs.splice(0)) effect.dispose();
