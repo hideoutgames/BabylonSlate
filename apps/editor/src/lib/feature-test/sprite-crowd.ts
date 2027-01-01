@@ -6,12 +6,16 @@ import { classGraph, getVar, gExec, gNode, gWire, varMember } from "./graph";
 export const FEATURE_TEST_SPRITE_SCENE_NAME = "FT_Sprites";
 
 const FOLDER = "2D";
-const CLASS = { solid: "FT_SpritesSolid", shade: "FT_SpritesShade", mover: "FT_SpritesMover", command: "FT_SpritesCommand" } as const;
+const CLASS = { solid: "FT_SpritesSolid", shade: "FT_SpritesShade", walker: "FT_SpritesWalker", mover: "FT_SpritesMover", command: "FT_SpritesCommand" } as const;
+/** What a crowd is of: each is removed by the next. */
+const CROWD = ["solid", "shade", "walker"] as const;
 /** World units, which are pixels here: the view, and the grid of 1,000 places over it, so close that neighbours overlap. */
 const VIEW = { width: 1600, height: 900 } as const;
 const GRID = { columns: 40, spacingX: 38, spacingY: 34, left: -741, bottom: -408 } as const;
 /** What `ft_sprites` spawns without arguments: the workload the order's cost is measured with. */
 const DEFAULTS = { count: 1000, covered: 10 } as const;
+/** So many of the covered ones circle with what covers them, as characters over their shadows do. */
+const WALKERS = 5;
 
 /** A Class whose actor Tick turns about Z at `rate` degrees a second. */
 export function turningGraph(rate: ReturnType<typeof varMember>, components: SerializedComponent[]): SerializedGraph {
@@ -55,6 +59,8 @@ export async function buildFeatureTestSpriteCrowd(ctx: FeatureTestContext, robot
   await save(CLASS.shade, [sprite("prefab-shade", 0, 0.5)]);
   const moving = [sprite("prefab-mover", 2, 1, [300, 0, 0])];
   const spinRate = varMember("ft-sprites-var-spin-rate", "SpinRate", "float", 30, { category: "Orbit" });
+  // Within half a robot of its place, so that it stays over others.
+  await ctx.saveClass({ folder: FOLDER, name: CLASS.walker, parentClass: "Actor", graph: turningGraph(varMember("ft-sprites-var-walk-rate", "WalkRate", "float", 90, { category: "Orbit" }), [sprite("prefab-walker-shade", 0, 0.5, [16, 0, 0]), sprite("prefab-walker", 1, 1, [16, 0, 0])]) });
   const mover = await ctx.saveClass({ folder: FOLDER, name: CLASS.mover, parentClass: "Actor", graph: turningGraph(spinRate, moving) });
   await saveCrowdCommand(ctx);
 
@@ -75,7 +81,8 @@ export async function buildFeatureTestSpriteCrowd(ctx: FeatureTestContext, robot
 
 /**
  * `ft_sprites <count> <covered>`: `count` opaque Sprites over the view, a see-through one under each of the first
- * `covered`, in place of the crowd before: a Benchmark runs its lines again after each profile's.
+ * `covered`, in place of the crowd before: a Benchmark runs its lines again after each profile's. The first five covered
+ * circle, each in one actor with what covers it.
  */
 async function saveCrowdCommand(ctx: FeatureTestContext): Promise<void> {
   const graph = classGraph({
@@ -84,10 +91,10 @@ async function saveCrowdCommand(ctx: FeatureTestContext): Promise<void> {
         commandName: "ft_sprites", description: "Spawn a crowd of Sprites over the view of FT_Sprites, see-through ones under some of them", category: "FeatureTest",
         parameters: [{ name: "count", type: "int", optional: true, defaultValue: DEFAULTS.count }, { name: "covered", type: "int", optional: true, defaultValue: DEFAULTS.covered }],
       }),
-      ...(["solid", "shade"] as const).flatMap((name, index) => [
-        gNode(`old-${name}`, "actor.getAllOfClass", index * 760 - 1480, -260, { "default:classId": CLASS[name] }),
-        gNode(`each-${name}`, "flow.forEach", index * 760 - 1240, -440),
-        gNode(`remove-${name}`, "actor.destroy", index * 760 - 1000, -260),
+      ...CROWD.flatMap((name, index) => [
+        gNode(`old-${name}`, "actor.getAllOfClass", index * 760 - 2240, -260, { "default:classId": CLASS[name] }),
+        gNode(`each-${name}`, "flow.forEach", index * 760 - 2000, -440),
+        gNode(`remove-${name}`, "actor.destroy", index * 760 - 1760, -260),
       ]),
       gNode("last-index", "math.sub", 220, 200, { aType: "int", bType: "int", "default:b": 1 }),
       gNode("loop", "flow.forLoop", 440, 0, { "default:firstIndex": 0 }),
@@ -101,19 +108,23 @@ async function saveCrowdCommand(ctx: FeatureTestContext): Promise<void> {
       gNode("pose", "struct.makeTransform", 1560, 280, { "default:rotation": { pitch: 0, yaw: 0, roll: 0 } }),
       gNode("is-covered", "math.less", 680, 520),
       gNode("covered-branch", "flow.branch", 1560, 0),
-      gNode("spawn-shade", "actor.spawn", 1800, -80, { "default:classId": CLASS.shade, preloadClass: true }),
-      gNode("spawn-solid", "actor.spawn", 2060, 60, { "default:classId": CLASS.solid, preloadClass: true }),
+      gNode("is-walking", "math.less", 900, 820, { aType: "int", bType: "int", "default:b": WALKERS }),
+      gNode("walking-branch", "flow.branch", 1800, -300),
+      gNode("spawn-walker", "actor.spawn", 2060, -460, { "default:classId": CLASS.walker, preloadClass: true }),
+      gNode("spawn-shade", "actor.spawn", 2060, -200, { "default:classId": CLASS.shade, preloadClass: true }),
+      gNode("spawn-solid", "actor.spawn", 2340, 60, { "default:classId": CLASS.solid, preloadClass: true }),
       gNode("report", "debug.reportCommand", 900, 560, { "default:success": true, "default:output": "The crowd stands" }),
     ],
     edges: [
       gExec("run", "each-solid"),
-      ...(["solid", "shade"] as const).flatMap((name) => [
+      ...CROWD.flatMap((name) => [
         gWire(`old-${name}`, "out", `each-${name}`, "array"),
         gWire(`each-${name}`, "loopBody", `remove-${name}`, "execIn"),
         gWire(`each-${name}`, "element", `remove-${name}`, "target"),
       ]),
       gWire("each-solid", "completed", "each-shade", "execIn"),
-      gWire("each-shade", "completed", "loop", "execIn"),
+      gWire("each-shade", "completed", "each-walker", "execIn"),
+      gWire("each-walker", "completed", "loop", "execIn"),
       gWire("run", "count", "last-index", "a"),
       gWire("last-index", "out", "loop", "lastIndex"),
       gWire("loop", "loopBody", "covered-branch", "execIn"),
@@ -130,7 +141,12 @@ async function saveCrowdCommand(ctx: FeatureTestContext): Promise<void> {
       gWire("y", "out", "location", "y"),
       gWire("location", "out", "pose", "location"),
       gWire("is-covered", "out", "covered-branch", "condition"),
-      gWire("covered-branch", "true", "spawn-shade", "execIn"),
+      gWire("loop", "index", "is-walking", "a"),
+      gWire("is-walking", "out", "walking-branch", "condition"),
+      gWire("covered-branch", "true", "walking-branch", "execIn"),
+      gWire("walking-branch", "true", "spawn-walker", "execIn"),
+      gWire("walking-branch", "false", "spawn-shade", "execIn"),
+      gWire("pose", "out", "spawn-walker", "transform"),
       gWire("covered-branch", "false", "spawn-solid", "execIn"),
       gExec("spawn-shade", "spawn-solid"),
       gWire("pose", "out", "spawn-shade", "transform"),
