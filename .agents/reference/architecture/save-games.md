@@ -21,7 +21,8 @@ Typed Save Game definitions, the save/load service shared by Play, Preview Build
 | `SaveGameService` (generations, checksums, migrations, namespaces) | [`save-game-service.ts`](../../../packages/core/src/save-game-service.ts) |
 | Storage RPC (worker / Preview iframe ↔ host) | [`save-game-rpc.ts`](../../../packages/core/src/save-game-rpc.ts), [`packages/exporter/src/preview-save-storage.ts`](../../../packages/exporter/src/preview-save-storage.ts) |
 | Disposable Simulation overlay | [`session-save-storage.ts`](../../../packages/core/src/session-save-storage.ts) |
-| Actor/component capture, staging, apply | [`packages/runtime/src/save-game-world.ts`](../../../packages/runtime/src/save-game-world.ts) |
+| Actor and component values, places and references as plain data and back; tolerant staging (`ActorState`), shared with any other state that outlives its actors | [`packages/runtime/src/actor-state.ts`](../../../packages/runtime/src/actor-state.ts) |
+| What a save holds: tracked actors, selections, capture, staging and applying a load with its rollback, New Game (`SaveGameWorld`) | [`packages/runtime/src/save-game-world.ts`](../../../packages/runtime/src/save-game-world.ts) |
 | Script API (`ctx.saveGame`, …) | [`packages/runtime/src/script-host-members.ts`](../../../packages/runtime/src/script-host-members.ts) (save members), [`script-context-factory.ts`](../../../packages/runtime/src/script-context-factory.ts) (migration members) |
 | Host adapters (OPFS, Web Locks, Electron, Capacitor, Node) | [`packages/vfs/src/`](../../../packages/vfs/src/) `save-game-*.ts` |
 | Desktop IPC owner | [`apps/desktop/src/desktop-save-games.ts`](../../../apps/desktop/src/desktop-save-games.ts) |
