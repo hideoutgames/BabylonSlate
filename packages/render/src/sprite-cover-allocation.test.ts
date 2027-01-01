@@ -18,7 +18,8 @@ import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-
 setFlagsFromString("--no-turbo-inlining");
 afterAll(() => setFlagsFromString("--turbo-inlining"));
 
-it("plans what moves each frame without an object for a number, whatever V8 inlines", () => {
+// At a whole Z-Order V8 keeps the depths without an object; at any other each is a fraction.
+it.each([[0, true], [0.5, true], [-7.3, true], [1 / 3, true], [0.5, false]])("plans what moves each frame without an object for a number, whatever V8 inlines, at Z-Order %f (batched: %s)", (z, batching) => {
   const engine = adaptNullEngineFrameGraph(createHeadlessEngine());
   engine.getCaps().instancedArrays = true;
   const scene = new Scene(engine), camera = new UniversalCamera("camera", new Vector3(0, 0, -1000), scene);
@@ -27,13 +28,13 @@ it("plans what moves each frame without an object for a number, whatever V8 inli
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
     camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 450; camera.orthoBottom = -450;
     scene.activeCamera = camera;
-    setSceneWorldSpriteBatching(scene, true);
+    setSceneWorldSpriteBatching(scene, batching);
     const batcher = worldSpriteBatcher(scene), texture = new RawTexture(new Uint8Array(4).fill(255), 1, 1, 5, scene);
     texture.isReady = () => true;
     /** A Sprite 30 units wide, each overlapping the ones beside it: 500 opaque ones, and 20 see-through ones under them. */
     const add = (index: number, alpha: number): Mesh => {
       const root = new Mesh(`${alpha < 1 ? "glass" : "solid"}-${index}`, scene);
-      root.position.set((index % 50) * 32 - 790, Math.floor(index / 50) * 90 - 400, 0);
+      root.position.set((index % 50) * 32 - 790, Math.floor(index / 50) * 90 - 400, z);
       root.scaling.set(40, 40, 1);
       root.alphaIndex = alpha < 1 ? 0 : 1;
       root.renderingGroupId = RENDERING_GROUP.world;

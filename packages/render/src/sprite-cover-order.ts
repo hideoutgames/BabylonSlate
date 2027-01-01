@@ -2,7 +2,7 @@ import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { FrameMap } from "@haptic/core";
-import { drawsInOverlayPaintOrder, quantizeOverlayDepth } from "./overlay-paint-order";
+import { drawsInOverlayPaintOrder, quantizeOverlayDepth, writeOverlayDepth } from "./overlay-paint-order";
 import { compareDrawIdentity, type SpriteBounds } from "./sprite-batch-handle";
 
 /**
@@ -273,8 +273,8 @@ export class SpriteCoverPlan<Sprite = never> {
 
   /** The box being added, as a mesh's corners are not in an array. */
   private readonly corners = new Float64Array(6);
-  /** Its depth, which `planeAt` looks up. */
-  private readonly key = new Float64Array(1);
+  /** Its depth, which `planeAt` looks up, and that of its other side. */
+  private readonly key = new Float64Array(2);
   private readonly planes: CoverPlane[] = [];
   private readonly ranked: CoverPlane[] = [];
   private planeCount = 0;
@@ -381,9 +381,10 @@ export class SpriteCoverPlan<Sprite = never> {
 
   /** Writes the depth of a flat box to `key`; false for one that is not. */
   private depthOf(box: SpriteBounds): boolean {
-    const depth = quantizeOverlayDepth(box[5]! * this.sign);
-    this.key[0] = depth;
-    return quantizeOverlayDepth(box[2]! * this.sign) === depth;
+    const { key, sign } = this;
+    writeOverlayDepth(box, 5, sign, key, 0);
+    writeOverlayDepth(box, 2, sign, key, 1);
+    return key[0] === key[1];
   }
 
   /** Writes the part of the view that `box` on `plane` may cover to `rects`; false when none. */

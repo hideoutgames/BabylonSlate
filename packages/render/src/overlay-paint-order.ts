@@ -180,6 +180,14 @@ export function quantizeOverlayDepth(depth: number): number {
 }
 
 /**
+ * Writes `quantizeOverlayDepth(from[at] * sign)` to `to[slot]`, `sign` being 1 or -1: for a path that runs for each visual,
+ * as V8 makes an object of each fraction that crosses a call it does not inline.
+ */
+export function writeOverlayDepth(from: Float64Array, at: number, sign: number, to: Float64Array, slot: number): void {
+  to[slot] = Math.round((from[at]! * sign) / DEPTH_QUANTUM) * DEPTH_QUANTUM;
+}
+
+/**
  * The blended order of an ordered rendering group: back to front by depth (`_distanceToCamera`, Z-Order), then by
  * sort key (`_alphaIndex`, the paint key), ties left to dispatch order (a stable sort). Both keys are set by
  * `setTransparentBlendKeys`.
