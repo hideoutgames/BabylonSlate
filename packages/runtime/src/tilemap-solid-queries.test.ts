@@ -1,6 +1,6 @@
 import { createDefaultTilemapPayload, normalizeTilesetPayload, setTiles } from "@haptic/assets";
 import type { BridgeHostMessage, BridgeWorkerMessage, CommandMessage, ControlMessage } from "@haptic/bridge";
-import { createActor, createDefaultSceneSettings, type SerializedActor, type Vec3 } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createDefaultSceneSettings, type SerializedActor, type Vec3 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
@@ -226,6 +226,35 @@ describe.each([
     expect(overlaps("Solid")).toEqual([["map"], ["map"], ["map"]]);
   });
 
+  it("is under the cursor and a finger, behind anything else there, and its hole is not", async () => {
+    const reference = await play(host, placement);
+    const { x, y } = reference.at(40, 20);
+    const { runtime, script, at } = await play(host, placement, [trigger("zone", [x, y])]);
+    runtime.applySceneLayerResize(1600, 900, 1600, 900);
+    /** The Layer Camera shows the Scene's middle in the middle of the view, one unit to a pixel. */
+    const pointAt = ([px, py]: [number, number]) => {
+      const to = at(px, py), screen = { x: 800 + to.x, y: 450 - to.y };
+      runtime.pushInput([
+        { kind: "pointer", tick: 0, pointerId: 1, phase: "move", ...screen, button: -1 },
+        { kind: "pointer", tick: 0, pointerId: 7, phase: "down", ...screen, button: 0, pointerType: "touch" },
+      ]);
+      const hits = script((ctx) => {
+        const finger = ctx.getTouches!()[0]!.Finger;
+        return [ctx.projectCursorToScene(), ctx.projectTouchToScene(finger)].map(({ hit, location, actor }) => ({ hit, location, actor: actor?.guid ?? null }));
+      });
+      runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 7, phase: "up", ...screen, button: 0, pointerType: "touch" }]);
+      script(() => {});
+      for (const { hit, location } of hits) if (hit) {
+        expect(location!.x).toBeCloseTo(to.x, 3);
+        expect(location!.y).toBeCloseTo(to.y, 3);
+      }
+      return hits.map(({ actor }) => actor);
+    };
+    expect(pointAt([24, 24])).toEqual(["map", "map"]);
+    expect(pointAt([40, 20])).toEqual(["zone", "zone"]);
+    expect(pointAt([72, 72])).toEqual([null, null]);
+  });
+
   it("has no gaps between its tiles and chunks, and ends at its edge and its hole", async () => {
     const { script, at } = await play(host, placement);
     const wrong = script((ctx) => {
@@ -337,4 +366,42 @@ describe.each([
     expect(component("MovementComponent").getVariable("isGrounded")).toBe(false);
     expect(springArmSocketOffset(component("SpringArmComponent"))).toEqual([0, 0, -400]);
   });
+});
+
+it("is under the cursor and a finger in a Scene Layer with physics", async () => {
+  const calls: ((ctx: ScriptContext) => void)[] = [];
+  hooks.__solidTiles = { run: (ctx) => { for (const call of calls.splice(0)) call(ctx); }, event: () => {} };
+  const layer = createDefaultSceneLayer();
+  const { runtime, frame } = await inPage({
+    type: "load", sceneAssetGuid: "scene", physicsWorld: "2d", scene: { ...createDefaultScene(), actors: [] },
+    sceneLayers: [{ guid: "hud", layer: { ...layer, settings: { ...layer.settings, physicsEnabled: true },
+      actors: [createActor("map", "map", { classId: "Lab", components: [{ id: "tiles", classId: "TilemapComponent", properties: { assetGuid: "block" } }] })] } }],
+  }, [
+    { type: "loadTilemaps", tilemaps: [{ guid: "block", document: blockMap() }], tilesets: [{ guid: "tiles", document: tileset }], pixelsPerUnit: 1 },
+    { type: "loadScripts", scripts: [{ assetGuid: "lab-class", classId: "Lab", parentClassId: "SceneLayerActor", anchors: [], entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+      source: "export function onTick(ctx) { globalThis.__solidTiles.run(ctx); }" }] },
+    { type: "play" },
+  ]);
+  await vi.waitFor(() => { frame(); expect(runtime.getWorld().currentScene).toBeTruthy(); });
+  await runtime.loadPhysics();
+  const hud = runtime.createSceneLayer("hud", 0)!;
+  runtime.applySceneLayerResize(1600, 900, 1600, 900);
+  const map = await vi.waitFor(() => { frame(); const found = runtime.getWorld().findActor(`${hud.guid}:map`); expect(found).toBeTruthy(); return found!; });
+  frame();
+  const { x, y } = map.transform.position;
+  const pointAt = (px: number, py: number) => {
+    const screen = { x: 800 + x + px, y: 450 - y - py };
+    runtime.pushInput([
+      { kind: "pointer", tick: 0, pointerId: 1, phase: "move", ...screen, button: -1 },
+      { kind: "pointer", tick: 0, pointerId: 7, phase: "down", ...screen, button: 0, pointerType: "touch" },
+    ]);
+    let found: (string | null)[] = [];
+    calls.push((ctx) => { found = [ctx.projectCursorToScene(), ctx.projectTouchToScene(ctx.getTouches!()[0]!.Finger)].map(({ actor }) => actor?.guid.split(":").at(-1) ?? null); });
+    frame();
+    runtime.pushInput([{ kind: "pointer", tick: 0, pointerId: 7, phase: "up", ...screen, button: 0, pointerType: "touch" }]);
+    frame();
+    return found;
+  };
+  expect(pointAt(24, 24)).toEqual(["map", "map"]);
+  expect(pointAt(72, 72)).toEqual([null, null]);
 });
