@@ -40,7 +40,6 @@ import {
   propertyFieldsForClassId,
   duplicateAttachment,
   removeAttachment,
-  titleForBtClassId,
   wrapInSequence,
   type BehaviourTreeDocument,
   type BtAbortMode,
@@ -147,12 +146,13 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
     paletteNodes,
     diagnostics,
     openClass,
+    classTitle,
     documentId,
   } = useBehaviourTreeDocument();
   const play = usePlay();
   const initialGraph = useMemo(
-    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc)),
-    [doc],
+    () => hydrateBehaviourTreeForEditor(behaviourTreeToSerialized(doc, classTitle)),
+    [classTitle, doc],
   );
   const { sessionViewport, onSessionViewportChange } =
     useGraphSessionViewport(documentId);
@@ -753,6 +753,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
     commit,
     decoratorCatalog,
     serviceCatalog,
+    classTitle,
     blackboardKeys,
     blackboardKeyEntries,
     assets,
@@ -970,7 +971,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         value: node.classId,
         options: classOptions.some((row) => row.value === node.classId)
           ? classOptions
-          : [{ value: node.classId, label: titleForBtClassId(node.classId) }, ...classOptions],
+          : [{ value: node.classId, label: classTitle(node.classId) }, ...classOptions],
         onChange: (classId) =>
           edit.write(
             patchNode(edit.read(), node.id, {
@@ -1042,7 +1043,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         : [
             {
               value: attachment.classId,
-              label: titleForBtClassId(attachment.classId),
+              label: classTitle(attachment.classId),
             },
             ...classOptions,
           ],
@@ -1107,7 +1108,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         : [
             {
               value: attachment.classId,
-              label: titleForBtClassId(attachment.classId),
+              label: classTitle(attachment.classId),
             },
             ...classOptions,
           ],
