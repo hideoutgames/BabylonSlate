@@ -291,6 +291,15 @@ it.each([20, 50, 128])("keeps an event of a fast drag short at a radius of %s m"
   expect(f.rays(() => f.pointer("pointermove", 100, 0))).toBeLessThanOrEqual(600);
 });
 
+it("keeps a wide stroke that is still planting when the next press is broken off", async () => {
+  const f = wideBrush(50);
+  f.pointer("pointerdown"); f.pointer("pointerup");
+  f.pointer("pointerdown"); f.pointer("pointercancel");
+  f.frames();
+  await Promise.resolve();
+  expect(plantsOf(f.committed[0]!).length).toBeGreaterThan(7_000);
+});
+
 it("takes back a wide stroke that is still planting on undo, and commits it when the brush goes away", async () => {
   const f = wideBrush(50);
   f.pointer("pointerdown"); f.pointer("pointerup");

@@ -435,7 +435,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     const stop = pointers.get(pointerId);
     if (!stop) return false;
     stop(); pointers.delete(pointerId);
-    if (stroke?.pointerId === pointerId) {
+    if (stroke?.pointerId === pointerId && !stroke.released) {
       // What a wide stroke is still owed comes in the next frames, and then it ends.
       if (!cancel && stroke.owed.length && enabled(options.getState())) stroke.released = true;
       else finish(cancel);
