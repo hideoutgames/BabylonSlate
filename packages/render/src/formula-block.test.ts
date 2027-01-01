@@ -117,7 +117,7 @@ describe("nodes of one formula", () => {
   });
 
   it("works an object's axes out per vertex, where an instance has its own matrix, and its side per pixel", async () => {
-    for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
+    for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"], ["input.objectBounds", "extent"], ["input.objectRadius", "radius"]] as const) {
       const material = await compile(type, "surface", output);
       const block = material.attachedBlocks.find((entry): entry is MeshAxesBlock => entry instanceof MeshAxesBlock)!;
       const [vertex, fragment] = material.compiledShaders.split("// Fragment shader") as [string, string];

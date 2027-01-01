@@ -26,7 +26,7 @@ export class TwoSidedSignBlock extends NodeMaterialBlock {
 }
 
 /**
- * A mesh's component in the world, with the middle of what it draws, and the mesh's vertices in the component's
+ * A mesh's component in the world, with the box and the sphere around it, and the mesh's vertices in the component's
  * space. In the vertex stage, where an instance's own matrix is. An imported model's own nodes and Import Scale are in
  * the mesh's matrix: they are taken out of it (`meshFileAxes`) and put on the vertices (`meshFileMatrix`), so "local" is
  * the component's space for a Model as for a shape. One block serves every node of a Material that reads it, and writes
@@ -35,7 +35,9 @@ export class TwoSidedSignBlock extends NodeMaterialBlock {
 export class MeshAxesBlock extends NodeMaterialBlock {
   private axesUniform = "";
   private fileUniform = "";
-  private centerUniform = "";
+  /** The bounds in the component's space (`meshComponentBounds`): their middle and radius, and half their size. */
+  private sphereUniform = "";
+  private extentUniform = "";
   constructor(name: string) {
     super(name, NodeMaterialBlockTargets.Vertex);
     this.registerInput("world", Types.Matrix);
@@ -48,6 +50,8 @@ export class MeshAxesBlock extends NodeMaterialBlock {
     for (const row of ["X", "Y", "Z"]) this.registerOutput(`componentRow${row}`, Types.Vector4);
     this.registerOutput("componentOrigin", Types.Vector3);
     this.registerOutput("boundsCenter", Types.Vector3);
+    this.registerOutput("boundsExtent", Types.Vector3);
+    this.registerOutput("boundsRadius", Types.Float);
   }
   get world() { return this._inputs[0]!; }
   /** The mesh's own vertex, as its file has it. */
@@ -65,11 +69,17 @@ export class MeshAxesBlock extends NodeMaterialBlock {
   get origin() { return this._outputs[7]!; }
   /** The middle of what it draws, from there too. */
   get center() { return this._outputs[8]!; }
+  /** Half the size, along the world's axes, of the box that holds it as it is turned. */
+  get extent() { return this._outputs[9]!; }
+  get radius() { return this._outputs[10]!; }
   override getClassName(): string { return "MeshAxesBlock"; }
   override bind(effect: Effect, _material: NodeMaterial, mesh?: AbstractMesh): void {
     if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
     if (this.fileUniform) effect.setMatrix(this.fileUniform, mesh ? meshFileMatrix(mesh) : Matrix.IdentityReadOnly);
-    if (mesh && this.centerUniform) effect.setVector3(this.centerUniform, meshComponentBounds(mesh).center);
+    if (!mesh || !(this.sphereUniform || this.extentUniform)) return;
+    const { center, extent, radius } = meshComponentBounds(mesh);
+    if (this.sphereUniform) effect.setFloat4(this.sphereUniform, center.x, center.y, center.z, radius);
+    if (this.extentUniform) effect.setFloat3(this.extentUniform, extent.x, extent.y, extent.z);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
@@ -79,11 +89,12 @@ export class MeshAxesBlock extends NodeMaterialBlock {
       return own;
     };
     const rows = this.rows.filter((row) => row.hasEndpoints);
-    const { origin, center } = this;
-    const inWorld = [this.up, this.scale, origin, center, ...rows].some((output) => output.hasEndpoints);
+    const { origin, center, extent, radius } = this;
+    const inWorld = [this.up, this.scale, origin, center, extent, radius, ...rows].some((output) => output.hasEndpoints);
     this.axesUniform = inWorld ? uniform("hapticFileAxes") : "";
     this.fileUniform = this.localPosition.hasEndpoints || this.localNormal.hasEndpoints ? uniform("hapticFileMatrix") : "";
-    this.centerUniform = center.hasEndpoints ? uniform("hapticBoundsCenter", Types.Vector3) : "";
+    this.sphereUniform = center.hasEndpoints || radius.hasEndpoints ? uniform("hapticBoundsSphere", Types.Vector4) : "";
+    this.extentUniform = extent.hasEndpoints || radius.hasEndpoints ? uniform("hapticBoundsExtent", Types.Vector3) : "";
     state.sharedData.forcedBindableBlocks.push(this);
     if (inWorld) {
       const world = state._getFreeVariableName("componentAxes");
@@ -93,7 +104,14 @@ export class MeshAxesBlock extends NodeMaterialBlock {
         state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0].xyz), length(${world}[1].xyz), length(${world}[2].xyz));\n`;
       }
       if (origin.hasEndpoints) state.compilationString += `${state._declareOutput(origin)} = ${world}[3].xyz;\n`;
-      if (center.hasEndpoints) state.compilationString += `${state._declareOutput(center)} = (${world} * vec4(${this.centerUniform}, 1.0)).xyz;\n`;
+      if (center.hasEndpoints) state.compilationString += `${state._declareOutput(center)} = (${world} * vec4(${this.sphereUniform}.xyz, 1.0)).xyz;\n`;
+      // The box that holds a turned box, and as Unreal has it, no sphere that is larger than the box's own.
+      const box = [0, 1, 2].map((axis) => `abs(${world}[${axis}].xyz) * ${this.extentUniform}.${"xyz"[axis]}`).join(" + ");
+      if (extent.hasEndpoints) state.compilationString += `${state._declareOutput(extent)} = ${box};\n`;
+      if (radius.hasEndpoints) {
+        const longest = [0, 1, 2].map((axis) => `length(${world}[${axis}].xyz)`);
+        state.compilationString += `${state._declareOutput(radius)} = min(${this.sphereUniform}.w * max(${longest[0]}, max(${longest[1]}, ${longest[2]})), length(${box}));\n`;
+      }
       for (const row of rows) {
         const axis = "xyz"[this.rows.indexOf(row)]!;
         state.compilationString += `${state._declareOutput(row)} = vec4(${[0, 1, 2, 3].map((column) => `${world}[${column}].${axis}`).join(", ")});\n`;

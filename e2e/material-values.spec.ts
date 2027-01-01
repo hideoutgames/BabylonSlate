@@ -121,6 +121,7 @@ const BUMPS: Row[] = [
 ];
 /** The plane is 90 by 90, here about (2, -2, 0) of its own unless a case says otherwise. */
 const object = (type: string, pin: string, range: [number, number], options: Options = {}): MaterialValueCase => ({ ...one(`input.object${type}`, {}, range, pin), middle: [2, -2, 0], ...options });
+const diagonal = 45 * Math.SQRT2;
 const OBJECTS: Row[] = [
   ["Object Position, the middle of what is drawn", object("Position", "position", [0, 12], { mesh: stands }), [10, 9, 0]],
   ["Object Position of an instance", object("Position", "position", [0, 12], { mesh: stands, instance: true }), [10, 9, 0]],
@@ -132,6 +133,14 @@ const OBJECTS: Row[] = [
   ["Object Pivot of an instance", object("Pivot", "position", [0, 12], { mesh: stands, instance: true }), [4, 5, 0]],
   ["Object Pivot of a Model", object("Pivot", "position", [0, 12], { mesh: stands, model: true }), [4, 5, 0]],
   ["Object Pivot of a Decal", object("Pivot", "position", [0, 12], { decal: true, mesh: { position: [4, 5, 0] } }), [4, 5, 0]],
+  ["Object Bounds", object("Bounds", "extent", [0, 200], { mesh: stands }), [135, 90, 0]],
+  ["Object Bounds of an instance", object("Bounds", "extent", [0, 200], { mesh: stands, instance: true }), [135, 90, 0]],
+  ["Object Bounds of a Model", object("Bounds", "extent", [0, 8000], { mesh: stands, model: true }), [6750, 2250, 0]],
+  ["Object Bounds of a mirrored mesh, turned by 30 degrees", object("Bounds", "extent", [0, 200], { mesh: { scale: [-2, 2, 2], rotation: [0, 0, turned] } }), [90 * (across + down), 90 * (across + down), 0]],
+  ["Object Radius", object("Radius", "radius", [0, 200], { mesh: { scale: [2, 2, 2], rotation: [0, 0, turned] } }), [2 * diagonal, 2 * diagonal, 2 * diagonal]],
+  // Three times the plane's own would be 191: no sphere is larger than its box's.
+  ["Object Radius of a stretched mesh", object("Radius", "radius", [0, 200], { mesh: stands }), [1, 1, 1].map(() => Math.hypot(135, 90))],
+  ["Object Radius of a Model that moves the surface too", object("Radius", "radius", [0, 8000], { mesh: { scale: [2, 2, 2] }, model: true, offset: true }), [1, 1, 1].map(() => 2 * Math.hypot(1125, 2250))],
 ];
 /** A kilometre out, where the eye is the origin of what is drawn. */
 const FAR: [number, number, number] = [100_000, 0, 100_000];
@@ -142,6 +151,7 @@ const FAR_TRANSFORMS: Row[] = [
   ["Object Position", fromFar("input.objectPosition", {}), [10, 9, 0]],
   ["Object Position of an instance", fromFar("input.objectPosition", { instance: true }), [10, 9, 0]],
   ["Object Pivot", fromFar("input.objectPivot", {}), [4, 5, 0]],
+  ["Object Bounds", object("Bounds", "extent", [0, 200], { mesh: stands }), [135, 90, 0]],
   ["World place to Local", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands }), [2, -2, 0]],
   ["World place to Local of a Model", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands, model: true }), [2, -2, 0]],
   ["World place to View", transform("Position", "world", "view", [FAR[0] + 10, 9, FAR[2] - 295], [0, 12]), [10, 9, 5]],
@@ -225,5 +235,5 @@ test("the maths, blend, color and object nodes give the values their pages say",
 test("Vector Transform and Position Transform lead from space to space on every kind of mesh and on Decals", ({ page }) => check(page, TRANSFORMS));
 test("a transform moves the surface by World Position Offset as far as it says", ({ page }) => check(page, MOVES));
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
-test("Object Position and Object Pivot tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
+test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

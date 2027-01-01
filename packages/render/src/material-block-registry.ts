@@ -1591,7 +1591,7 @@ ADAPTERS["texture.bumpOffset"] = ({ name, plumbing }) => {
   return { blocks, inputs: Object.fromEntries(["uv", "height", "heightRatio", "referencePlane"].map((pin) => [pin, block.getInputByName(pin)!])), outputs: { out: block.output } };
 };
 for (const [type, pin, output] of [["input.vertexPosition", "position", "localPosition"], ["input.vertexNormal", "normal", "localNormal"],
-  ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"]] as const) {
+  ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"], ["input.objectBounds", "extent", "extent"], ["input.objectRadius", "radius", "radius"]] as const) {
   ADAPTERS[type] = ({ plumbing }) => {
     const { axes, blocks } = meshAxes(plumbing);
     return { blocks, inputs: {}, outputs: { [pin]: axes[output] } };
