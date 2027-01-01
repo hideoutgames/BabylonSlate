@@ -215,7 +215,7 @@ export function advanceAnimSlots(
       blendInMs,
       blendOutMs: seconds(request.blendOutSeconds, 0),
       elapsedMs: 0,
-      // Backwards it starts at the end, or plays from a Start Time back to the clip's start, as an Unreal montage does.
+      // Backwards it starts at the end, or plays from a Start Time back to the clip's start.
       playedMs: playRate < 0 ? (startMs > 0 ? Math.max(0, durationMs - startMs) : 0) : Math.min(total, startMs),
       weight: 0,
     };
