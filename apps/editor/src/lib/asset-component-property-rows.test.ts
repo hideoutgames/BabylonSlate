@@ -95,7 +95,7 @@ describe("Code Component rows", () => {
   describe("with a speed field of 10 in the code", () => {
     const speedContext: ComponentPropertyContext = {
       ...codeContext(() => {}),
-      assetPayload: () => ({ variables: [{ id: "code:speed", name: "speed", typeId: "float" }], variableDefaults: { speed: 10 } }),
+      assetPayload: () => ({ variables: [{ id: "code:speed", name: "speed", typeId: "float", defaultValue: 10 }] }),
     } as ComponentPropertyContext;
     const component = (speed?: number): SerializedComponent => ({ id: "code", classId: "CodeComponent", properties: { codeGuid: "spin" }, parentId: null,
       ...(speed === undefined ? {} : { variables: { "code:speed": speed } }) });

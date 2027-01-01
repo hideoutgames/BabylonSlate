@@ -488,8 +488,6 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
 
 /** A saved Code asset's header payload: its class members, its fields' values and its root engine base. */
 export type CodeHeaderMeta = ClassHeaderMeta & {
-  /** Each field's value as the class starts with it (the asset's default, else a literal initialiser), by variable name. */
-  variableDefaults: Record<string, unknown>;
   /** The engine base at the root of its parents (`Actor`, `ActorComponent`, …). */
   rootClass: string;
   /** Its public methods that are not engine members, as `super` completion and validation in a child read them. */
@@ -519,10 +517,6 @@ export function codeHeaderMeta(
   const ownMembers = new Set(codeBaseMembersFor(rootClass).members.map((member) => member.name));
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !ownMembers.has(method.name) && !method.isGenerator);
   const implementing = codeInterfaceFunctions([...interfaces.declared ?? [], ...interfaces.inherited ?? []]);
-  const variableDefaults: Record<string, unknown> = {};
-  for (const field of analysis.fields) {
-    if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);
-  }
   return {
     ...classHeaderMeta({
       members: [
@@ -581,7 +575,6 @@ export function codeHeaderMeta(
         }),
       ],
     }),
-    variableDefaults,
     rootClass,
     codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation, ...(method.sealed ? { sealed: true as const } : {}) })),
     codeFields: analysis.fields.map((field) => ({ name: field.name, annotation: field.annotation })),

@@ -1,4 +1,5 @@
 import { CODE_ASSET_TYPE, findCodeCalls, parseAssetReference } from "@haptic/core";
+import { codeHeaderWithSourceNames } from "./code-header-names";
 import type { HassetHeader } from "./hasset";
 
 /**
@@ -70,18 +71,20 @@ export function sameCodeReferences(a: readonly CodeReference[], b: readonly Code
  * `dependencies` and `requiredDependencies` hold only what the header names itself (its parent class); the source's
  * references are added to them here and are never stored there, so a reference the source drops never takes away the
  * same guid's other kind of dependency (a Code parent the source also loads). The payload's copy becomes the
- * references used. Unchanged lists, and a header of another type, return `header` itself.
+ * references used. The names it lists for the class's members are made from the source too
+ * (`codeHeaderWithSourceNames`). Unchanged lists and names, and a header of another type, return `header` itself.
  */
-export function codeHeaderWithSourceReferences(header: HassetHeader, source: string | null): HassetHeader {
-  if (header.type !== CODE_ASSET_TYPE) return header;
-  const stored = storedCodeReferences(header);
-  const references = source === null ? stored : codeAssetReferences(source);
-  if (references.length === 0 && stored.length === 0) return header;
+export function codeHeaderWithSourceReferences(stored: HassetHeader, source: string | null): HassetHeader {
+  if (stored.type !== CODE_ASSET_TYPE) return stored;
+  const header = codeHeaderWithSourceNames(stored);
+  const saved = storedCodeReferences(header);
+  const references = source === null ? saved : codeAssetReferences(source);
+  if (references.length === 0 && saved.length === 0) return header;
   const union = (list: readonly string[], add: readonly CodeReference[]) => [...new Set([...list, ...add.map((entry) => entry.guid)])].sort();
   const dependencies = union(header.dependencies, references);
   const requiredDependencies = union(header.requiredDependencies, references.filter((entry) => entry.required));
   const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((guid, index) => guid === b[index]);
-  if (sameCodeReferences(stored, references) && same(dependencies, header.dependencies) && same(requiredDependencies, header.requiredDependencies)) return header;
+  if (sameCodeReferences(saved, references) && same(dependencies, header.dependencies) && same(requiredDependencies, header.requiredDependencies)) return header;
   return {
     ...header,
     dependencies,
