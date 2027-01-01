@@ -18,6 +18,7 @@ import {
   emitReturnValue,
   loopCheck,
   ownRegion,
+  probeLookups,
   traceProbe,
   emitComment,
   type CodegenState,
@@ -117,6 +118,8 @@ export function emitExecChain(
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
+    const lookups = visited.size === 0 ? [] : probeLookups(s).map(({ name, value }) => `${name} = ${value};`);
+    if (lookups.length > 0) emitBody(s, `  ${lookups.join(" ")}`).relookup = true;
     // Taking a wire is reported before the node's loop wrapper opens (once per
     // arrival) and also before a back edge's `continue`, never on loop re-entry.
     if (s.traceExecution && currentVia !== undefined) {

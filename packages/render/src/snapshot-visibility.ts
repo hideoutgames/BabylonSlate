@@ -5,7 +5,7 @@ import { isMesh, type SnapshotSceneBinding } from "./snapshot-binding";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import { ObjectMarks, ObjectTable } from "./object-table";
 
-function playMeshMetadata(mesh: Mesh): {
+function playMeshMetadata(mesh: AbstractMesh): {
   playActorOrigin?: boolean;
   playHelperVisual?: boolean;
   playDebugOverlay?: boolean;
@@ -24,7 +24,7 @@ function isPlayHelperVisual(mesh: Mesh): boolean {
   return Boolean(meta?.playHelperVisual || meta?.playActorOrigin);
 }
 
-export function isPlayConsoleVizSkipMesh(mesh: Mesh): boolean {
+export function isPlayConsoleVizSkipMesh(mesh: AbstractMesh): boolean {
   const meta = playMeshMetadata(mesh);
   return Boolean(
     meta?.playHelperVisual || meta?.playActorOrigin || meta?.playDebugOverlay,
