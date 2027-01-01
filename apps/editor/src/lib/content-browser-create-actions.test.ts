@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PARTICLE_SYSTEM_MAX_EMITTERS, ensureTilesetTiles, normalizeTilesetPayload } from "@haptic/assets";
-import { validateMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
+import { estimateGraphNodeSize } from "@haptic/graph-ui";
+import { materialNodeDefinition, validateMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import {
   buildModelPrefabAssetResult,
   buildParticleSystemAssetResult,
@@ -170,6 +171,20 @@ describe("Content Browser Create actions", () => {
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["ambientOcclusion ← arm.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "arm data"] });
     // With a map of its own for all three, the packed one is not sampled.
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m", ao: "o" })).toEqual({ inputs: ["ambientOcclusion ← o.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "o data"] });
+  });
+
+  it.each<[string, MaterialTextureGroup["maps"]]>([
+    ["every map", { baseColor: "c", normal: "n", roughness: "r", metallic: "m", emissive: "e", ao: "o", orm: "arm" }],
+    ["a normal map alone, beside the default color", { normal: "n" }],
+  ])("lays the nodes of a Material with %s out apart from one another", (_maps, maps) => {
+    const boxes = textureMaterialDocument({ name: "Rock", maps, firstGuid: "n" }).nodes.map(({ id, type, position }) => {
+      const { inputs, outputs } = materialNodeDefinition(type)!;
+      return { id, ...position, ...estimateGraphNodeSize([...inputs.map(() => ({ direction: "in" })), ...outputs.map(() => ({ direction: "out" }))]) };
+    });
+    const GAP = 40;
+    const close = boxes.flatMap((a, index) => boxes.slice(index + 1).filter((b) =>
+      a.x < b.x + b.width + GAP && b.x < a.x + a.width + GAP && a.y < b.y + b.height + GAP && b.y < a.y + a.height + GAP).map((b) => `${a.id} and ${b.id}`));
+    expect(close).toEqual([]);
   });
 
   it("makes the component each asset gets when placed, skipping other types", () => {
