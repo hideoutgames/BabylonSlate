@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import {
   springArmSocketPosition,
   stepSpringArmLag,
+  type SpringArmLag,
   type SpringArmPose,
   type SpringArmProperties,
   type Transform,
@@ -72,7 +73,7 @@ export function createEditorSpringArmMesh(scene: Scene, name: string, armLength:
 }
 
 /** Last lagged arm pivot per `slotId|componentId`, kept across visual rebuilds. */
-export type SpringArmLagStore = Map<string, SpringArmPose>;
+export type SpringArmLagStore = Map<string, SpringArmLag>;
 
 export interface SpringArmRig {
   key: string;

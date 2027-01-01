@@ -159,7 +159,7 @@ describe("Water buoyancy's kept supports", () => {
           return pushes;
         };
         const wanted = record((backend) => reference.apply(actor, "body", backend, mass, 9.81 * M, 1 / 60));
-        const given = record((backend) => water.applyBuoyancy(actor, "body", backend, mass, 9.81 * M, 1 / 60));
+        const given = record((backend) => water.applyBuoyancy(actor, "body", backend, mass, 9.81 * M, 1, 1 / 60));
         expect(given.length).toBe(wanted.length);
         // `toStrictEqual` tells the signs of zero apart, as `Object.is` does.
         expect(given).toStrictEqual(wanted);

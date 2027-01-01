@@ -1615,7 +1615,7 @@ export class PhysicsWorldSync {
           if (!bodyId) continue;
           const tuning = this.appliedBodyProperties.get(actorId)?.value;
           if (tuning?.motionType === "dynamic")
-            this.water.applyBuoyancy(actor, bodyId, this.backend, tuning.mass, gravity, dt);
+            this.water.applyBuoyancy(actor, bodyId, this.backend, tuning.mass, gravity, tuning.gravityScale, dt);
         }
       }
     }

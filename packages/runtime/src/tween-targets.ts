@@ -1,5 +1,5 @@
 import {
-  COMPONENT_TWEEN_PROPERTIES, humanizePropertyLabel, parseOverlayLayoutProperties, supportsOverlayOpacity, type TweenValueType,
+  COMPONENT_TWEEN_PROPERTIES, composePortalMaps, humanizePropertyLabel, parseOverlayLayoutProperties, supportsOverlayOpacity, type PortalMap, type TweenValue, type TweenValueType,
 } from "@haptic/core";
 import { Actor, ActorComponent, EngineObject, LayerCamera, engineScriptApiFor } from "@haptic/object-model";
 import { defaultActorRowOf, forwardedComponentOf } from "./default-actor-forwarding";
@@ -8,7 +8,7 @@ import { componentVariableDefault } from "./component-authoring";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
 import type { ScriptHostServices } from "./script-host";
 import type { TweenReference } from "./tween-runtime";
-import { applyTweenTransform, tweenWorldTransformDepth, type TweenTransformChannel } from "./tween-transforms";
+import { applyTweenTransform, carriedTweenSample, tweenWorldTransformDepth, type TweenTransformChannel } from "./tween-transforms";
 
 const transformChannels = ["position", "rotation", "scale", "transform"] as const;
 
@@ -83,12 +83,16 @@ export function propertyTweenReference(
     if (type !== expected) return null;
     const world = space === "world" || space === 1;
     const findActor = (id: string) => services.findActor?.(id);
+    /** The way through every Portal the actor went into since the tween began. */
+    let through: PortalMap | null = null;
     return {
       identity: object, property, owner: object,
       channels: (channel === "transform" ? ["position", "rotation", "scale"] : [channel!]).map((name) => `transform:${name}`),
       ...(world ? { worldTransformDepth: () => tweenWorldTransformDepth(object, findActor) ?? Number.POSITIVE_INFINITY } : {}),
+      carry(map) { through = through ? composePortalMaps(through, map) : map; },
       set(value) {
-        if (!applyTweenTransform(object, channel as TweenTransformChannel, value,
+        const sample = through ? carriedTweenSample(channel as TweenTransformChannel, value as TweenValue, through) : value;
+        if (!applyTweenTransform(object, channel as TweenTransformChannel, sample,
           world ? "world" : "local", findActor)) return false;
         if (object instanceof Actor) services.teleportActor?.(object);
         else services.refreshComponent?.(object, "transform");

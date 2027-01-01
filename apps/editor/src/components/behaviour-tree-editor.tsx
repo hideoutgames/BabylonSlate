@@ -772,6 +772,9 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
   const isDecorator = Boolean(
     selected?.decorators.some((row) => row.id === attachmentId),
   );
+  /** The selected decorator's or service's own list, for whether it has a place to move to. */
+  const attachments = (isDecorator ? selected?.decorators : selected?.services) ?? [];
+  const attachmentIndex = attachments.findIndex((row) => row.id === attachmentId);
   const keyOptions = [
     { value: "", label: "None" },
     ...blackboardKeys.map((key) => ({ value: key, label: key })),
@@ -1193,6 +1196,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-attachment-up"
+                  disabled={attachmentIndex <= 0}
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, -1))}
                 >
                   Move Up
@@ -1202,6 +1206,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   data-testid="bt-attachment-down"
+                  disabled={attachmentIndex === attachments.length - 1}
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, 1))}
                 >
                   Move Down

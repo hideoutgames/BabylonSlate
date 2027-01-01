@@ -1210,7 +1210,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [List Saves](list-saves.md) | Lists the saved slots of a profile. |
 | [Load Game](load-game.md) | Restores the game from a saved slot. |
 | [New Game](new-game.md) | Resets the game's save data to its defaults, ready for a fresh playthrough. |
-| [Register Save Actor](register-save-actor.md) | Registers a spawned actor so its state is saved and restored with the game. |
+| [Register Save Actor](register-save-actor.md) | Gives a spawned actor a persistent ID, so that loading a save restores the one your game spawned instead of replacing it. |
 | [Register Save Migration](register-save-migration.md) | Registers a step that upgrades saves from an older Save Game schema version. |
 | [Save Game](save-game.md) | Writes the current save data to a slot. |
 | [Set Migration Field](set-migration-field.md) | Sets a field of the save being migrated, chosen by its permanent field ID. |

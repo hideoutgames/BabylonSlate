@@ -254,7 +254,8 @@ describe("a Spring Arm property write in Play", () => {
     assign(armed({ armLength: 4, enableLocationLag: true, locationLagSpeed: 10, drawDebugLag: true }));
     await settle();
     moved(1050, 10);
-    expect(camera.position.x).toBeCloseTo(10 * (1 - Math.exp(-0.5)), 5);
+    // 200 units a second for 50 ms, behind a speed of 10.
+    expect(camera.position.x).toBeCloseTo(10 - 20 * (1 - Math.exp(-0.5)), 5);
     expect(debug()).not.toBeNull();
     const lines = debug()!;
     assign(armed({ armLength: 4 }));

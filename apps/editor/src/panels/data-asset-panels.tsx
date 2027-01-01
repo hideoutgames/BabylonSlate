@@ -398,7 +398,6 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const [sort, setSort] = useState<{ field: string; direction: 1 | -1 } | null>(null);
   const [hiddenColumns, setHiddenColumns] = useState<Set<string>>(() => new Set());
   const handledFocus = useRef<number | null>(null);
-  const searchCache = useMemo(() => new WeakMap<DataTreeEntry, string>(), []);
   const headerRef = useRef<HTMLDivElement>(null);
   const [headerHeight, setHeaderHeight] = useState(69);
   const hasTree = Boolean(tree);
@@ -425,17 +424,27 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
   const cellNames = useMemo((): CellNames => ({
     enums: catalog.enumMembers, palettes: palettes ?? [], assetName: (assetGuid) => catalog.byGuid.get(assetGuid)?.header.name,
   }), [catalog.enumMembers, catalog.byGuid, palettes]);
+  // Typing in the search reads a row's cells once.
+  const cellTexts = useMemo(() => ({ byValues: new WeakMap<object, string>(), definitions: state.definitions, cellNames, tags }), [state.definitions, cellNames, tags]);
   const matching = useMemo(() => {
     const words = searchWords(query);
+    /** Every value of an entry as its cells show it (`cellSortKey`), so no stored id is found. */
+    const cellText = (entry: DataTreeEntry): string => {
+      const values = shownValues(entry, state.entryInfo.get(entry.id)?.migration);
+      let text = cellTexts.byValues.get(values);
+      if (text === undefined) {
+        const entryFields = cellTexts.definitions.get(index?.effectiveDefinitionById.get(entry.id) ?? "")?.fields ?? [];
+        text = entryFields.map((field) => cellSortKey(field, values[structFieldKey(field)], cellNames, tags).join(" ")).join("\n").toLowerCase();
+        cellTexts.byValues.set(values, text);
+      }
+      return text;
+    };
     const result = entries.filter((entry) => {
       if (definitionFilter !== "auto" && index?.effectiveDefinitionById.get(entry.id) !== guid) return false;
       if (filter !== "all" && !state.entryInfo.get(entry.id)?.issues.some((issue) => issue.severity === filter)) return false;
       const path = index?.pathById.get(entry.id)?.toLowerCase() ?? "";
       const inValues = words.filter((word) => !path.includes(word));
-      if (inValues.length === 0) return true;
-      let text = searchCache.get(entry);
-      if (text === undefined) { text = JSON.stringify(entry.values).toLowerCase(); searchCache.set(entry, text); }
-      return holdsSearchWords(text, inValues);
+      return inValues.length === 0 || holdsSearchWords(cellText(entry), inValues);
     });
     const field = definition?.fields.find((candidate) => structFieldKey(candidate) === sort?.field);
     if (!sort || (sort.field !== "$name" && !field)) return result;
@@ -444,7 +453,7 @@ export function DataTreeEntriesPanel(_props: IDockviewPanelProps) {
       : [descendants ? index?.pathById.get(entry.id) ?? "" : entry.name];
     return result.map((entry) => ({ entry, key: sortKey(entry) }))
       .sort((a, b) => sort.direction * compareCellSortKeys(a.key, b.key)).map(({ entry }) => entry);
-  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, searchCache, definition, cellNames, tags]);
+  }, [entries, definitionFilter, index, guid, filter, state.entryInfo, query, sort, descendants, cellTexts, definition, cellNames, tags]);
   const { rows: filtered, rowsProps } = useHeldRows(matching, index?.byId);
   const selected = selectedEntryId ? index?.byId.get(selectedEntryId) : undefined;
   const selectedIndex = filtered.findIndex((entry) => entry.id === selectedEntryId);

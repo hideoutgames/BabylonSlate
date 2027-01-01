@@ -228,6 +228,11 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
   clipRef.current = clip;
   const rowIdRef = useRef(rowId);
   rowIdRef.current = rowId;
+  /** A row that is chosen takes over from the keys selected before it: the Inspector and Delete then mean the row. */
+  const selectRow = useCallback((id: string | null) => {
+    setSelection((current) => (current.size ? new Set() : current));
+    setRowId(id);
+  }, [setSelection, setRowId]);
 
   const actorNames = useMemo(() => sceneActorDisplayNames(scene), [scene]);
   const actorName = useCallback((actor: SerializedActor) => actorNames.get(actor.id) ?? actor.name, [actorNames]);
@@ -494,8 +499,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
       return next;
     });
     // The Inspector names it and adds its inputs.
-    setSelection(new Set());
-    setRowId(added.trackId);
+    selectRow(added.trackId);
   };
   const moveItems = (id: string): ContextMenuItem[] => [
     { id: "move-up", label: "Move Up", icon: <ArrowUpIcon />, disabled: moveTimelineRow(clip, id, -1) === clip, testId: "timeline-row-menu-up",
@@ -859,7 +863,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           </EmptyHeader>
         </Empty>
       ) : view === "curves" ? (
-        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId} setRowId={setRowId} snap={snap} commitClip={commitClip} touch={touch} />
+        <TimelineCurves clip={clip} rows={rowStructure} rowId={rowId} setRowId={selectRow} snap={snap} commitClip={commitClip} touch={touch} />
       ) : (
         <KeyframeTimeline
           rows={laneRows}
@@ -872,7 +876,7 @@ function ClipTimeline({ scene, clip, commitClip, tools, proxies = false, shown }
           onSelectKeys={selectKeys}
           onMoveKeys={moveKeys}
           selectedRowId={rowId}
-          onSelectRow={setRowId}
+          onSelectRow={selectRow}
           onToggleRow={onToggleRow}
           onRowContextMenu={onRowContextMenu}
           onKeyContextMenu={(ref, x, y) => openMenuAt(x, y, keyMenuItems(ref))}

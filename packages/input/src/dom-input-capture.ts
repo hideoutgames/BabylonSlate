@@ -345,9 +345,10 @@ export function attachInputCapture(
     }
     const rotation = event.rotationRate;
     if (rotation) {
-      motionSample.rotationX = rotation.beta ?? 0;
-      motionSample.rotationY = rotation.gamma ?? 0;
-      motionSample.rotationZ = rotation.alpha ?? 0;
+      // Unlike an orientation's angles, a rate's alpha, beta and gamma are the device's x, y and z.
+      motionSample.rotationX = rotation.alpha ?? 0;
+      motionSample.rotationY = rotation.beta ?? 0;
+      motionSample.rotationZ = rotation.gamma ?? 0;
     }
   };
   const view = canvas.ownerDocument.defaultView;

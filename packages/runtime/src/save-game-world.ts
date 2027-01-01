@@ -188,9 +188,8 @@ export class SaveGameWorld {
     this.final = { capture, actorIds };
   }
 
-  validateDataReferences(data: object, definition: SaveGameDefinition, staged?: unknown): void {
-    const targets = staged ? (staged as StagedWorldSave).targets : this.final ? null : this.liveTargets();
-    const available = (id: string) => targets ? targets.get(id)?.destroyed === false : this.final!.actorIds.has(id);
+  validateDataReferences(data: object, definition: SaveGameDefinition, staged: unknown): void {
+    const { targets } = staged as StagedWorldSave;
     const references: string[] = [];
     for (const field of definition.fields) {
       if (field.type !== "actor") continue;
@@ -199,23 +198,36 @@ export class SaveGameWorld {
         : field.container === "array" && Array.isArray(value) ? value : [value];
       for (const id of ids) {
         if (id === null) continue;
-        if (typeof id !== "string" || !available(id)) {
+        if (typeof id !== "string" || targets.get(id)?.destroyed !== false) {
           throw new SaveGameError("incompatible", `Save Game actor field is unavailable: ${field.name}`);
         }
         references.push(id);
       }
     }
-    if (staged) (staged as StagedWorldSave).dataReferences = references;
+    (staged as StagedWorldSave).dataReferences = references;
   }
 
-  /** Field values loaded from a save of another Scene: an Actor Reference field names an actor of that Scene, so it is empty here. */
-  clearDataReferences(data: object, definition: SaveGameDefinition): void {
+  /**
+   * Field values to be saved: an Actor Reference field whose actor is gone (destroyed, or left behind in another Scene)
+   * is saved as empty, as a saved variable is. Nothing the player does could make it a save again otherwise.
+   */
+  clearGoneReferences(data: object, definition: SaveGameDefinition): void {
+    const live = this.final ? this.final.actorIds : new Set(this.liveTargets().keys());
+    this.clearDataReferences(data, definition, (id) => typeof id === "string" && live.has(id));
+  }
+
+  /**
+   * Empties the Actor Reference fields of `data` but for the references `keep` takes. None by default, for values loaded
+   * from a save of another Scene, whose fields name that Scene's actors.
+   */
+  clearDataReferences(data: object, definition: SaveGameDefinition, keep: (id: SaveGameValue) => boolean = () => false): void {
     const values = data as Record<string, SaveGameValue>;
+    const kept = (id: SaveGameValue | undefined) => id !== undefined && keep(id) ? id : null;
     for (const { name, type, container } of definition.fields) {
       if (type !== "actor") continue;
       const value = values[name];
-      values[name] = !Array.isArray(value) ? null
-        : value.map((entry) => container === "map" ? { ...(entry as Record<string, SaveGameValue>), value: null } : null);
+      values[name] = !Array.isArray(value) ? kept(value) : value.map((entry) => container === "map"
+        ? { ...(entry as Record<string, SaveGameValue>), value: kept((entry as Record<string, SaveGameValue>).value) } : kept(entry));
     }
   }
 

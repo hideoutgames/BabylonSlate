@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ParticleLaunchOptions, runParticleGravityProof, runParticleLaunchProof } from "../apps/editor/src/testing/particle-launch-proof";
+import type { ParticleLaunchOptions, runParticleFacingProof, runParticleGravityProof, runParticleLaunchProof } from "../apps/editor/src/testing/particle-launch-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -45,5 +45,22 @@ test("a Basic emitter's Gravity on the GPU falls down the world in Local Space a
       expect(count).toBeGreaterThan(100);
       acceleration.forEach((value, axis) => expect(Math.abs(value - expected[turn]![axis]!)).toBeLessThan(1));
     });
+  }
+});
+
+test("a Local Space particle far from the world's origin faces the camera, Stretched along its way through the world, on the GPU as on the CPU", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/?test=1&particleLaunchProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __particleFacingProof?: unknown }).__particleFacingProof === "function");
+  for (const billboard of ["y", "stretched"] as const) for (const turned of [false, true]) for (const gpu of [false, true]) {
+    const { width, height, glError } = await page.evaluate((options) =>
+      (window as unknown as { __particleFacingProof: typeof runParticleFacingProof }).__particleFacingProof(options), { gpu, billboard, x: 10_000, turned });
+    expect(glError).toBe(0);
+    // 50 by 300 at 1000 units covers about 12 by 73 of the 200 pixels; Stretched lies along the way of a turned actor.
+    const [across, along] = billboard === "stretched" && turned ? [height, width] : [width, height], which = JSON.stringify({ billboard, turned, gpu });
+    expect(across, which).toBeGreaterThanOrEqual(10);
+    expect(across, which).toBeLessThanOrEqual(16);
+    expect(along, which).toBeGreaterThanOrEqual(66);
+    expect(along, which).toBeLessThanOrEqual(80);
   }
 });

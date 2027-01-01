@@ -16,5 +16,5 @@ Runs when the actor's Movement component starts moving horizontally, or in any d
 
 ## Notes
 
-- Fires when horizontal speed rises above a small threshold. Falling or rising alone does not count, except without gravity, where the speed includes vertical movement.
+- Fires when horizontal speed rises above 1 unit (1 cm) a second. Falling or rising alone does not count, except without gravity, where the speed includes vertical movement.
 - Belongs to a **Movement** component on an Actor.
