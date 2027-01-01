@@ -109,6 +109,16 @@ describe("a Play Rate below 0", () => {
     expect(states.at(-1)!.facts.loopCount).toBe(1);
   });
 
+  it.each([500, 1000, 2000])("counts each pass of a Sync Group of %s ms clips that lands exactly on its start", (durationMs) => {
+    const doc = graph({ ...clip, durationMs, events: [event("Start", 0)], syncGroup: "feet", "default:playRate": -1 });
+    // The event is at the clip's start and end, which are one place: it also fires as the clip begins.
+    for (const ticks of [32, 64]) {
+      const passes = 4, states = run(doc, (ticks * durationMs * passes) / 1000 + 1, 1 / ticks), loops = states.filter((state) => state.facts.justLooped).length;
+      expect([loops, states.at(-1)!.facts.loopCount, fired(states).length]).toEqual([passes, passes, passes + 1]);
+      expect(states.filter((state) => animExitTimeReached(state.facts, 1))).toHaveLength(passes);
+    }
+  });
+
   it("leaves a state by its exit rules when it has played through", () => {
     const doc = graph({ ...clip, loop: false, "default:playRate": -1 }), rest = graph({ assetGuid: "idle", clipName: "idle", durationMs: 1000, loop: true }).stateMachine.states[0]!;
     doc.stateMachine.states.push({ ...rest, id: "idle" });

@@ -559,7 +559,8 @@ function groupRunsBackwards(ctx: EvalContext, group: string): boolean {
 /** Whether a shared phase passed the clip's end, or its start going backwards, since `from`. */
 function cameRound(from: number, phase: number, backwards: boolean): boolean {
   // A backwards pass begins at 1, which is the phase 0.
-  return backwards ? from > 0 && phase > from + 1e-9 : phase + 1e-9 < from;
+  // So one that lands on the start has gone through already, and does not again as it goes on.
+  return backwards ? from > 1e-9 && (phase <= 1e-9 || phase > from + 1e-9) : phase + 1e-9 < from;
 }
 
 /** One cycle's length at a Play Rate, in ms: below 0 for one that runs backwards, and next to endless at 0. */
