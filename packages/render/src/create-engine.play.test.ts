@@ -407,7 +407,7 @@ describe("Play createEngine view", () => {
       const next = createDefaultScene();
       handle.loadScene(next, { sceneAssetGuid });
       handle.applySceneEnvironment(next);
-      handle.resetAudioSession();
+      handle.startAudioScene();
       handle.setAudioReverbField(null);
       handle.resetParticleSession();
     };
