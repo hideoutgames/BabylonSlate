@@ -32,7 +32,9 @@ function catalogNames(): { where: string; name: string }[] {
     add(`behaviour tree ${entry.classId}`, entry.title);
   }
   for (const api of ENGINE_CLASS_SCRIPT_APIS) {
-    for (const member of [api.variables, api.functions, api.dispatchers, api.events, api.nativeEvents, api.overridableFunctions].flatMap((list) => list ?? [])) add(`member of ${api.classId}`, member.name);
+    for (const members of [api.variables, api.functions, api.dispatchers, api.events, api.nativeEvents, api.overridableFunctions]) {
+      for (const member of members ?? []) add(`member of ${api.classId}`, member.name);
+    }
   }
   for (const type of ASSET_TYPES) add(`asset type ${type}`, assetTypeLabel(type));
   for (const category of [...PROJECT_CATEGORIES, ...ENGINE_CATEGORIES]) add(`settings ${category.id}`, category.label);
