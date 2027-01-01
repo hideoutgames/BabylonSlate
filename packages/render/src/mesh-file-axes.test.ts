@@ -3,7 +3,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { meshFileAxes, meshFileMatrix, setMeshFileMatrix } from "./mesh-file-axes";
+import { meshFileAxes, meshFileMatrix, noteModelFile, setMeshFileMatrix } from "./mesh-file-axes";
 import { createTestEngine } from "./test-support/test-engine";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 
@@ -28,7 +28,8 @@ function placed() {
   leaf.position.set(0.2, 0, 0);
   leaf.rotation.x = -Math.PI / 2;
   leaf.scaling.setAll(0.5);
-  return { scene, component, root, leaf };
+  noteModelFile(scale);
+  return { scene, component, scale, root, leaf };
 }
 /** What Object Scale and Object Orientation make of the matrix a mesh draws with. */
 function axes(mesh: AbstractMesh, world: Matrix): { scale: number[]; up: number[] } {
@@ -79,20 +80,42 @@ it.each([["X", [0, 3, 1]], ["Y", [2, 0, 1]], ["Z", [2, 3, 0]], ["every axis", [0
   expectComponent(axes(leaf, leaf.computeWorldMatrix(true)), [2, 3, 1], [0, 1, 0]);
 });
 
-it("asks a node that its file's clip starts at scale 0 again once it has a size, and a batch a member that has one", () => {
-  const { root, leaf } = placed();
-  const source = leaf.clone("source", null, true), members = [0, 1].map((index) => {
-    const member = source.createInstance(`member${index}`);
-    member.parent = root;
-    member.scaling.setAll(index ? 0.5 : 0);
-    member.rotation.copyFrom(leaf.rotation);
-    return member;
-  });
-  expectComponent(axes(source, members[1]!.computeWorldMatrix(true)), [2, 3, 1], UP);
-  leaf.scaling.y = 0;
-  expect(meshFileAxes(leaf).isIdentity()).toBe(true);
-  leaf.scaling.y = 0.5;
-  expectComponent(axes(leaf, leaf.computeWorldMatrix(true)), [2, 3, 1], UP);
+it("counts a node that its file starts at scale 0 as it is once it has grown", () => {
+  const { scale, leaf } = placed();
+  const grown = leaf.clone("grown", leaf.parent, true);
+  grown.makeGeometryUnique();
+  grown.scaling.y = 0;
+  noteModelFile(scale);
+  // The file says a width and depth of a half for it, and a clip grows it to its full height.
+  grown.scaling.y = 1;
+  expectComponent(axes(grown, grown.computeWorldMatrix(true)), [2, 3, 1], UP);
+});
+
+it("reads every copy of a model's mesh as the mesh, wherever the copy stands and whatever its nodes do meanwhile", () => {
+  const { scene, root, leaf } = placed(), rest = meshFileMatrix(leaf).clone();
+  // As a clip that poses the model before its first draw.
+  root.position.y = 2;
+  leaf.rotation.x = 1;
+  const beyond = leaf.clone("portalCopy", null, true, false);
+  beyond.parent = null;
+  const pooled = leaf.clone("source", null, true, false), member = pooled.createInstance("member");
+  const far = MeshBuilder.CreateBox("far", { size: 1 }, scene);
+  leaf.addLODLevel(1_000, far);
+  for (const copy of [leaf, beyond, pooled, member, pooled.createInstance("portalCopy"), far, leaf.clone("again", null, true, false)]) {
+    expect(meshFileMatrix(copy).equalsWithEpsilon(rest, 1e-9), copy.name).toBe(true);
+    expect(meshFileAxes(copy).multiply(rest).equalsWithEpsilon(Matrix.Identity(), 1e-6), copy.name).toBe(true);
+  }
+});
+
+it("reads the first of a file's meshes for all that share its vertices, and its Import Scale as it is now", () => {
+  const { scale, root, leaf } = placed(), second = leaf.clone("second", root, true);
+  second.position.x = 5;
+  noteModelFile(scale);
+  expect(meshFileMatrix(second)).toBe(meshFileMatrix(leaf));
+  const before = meshFileMatrix(leaf).getTranslation().x;
+  scale.scaling.setAll(1);
+  noteModelFile(scale);
+  expect(meshFileMatrix(leaf).getTranslation().x).toBeCloseTo(before / 100, 6);
 });
 
 it("reads each plant of foliage, whose matrices hold the file's", () => {

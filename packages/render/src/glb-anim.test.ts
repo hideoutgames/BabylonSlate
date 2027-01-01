@@ -29,6 +29,8 @@ import {
 } from "./glb-anim";
 import { SCENE_SHADER_WARM_TIMEOUT_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
+import { meshFileMatrix } from "./mesh-file-axes";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
   encodeMorphTriangleGlb,
   encodeParentedAnimatedTriangleGlb,
@@ -36,6 +38,7 @@ import {
   encodeTranslatedTetrahedronGlb,
   encodeTriangleGlb,
   encodeUvSphereGlb,
+  encodeAnimatedTriangleGlb,
 } from "./glb-test-fixtures";
 import { accountedGeometryBytes } from "./perf-ceilings";
 import {
@@ -230,6 +233,27 @@ describe("beginSlotModelAnimLoad", () => {
     model.scene.render();
     expect(model.pose()[0]).toBeCloseTo(partY);
     expect(model.pose()[1]).toBeCloseTo(rootY);
+  });
+
+  describe("where a Material finds a model's vertices in its component", () => {
+    async function loaded(bytes: Uint8Array) {
+      const handle = createTestEngine(), binding = createSnapshotSceneBinding(), root = createModelActorRoot(handle.scene, "actor");
+      await beginSlotModelAnimLoad(handle.scene, binding, 1, "model", installAssetBytes(bytes), root);
+      const [mesh] = visualMeshes(root) as [AbstractMesh];
+      const place = (x: number, y: number, z: number) => Vector3.TransformCoordinates(new Vector3(x, y, z), meshFileMatrix(mesh)).asArray().map((value) => Math.round(value * 1e3) / 1e3 || 0);
+      return { binding, root, mesh, place, dispose: () => { handle.scene.dispose(); handle.engine.dispose(); } };
+    }
+
+    it("is by its file at rest, whatever clip has posed it when it first draws", async () => {
+      // A node that its clip moves from 0 to 1 m up.
+      const { binding, mesh, place, dispose } = await loaded(encodeAnimatedTriangleGlb("Rise"));
+      try {
+        const clips = binding.slotPoseClips!.get(1)!;
+        applyPoseClip(poseRigFor(clips), clips[0]!, (clips[0]!.from + clips[0]!.to) / 2);
+        expect(mesh.position.y).toBeCloseTo(0.5, 3);
+        expect(place(0, 1, 0)).toEqual([0, 100, 0]);
+      } finally { dispose(); }
+    });
   });
 
   it("accounts a mesh shared by two glTF nodes once", async () => {

@@ -21,6 +21,7 @@ import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/asset
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { bindPoseClip, type PoseClip, type PoseClipSource } from "./anim-pose";
 import { isGltfModelBytes } from "./model-mesh";
+import { noteModelFile } from "./mesh-file-axes";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import {
   bindAnimationGroupByName,
@@ -604,6 +605,7 @@ function prepareModelInstance(
     // The load skips the file's materials; the instance's slots assign its Materials.
     const instance = bundle.ownRenderUser(instantiateModelContainer(container, keepSourceName));
     for (const node of instance.rootNodes) node.parent = wrapper;
+    noteModelFile(wrapper);
     for (const child of staging.getChildMeshes()) child.renderingGroupId = placeholder.renderingGroupId;
     return { bundle, staging, wrapper, container, instance, clips: [] };
   } catch (error) {

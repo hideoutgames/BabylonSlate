@@ -10,6 +10,7 @@ export { OwnedRectAreaLight } from "../area-rect-light";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";
 export { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal, upsertDecals } from "../decal-pass";
+export { noteModelFile } from "../mesh-file-axes";
 export { createDepthTextureTarget } from "../depth-texture-target";
 export { setTileBasedGpu } from "../device-profile";
 export { readEngineDrawCalls } from "../draw-calls";

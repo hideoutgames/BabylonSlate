@@ -11,7 +11,7 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { compileMaterialPlan } from "@haptic/render";
-import { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
+import { clearDecals, noteModelFile, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey } from "@haptic/shader-graph";
@@ -117,6 +117,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         plane.parent = importScale;
         plane.rotation.z = Math.PI / 2;
         plane.scaling.set(0.5, 0.25, 0.5);
+        noteModelFile(importScale);
       }
       made.material = decal ? ground : compiled.material;
       const deadline = performance.now() + 30_000;

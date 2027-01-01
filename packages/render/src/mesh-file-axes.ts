@@ -1,69 +1,71 @@
-import { Matrix, Quaternion } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Geometry } from "@babylonjs/core/Meshes/geometry";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 
-/** What a model's file puts between a mesh and its component, and the inverse. */
+/** What a model's file puts between a mesh's vertices and its component, and the inverse of what it puts between the mesh itself and its component. */
 interface FileSpace { readonly file: Matrix; readonly axes: Matrix }
-const known = new WeakMap<AbstractMesh, FileSpace>();
 const NO_FILE: FileSpace = { file: Matrix.IdentityReadOnly as Matrix, axes: Matrix.IdentityReadOnly as Matrix };
+/** By the vertices a model's meshes draw, which every copy of one shares, and the Import Scale it was noted with. */
+const ofGeometry = new WeakMap<Geometry, FileSpace & { readonly importScale: number }>();
+/** Meshes with vertices of their own, told apart (foliage). */
+const ofMesh = new WeakMap<AbstractMesh, FileSpace>();
 
 /** Gives a mesh that stands apart from its model's nodes, whose instances' matrices hold them (foliage), their matrix. */
 export function setMeshFileMatrix(mesh: AbstractMesh, file: Matrix): void {
-  known.set(mesh, { file, axes: Matrix.Invert(file) });
+  ofMesh.set(mesh, { file, axes: Matrix.Invert(file) });
+}
+
+/**
+ * Notes where a model just installed under its Import Scale node has its meshes, at rest as its file has them: called
+ * before anything poses it, so no moment of the game has a part in what a Material reads. By the vertices, so each copy
+ * of a mesh reads as the mesh wherever it stands and whatever it hangs under: the source of a batch, an instance, a
+ * copy beyond a Portal, and through its master a level of detail. Meshes of one file that share their vertices read as the first of them.
+ */
+export function noteModelFile(importScale: TransformNode): void {
+  const scale = importScale.scaling.x, noted = new Set<Geometry>();
+  for (const mesh of importScale.getChildMeshes(false)) {
+    const geometry = geometryOf(mesh);
+    if (!geometry || noted.has(geometry)) continue;
+    noted.add(geometry);
+    // Every other placed copy of the model is noted already.
+    if (ofGeometry.get(geometry)?.importScale === scale) continue;
+    let file = restMatrix(mesh);
+    for (let node = mesh.parent; node instanceof TransformNode; node = node.parent) {
+      file = file.multiply(restMatrix(node));
+      if (node === importScale) break;
+    }
+    ofGeometry.set(geometry, { file, axes: Matrix.Invert(file), importScale: scale });
+  }
 }
 
 /**
  * Takes the component's world matrix out of `mesh`'s: the inverse of what an imported model's own nodes and its Import
- * Scale (`MODEL_IMPORT_SCALE_NODE_NAME`) put between the two. Identity for a shape. A level of detail answers as its
- * mesh, and a pool group's source, which stands apart, as its members: they share the file's mesh. Read once for each
- * mesh, so a node that a clip turns later turns the mesh's axes with it; one a clip starts at scale 0 has no axes to read,
- * and is asked again. The component's own matrix has no part in it, so a component may start flat.
+ * Scale put between the two. Identity for a shape. A node that a clip turns turns the mesh's axes with it. The
+ * component's own matrix has no part in it, so a component may start flat.
  */
 export function meshFileAxes(mesh: AbstractMesh): Matrix {
   return fileSpace(mesh).axes;
 }
 
-/** Takes a place in `mesh`'s own vertices to its component's space: what `meshFileAxes` is the inverse of. */
+/** Takes a place in `mesh`'s own vertices to its component's space, with its model at rest. */
 export function meshFileMatrix(mesh: AbstractMesh): Matrix {
   return fileSpace(mesh).file;
 }
 
 function fileSpace(mesh: AbstractMesh): FileSpace {
-  const own = (mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh, before = known.get(own);
-  if (before) return before;
-  if (own instanceof Mesh && !own.parent && own.instances.length) {
-    for (const member of own.instances) {
-      const space = readFileSpace(member);
-      if (space) return keep(own, space);
-    }
-    return NO_FILE;
-  }
-  const space = readFileSpace(own);
-  return space ? keep(own, space) : NO_FILE;
+  // A level of detail has vertices of its own, and answers as the mesh it stands for.
+  const own = (mesh as unknown as { _masterMesh?: Mesh | null })._masterMesh ?? mesh, geometry = geometryOf(own);
+  return ofMesh.get(own) ?? (geometry && ofGeometry.get(geometry)) ?? NO_FILE;
 }
 
-function keep(mesh: AbstractMesh, space: FileSpace): FileSpace {
-  known.set(mesh, space);
-  return space;
+function geometryOf(mesh: AbstractMesh): Geometry | null {
+  return (mesh instanceof InstancedMesh ? mesh.sourceMesh : mesh as Mesh).geometry ?? null;
 }
 
-/** Null where a node between the mesh and its component is scaled to nothing. */
-function readFileSpace(mesh: AbstractMesh): FileSpace | null {
-  let flat = isFlat(mesh), last = mesh.parent;
-  for (; last instanceof TransformNode; last = last.parent) {
-    flat ||= isFlat(last);
-    if (last.name === MODEL_IMPORT_SCALE_NODE_NAME) break;
-  }
-  if (!(last instanceof TransformNode)) return NO_FILE;
-  if (flat) return null;
-  let file = localMatrix(mesh);
-  for (let node = mesh.parent as TransformNode; ; node = node.parent as TransformNode) {
-    file = file.multiply(localMatrix(node));
-    if (node === last) return { file, axes: Matrix.Invert(file) };
-  }
+/** A node's own matrix; a file may start one at a scale of 0 for a clip to grow, which counts as 1. */
+function restMatrix({ position, rotation, rotationQuaternion, scaling }: TransformNode): Matrix {
+  return Matrix.Compose(new Vector3(scaling.x || 1, scaling.y || 1, scaling.z || 1), rotationQuaternion ?? Quaternion.FromEulerVector(rotation), position);
 }
-
-const isFlat = ({ scaling }: TransformNode): boolean => scaling.x * scaling.y * scaling.z === 0;
-const localMatrix = (node: TransformNode): Matrix => Matrix.Compose(node.scaling, node.rotationQuaternion ?? Quaternion.FromEulerVector(node.rotation), node.position);
