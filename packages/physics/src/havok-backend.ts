@@ -755,6 +755,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     const locksChanged = tuning.axisLocks !== undefined && !sameAxisLocks(tuning.axisLocks, record.desc.axisLocks);
     if (tuning.axisLocks) record.desc.axisLocks = tuning.axisLocks;
+    if (motionTypeChanged) this.turningBodies.delete(record);
     // Havok drops the overlaps of a body whose type changes in the world, so it leaves for that and enters again.
     if (motionTypeChanged) this.removeWorldMembership(record);
     if (tuning.motionType) this.applyMotionType(record);
