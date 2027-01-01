@@ -169,11 +169,29 @@ test.describe("a Preview Build that loses its graphics context as its Startup Sc
     await waitForPreviewBuildBoot(page);
     expect(await playerPages(page)).toBe(2);
     await expect(game(page).getByTestId("player-error")).toBeHidden();
+    // The console talks to the new page, whose input it takes.
+    await page.getByTestId("preview-build-tools-open").click();
+    await page.getByTestId("debug-console-input").fill("showfps on");
+    await page.getByTestId("debug-console-submit").click();
+    await expect(page.getByRole("button", { name: /Stats/ })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     await page.getByTestId("preview-build-close").click();
     const report = page.getByTestId("preview-session-report");
     await expect(report.getByTestId("session-report-group-counts")).toHaveText("1 Warning");
     await report.getByTestId("session-report-group-toggle").click();
     await expect(report.getByTestId("session-report-row")).toContainText("The graphics were lost while the Startup Scene loaded, so the game started again.");
+  });
+
+  test("closes at once when it is stopped before the restarted page listens", async ({ page }) => {
+    test.setTimeout(120_000);
+    // The second page stops loading before its game's code runs, as on a slow device.
+    await page.addInitScript(() => {
+      if (window.parent !== window && location.search.includes("haptic-restarted")) window.stop();
+    });
+    await preview(page, 1);
+    await expect.poll(() => playerPages(page), { timeout: 60_000 }).toBe(2);
+    await page.getByTestId("preview-build-close").click();
+    await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0, { timeout: 2_000 });
   });
 
   test("shows the error screen when the restart loses it too", async ({ page }) => {

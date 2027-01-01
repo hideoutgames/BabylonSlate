@@ -30,6 +30,7 @@ import {
   PREVIEW_ERROR_MESSAGE,
   PREVIEW_READY_MESSAGE,
   PREVIEW_REQUEST_PACK_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   PREVIEW_STOP_MESSAGE,
   PREVIEW_STOPPED_MESSAGE,
   isPreviewConsoleRequest,
@@ -58,7 +59,15 @@ const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
   "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
 /** The one restart after a graphics context lost in the startup load, of an exported game and of a Preview Build's frame alike. */
-const startupRestart = createStartupRestart();
+const pageRestart = createStartupRestart();
+const startupRestart: typeof pageRestart = {
+  ...pageRestart,
+  begin() {
+    // The host's tools and its Stop follow the page that comes.
+    if (previewHosted) window.parent.postMessage({ type: PREVIEW_RESTARTING_MESSAGE }, previewHostOrigin);
+    pageRestart.begin();
+  },
+};
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
