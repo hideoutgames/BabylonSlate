@@ -123,6 +123,29 @@ it.each(["block", "passThrough"])("runs each event of a %s button once for a tap
   expect(game.actor.getVariable("ran")).toEqual(events);
 });
 
+describe("a joystick in a 2D Button", () => {
+  const sized = { hitTest: "block", layoutSize: { minWidth: 200, maxWidth: 200, minHeight: 200, maxHeight: 200 } };
+  const stick = (parentId: string) => layerPart("stick", "2DJoystickComponent", { radius: 40, joystickRadius: 10, deadZone: 0 }, { parentId });
+
+  it("moves as a finger drags it, and leaves the tap to the button that is on where a disabled one holds it", async () => {
+    for (const enabled of [true, false]) {
+      const game = await layerGame([layerPart("first", "2DButtonComponent", sized), { ...layerPart("second", "2DButtonComponent", { ...sized, enabled }), parentId: "first" }, stick("second")], CLICKED, { handlers: clicks });
+      game.press(15); game.deliver();
+      expect(game.stick()).toEqual(enabled ? [0, 0.5] : [0, 0]);
+      game.lift(15); game.deliver();
+      expect([game.stick(), game.actor.getVariable("clicked")]).toEqual([[0, 0], enabled ? undefined : ["first"]]);
+    }
+  });
+
+  it("lets go of the finger as a script turns the button off that holds it", async () => {
+    const game = await layerGame([layerPart("first", "2DButtonComponent", sized), stick("first")], `export function Off(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }`);
+    game.press(15);
+    expect(game.stick()).toEqual([0, 0.5]);
+    game.run("Off"); game.tick();
+    expect(game.stick()).toEqual([0, 0]);
+  });
+});
+
 it("gives a tap on a control in a button to the one that takes it as a script turns the control on and off", async () => {
   const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }], `${CLICKED}
     export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }

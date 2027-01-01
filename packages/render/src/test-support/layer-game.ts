@@ -47,7 +47,8 @@ export async function layerGame(components: SerializedComponent[], source: strin
   const runtimeRef: { current: RuntimeDriver | null } = { current: null };
   const port = runtimePort(() => null, () => runtimeRef.current);
   const send = (control: ViewControl) => { if (atOnce && runtimeRef.current) port.send(control); else sent.push(control); };
-  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, ...viewToRuntimeCallbacks({ send }) });
+  const axes = new Map<string, number>();
+  const handle = createEngine(canvas, { sharedEngine: engine, playMode: true, onTouchAxis: (controlId, value) => axes.set(controlId, value), ...viewToRuntimeCallbacks({ send }) });
   const layer = createDefaultSceneLayer();
   layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: SIZE, height: SIZE } };
   layer.actors = [createActor("form", "Form", { classId: "Form", components }), ...others];
@@ -96,6 +97,8 @@ export async function layerGame(components: SerializedComponent[], source: strin
   const type = (text: string) => { editor()!.value = text; editor()!.dispatchEvent(new InputEvent("input")); };
   return {
     actor: form, runtime, handle, frame, tick, deliver, component, visual, pointer, editor, type,
+    /** Where the view last said that a 2D Joystick stands, which a host gives the game as input. */
+    stick: () => [axes.get("joystick-x") ?? 0, axes.get("joystick-y") ?? 0],
     tap: (y: number) => { pointer("pointerdown", 0, y); pointer("pointerup", 0, y); },
     press: (y: number) => pointer("pointerdown", 0, y),
     lift: (y: number) => pointer("pointerup", 0, y),
