@@ -415,25 +415,28 @@ describe("Scene Layer draw batching", () => {
     const angle = Math.PI / 4, side = 10 * Math.SQRT1_2;
     /** A box of `width` by `height` turned by 45°: the upright square around it depends on their sum alone. */
     const turned = (width: number, height: number) => ({ x: 0, y: 0, width: side, height: side, turned: { x: 0, y: 0, width, height, angle } });
-    // All four stand across a side of their box.
-    clippedRow(scene, [[-1.4, turned(8, 2)], [1.4, turned(8, 2)], [-1.4, turned(2, 8)], [1.4, turned(2, 8)]]);
+    // All four stand across a side of their box, each where no other does.
+    const { quads } = clippedRow(scene, [[-1.4, turned(8, 2)], [1.4, turned(8, 2)], [-1.45, turned(2, 8)], [1.45, turned(2, 8)]]);
     await context.compositor.prepare("hud", () => {});
     setSceneDrawBatching(scene, false);
-    const scissor = vi.spyOn(engine, "enableScissor");
+    const own: Record<string, number[]> = {}, scissor = vi.spyOn(engine, "enableScissor"), render = Mesh.prototype.render;
+    const renders = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) {
+      scissor.mockClear();
+      const drawn = render.apply(this, args), [x, y, width, height] = scissor.mock.calls[0]!;
+      own[Math.fround(this.position.x)] = [x, y, x + width, y + height];
+      return drawn;
+    });
     layerDraws(engine, context.compositor, 1);
-    const own = new Set(scissor.mock.calls.map(([x, y, width, height]) => [x, y, x + width, y + height].join()));
+    renders.mockRestore();
+    expect(Object.keys(own)).toHaveLength(quads.length);
+    expect(new Set(Object.values(own).map(String)).size).toBe(2);
     scissor.mockClear();
-    expect(own.size).toBe(2);
     setSceneDrawBatching(scene, true);
     layerDraws(engine, context.compositor, 1);
-    // A batch drops the pixels outside the rectangle its vertices carry, and scissors to none.
+    // A batch drops the pixels outside the rectangle a member's vertices carry, and scissors to none.
     const batches = drawnMeshes(() => layerDraws(engine, context.compositor, 1)).filter((mesh) => isDrawBatchMesh(mesh));
-    expect(batches.reduce((members, mesh) => members + mesh.subMeshes[0]!.verticesCount / 4, 0)).toBe(4);
-    const cuts = batches.flatMap((mesh) => Array.from({ length: mesh.subMeshes[0]!.verticesCount }, (_, vertex) =>
-      Array.from(mesh.getVerticesData("batchClip")!.slice(vertex * 4, vertex * 4 + 4)).join()));
-    expect(new Set(cuts)).toEqual(own);
+    expect(Object.assign({}, ...batches.map((mesh) => carried(mesh, "batchClip")))).toEqual(own);
     expect(scissor).not.toHaveBeenCalled();
-    scissor.mockRestore();
   });
 
   /** A prepared layer of `count` quads at rest. */
