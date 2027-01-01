@@ -83,12 +83,15 @@ export function editorToolSources(
   return [...sources];
 }
 
-/** Each Class and Code asset with its parent, which also decides which ones a tool inherits from or starts with. */
-const classes = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [`${asset.path}\0${asset.header.parentClass ?? ""}`] : []));
+/**
+ * Each Class and Code asset with its parent, which also decides which ones a tool inherits from or starts with, and each
+ * Script Interface, which Code names in its source.
+ */
+const classes = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) || asset.header.type === "ScriptInterface" ? [`${asset.path}\0${asset.header.parentClass ?? ""}`] : []));
 
 /**
- * Whether one of `sources` changed between two moments: edited, saved, moved, deleted or back. Also whether a Class or
- * Code asset came, went, moved or got another Parent Class, which a tool inherits from or may have been waiting for.
+ * Whether one of `sources` changed between two moments: edited, saved, moved, deleted or back. Also whether a Class,
+ * Code asset or Script Interface came, went, moved or got another Parent Class, which a tool inherits from or may have been waiting for.
  * `null` sources are not known: then any asset or open tab that changed counts.
  */
 export function toolSourcesChanged(before: ToolSourceSnapshot, now: ToolSourceSnapshot, sources: readonly string[] | null): boolean {

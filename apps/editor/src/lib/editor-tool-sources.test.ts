@@ -126,4 +126,14 @@ describe("what the editor does to the files", () => {
     expect(toolSourcesChanged(before, snapshot(), sources)).toBe(true);
     expect(toolSourcesChanged(snapshot(), snapshot(), sources)).toBe(false);
   });
+
+  it("counts a Script Interface that comes or gets another name, which a Code tool names in its source", async () => {
+    const before = snapshot();
+    const sources = sourcesOf(before, "Tool", "Base");
+    await service.saveDocument("script-interface", "assets/Opens.interface.hasset", { methods: [] });
+    const created = snapshot();
+    expect(toolSourcesChanged(before, created, sources)).toBe(true);
+    await service.registry!.renameAsset(service.registry!.getByPath("assets/Opens.interface.hasset")!.header.guid, "Closes");
+    expect(toolSourcesChanged(created, snapshot(), sources)).toBe(true);
+  });
 });
