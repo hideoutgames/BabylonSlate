@@ -376,6 +376,8 @@ export class BabylonAudioPlaybackBackend implements AudioPlaybackBackend {
     }
     this.heldStarts.delete(voiceId);
     const streamed = this.streamedElements.has(voiceId);
+    // A level given to it while it was held was a ramp over a silent node, which is lost.
+    this.applyVoiceLevel(voiceId, true);
     sound.play();
     if (streamed) {
       // A media element whose play() the browser refuses leaves its instance failed, with no event on the sound.

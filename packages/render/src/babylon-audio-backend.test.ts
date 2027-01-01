@@ -95,6 +95,19 @@ describe("Babylon audio backend lifecycle", () => {
     backend.dispose();
   });
 
+  it("starts a voice made while the context does not run at the level it was given since", async () => {
+    const backend = new BabylonAudioPlaybackBackend();
+    await backend.play(request);
+    const sound = await audio.createSound.mock.results[0]!.value as ReturnType<typeof audio.sound>;
+    backend.setVoiceGain("voice", 0.25);
+    sound.setVolume.mockClear();
+    backend.resumeContext();
+    await vi.waitFor(() => expect(sound.play).toHaveBeenCalledOnce());
+    expect(sound.setVolume.mock.calls).toEqual([[0.25, { shape: "none" }]]);
+    expect(sound.setVolume.mock.invocationCallOrder[0]).toBeLessThan(sound.play.mock.invocationCallOrder[0]!);
+    backend.dispose();
+  });
+
   it("holds a game-paused voice through a whole-backend resume, and pauses a held voice that starts", async () => {
     audio.context.state = "running";
     const backend = new BabylonAudioPlaybackBackend();
