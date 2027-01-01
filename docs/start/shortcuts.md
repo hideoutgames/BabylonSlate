@@ -15,6 +15,7 @@ With a keyboard attached, editor commands have shortcuts. You can change any of 
 | Redo | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Mod</kbd>+<kbd>Y</kbd> |
 | Search Project | <kbd>Mod</kbd>+<kbd>K</kbd> |
 | Toggle Focus | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> |
+| Reset Layout | None; assign one in **Keybinds** |
 | Project Settings | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd> |
 | Engine Settings | <kbd>Mod</kbd>+<kbd>,</kbd> |
 | Packaging | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> |
