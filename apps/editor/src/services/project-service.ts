@@ -45,7 +45,6 @@ import {
   isAssetDocumentKind,
   isExtensionAssetType,
   LAYOUT_FILE,
-  MAIN_CLASS_FILE,
   MAIN_SCENE_FILE,
   PROJECT_FILE,
   type ProjectDocument,
@@ -174,6 +173,7 @@ import { ProjectPlugins, type PluginImportOptions, type PluginImportResult } fro
 import { resetAreaEmissionPreparations } from "../lib/area-emission-preparation";
 import {
   assertEmptyProjectFolder,
+  BASIC_2D_CLASS_FILE,
   createInputAssets,
   openOwnedDocumentsProject,
   projectFolderIsEmpty,
@@ -1851,7 +1851,8 @@ export class ProjectService {
     await this.storage.mkdir("plugins", true);
     await this.saveDocument("scene", MAIN_SCENE_FILE, scene);
     if (kind === "2d") {
-      await this.saveDocument("graph", MAIN_CLASS_FILE, graph);
+      await this.saveDocument("graph", BASIC_2D_CLASS_FILE, graph);
+      document.graphs = [BASIC_2D_CLASS_FILE];
     } else {
       document.graphs = [];
     }
