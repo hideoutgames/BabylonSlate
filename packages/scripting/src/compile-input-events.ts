@@ -30,7 +30,7 @@ function emitInputRun(s: CodegenState, emit: () => void): void {
 
 /**
  * An input's Value in one phase. The tick's own value is the one it ends with: a tap between two ticks ends it at rest,
- * and a press after a release ends it active, so Started takes the value that started it and Released the one at rest.
+ * and a press after a release ends it active, so Started takes the last value of the tick away from rest and Released the one at rest.
  */
 function phaseValue(phase: string, snapshot: string, valueType: "button" | "1d" | "2d", rest: string): string {
   if (phase === "released") return rest;

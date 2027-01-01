@@ -342,7 +342,7 @@ override tick(deltaSeconds: number) {
 
 | Field | Value |
 | --- | --- |
-| `value` | `true` or `false` for an action; a number, or `{ x, y }`, for an axis. `started` gets the value that started the input, also for a quick tap, and `released` the one at rest. |
+| `value` | `true` or `false` for an action; a number, or `{ x, y }`, for an axis. `started` gets the last value of the tick that was not at rest, also for a quick tap, and `released` the one at rest. |
 | `heldSeconds` | How long the current press has lasted; 0 once it is released. |
 | `lastHeldSeconds` | How long the last press lasted, so `released` reads it here. |
 
