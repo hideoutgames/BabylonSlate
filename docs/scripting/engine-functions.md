@@ -885,6 +885,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from where it is. |
 | [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from its start. |
 | [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip backwards from where it is. |
+| [`reverseTimelineClipFromEnd`](class/reverse-timeline-clip-from-end.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip backwards from its end. |
 | [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip where it is. |
 | [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip and returns it to its start, or to its end while it plays backwards. |
 | [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves a Timeline Clip to a time and applies its values there. |

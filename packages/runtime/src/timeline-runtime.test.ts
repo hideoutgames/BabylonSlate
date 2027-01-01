@@ -304,6 +304,18 @@ describe("TimelineRuntime", () => {
     expect([clip.playback.time, step(0.5)]).toEqual([2, 3]);
   });
 
+  it("plays in reverse from the clip's end with Reverse From End, wherever the clip is and while it plays", () => {
+    const { runtime, owner, clip, door } = setup();
+    timelineClipControl(runtime, clip, "play", {});
+    runtime.advance(0.5, [owner], () => true);
+    timelineClipControl(runtime, clip, "reverseFromEnd", {});
+    expect([clip.playback.time, door.transform.position.x]).toEqual([2, 4]);
+    runtime.advance(0.5, [owner], () => true);
+    expect([clip.playback.time, door.transform.position.x, timelineClipState(clip, "reversed")]).toEqual([1.5, 3, true]);
+    runtime.advance(5, [owner], () => true);
+    expect(clip.playback).toMatchObject({ time: 0, playing: false });
+  });
+
   it("drops an ended owner's clips without stepping any while the game is paused", () => {
     const { runtime, owner, clip, release } = setup();
     runtime.play(clip);

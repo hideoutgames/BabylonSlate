@@ -381,6 +381,13 @@ export class TimelineRuntime {
     this.play(clip);
   }
 
+  /** Plays in reverse from the clip's end. */
+  reverseFromEnd(clip: TimelineClipObject): void {
+    if (clip.destroyed) return;
+    clip.playback = at(clip.playback, clip.clip.length);
+    this.play(clip, true);
+  }
+
   /** Holds the clip where it is; one that waits for its Auto Play stays there. */
   pause(clip: TimelineClipObject): void {
     clip.generation += 1;
@@ -711,6 +718,7 @@ export function timelineClipControl(
     case "play": timelines.play(clip); return;
     case "playFromStart": timelines.playFromStart(clip); return;
     case "reverse": timelines.play(clip, true); return;
+    case "reverseFromEnd": timelines.reverseFromEnd(clip); return;
     case "pause": timelines.pause(clip); return;
     case "stop": timelines.stop(clip); return;
     case "setPosition": timelines.setPosition(clip, Number(args.time), args.fireEvents === true); return;

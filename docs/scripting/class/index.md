@@ -1082,6 +1082,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Play Timeline Clip](play-timeline-clip.md) | Plays a Timeline Clip forwards from where it is. |
 | [Play Timeline Clip From Start](play-timeline-clip-from-start.md) | Plays a Timeline Clip forwards from its start. |
 | [Reverse Timeline Clip](reverse-timeline-clip.md) | Plays a Timeline Clip backwards from where it is. |
+| [Reverse Timeline Clip From End](reverse-timeline-clip-from-end.md) | Plays a Timeline Clip backwards from its end. |
 | [Set Timeline Clip Loop Mode](set-timeline-clip-loop-mode.md) | Sets whether a Timeline Clip stops at its end, starts over or turns around. |
 | [Set Timeline Clip Play Rate](set-timeline-clip-play-rate.md) | Sets how fast a Timeline Clip plays. |
 | [Set Timeline Clip Position](set-timeline-clip-position.md) | Moves a Timeline Clip to a time and applies its values there. |

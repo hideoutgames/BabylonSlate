@@ -343,6 +343,7 @@
     {"id":"timelineClip.play","call":"Engine.Timeline.playTimelineClip","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
     {"id":"timelineClip.playFromStart","call":"Engine.Timeline.playTimelineClipFromStart","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
     {"id":"timelineClip.reverse","call":"Engine.Timeline.reverseTimelineClip","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
+    {"id":"timelineClip.reverseFromEnd","call":"Engine.Timeline.reverseTimelineClipFromEnd","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
     {"id":"timelineClip.pause","call":"Engine.Timeline.pauseTimelineClip","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
     {"id":"timelineClip.stop","call":"Engine.Timeline.stopTimelineClip","params":[{"name":"target","type":"TimelineClip","optional":false}],"returns":"void","async":false,"description":""},
     {"id":"timelineClip.setPosition","call":"Engine.Timeline.setTimelineClipPosition","params":[{"name":"target","type":"TimelineClip","optional":false},{"name":"time","type":"Float","optional":true},{"name":"fireEvents","type":"Bool","optional":true}],"returns":"void","async":false,"description":""},

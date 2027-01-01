@@ -141,6 +141,7 @@ In the Scene's [Scene Script](../scripting/scene-scripts.md), or a Scene Layer's
 | [Play Timeline Clip](../scripting/class/play-timeline-clip.md) | Plays forwards from where the clip is. A **Once** clip at its end starts over. |
 | [Play Timeline Clip From Start](../scripting/class/play-timeline-clip-from-start.md) | Plays forwards from the start. |
 | [Reverse Timeline Clip](../scripting/class/reverse-timeline-clip.md) | Plays backwards from where the clip is. |
+| [Reverse Timeline Clip From End](../scripting/class/reverse-timeline-clip-from-end.md) | Plays backwards from the clip's end. |
 | [Pause Timeline Clip](../scripting/class/pause-timeline-clip.md) | Stops where it is. |
 | [Stop Timeline Clip](../scripting/class/stop-timeline-clip.md) | Stops and goes back to the start, or to the end while reversing. |
 | [Set Timeline Clip Position](../scripting/class/set-timeline-clip-position.md) | Jumps to a time, in seconds, and shows the values there. |
