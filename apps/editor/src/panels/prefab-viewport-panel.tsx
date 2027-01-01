@@ -44,7 +44,7 @@ import {
   type MaterialViewportTestSnapshot,
 } from "../lib/material-viewport-test-snapshot";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
-import { prefersReducedMotion, walkAncestry } from "@haptic/editor-kit";
+import { prefersReducedMotion, walkAncestry, useEditorReadOnly } from "@haptic/editor-kit";
 import {
   classIdFromClassAsset,
   classParentLookup,
@@ -585,6 +585,11 @@ export function PrefabViewportPanel(_props: IDockviewPanelProps) {
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setTool(gizmoTool);
   }, [gizmoTool, engineEpoch]);
+
+  const readOnly = useEditorReadOnly();
+  useEffect(() => {
+    engineRef.current?.editor?.setReadOnly(readOnly);
+  }, [readOnly, engineEpoch]);
 
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setSpace(gizmoSpace);

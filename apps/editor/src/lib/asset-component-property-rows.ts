@@ -180,16 +180,14 @@ export function codeComponentPropertyRows(
       : codeRow,
   ];
   const variables = Array.isArray(header?.variables)
-    ? header.variables as Array<{ id?: unknown; name?: unknown; typeId?: unknown; typeClassId?: unknown; container?: unknown }>
+    ? header.variables as Array<{ id?: unknown; name?: unknown; typeId?: unknown; typeClassId?: unknown; container?: unknown; defaultValue?: unknown }>
     : [];
-  const defaults = header?.variableDefaults && typeof header.variableDefaults === "object" ? header.variableDefaults as Record<string, unknown> : {};
   for (const variable of variables) {
-    if (typeof variable.name !== "string" || typeof variable.typeId !== "string") continue;
-    const name = variable.name;
+    if (typeof variable.id !== "string" || typeof variable.name !== "string" || typeof variable.typeId !== "string") continue;
+    const { id: memberId, name } = variable;
     // The component keeps its own value by the variable's member id (`code:<field>`), as for a graph Class's.
-    const field = variableOverrideKey(typeof variable.id === "string" ? variable.id : `code:${name}`);
-    const memberId = field.slice(4);
-    const initial = defaults[name];
+    const field = variableOverrideKey(memberId);
+    const initial = variable.defaultValue;
     const own = component.variables !== undefined && Object.hasOwn(component.variables, memberId);
     const current = own ? component.variables![memberId] : initial;
     // Its value, once stored, is the component's own even when it is the code's: Reset removes it.

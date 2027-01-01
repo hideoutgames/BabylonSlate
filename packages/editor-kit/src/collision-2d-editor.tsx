@@ -25,6 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "@haptic/ui/components/dropdown-menu";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { PropertyGrid, type PropertyRow } from "./property-grid";
 import { COLLISION_2D_SHAPE_LABELS as SHAPE_LABEL, collision2DShapeName, validCollision2DSelection } from "./collision-2d-selection";
 
@@ -130,10 +131,12 @@ export function Collision2DOverlay({
   shapes,
   selected,
   onSelect,
-  onChange,
+  onChange: changeShape,
   pixels,
   "data-testid": testId = "collision-2d-overlay",
 }: Collision2DOverlayProps) {
+  const readOnly = useEditorReadOnly();
+  const onChange = readOnly ? undefined : changeShape;
   const hostRef = useRef<HTMLDivElement>(null);
   const drag = useRef<DragSession | null>(null);
   /** The dragged shape as drawn until the drag ends. */
@@ -438,11 +441,13 @@ export function Collision2DShapeList({
   shapes,
   selected,
   onSelect,
-  onChange,
+  onChange: changeShapes,
   pixels,
   mergeKey = "collision2d",
   "data-testid": testId = "collision-2d-shapes",
 }: Collision2DShapeListProps) {
+  const readOnly = useEditorReadOnly();
+  const onChange = readOnly ? undefined : changeShapes;
   const active = validCollision2DSelection(shapes, selected);
   const editable = !!onChange;
   const add = (kind: Collision2DShapeKind) => {

@@ -737,6 +737,8 @@ export interface EditorTools {
    * change only the dragged axis.
    */
   setLinkedScaleActors: (actorIds: readonly string[]) => void;
+  /** The Scene shown takes no edit: actors are still picked and outlined, with no gizmo, shape handle or piloted camera. */
+  setReadOnly: (readOnly: boolean) => void;
   /** Reattaches the selection gizmo when a selected actor's root or visual meshes were replaced (a loaded texture or model). */
   refreshSelectionGizmo: () => void;
   /** Pure collision query; the caller commits the resulting authored transforms. */

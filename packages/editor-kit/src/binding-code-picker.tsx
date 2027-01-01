@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { bindingCodeLabel, bindingCodesForDevice, type InputDevice } from "@haptic/input";
+import { useEditorReadOnly } from "./editor-read-only";
 import { PickerIdentity } from "./picker-identity";
 import { ValueButton } from "./value-button";
 import { SearchDropdown } from "./search-dropdown";
@@ -70,6 +71,7 @@ export function BindingCodePicker({
   onOpenChange,
   "data-testid": testId = "binding-code-picker",
 }: BindingCodePickerProps) {
+  const readOnly = useEditorReadOnly();
   const items = useMemo(() => catalogItems(device), [device]);
   const label = code ? bindingCodeLabel(device, code) : emptyPrompt(device);
 
@@ -88,6 +90,7 @@ export function BindingCodePicker({
         type="button"
         variant="outline"
         size={size}
+        disabled={readOnly}
         className="justify-start"
         id={testId}
         data-testid={testId}

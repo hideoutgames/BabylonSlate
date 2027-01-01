@@ -12,7 +12,7 @@ Plays the Sprite Animation of a [Sprite Blend Space](../../assets/sprite-blend-s
 | --- | --- | --- |
 | X | Float | The position on the Sprite Blend Space's horizontal axis, such as Direction. Defaults to 0. |
 | Y | Float | The position on its vertical axis. A one-axis Sprite Blend Space ignores it. Defaults to 0. |
-| Play Rate | Float | How fast the frames play; 1 is normal speed, 0 holds the frame. Defaults to 1. |
+| Play Rate | Float | How fast the frames play; 1 is normal speed, 0 or less holds the frame. Defaults to 1. |
 
 ## Outputs
 

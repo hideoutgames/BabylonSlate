@@ -11,8 +11,10 @@ import {
 import { useState } from "react";
 import {
   createDefaultTilesetPayload,
+  ensureTilesetTiles,
   normalizeTilesetPayload,
 } from "@haptic/assets";
+import { DocumentEditStack, SetAssetDocumentCommand } from "@haptic/edit";
 import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { tapAtlasTile } from "@haptic/editor-kit/test-support/atlas-tile-grid";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
@@ -113,29 +115,94 @@ describe("TilesetEditor", () => {
     );
   });
 
-  it("waits for confirmation before applying both tile dimensions", () => {
-    const onChange = vi.fn();
-    render(<TilesetHarness initial={twoTilePayload()} onChange={onChange} />);
-    fireEvent.change(screen.getByTestId("property-tileWidth"), {
-      target: { value: "8" },
+  describe("tile size", () => {
+    const full = [{ kind: "box", x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" }];
+    /** Four 16 px tiles, all with collision, the last one a piece of an autotile. */
+    const authored = () => ensureTilesetTiles(normalizeTilesetPayload(twoTilePayload({
+      atlasWidth: 64,
+      terrains: [{ id: "grass", name: "Grass", style: "blob" }],
+      tiles: [1, 2, 3, 4].map((id) => ({ id, collision: full, flags: 0, animation: [], ...(id === 4 ? { terrain: { id: "grass", mask: 0 } } : {}) })),
+    }))) as unknown as Record<string, unknown>;
+    /** The Inspector over the editor's own history. */
+    function open(initial: Record<string, unknown>) {
+      const stack = new DocumentEditStack<Record<string, unknown>>({ maxEntries: 10, maxBytes: 1_000_000 });
+      let doc = initial;
+      const edits: Record<string, unknown>[] = [];
+      const element = () => <TilesetEditor payload={doc} onChange={(next, mergeKey) => {
+        edits.push(next);
+        doc = stack.apply(doc, new SetAssetDocumentCommand(doc, next, mergeKey)).doc;
+        view.rerender(element());
+      }} />;
+      const view = render(element());
+      const field = (axis: "Width" | "Height") => screen.getByTestId(`property-tile${axis}`) as HTMLInputElement;
+      return {
+        edits,
+        field,
+        doc: () => doc,
+        depth: () => stack.undoDepth,
+        undo: () => act(() => { doc = stack.undo(doc)!.doc; view.rerender(element()); }),
+        /** Types digit by digit over what the field held; every step must show exactly what was typed. */
+        type: (axis: "Width" | "Height", ...steps: string[]) => {
+          act(() => field(axis).focus());
+          for (const value of steps) {
+            fireEvent.change(field(axis), { target: { value } });
+            expect(field(axis).value).toBe(value);
+          }
+        },
+      };
+    }
+
+    it("applies once, when the field is finished: no number on the way recuts the sheet or is rewritten", () => {
+      const editor = open(authored());
+      const before = editor.doc();
+      // Each of these was applied before: 6 px and 0 px (put back to 16) on the way, and 640 px left one tile of the four.
+      editor.type("Width", "", "0", "6", "64", "640", "64", "6", "", "3", "32");
+      expect(editor.edits).toEqual([]);
+      fireEvent.keyDown(editor.field("Width"), { key: "Enter" });
+      expect(editor.edits).toHaveLength(1);
+      expect(editor.doc()).toMatchObject({ tileWidth: 32, tileHeight: 16, tiles: [{ id: 1, collision: full }, { id: 2, collision: full }] });
+      // Leaving the field applies the other side the same way, as its own step.
+      editor.type("Height", "8");
+      expect(editor.edits).toHaveLength(1);
+      act(() => editor.field("Height").blur());
+      expect(editor.doc()).toMatchObject({ tileWidth: 32, tileHeight: 8 });
+      expect(editor.depth()).toBe(2);
+      // One Undo each, which puts back the collision and the autotile's tile that no longer fitted.
+      editor.undo();
+      editor.undo();
+      expect(editor.doc()).toEqual(before);
+      expect(editor.field("Width").value).toBe("16");
     });
-    fireEvent.change(screen.getByTestId("property-tileHeight"), {
-      target: { value: "8" },
+
+    it("changes nothing on Escape, or when the field is left as it was", () => {
+      const editor = open(authored());
+      editor.type("Width", "3", "32");
+      fireEvent.keyDown(editor.field("Width"), { key: "Escape" });
+      expect(editor.field("Width").value).toBe("16");
+      editor.type("Width", "1", "16");
+      act(() => editor.field("Width").blur());
+      expect(editor.edits).toEqual([]);
+      expect(screen.queryByRole("button", { name: /Tile Size/ })).toBeNull();
     });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("tileset-preview-cell-3")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm Tile Size" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        tileWidth: 8,
-        tileHeight: 8,
-        tiles: expect.arrayContaining([expect.objectContaining({ id: 8 })]),
-      }),
-    );
-    // The rebuilt grid has 8 tiles of 8 px: the last one can be picked.
-    tapAtlasTile("tileset-preview", 8, { width: 8, height: 8 });
-    expect(screen.getByTestId("tileset-selected-label").textContent).toBe("Tile 8");
+
+    it("puts back the size from before when the new one is no size, or would cut the sheet into millions of tiles", () => {
+      const editor = open(ensureTilesetTiles(normalizeTilesetPayload(twoTilePayload({ atlasWidth: 2048, atlasHeight: 2048 }))) as unknown as Record<string, unknown>);
+      for (const [typed, message] of [["0", "A tile is at least 1 pixel wide."], ["-4", "A tile is at least 1 pixel wide."], ["", "Invalid expression."]] as const) {
+        editor.type("Width", typed);
+        act(() => editor.field("Width").blur());
+        expect(editor.field("Width").value, typed).toBe("16");
+        expect(screen.getByText(new RegExp(message)).textContent, typed).toContain("Restored the previous value.");
+      }
+      expect(editor.edits).toEqual([]);
+      // 2048 × 128 tiles are the most a sheet may have.
+      editor.type("Width", "1");
+      act(() => editor.field("Width").blur());
+      expect(editor.doc()).toMatchObject({ tileWidth: 1, tileHeight: 16 });
+      editor.type("Height", "8");
+      act(() => editor.field("Height").blur());
+      expect(editor.doc()).toMatchObject({ tileWidth: 1, tileHeight: 16 });
+      expect(screen.getByText(/more than 262,144 tiles/)).toBeTruthy();
+    });
   });
 
   it("authors per-tile collision, flags, and animation", async () => {

@@ -151,6 +151,21 @@ describe("Spring Bones", () => {
     expect(chain()[2]!.z).toBeGreaterThan(0.2);
   });
 
+  it("gusts chains of one Wind Seed together, whenever each began", () => {
+    const wind = (at: number) => ({ ...springs({ stiffness: 0.05, windDirection: [0, 0, 1], windStrength: 20, windSeed: 7 }), timeSeconds: at / 60 });
+    /** How far the wind bends a chain that begins at tick `from` of the game, a second apart from tick 180 on. */
+    const bend = (from: number) => {
+      build();
+      return Array.from({ length: 480 - from }, (_, i) => from + i + 1).flatMap((tick) => {
+        pose(wind(tick));
+        return tick > 180 && tick % 60 === 0 ? [chain()[2]!.z] : [];
+      });
+    };
+    const early = bend(0), late = bend(130);
+    expect(Math.max(...early) - Math.min(...early)).toBeGreaterThan(0.01);
+    late.forEach((z, i) => expect(z).toBeCloseTo(early[i]!, 3));
+  });
+
   it("leaves excluded branches out, and adds a tip past the last bone", () => {
     pose(springs({ excludeBones: ["hand"] }));
     expect(chain()).toHaveLength(2);

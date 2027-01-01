@@ -1,6 +1,7 @@
 export * from "./asset-document";
 export * from "./asset-dependencies";
 export * from "./code-asset-references";
+export { codeHeaderMembersToStore } from "./code-header-names";
 export * from "./asset-loading-service";
 export * from "./registry-asset-loading";
 export * from "./atlas-textures";
@@ -95,6 +96,7 @@ export * from "./mtime-diff";
 export * from "./search-index";
 export * from "./templates";
 export * from "./texture-compression";
+export * from "./texture-map-name";
 export * from "./image-size";
 export * from "./ktx2-info";
 export * from "./resolve-gpu-texture";
