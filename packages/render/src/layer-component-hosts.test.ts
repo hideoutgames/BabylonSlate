@@ -6,6 +6,7 @@ import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseLayerComponentProperties, type CameraView, type LayerComponentHost } from "@haptic/core";
 import { isTargetedLayerScene } from "./layer-composite";
@@ -254,6 +255,15 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect([draws(), draws()]).toEqual([0, 0]);
     compositor.requestRedraw("sign");
     expect(draws()).toBe(1);
+  });
+
+  it("asks each frame whether a World host is seen without making the view's planes again", () => {
+    const { compositor, create } = compositorWithWorld();
+    create("sign", host({ manualRedraw: true }));
+    for (let frame = 0; frame < 4; frame += 1) compositor.beforeWorld();
+    const bytes = allocatedBytesPerCall(() => compositor.beforeWorld(), 500);
+    expect(compositor.worldHostDrawCount).toBe(0);
+    expect(bytes).toBeLessThan(3_000);
   });
 
   it("hides a World host's quad past its Max Draw Distance, and draws its target no more there", () => {
