@@ -81,12 +81,17 @@ const INPUT_PRELUDE = `
 /**
  * `bindAction` and `bindAxis(reference, handlers, where, scope)`: Event Input Action / Axis on the binding object. Each
  * tick the input is active, as the event node: Released, Started then Held while it is held (a release and a new
- * press in one tick finish the old hold first), else Started then Released, each with the tick's value, held seconds
- * and last held seconds.
+ * press in one tick finish the old hold first), else Started then Released, each with its value (Started the one that
+ * started it, also for a tap between two ticks, Released the one at rest), held seconds and last held seconds.
  */
 function phaseBindSource(fn: string, kind: "action" | "axis"): string {
   return `(() => {${INPUT_PRELUDE}
   const PHASES = ["started", "held", "released"], HELD_ORDER = ["released", "started", "held"], ORDER = ["started", "released"];
+  const valueIn = (phase, state) => {
+    if (phase === "held") return copy(state.value);
+    if (state.valueType === "button") return phase === "started";
+    return phase === "started" ? copy(state.activeValue ?? state.value) : state.valueType === "2d" ? { x: 0, y: 0 } : 0;
+  };
   return function (ctx, reference, handlers, where, scope) {
     const input = inputOf(ctx, ${JSON.stringify(fn)}, reference, ${JSON.stringify(kind)}, where);
     handlersOf(${JSON.stringify(fn)}, handlers, PHASES, input.Name, where);
@@ -97,7 +102,7 @@ function phaseBindSource(fn: string, kind: "action" | "axis"): string {
       for (const phase of state.held ? HELD_ORDER : ORDER) {
         const handler = handlers[phase];
         if (!state[phase] || typeof handler !== "function") continue;
-        waits = waitFor(waits, handler({ value: copy(state.value), heldSeconds: state.heldSeconds, lastHeldSeconds: state.lastHeldSeconds }));
+        waits = waitFor(waits, handler({ value: valueIn(phase, state), heldSeconds: state.heldSeconds, lastHeldSeconds: state.lastHeldSeconds }));
       }
       return waits && Promise.all(waits);
     }, ${JSON.stringify(fn)}, input.Name, where);
