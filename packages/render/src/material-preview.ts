@@ -13,14 +13,16 @@ import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { DEFAULT_MODEL_IMPORT_SCALE } from "@haptic/assets";
 import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { MaterialDocument, MaterialPreviewMesh } from "@haptic/shader-graph";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
-import { adoptLoadedHierarchy } from "./glb-anim";
-import { loadModelContainer } from "./model-container";
+import { applyModelImportScale, hideModelPlaceholder } from "./glb-anim";
+import { loadModelContainer, parentContainerRoots } from "./model-container";
+import { noteModelFile } from "./mesh-file-axes";
 import { isGltfModelBytes } from "./model-mesh";
 import {
   applyMaterialToVisualMeshes,
@@ -178,6 +180,8 @@ export interface MaterialPreviewScene {
   setMesh: (
     kind: MaterialPreviewMesh,
     customMeshBytes?: Uint8Array | null,
+    /** The custom Model's Import Scale: it shows in the size it has in a game, whose centimetres its Material may count in. */
+    importScale?: number,
   ) => Promise<Mesh>;
   applyMaterial: (material: Material | null) => void;
   applyPostProcess: (source: MaterialPreviewPostProcess | null) => void;
@@ -322,6 +326,8 @@ export function createMaterialPreviewScene(
     stack?.dispose();
   };
 
+  /** The camera's distance from before it stepped back for a custom Model. */
+  let ownRadius: number | null = null;
   const disposeCustomContainer = () => {
     customContainer?.dispose();
     customContainer = null;
@@ -354,7 +360,7 @@ export function createMaterialPreviewScene(
     get flat() {
       return flatQuad !== null;
     },
-    setMesh: async (kind, customMeshBytes) => {
+    setMesh: async (kind, customMeshBytes, importScale = DEFAULT_MODEL_IMPORT_SCALE) => {
       const generation = ++meshGeneration;
       meshKind = kind;
       disposeCustomContainer();
@@ -373,7 +379,10 @@ export function createMaterialPreviewScene(
             return mesh;
           }
           container.addAllToScene();
-          adoptLoadedHierarchy(mesh, container);
+          const scaled = applyModelImportScale(mesh, importScale);
+          parentContainerRoots(scaled, container);
+          noteModelFile(scaled);
+          hideModelPlaceholder(mesh);
           customContainer = container;
         } catch {
           if (generation === meshGeneration) {
@@ -386,7 +395,18 @@ export function createMaterialPreviewScene(
       if (flatByMesh()) showFlat(currentMaterial);
       else if (currentMaterial?.metadata?.materialDomain !== "ui") disposeFlat();
       syncMeshEnabled();
-      if (!hasStandIn()) aimPreviewCameraAtMesh(camera, mesh);
+      if (!hasStandIn()) {
+        aimPreviewCameraAtMesh(camera, mesh);
+        // A Model has any size, where the built-in meshes have one the camera starts at.
+        if (customContainer) {
+          ownRadius ??= camera.radius;
+          const { min, max } = visualHierarchyBoundingVectors(mesh), size = max.subtract(min).length();
+          if (Number.isFinite(size) && size > 0) camera.radius = Math.min(previewRadiusUpper(camera), Math.max(previewRadiusLower(camera), size * 1.5));
+        } else if (ownRadius !== null) {
+          camera.radius = ownRadius;
+          ownRadius = null;
+        }
+      }
       return mesh;
     },
     applyMaterial: (material) => {

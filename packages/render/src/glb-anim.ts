@@ -14,7 +14,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { instantiateModelContainer, loadModelContainer, parentContainerRoots } from "./model-container";
+import { instantiateModelContainer, loadModelContainer } from "./model-container";
 import { hasEngineGlbBlueprint, materializeEngineGlbBlueprint, rememberEngineGlbBlueprint } from "./glb-geometry-handover";
 import { Scene } from "@babylonjs/core/scene";
 import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/assets";
@@ -186,7 +186,7 @@ function modelSourceKey(guid: string, source: Blob): string {
 }
 
 /** Child of the actor placeholder so scene TRS and import scale stay independent. */
-function applyModelImportScale(
+export function applyModelImportScale(
   placeholder: AbstractMesh,
   scale: number,
 ): TransformNode {
@@ -434,18 +434,6 @@ export function bindGameplayAnimationGroup(
   clipAssetGuid: string,
 ): PoseClip & { dispose(): void } {
   return bindPoseClip(group, clipAssetGuid, { dispose: () => group.dispose() });
-}
-
-export function adoptLoadedHierarchy(
-  placeholder: AbstractMesh,
-  container: {
-    rootNodes?: readonly Node[];
-    transformNodes: readonly TransformNode[];
-    meshes: readonly AbstractMesh[];
-  },
-): void {
-  parentContainerRoots(placeholder, container);
-  hideModelPlaceholder(placeholder);
 }
 
 function disposePlaceholderInstance(placeholder: AbstractMesh): void {

@@ -1,4 +1,4 @@
-import { installedAssetIdentity, type IndexedAsset } from "@haptic/assets";
+import { installedAssetIdentity, normalizeModelPayload, type IndexedAsset } from "@haptic/assets";
 import { encodeRgbaPng, installTextureBytes } from "@haptic/render";
 import {
   createContext,
@@ -490,15 +490,16 @@ export function MaterialEditingProvider({
     const guid = document.preview.customMeshGuid;
     let cancelled = false;
     void (async () => {
-      let bytes: Uint8Array | null = null;
+      let bytes: Uint8Array | null = null, importScale: number | undefined;
       if (mesh === "custom" && guid) {
         const asset = assetRegistry?.getByGuid(guid);
         if (asset && readAssetChunk) {
+          importScale = normalizeModelPayload(asset.header.payload).importScale;
           bytes = await readAssetChunk(asset.path, "source", { ownerDocumentId: documentId });
         }
       }
       if (cancelled) return;
-      await host.setMesh(mesh, bytes);
+      await host.setMesh(mesh, bytes, importScale);
       redraw();
     })();
     return () => {

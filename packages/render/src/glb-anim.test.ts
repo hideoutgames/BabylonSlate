@@ -19,7 +19,6 @@ import { nativePreparationForEngine } from "./native-preparation";
 import {
   accountedGeometryBytesForScene,
   acquireGlbContainer,
-  adoptLoadedHierarchy,
   animationRetargetMatchingClips,
   beginSlotModelAnimLoad,
   createModelActorRoot,
@@ -30,6 +29,7 @@ import {
 import { SCENE_SHADER_WARM_TIMEOUT_MS, SCENE_THREAD_HELD_BUDGET_MS } from "./stall-deadline";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
 import { meshFileAxes, meshFileMatrix } from "./mesh-file-axes";
+import { parentContainerRoots } from "./model-container";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import {
   encodeMorphTriangleGlb,
@@ -48,7 +48,7 @@ import {
 } from "./snapshot-apply";
 import { visualMeshes } from "./visual-meshes";
 
-describe("adoptLoadedHierarchy", () => {
+describe("parentContainerRoots", () => {
   const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> =
     [];
 
@@ -68,7 +68,7 @@ describe("adoptLoadedHierarchy", () => {
     const gltfRoot = new TransformNode("__root__", scene);
     const skinned = MeshBuilder.CreateBox("skinned", { size: 1 }, scene);
     skinned.parent = gltfRoot;
-    adoptLoadedHierarchy(slot, {
+    parentContainerRoots(slot, {
       rootNodes: [gltfRoot],
       transformNodes: [gltfRoot],
       meshes: [skinned],

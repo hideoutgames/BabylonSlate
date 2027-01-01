@@ -5,6 +5,7 @@ import { Camera } from "@babylonjs/core/Cameras/camera";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { meshFileMatrix } from "./mesh-file-axes";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -392,6 +393,24 @@ describe("material preview scene", () => {
     for (const part of visuals) {
       expect(part.material).toBe(preview);
     }
+  });
+
+  it("shows a custom Model in the size it has in a game, whole, and gives the camera back with the next mesh", async () => {
+    const host = createMaterialPreviewScene(engine() as never);
+    disposers.push(() => host.dispose());
+    const before = host.camera.radius, sizes: number[] = [];
+    // The file's triangle is 1 by 1, in metres.
+    for (const importScale of [undefined, 1000]) {
+      await host.setMesh("custom", encodeTriangleGlb(), importScale);
+      const [part] = visualMeshes(host.mesh) as [Mesh], box = part.getBoundingInfo().boundingBox;
+      part.computeWorldMatrix(true);
+      sizes.push(Math.round(box.maximumWorld.y - box.minimumWorld.y));
+      expect(Math.round(Vector3.TransformCoordinates(Vector3.Up(), meshFileMatrix(part)).y)).toBe(sizes.at(-1));
+      expect(host.camera.radius).toBeGreaterThan(sizes.at(-1)!);
+    }
+    expect(sizes).toEqual([100, 1000]);
+    await host.setMesh("sphere");
+    expect(host.camera.radius).toBe(before);
   });
 
   it("loads a custom Model nested in a larger ArrayBuffer", async () => {
