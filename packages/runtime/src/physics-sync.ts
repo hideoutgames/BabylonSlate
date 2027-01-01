@@ -78,6 +78,20 @@ function samePose({ position: p, rotation: r }: PhysicsTransform, { position: q,
   return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.01 && Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1 - 1e-8;
 }
 
+/** A move that the steps of a slow frame share (`PhysicsWorldSync.kinematicGoals`), in its actor's own place under its parent. */
+interface KinematicMove {
+  bodyId: string;
+  /** Where the coming share starts. */
+  from: PhysicsTransform;
+  /** The place the actor was last given by the move, and where it holds now unless something else wrote it. */
+  at: PhysicsTransform;
+  goal: PhysicsTransform;
+}
+
+/** What a world place written back as an actor's own rounds off. */
+const WRITE_SLOP = 1e-6;
+const AXES = ["x", "y", "z"] as const;
+
 /** A 2D backend's `pose` with what it does not hold, the depth (Z-Order) and the turn out of the plane, from `world`. */
 function withPlaneOf({ position: { x, y }, rotation }: PhysicsTransform, world: PhysicsTransform): PhysicsTransform {
   const half = (quatToPlanarAngle(rotation) - quatToPlanarAngle(world.rotation)) / 2;
@@ -230,11 +244,10 @@ export class PhysicsWorldSync {
    */
   private readonly kinematicOrigins = new Map<Actor, { bodyId: string; pose: PhysicsTransform }>();
   /**
-   * Kinematic bodies that the running frame's steps still take to where a script moved them. `goal` is that place, and
-   * `from` where the first step sets out from (null once it has): both as the actor's own transform under its parent,
-   * so whatever moves the parent meanwhile takes them along.
+   * Kinematic bodies that the running frame's steps still take to where a script moved them, each in its actor's own
+   * transform under its parent, so whatever moves the parent meanwhile takes them along.
    */
-  private readonly kinematicGoals = new Map<Actor, { bodyId: string; from: PhysicsTransform | null; goal: PhysicsTransform }>();
+  private readonly kinematicGoals = new Map<Actor, KinematicMove>();
   /** Kinematic bodies attached to an actor that was put at a new place (`teleportActor` with options): the coming pass puts them there too. */
   private readonly putBodies = new Set<string>();
   /** The bodies this step's pass sent on their way (`syncKinematicTarget`), by actor guid. */
@@ -798,13 +811,22 @@ export class PhysicsWorldSync {
     if (this.backend.kind === "2d") for (const [actor, pose] of starts) starts.set(actor, withPlaneOf(pose, this.standingWorld(actor, NOTHING_MOVED)));
     for (const [actor, pose] of starts) {
       const { position, rotation } = actor.transform, parent = this.parentOf(actor);
-      const goal = { position: { ...position }, rotation: { ...rotation } };
+      const goal = { position: { ...position }, rotation: { ...rotation } }, at = { position: { ...position }, rotation: { ...rotation } };
       const from = parent
         ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]]))
         : pose;
       if (samePose(from, goal) || this.outrunsStep(pose, posePart(pose, this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
-      this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, goal });
+      this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, at, goal });
     }
+  }
+
+  /** A script moved `actor` while its frame was still taking it somewhere: what it wrote holds at once, and the rest goes on. */
+  private rewriteMove(actor: Actor, { from, at, goal }: KinematicMove): void {
+    const { position, rotation: r } = actor.transform, { rotation: t } = at;
+    for (const axis of AXES) {
+      if (Math.abs(position[axis] - at.position[axis]) > WRITE_SLOP) from.position[axis] = at.position[axis] = goal.position[axis] = position[axis];
+    }
+    if (1 - Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1e-12) from.rotation = at.rotation = goal.rotation = { ...r };
   }
 
   /**
@@ -925,8 +947,9 @@ export class PhysicsWorldSync {
         this.kinematicGoals.delete(actor);
         continue;
       }
-      const { position, rotation } = stepsLeft > 1 ? posePart(move.from ?? actor.transform, move.goal, 1 / stepsLeft) : move.goal;
-      move.from = null;
+      const { position, rotation } = stepsLeft > 1 ? posePart(move.from, move.goal, 1 / stepsLeft) : move.goal;
+      move.from = { position, rotation };
+      move.at = { position: { ...position }, rotation: { ...rotation } };
       actor.writeTransformPoseFromPhysics(position, rotation);
       this.dirtyTransforms.add(actor);
     }
@@ -2009,9 +2032,11 @@ export class PhysicsWorldSync {
     this.bindWorld(world);
     if (world.findActor(actor.guid) !== actor) return;
     const jump = options !== undefined;
-    // Wherever its frame was taking it, it goes where this write says.
-    this.kinematicGoals.delete(actor);
-    if (jump) this.putAttached(actor, world);
+    const move = this.kinematicGoals.get(actor);
+    if (jump) {
+      this.kinematicGoals.delete(actor);
+      this.putAttached(actor, world);
+    } else if (move) this.rewriteMove(actor, move);
     if (options?.velocity !== "reset" && this.deferPlacement(actor, jump)) return;
     // Most of what a script or a tween moves has no part in physics: nothing to host, make or place.
     if (!this.bodyOwnerByActor.has(actor.guid) && !this.participates(actor)) return;
