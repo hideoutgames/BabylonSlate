@@ -12,11 +12,13 @@ import {
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import {
+  DEFAULT_MODEL_IMPORT_SCALE,
   SIMPLE_COLLIDER_KIND_LABELS,
   cookGeneratedCollisionFromGltf,
   createDefaultSimpleCollider,
   normalizeModelPayload,
   uniqueSimpleColliderName,
+  withModelImportScale,
   type ModelPayload,
   type ModelSimpleCollider,
   type ModelSimpleColliderKind,
@@ -112,8 +114,8 @@ export function ModelDetailsPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="model-details-panel">
       <ModelEditor
         payload={asRecord(doc?.content)}
-        onChange={(next) => {
-          void applyAssetDocumentChange(documentId, next);
+        onChange={(next, mergeKey) => {
+          void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
       />
     </PanelFrame>
@@ -175,7 +177,8 @@ export function ModelEditor({
   onChange,
 }: {
   payload: Record<string, unknown>;
-  onChange: (next: Record<string, unknown>) => void;
+  /** `mergeKey` groups one scrub's edits into one undo entry. */
+  onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
   const model = normalizeModelPayload(payload);
   const [pickIndex, setPickIndex] = useState<number | null>(null);
@@ -232,9 +235,21 @@ export function ModelEditor({
     onChange: (autoLod) => commit({ ...model, autoLod: Boolean(autoLod) }),
   }];
 
+  const importRows: PropertyRow[] = [{
+    id: "importScale",
+    kind: "number",
+    label: "Import Scale",
+    value: model.importScale,
+    defaultValue: DEFAULT_MODEL_IMPORT_SCALE,
+    min: 0.0001,
+    description: "How many centimetres one unit of the file becomes: 100 for a file in metres.",
+    onChange: (importScale) => onChange(withModelImportScale(model, importScale) as unknown as Record<string, unknown>, "model-import-scale"),
+  }];
+
   return (
     <div data-testid="model-editor">
       <PropertyGrid rows={slotRows} />
+      <PropertyGrid title="Import" rows={importRows} />
       <PropertyGrid title="Level of Detail" rows={lodRows} />
       <AssetPicker
         open={pickIndex !== null}

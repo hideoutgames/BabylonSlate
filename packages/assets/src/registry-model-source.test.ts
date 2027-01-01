@@ -3,7 +3,7 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import { projectContentRoot } from "./content-root";
 import { decodeHasset } from "./hasset";
 import { isWholeGlb, matchModelSources, modelFileMayDiffer, storedModelSource } from "./model-source-file";
-import { normalizeModelPayload } from "./model-payload";
+import { normalizeModelPayload, withModelImportScale } from "./model-payload";
 import { AssetRegistry } from "./registry";
 import type { AssetRegistryOptions, IndexedAsset } from "./registry-types";
 import { boxMesh, sceneGlb, type FixtureNode } from "./test-support/collision-glb";
@@ -121,6 +121,26 @@ describe("a model file among the assets", () => {
     // Collision that somebody edited stays theirs with every later version, too.
     const { followed: third } = await save(PROP, prop({ half: 4 }));
     expect(normalizeModelPayload(await document(third!.model)).simpleColliders).toMatchObject([{ id: "mine" }]);
+  });
+
+  it("goes on taking the file's collision once the Model has another Import Scale, at that scale", async () => {
+    const { save, storage, document } = await project();
+    const { registry, followed } = await save(PROP, prop());
+    const model = followed!.model, stored = normalizeModelPayload(await document(model));
+    await rewriteDocument(storage, registry, model, withModelImportScale(stored, 37));
+    const { followed: newer, registry: after } = await save(PROP, prop({ half: 2 }));
+    const payload = normalizeModelPayload(await document(newer!.model));
+    expect(payload.importScale).toBe(37);
+    const reach = (colliders: typeof payload.simpleColliders) => Math.max(...colliders.flatMap(({ points = [] }) => points.map(({ x }) => x)));
+    expect(reach(payload.simpleColliders)).toBeCloseTo(2 * 37, 6);
+
+    // Edited and scaled, it stays as somebody made it.
+    const mine = { ...payload, simpleColliders: [{ ...payload.simpleColliders[0]!, name: "Mine" }] };
+    await rewriteDocument(storage, after, newer!.model, withModelImportScale(mine, 74));
+    const { followed: third } = await save(PROP, prop({ half: 3 }));
+    const kept = normalizeModelPayload(await document(third!.model)).simpleColliders;
+    expect(kept).toMatchObject([{ name: "Mine" }]);
+    expect(reach(kept)).toBeCloseTo(2 * 74, 6);
   });
 
   it("takes a Material's newer version only while nobody has edited it", async () => {

@@ -84,6 +84,31 @@ describe("ModelEditor", () => {
     }));
   });
 
+  it("changes Import Scale with the collision that is in the Model's size, as one step of Undo while it is dragged", () => {
+    const onChange = vi.fn();
+    function Editor() {
+      const [payload, setPayload] = useState<Record<string, unknown>>({
+        materialSlots: [], importScale: 100, simpleColliders: [{ ...createDefaultSimpleCollider("sphere", { id: "ball" }), position: [0, 80, 0], radius: 20 }],
+      });
+      return <ModelEditor payload={payload} onChange={(next, mergeKey) => { onChange(next, mergeKey); setPayload(next); }} />;
+    }
+    render(<Editor />);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Import Scale" });
+    expect(field.value).toBe("100");
+    const keys = new Set<unknown>();
+    for (const [typed, scale, radius, height] of [["0", 0.0001, 0.00002, 0.00008], ["2.54", 2.54, 0.508, 2.032], ["100", 100, 20, 80]] as const) {
+      fireEvent.focus(field);
+      fireEvent.change(field, { target: { value: typed } });
+      fireEvent.blur(field);
+      const [next, mergeKey] = onChange.mock.lastCall as [{ importScale: number; simpleColliders: { radius: number; position: number[] }[] }, unknown];
+      keys.add(mergeKey);
+      expect(next.importScale).toBe(scale);
+      expect(next.simpleColliders[0]!.radius).toBeCloseTo(radius, 9);
+      expect(next.simpleColliders[0]!.position[1]).toBeCloseTo(height, 9);
+    }
+    expect([...keys]).toEqual(["model-import-scale"]);
+  });
+
   it("exposes named Material slot pickers and omits count fields", () => {
     render(
       <ModelEditor

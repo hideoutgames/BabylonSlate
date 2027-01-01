@@ -33,7 +33,7 @@ Haptic reads these names, on the object or on its mesh, in upper or lower case. 
 
 - Each collision mesh is one collider, so several make a compound shape. Number them to keep their names apart: `UCX_Rock_01`, `Rock-colonly.001`.
 - Model the shape its name says: a box for `UBX_`, a sphere for `USP_`, a capsule for `UCP_`. Any other mesh gets the smallest box, or a sphere or capsule, that holds it.
-- Move, turn and scale collision meshes as you like. They are placed as the drawn meshes are, with **Model Import Default Scale**.
+- Move, turn and scale collision meshes as you like. They are placed as the drawn meshes are, with the Model's [**Import Scale**](#import-scale).
 - When every mesh in a file has a collision name, there is nothing else to draw, so Haptic draws them all and ignores the names.
 - A Draco-compressed collision mesh becomes a box of its size.
 
@@ -65,14 +65,35 @@ Double-tap the asset to open it. The window has **Preview**, **Colliders** and a
 - **Preview** shows the mesh. A menu at the top right sets the shading to **PBR**, **Unlit** or **Wireframe**.
 - **Show Collision** draws the model's colliders; adding one turns it on. Tap anywhere on a drawn collider to select it. With a collider selected, **Move**, **Rotate** and **Scale** set the gizmo.
 - **Colliders** lists the simple collision shapes. **Add** offers **Box**, **Sphere**, **Capsule**, **Cylinder**, **Cone** and **Generated Collision**, a convex shape built from the mesh. **Delete** removes the selected one. Select a shape to edit its **Name**, **Position**, **Rotation**, **Scale** and its size (**Half Extents**, **Radius**, **Half Height** or **Height**). A **Triangle Mesh** comes only from a [collision mesh](#collision-meshes) in the file. The link button beside **Scale** keeps the shape's proportions, in the fields and with the Scale gizmo.
-- The **Inspector** has the material slots and **Level of Detail**. The file's animation clips are its [Animation](animation.md) assets, next to the Model in the **Content Browser**.
+- The **Inspector** has the material slots, **Import Scale** and **Level of Detail**. The file's animation clips are its [Animation](animation.md) assets, next to the Model in the **Content Browser**.
 
 ## Settings
 
 | Setting | Description |
 | --- | --- |
 | Material slots | One row per material in the file. Pick a Material or Material Instance; an empty slot (**None**) draws the grey checker. |
+| Import Scale | Under **Import**. The size of the Model: how many centimetres one unit of its file becomes. See [Import Scale](#import-scale). |
 | Auto LOD | Under **Level of Detail**. Generates simpler meshes for distant views when the model loads. On by default. |
+
+### Import Scale
+
+A Model that comes in far too small or too large was made in another unit than Haptic expects. Set its **Import Scale** instead of scaling every actor that uses it:
+
+| One unit of the file is | Import Scale |
+| --- | --- |
+| A metre, as in glTF and GLB files | 100 |
+| Any unit, in an FBX file, which says the unit it has | 100 |
+| An inch | 2.54 |
+| A centimetre | 1 |
+| A millimetre, as in many STL files | 0.1 |
+
+A new Model starts with the **Model Import Default Scale** of [Engine Settings](../editor/settings.md), which is 100. Save the Model to see the new size in the scenes that use it.
+
+- The mesh, its levels of detail, its bones and its clips take the new size, with the [Root Motion](animation.md#root-motion) they have. So do **Use Complex Collision** and the shapes under **Colliders**, those you added or edited too.
+- Materials see the Model in its new size: [Vertex Position (Local)](../scripting/material/vertex-position-local.md) counts in centimetres of it.
+- A [Skeleton](skeleton.md)'s sockets stay where their centimetres say, because every Model on the Skeleton shares them. Move them under **Sockets** if they no longer sit in the hand.
+- What you sized on an actor by hand stays as it is, such as the capsule of a character, a camera's place or the actor's own **Scale**.
+- Bake a [NavMesh](../ai/navigation.md) again when the Model is part of it.
 
 ## Use it
 

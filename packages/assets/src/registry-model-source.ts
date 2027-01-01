@@ -14,6 +14,7 @@ import { maybeEnqueueTextureEncode } from "./registry-texture-encoding";
 import { readForRewrite } from "./registry-texture-rewrite";
 import type { AssetImportControl, IndexedAsset, RegistryHost } from "./registry-types";
 import { normalizeSkeletonPayload } from "./skeleton-payload";
+import { scaledSimpleCollider } from "./simple-collision";
 import { shouldCompressTexture } from "./texture-compression";
 
 export interface FollowModelFileOptions extends AssetImportControl {
@@ -40,8 +41,15 @@ const WRITE_ORDER = ["Texture", "Skeleton", "Animation", "Material"] as const;
 
 const documentDigest = (header: HassetHeader): string | undefined => header.chunks.find((chunk) => chunk.id === DOCUMENT_CHUNK_ID)?.sha256;
 
-const collisionDigest = (payload: ModelPayload): Promise<string> =>
-  sha256Hex(new TextEncoder().encode(stableStringify(payload.simpleColliders)));
+/**
+ * Of the Simple Collision in the file's own units, so that another Import Scale is no edit of it. To nine digits:
+ * scaling it there and back is not exact.
+ */
+function collisionDigest({ simpleColliders, importScale }: ModelPayload): Promise<string> {
+  const inFile = simpleColliders.map((collider) => scaledSimpleCollider(collider, 1 / importScale));
+  const rounded = JSON.parse(JSON.stringify(inFile), (_key, value: unknown) => typeof value === "number" ? Number(value.toPrecision(9)) : value) as unknown;
+  return sha256Hex(new TextEncoder().encode(stableStringify(rounded)));
+}
 
 /** See `AssetRegistry.followModelFile`. */
 export async function followModelFile(

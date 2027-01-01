@@ -95,11 +95,20 @@ function nodeExtent(root: TransformNode): { min: Vector3; max: Vector3 } {
   return { min, max };
 }
 
+export interface ModelPreviewSource {
+  dispose(): void;
+  /** Shows the model at another Import Scale, without loading it again; the camera keeps its view of it. */
+  setImportScale(importScale: number): void;
+  animationGroups: AnimationGroup[];
+  meshes: AbstractMesh[];
+  hasMesh: boolean;
+}
+
 export async function loadModelPreviewSource(
   host: MaterialPreviewScene,
   bytes: Uint8Array,
   importScale = DEFAULT_MODEL_IMPORT_SCALE,
-): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; meshes: AbstractMesh[]; hasMesh: boolean } | null> {
+): Promise<ModelPreviewSource | null> {
   if (!isGltfModelBytes(bytes)) return null;
   const request = {};
   previewRequests.set(host, request);
@@ -154,6 +163,14 @@ export async function loadModelPreviewSource(
     previous?.dispose();
     return {
       dispose: () => bundle.dispose(),
+      setImportScale: (next) => {
+        const { camera } = host, from = wrapper.scaling.x, to = normalizeModelImportScale(next);
+        if (wrapper.isDisposed() || from === to) return;
+        wrapper.scaling.setAll(to);
+        noteModelFile(wrapper);
+        retargetPreviewCamera(camera, camera.target.scale(to / from));
+        camera.radius = Math.min(camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS, Math.max(camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS, camera.radius * to / from));
+      },
       animationGroups: container.animationGroups,
       meshes: container.meshes,
       hasMesh,

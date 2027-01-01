@@ -42,6 +42,7 @@ import {
   previewRigRoot,
   visualMeshes,
 } from "./model-preview";
+import { meshFileMatrix } from "./mesh-file-axes";
 
 const KENNEY_MANNEQUIN_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -302,6 +303,28 @@ describe("loadModelPreviewSource", () => {
     (await loadModelPreviewSource(host, tree))?.dispose();
     expect(orbit()).toEqual([0.4, 1.1]);
     loaded?.dispose();
+    host.dispose();
+  });
+
+  it("takes another Import Scale without loading the model again, and keeps what the camera is turned to in view", async () => {
+    const handle = createTestEngine();
+    handles.push(handle);
+    const host = createModelPreviewScene(handle.engine);
+    const loaded = (await loadModelPreviewSource(host, encodeUvHierarchyGlb(), 100))!;
+    const parts = visualMeshes(host.mesh), width = () => {
+      const boxes = parts.map((part) => { part.computeWorldMatrix(true); return part.getBoundingInfo().boundingBox; });
+      return Math.max(...boxes.map(({ maximumWorld }) => maximumWorld.x)) - Math.min(...boxes.map(({ minimumWorld }) => minimumWorld.x));
+    };
+    host.camera.alpha = 0.4;
+    const before = width(), { radius, target } = host.camera, aim = target.clone(), file = meshFileMatrix(parts[0]!).determinant();
+    loaded.setImportScale(50);
+    expect(width()).toBeCloseTo(before / 2, 4);
+    expect(visualMeshes(host.mesh)).toEqual(parts);
+    expect([host.camera.alpha, host.camera.radius]).toEqual([0.4, expect.closeTo(radius / 2, 4)]);
+    expect(host.camera.target.subtract(aim.scale(0.5)).length()).toBeLessThan(1e-3);
+    // Materials that read local positions count in the centimetres of the size it has now.
+    expect(meshFileMatrix(parts[0]!).determinant() / file).toBeCloseTo(0.5 ** 3, 6);
+    loaded.dispose();
     host.dispose();
   });
 
