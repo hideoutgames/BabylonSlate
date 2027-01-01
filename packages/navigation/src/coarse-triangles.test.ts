@@ -9,6 +9,7 @@ import { NavTileInput } from "./tile-input";
 import { largestScale, NavMeshSource, NavTriangleIndex } from "./tile-model";
 import { DEFAULT_NAV_MESH_SETTINGS } from "./types";
 
+const even = (reach: number) => [reach, reach, reach] as const;
 type Point = readonly [number, number, number];
 const config = navMeshRecastConfig(DEFAULT_NAV_MESH_SETTINGS), CELL = config.cs, CELLS = 48;
 const finish = <T>(steps: Generator<void, T, unknown>): T => { for (;;) { const step = steps.next(); if (step.done) return step.value; } };
@@ -146,7 +147,7 @@ describe("coarseTriangles", () => {
     const far: number[][] = [];
     const off = { copy: 0, moved: 0 };
     for (const { world, local } of PLACINGS) {
-      const copy = finish(coarseTriangles(mesh, CELL / largestScale(world)));
+      const copy = finish(coarseTriangles(mesh, even(CELL / largestScale(world))));
       expect(copy).not.toBeNull();
       expect(copy!.indices.length).toBeLessThan(mesh.indices.length * 0.6);
       const full = cellsOf(mesh, world, local), coarse = cellsOf(copy!, world, local);
@@ -167,7 +168,7 @@ describe("coarseTriangles", () => {
   });
 
   /** Whether an agent gets from one end of the floor to the other (or up to `height`), over all triangles and over the copy. */
-  const crossings = (shape: Shape, height = 0): boolean[] => [shape.mesh, finish(coarseTriangles(shape.mesh, CELL))!].map((mesh) => {
+  const crossings = (shape: Shape, height = 0): boolean[] => [shape.mesh, finish(coarseTriangles(shape.mesh, even(CELL)))!].map((mesh) => {
     const nav = createNavigationBackend(), ground = new DynamicNavMesh(nav, {}, () => {}), still = [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
     ground.add(new NavMeshSource(finish(NavTriangleIndex.make(mesh)), still, still));
     ground.build(Infinity);
@@ -176,20 +177,22 @@ describe("coarseTriangles", () => {
     nav.dispose();
     return !!end && Math.hypot(end.x - to.x, end.z - to.z) < 40 && Math.abs(end.y - height) < 40;
   });
+  const railing = floor(4).box([-380, 98, 20], [760, 3, 2]).box([-380, 50, 20], [760, 2, 2]);
+  for (let x = -380; x <= 380; x += 95) railing.box([x, 0, 20], [2, 100, 2]);
   const wall = (gap: number) => floor(4).box([-380, 0, 0], [380 - gap / 2, 260, 6]).box([gap / 2, 0, 0], [380 - gap / 2, 260, 6]);
 
-  it("opens and closes no way: a doorway, an arch, a wall, a low and a high ledge, a stair", () => {
+  it("opens and closes no way: a doorway, an arch, a wall, a railing, a low and a high ledge, a stair", () => {
     const ledge = (height: number) => new Shape(4).sheet([-380, 0, -380], [0, 0, 380], [760, 0, 0]).sheet([-380, 0, 0], [0, height, 0], [760, 0, 0]).sheet([-380, height, 0], [0, 0, 380], [760, 0, 0]);
     const stair = new Shape(4).sheet([-380, 0, -380], [0, 0, 180], [760, 0, 0]);
     for (let step = 0; step < 12; step++) stair.box([-380, 0, -200 + step * 28], [760, (step + 1) * 18, 28]);
     stair.sheet([-380, 216, 136], [0, 0, 240], [760, 0, 0]);
     expect({
-      doorway: crossings(wall(170)), slit: crossings(wall(80)), arch: crossings(MODELS["an arch"]!()), wall: crossings(wall(0)), low: crossings(ledge(25), 25), high: crossings(ledge(65), 65), stair: crossings(stair, 216),
-    }).toEqual({ doorway: [true, true], slit: [false, false], arch: [true, true], wall: [false, false], low: [true, true], high: [false, false], stair: [true, true] });
+      doorway: crossings(wall(170)), slit: crossings(wall(80)), arch: crossings(MODELS["an arch"]!()), wall: crossings(wall(0)), railing: crossings(railing), low: crossings(ledge(25), 25), high: crossings(ledge(65), 65), stair: crossings(stair, 216),
+    }).toEqual({ doorway: [true, true], slit: [false, false], arch: [true, true], wall: [false, false], railing: [false, false], low: [true, true], high: [false, false], stair: [true, true] });
   });
 
   it("keeps the corners of every triangle within reach of where they were, and the slope each had", () => {
-    const mesh = MODELS["a rock field"]!().mesh, copy = finish(coarseTriangles(mesh, CELL))!, cubes = new Map<string, number[][]>(), side = CELL / Math.sqrt(3);
+    const mesh = MODELS["a rock field"]!().mesh, copy = finish(coarseTriangles(mesh, even(CELL)))!, cubes = new Map<string, number[][]>(), side = CELL / Math.sqrt(3);
     const at = ({ positions }: NavTriangles, vertex: number) => [...positions.subarray(vertex * 3, vertex * 3 + 3)];
     for (const vertex of mesh.indices) { const point = at(mesh, vertex), key = point.map((value) => Math.floor(value / side)).join(); (cubes.get(key) ?? cubes.set(key, []).get(key)!).push(point); }
     expect(copy.positions.length / 3).toBe(cubes.size);
@@ -200,16 +203,28 @@ describe("coarseTriangles", () => {
     expect(copy.normals).toHaveLength(copy.indices.length);
   });
 
+  it("follows a scale that is not even along each axis, and stays within one cell there", () => {
+    for (const name of ["a rock field", "a stair", "an arch"]) {
+      const mesh = MODELS[name]!().mesh, [sx, sy, sz] = [0.4, 1, 0.7], c = Math.cos(0.6), s = Math.sin(0.6);
+      const world = [c * sx!, 0, -s * sx!, 0, sy!, 0, s * sz!, 0, c * sz!, 7, 3, -11], inverse = [c / sx!, 0, s / sz!, 0, 1 / sy!, 0, -s / sx!, 0, c / sz!];
+      const local = [...inverse, ...[0, 1, 2].map((axis) => -(7 * inverse[axis]! + 3 * inverse[3 + axis]! - 11 * inverse[6 + axis]!))];
+      const copy = finish(coarseTriangles(mesh, [CELL / sx!, CELL / sy!, CELL / sz!]))!, full = cellsOf(mesh, world, local), coarse = cellsOf(copy, world, local);
+      expect(copy.indices.length, name).toBeLessThan(finish(coarseTriangles(mesh, even(CELL)))!.indices.length * 0.7);
+      expect(full.drawn.length).toBeGreaterThan(300);
+      expect([...apart(full.drawn, coarse.drawn), ...apart(coarse.drawn, full.drawn)].length, name).toBeLessThanOrEqual(name === "an arch" ? 1 : 0);
+    }
+  });
+
   it("is as large as the surface in cells, not as the file", () => {
-    const sizes = [2, 4].map((fine) => finish(coarseTriangles(new Shape(fine, ([x, , z]) => [x, 75 * Math.cos(x / 130) * Math.cos(z / 130), z]).sheet([-200, 0, -200], [0, 0, 400], [400, 0, 0]).mesh, 40))!.indices.length / 3);
+    const sizes = [2, 4].map((fine) => finish(coarseTriangles(new Shape(fine, ([x, , z]) => [x, 75 * Math.cos(x / 130) * Math.cos(z / 130), z]).sheet([-200, 0, -200], [0, 0, 400], [400, 0, 0]).mesh, even(40)))!.indices.length / 3);
     for (const size of sizes) expect(size).toBeLessThan(1000);
   });
 
   it("passes a Model on that is coarse already, and works in steps however large it is", () => {
-    expect(finish(coarseTriangles(floor(40).mesh, CELL))).toBeNull();
+    expect(finish(coarseTriangles(floor(40).mesh, even(CELL)))).toBeNull();
     const mesh = floor(2).mesh, triangles = mesh.indices.length / 3;
     let steps = 0;
-    for (const making = coarseTriangles(mesh, CELL); !making.next().done;) steps++;
+    for (const making = coarseTriangles(mesh, even(CELL)); !making.next().done;) steps++;
     // Three corners each, then two looks at each triangle.
     expect(steps).toBeGreaterThanOrEqual(Math.floor(triangles * 5 / MODEL_CHUNK) - 2);
   });

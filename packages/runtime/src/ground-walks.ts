@@ -45,6 +45,11 @@ export class GroundWalks {
   private readonly point: NavPoint = { x: 0, y: 0, z: 0 };
   /** Ground was being built, or is still to be counted, in the last tick. */
   private busy = true;
+  /** What tiles may still cost, as of tick `creditAt`: the next one is built when it is more than 0 (`DYNAMIC_NAVMESH.costPerTick`). */
+  private credit: number = DYNAMIC_NAVMESH.costPerTick;
+  private creditAt = 0;
+  /** Tiles built when it last came to rest. */
+  private restedBuilt = 0;
   /** Building came to rest in this tick. */
   private finished = false;
   /** The level's changes (`DynamicNavMesh.changes`) when it last did. */
@@ -54,11 +59,11 @@ export class GroundWalks {
     this.host = host;
   }
 
-  /** Some ground of the level is not built, or not even counted, yet. */
+  /** Tiles wait to be built, or for the triangles of a Model that is on its way. */
   get building(): boolean {
-    const { gathering, mesh } = this.host.ground;
+    const { expectsModels, mesh } = this.host.ground;
     // In a level larger than the mesh tiles also come and go as the player moves, which is no news of the level.
-    return gathering || (mesh.building && mesh.changes !== this.restedAt);
+    return expectsModels || (mesh.building && mesh.changes !== this.restedAt);
   }
 
   /** Whether building came to rest since this was last asked. */
@@ -82,15 +87,21 @@ export class GroundWalks {
   tick(): void {
     const { ground } = this.host, { mesh } = ground;
     if (!this.busy && ground.idle && this.waits.size === 0 && !mesh.ways.active) return;
+    const { costPerTick, lookEveryTicks } = DYNAMIC_NAVMESH, now = this.host.tickIndex();
+    this.credit = Math.min(costPerTick, this.credit + (now - this.creditAt) * costPerTick);
+    this.creditAt = now;
     ground.update();
     // A level larger than the mesh has always more to build; who needs which part of it is asked now and then.
-    const turn = this.host.tickIndex() % DYNAMIC_NAVMESH.lookEveryTicks === 0;
-    const built = mesh.building || mesh.ways.active || (turn && !mesh.settled) ? this.build() : 0;
+    const turn = now % lookEveryTicks === 0, wanted = mesh.building || mesh.ways.active || this.waits.size > 0 || (turn && !mesh.settled);
+    const cost = mesh.cost, built = wanted && this.credit > 0 ? this.build() : 0;
+    this.credit -= mesh.cost - cost;
     // In its turn too: a walk may have lost its patience with nothing built.
     if (this.waits.size > 0 && (turn || built > 0 || !ground.gathering)) this.resume();
     const { building } = this;
     if (this.busy && !building) {
-      this.finished = true;
+      // What was looked at and found as it was is no news.
+      this.finished = mesh.built !== this.restedBuilt;
+      this.restedBuilt = mesh.built;
       this.restedAt = mesh.changes;
     }
     this.busy = building;

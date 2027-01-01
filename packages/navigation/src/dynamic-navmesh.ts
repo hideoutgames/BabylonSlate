@@ -33,6 +33,8 @@ export class DynamicNavMesh {
   readonly demand = new NavTileDemand();
   /** Tiles built so far. */
   built = 0;
+  /** What the tiles built so far cost (`DYNAMIC_NAVMESH.tileCost`). */
+  cost = 0;
   /** Sources that came and went so far. */
   changes = 0;
   private readonly grid: NavTileGrid;
@@ -175,6 +177,7 @@ export class DynamicNavMesh {
     // Done whatever comes of it: a broken tile is not tried again until something near it changes, and stops no other.
     this.grid.done(tile);
     this.built++;
+    this.cost += DYNAMIC_NAVMESH.tileCost;
     try {
       const data = this.dataOf(tile);
       if (data === "polygons") this.report("polygons", tile);
@@ -200,6 +203,7 @@ export class DynamicNavMesh {
       if (source.maxY > high) high = source.maxY;
       tops.push(source.maxY);
     });
+    this.cost += input.triangleCount;
     // Recast counts heights in 13 bits. Of a taller tile (a floor that is a kilometres deep block) it gets the part
     // around the middle one of its tops.
     const most = MAX_HEIGHT_CELLS * this.config.ch;

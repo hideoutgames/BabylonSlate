@@ -34,8 +34,11 @@ class GroundFlood {
     this.builtAt = mesh.built;
   }
 
-  get working(): boolean { return this.queue.length > 0 || (this.open.size > 0 && this.builtAt !== this.mesh.built); }
-  get closed(): boolean { return !this.stale && !this.working && this.open.size === 0; }
+  /** It has polygons to look at, or may have since a tile was built. */
+  get working(): boolean { return this.searching || (this.open.size > 0 && this.builtAt !== this.mesh.built); }
+  /** It has not come to the end of what is built: a polygon it does not know may still be its own. */
+  get searching(): boolean { return this.queue.length > 0; }
+  get closed(): boolean { return !this.stale && !this.searching && this.open.size === 0; }
 
   step(navMesh: NavMesh, count: number): void {
     if (this.builtAt !== this.mesh.built) {
@@ -107,8 +110,11 @@ export class GroundWays {
   private floodOf(polygon: number, goal: NavPoint): GroundFlood | null {
     for (let index = this.floods.length - 1; index >= 0; index--) if (this.floods[index]!.stale) this.floods.splice(index, 1);
     for (const flood of this.floods) if (flood.seen.has(polygon)) return flood;
-    // One that is not done may yet come to this polygon.
-    if (this.floods.some((flood) => flood.working)) return null;
+    // One that is not done may yet come to this polygon. Both ends of a walk are searched side by side, whatever the
+    // level around the other one takes.
+    let searching = 0;
+    for (const flood of this.floods) if (flood.searching) searching++;
+    if (searching >= DYNAMIC_NAVMESH.searchesAtOnce) return null;
     const flood = new GroundFlood(this.mesh, polygon, goal);
     this.floods.push(flood);
     if (this.floods.length > DYNAMIC_NAVMESH.searches) this.floods.shift();
@@ -118,12 +124,10 @@ export class GroundWays {
   /** Searches on over what was built, and names the tiles it needs (`NavTileDemand.wanted`) and those it has come over. */
   work(): void {
     const { demand } = this.mesh, { navMesh } = this.mesh.detour;
-    let left: number = DYNAMIC_NAVMESH.searchPerTick;
+    let working = 0;
+    for (const flood of this.floods) if (!flood.stale && flood.working) working++;
     for (const flood of this.floods) {
-      if (!flood.stale && flood.working && left > 0) {
-        flood.step(navMesh, left);
-        left = 0;
-      }
+      if (!flood.stale && flood.working) flood.step(navMesh, Math.floor(DYNAMIC_NAVMESH.searchPerTick / working));
       // Ground so large that the mesh could hold little else is not searched to its end.
       if (flood.stale || flood.tiles.size > DYNAMIC_NAVMESH.maxTiles / 2) continue;
       demand.searched.push(flood.tiles);

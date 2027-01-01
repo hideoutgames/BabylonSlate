@@ -1,7 +1,7 @@
 /**
  * How a Dynamic NavMesh is built while the game runs: every number a measurement on a device may change, in this one
- * place. They are counts, never times, so the same game builds the same tiles in the same order on every device; a
- * slow one only takes longer for each.
+ * place. They are counts, never times, so the same game builds the same tiles in the same tick on every device; a slow
+ * one only takes longer for each.
  */
 export const DYNAMIC_NAVMESH = {
   /** A tile's side in cells: 6.4 m at the default Cell Size. Larger tiles cost more at once and join less often. */
@@ -11,7 +11,14 @@ export const DYNAMIC_NAVMESH = {
    * two tiles. Levels and walks are laid out on round ones, and Detour's agents turn back and forth where four tiles meet.
    */
   firstCell: 11.3,
-  /** Tiles built in one tick of the game. */
+  /**
+   * What a tile costs is counted in triangles: this many for the work every tile is, and those it takes in. Each tick
+   * earns `costPerTick`, and the next tile waits until the last one is paid off: an ordinary one is built every tick, one
+   * of 46,000 triangles every tenth, and no second costs more than another.
+   */
+  tileCost: 4000,
+  costPerTick: 5000,
+  /** Tiles built in one tick of the game at most. */
   tilesPerTick: 1,
   /** Tiles around each agent and the player, in every direction, that are built before the Scene is shown. */
   startRings: 1,
@@ -23,15 +30,19 @@ export const DYNAMIC_NAVMESH = {
   arriveTicks: 2,
   /** Models of more triangles than this get a copy as coarse as the cells (`coarseTriangles`). */
   coarseTriangles: 256,
-  /** Steps of 4,096 vertices or triangles that the copies and indices of Models take in a tick. */
-  modelStepsPerTick: 2,
+  /** Vertices and triangles that the copies and indices of Models go through in a tick, several small Models or a part of one. */
+  modelItemsPerTick: 32_768,
   /**
    * Tiles beside the straight way of an agent without a route, in every direction, that are built before those a search
    * for a way needs: an order, never an answer. 8 tiles are 51 m.
    */
   routeRings: 8,
-  /** Polygons such a search looks at in a tick, and searches kept at once: one for each ground that someone is on. */
+  /**
+   * Polygons that such searches look at in a tick, shared between them, how many of them look at once (an agent's ground
+   * and its destination's), and how many are kept: one for each ground that someone is on.
+   */
   searchPerTick: 64,
+  searchesAtOnce: 2,
   searches: 8,
   /** An agent stands waiting this long in all (30 seconds at 60 ticks), for ground or for a way, before its walk ends. */
   patienceTicks: 1800,

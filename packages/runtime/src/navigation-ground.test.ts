@@ -43,9 +43,9 @@ async function play(actors: SerializedActor[], physicsWorld: "2d" | "3d" = "3d",
     },
     playScene: { name: "Level", viewportMode: physicsWorld, settings: { ...createDefaultSceneSettings(physicsWorld), physicsWorld }, folders: [], actors },
   });
+  const navigation = (runtime as unknown as { navigation: RuntimeNavigation }).navigation;
   runtime.start();
   await runtime.realizePlayWorld();
-  const navigation = (runtime as unknown as { navigation: RuntimeNavigation }).navigation;
   const ground = () => (navigation as unknown as { ground: NavigationGround | null }).ground!;
   return {
     runtime, navigation, ground, asked,
@@ -157,6 +157,18 @@ describe("a Scene whose NavMesh is Dynamic", () => {
       game.tick(1150);
       expect(Math.abs(game.at("walker").x - x)).toBeLessThan(80);
     }
+    game.runtime.stop();
+  });
+
+  it("pays a tile of many triangles off before it builds the next one, so that no second costs more than another", async () => {
+    const game = await play([navMesh(), floor("floor", 0, 0, 200 * M, 200 * M), agent("walker", [0, 0, 0])]);
+    const { mesh } = game.ground(), { builder } = mesh as unknown as { builder: { build(input: { triangleCount: number }, ...rest: unknown[]): unknown } }, build = builder.build.bind(builder);
+    const { costPerTick, tileCost } = DYNAMIC_NAVMESH, second = () => { const { built, cost } = mesh; game.tick(60); return { tiles: mesh.built - built, cost: mesh.cost - cost }; };
+    expect(second().tiles).toBe(60);
+    // Every tile now takes in as many as one in a room of dense Models does.
+    builder.build = (input, ...rest) => { mesh.cost += 46_000 - input.triangleCount; return build(input, ...rest); };
+    for (let n = 0; n < 3; n++) expect(second().cost).toBeLessThanOrEqual(60 * costPerTick + tileCost + 46_000);
+    expect(second().tiles).toBe(6);
     game.runtime.stop();
   });
 
@@ -501,6 +513,63 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.runtime.stop();
   });
 
+  it("counts what a loaded save moved at once", async () => {
+    const game = await play([...level(), box("crate", [0, 75, 0]), box("door", [1000, 75, 1000])]);
+    game.settle();
+    for (const id of ["crate", "door"]) game.actor(id).transform.position = { x: -2000, y: 75, z: id === "door" ? 1000 : 0 };
+    game.navigation.gameLoaded();
+    game.built(3);
+    expect([game.open(0, 0), game.open(-2000, 0), game.open(-2000, 1000)]).toEqual([true, false, false]);
+    game.runtime.stop();
+  });
+
+  it("indexes a Collider of many triangles once, and gives its tiles the ones they need", async () => {
+    // A sheet of 20,000 triangles, 20 m wide, as an imported collision mesh has them.
+    const n = 100, vertices: Array<{ x: number; y: number; z: number }> = [], indices: number[] = [];
+    for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) vertices.push({ x: x * 20 - 1000, y: 0, z: z * 20 - 1000 });
+    for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const a = z * (n + 1) + x; indices.push(a, a + 1, a + n + 1, a + 1, a + n + 2, a + n + 1); }
+    const game = await play([navMesh(), createActor("land", "land", { transform: place([0, 100, 0]), components: [{ id: "land-c", classId: "ColliderComponent", properties: { affectsNavigation: "always", shape: { kind: "mesh", vertices, indices } } }] })]);
+    const { builder } = game.ground().mesh as unknown as { builder: { build(input: { triangleCount: number }, ...rest: unknown[]): unknown } }, build = builder.build.bind(builder);
+    let most = 0;
+    builder.build = (input, ...rest) => { most = Math.max(most, input.triangleCount); return build(input, ...rest); };
+    game.settle();
+    expect([game.open(0, 0, 100), game.open(700, -700, 100)]).toEqual([true, true]);
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThan(4500);
+    game.runtime.stop();
+  });
+
+  it("says that it is finished once, whatever turns or travels, and not again before something was built", async () => {
+    const wagon = { ...shape("wagon", "box", place([0, 1000, 0], [2, 1, 2])), parentId: "train" };
+    const game = await play([...level(), shape("fan", "box", place([1000, 75, 0], [2, 1, 2])), createActor("train", "train"), wagon, createActor("listener", "listener", { classId: "Listener" })]);
+    await game.runtime.loadScripts([{ classId: "Listener", parentClassId: "Actor", assetGuid: "listener-script", anchors: [],
+      source: `export function finished(ctx) { ctx.self.setVariable("heard", Number(ctx.self.getVariable("heard") ?? 0) + 1); }`,
+      entryPoints: [{ name: "finished", event: "onNavigationGenerationFinished", isAsync: false }] }]);
+    const heard = () => game.actor("listener").getVariable("heard") ?? 0;
+    let building = 0;
+    const run = (ticks: number, travel: boolean) => { building = 0; for (let tick = 0; tick < ticks; tick++) {
+      game.actor("fan").transform.rotation = { x: 0, y: Math.sin(tick / 20), z: 0, w: Math.cos(tick / 20) };
+      if (travel) game.actor("train").transform.position = { x: tick * 8, y: 0, z: 0 };
+      game.tick(1);
+      if (game.navigation.building) building++;
+    } };
+    while (game.navigation.building) run(1, false);
+    run(2, false);
+    expect(heard()).toBe(1);
+    run(300, false);
+    expect([heard(), building]).toEqual([1, 0]);
+    // The wagon is taken out once, which is news, and then travels on.
+    run(300, true);
+    expect(heard()).toBe(2);
+    expect(building).toBeLessThan(15);
+    // What rests where it was is none.
+    game.actor("listener").transform.position = { x: 5, y: 0, z: 0 };
+    game.actor("fan").components[0]!.setVariable("castShadows", false);
+    game.tick(60);
+    expect(heard()).toBe(3);
+    game.runtime.stop();
+  });
+
   it("carries children along with an actor that has nothing itself", async () => {
     const child = { ...box("panel", [300, 75, 0]), parentId: "pivot" };
     const game = await play([...level(), createActor("pivot", "pivot", { transform: place([0, 0, 0]) }), child]);
@@ -573,7 +642,7 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.tick(40);
     expect([game.navigation.building, heard(), game.actor("listener").getVariable("building")]).toEqual([false, 1, false]);
     spawn(game, "late", [-1000, 75, -1000]);
-    game.tick(1);
+    game.tick(DYNAMIC_NAVMESH.arriveTicks + 1);
     expect(game.navigation.building).toBe(true);
     game.tick(40);
     expect([game.navigation.building, heard()]).toEqual([false, 2]);
@@ -682,8 +751,9 @@ describe("the Models of a Dynamic NavMesh", () => {
     const steps = vi.spyOn(groundModels, "step");
     let working = 0;
     while (groundModels.working) { game.tick(1); working++; }
-    expect(working).toBeGreaterThan(10);
-    expect(steps.mock.calls.every(([count]) => count === DYNAMIC_NAVMESH.modelStepsPerTick)).toBe(true);
+    // 80,000 triangles, each looked at some ten times.
+    expect(working).toBeGreaterThan(8);
+    expect(steps.mock.calls.every(([items]) => items === DYNAMIC_NAVMESH.modelItemsPerTick)).toBe(true);
     game.built(3);
     expect([game.asked, game.open(-1500, 0, 100)]).toEqual([["sheet", "sheet"], true]);
     world.destroyActor("large");
@@ -707,6 +777,34 @@ describe("the Models of a Dynamic NavMesh", () => {
     expect(Math.max(...counts)).toBeLessThan(15_000);
     game.runtime.stop();
   });
+
+  it("copies 40 different dense Models in two seconds, the ones near an agent first, and small ones several a tick", async () => {
+    const sheet = (n: number): CollisionTriangleMesh => {
+      const positions = new Float32Array((n + 1) ** 2 * 3), indices: number[] = [];
+      for (let z = 0; z <= n; z++) for (let x = 0; x <= n; x++) positions.set([(x / n) * 160 - 80, 30, (z / n) * 160 - 80], (z * (n + 1) + x) * 3);
+      for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) { const a = z * (n + 1) + x; indices.push(a, a + n + 1, a + 1, a + 1, a + n + 1, a + n + 2); }
+      return { positions, indices: new Uint32Array(indices) };
+    };
+    for (const [n, most] of [[100, 120], [16, 10]] as const) {
+      const game = await play([navMesh(), floor("floor", 0, 0, 60 * M, 60 * M), agent("walker", [2600, 0, 0]),
+        createActor("hero", "hero", { transform: place([2600, 100, 0]), components: [{ id: "eyes", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] })]), world = game.runtime.getWorld(), mesh = sheet(n);
+      game.settle();
+      for (let k = 0; k < 40; k++) {
+        const actor = world.createActor({ classId: "Actor", guid: `m${k}`, transform: { position: { x: k * 130 - 2500, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } } });
+        actor.attachComponent(world.createComponent({ classId: "MeshComponent", guid: `m${k}-c`, variables: { assetGuid: `kind${k}` } }));
+        world.spawnActorNow(actor);
+      }
+      game.tick(8);
+      for (let k = 0; k < 40; k++) game.runtime.receiveModelTriangles(`kind${k}`, { positions: mesh.positions.slice(), indices: mesh.indices.slice() });
+      const { watched } = game.ground() as unknown as { watched: ReadonlyMap<{ guid: string }, { sources: readonly unknown[] }> };
+      const ready = () => [...watched].filter(([{ guid }, { sources }]) => guid.startsWith("m") && sources.length > 0).map(([{ guid }]) => guid);
+      let ticks = 0, first: string[] = [];
+      for (; ready().length < 40 && ticks < 600; ticks++) { game.tick(1); if (first.length === 0) first = ready(); }
+      expect(ticks).toBeLessThanOrEqual(most);
+      if (n === 100) expect(first[0]).toBe("m39");
+      game.runtime.stop();
+    }
+  }, 30_000);
 
   it("says once that a Model has no triangles, and starts all the same", async () => {
     const game = await play([navMesh(), floor("floor", 0, 0, 1000, 1000), model("a", [0, 0, 0]), model("b", [100, 0, 0])], "3d", { models: { table: null } });
@@ -786,6 +884,13 @@ describe("a 2D Dynamic NavMesh", () => {
     expect(tiles).toBeGreaterThan(0);
     expect(tiles).toBeLessThanOrEqual(6);
     expect(aside()).toBeLessThan(200);
+    // What no edit touched is not placed or cut again, however large the map is.
+    const { watched } = game.ground() as unknown as { watched: ReadonlyMap<{ guid: string }, { sources: readonly unknown[] }> };
+    const sources = () => [...watched].find(([{ guid }]) => guid === "map")![1].sources, before = sources();
+    ctx.setTile(game.actor("map"), "", 0, 15, null, 0);
+    game.built(DYNAMIC_NAVMESH.restTicks + 5);
+    expect(before.length).toBeGreaterThan(5);
+    expect(sources().filter((source) => !before.includes(source)).length).toBeLessThanOrEqual(2);
     game.runtime.stop();
   });
 });

@@ -433,15 +433,14 @@ describe("GroundWays", () => {
     expect(ticks).toBeLessThan(250);
   });
 
-  it("knows soon that no way leads off an island or to one, however much of the level is still to come", () => {
+  it.each([["off an island", 700, 5000], ["to an island", 5000, 700]] as const)("knows soon that no way leads %s, however much of the land is still to come", (_name, from, to) => {
     const level = dynamic();
     level.mesh.add(floor(0, 0, 1500, 1500));
-    level.mesh.add(floor(3000, -40_000, 60_000, 40_000));
-    for (const [from, to] of [[at(700, 700), at(5000, 700)], [at(5000, 700), at(700, 700)]] as const) {
-      const { way, ticks } = ask(level, from, to);
-      expect(way).toBe(false);
-      expect(ticks).toBeLessThan(400);
-    }
+    level.mesh.add(floor(3000, -20_000, 43_000, 20_000));
+    const { way, ticks } = ask(level, at(from, 700), at(to, 700));
+    expect(way).toBe(false);
+    // The tiles under both ends and around them, and a few ticks for the island's polygons.
+    expect(ticks).toBeLessThan(60);
     expect(level.mesh.building).toBe(true);
   });
 

@@ -350,6 +350,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     this.groundModels?.receive(assetGuid, mesh);
   }
 
+  /** A save was loaded: what it moved is where it belongs, so the ground follows without waiting for it to rest. */
+  gameLoaded(): void {
+    this.ground?.settle();
+  }
+
   /** What a 2D Tilemap of `actor` blocks changed without its component's doing (Set Tile). */
   groundChanged(actor: Actor): void {
     this.ground?.touch(actor);
