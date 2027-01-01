@@ -1,4 +1,5 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
+import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
@@ -195,8 +196,15 @@ interface SpriteBatch {
   copy: boolean;
   /** Of a copy, each row's `Layer.written` when it was copied. */
   readonly copied: number[];
-  /** How many of its sprites cover something, as of plan `coverPass`. */
+  /** Of a copy, the batch its sprites are in, whose bounds its mesh shares, and what it had of its own. */
+  source: SpriteBatch | null;
+  ownBounds: BoundingInfo | null;
+  /** While a plan takes its copies: the last plan's of this batch, and the next of the list a copy is in. */
+  firstCopy: SpriteBatch | null;
+  nextCopy: SpriteBatch | null;
+  /** How many of its sprites cover something, as of plan `coverPass`, and how many copies draw them. */
   covering: number;
+  copyRuns: number;
   coverPass: number;
 }
 
@@ -383,7 +391,13 @@ export class WorldSpriteBatcher {
   private readonly coverInputs = new CoverInputs();
   private spritesChanged = true;
   /** The batches that draw covering sprites once more, in the order they draw. */
-  private readonly copies: SpriteBatch[] = [];
+  private copies: SpriteBatch[] = [];
+  /** While a plan takes its copies: those of the last one, how many it took, and the first that any batch may have. */
+  private lastCopies: SpriteBatch[] = [];
+  private copiesTaken = 0;
+  private spareCopy: SpriteBatch | null = null;
+  /** Where each run of the plan's order ends, negative for one that its batch draws itself. */
+  private runEnds = new Int32Array(64);
   /** Every batch made, drawing or pooled. */
   private readonly allBatches: SpriteBatch[] = [];
   /** Scratch for a bucket's new batch list. */
@@ -850,7 +864,8 @@ export class WorldSpriteBatcher {
     this.coverAsked = true;
     if (!this.hasSeeThrough()) this.forgetCovers();
     else if (this.coversChanged(camera)) {
-      this.dropCopies(this.planCover(camera) ? this.drawCovers() : 0);
+      if (this.planCover(camera)) this.drawCovers();
+      else this.dropCopies();
       this.uploadQueued();
     }
     return this.cover;
@@ -870,7 +885,7 @@ export class WorldSpriteBatcher {
   private forgetCovers(): void {
     this.cover.clear();
     this.coverInputs.forget();
-    this.dropCopies(0);
+    this.dropCopies();
   }
 
   dispose(): void {
@@ -1123,33 +1138,43 @@ export class WorldSpriteBatcher {
   /**
    * Says with what each visual of the plan draws: its mesh, or for sprites that cover a copy of them, clipped to their
    * cut. Where a batch covers with every sprite it has in view, nothing see-through comes between them and the cut holds
-   * them whole, the batch itself draws then, and no sprite of it twice. Returns how many copies it took.
+   * them whole, the batch itself draws then, and no sprite of it twice.
    */
-  private drawCovers(): number {
+  private drawCovers(): void {
     const { cover } = this, { order, orderCount } = cover, pass = ++this.coverPass;
     for (let index = 0; index < orderCount; index += 1) {
       const layer = order[index]!.mesh ? null : order[index]!.sprite;
       if (!layer) continue;
       layer.coverPass = pass;
       const batch = layer.batch!;
-      if (batch.coverPass !== pass) batch.covering = 0;
+      if (batch.coverPass !== pass) batch.covering = batch.copyRuns = 0;
       batch.coverPass = pass;
       batch.covering += 1;
     }
-    let copies = 0;
-    for (let start = 0; start < orderCount;) {
+    if (this.runEnds.length < orderCount) this.runEnds = new Int32Array(Math.max(orderCount, this.runEnds.length * 2));
+    const { runEnds } = this;
+    let runs = 0;
+    for (let start = 0; start < orderCount; runs += 1) {
       const visual = order[start]!, batch = visual.mesh ? null : visual.sprite!.batch!;
-      let end = start + 1;
-      if (!batch) cover.draw(visual.mesh!, visual);
-      else {
+      let end = start + 1, whole = false;
+      if (batch) {
         let held = cover.cutHolds(visual);
         for (; end < orderCount && !order[end]!.mesh && order[end]!.cut === visual.cut && order[end]!.sprite!.batch === batch; end += 1) held &&= cover.cutHolds(order[end]!);
-        if (held && end - start === batch.covering && this.coversWhole(batch, pass)) cover.draw(batch.mesh, visual, false, true);
-        else cover.draw(this.copyRun(copies++, order, start, end).mesh, visual, true);
+        whole = held && end - start === batch.covering && this.coversWhole(batch, pass);
+        if (!whole) batch.copyRuns += 1;
       }
+      runEnds[runs] = whole ? -end : end;
       start = end;
     }
-    return copies;
+    this.offerCopies(pass);
+    for (let run = 0, start = 0; run < runs; run += 1) {
+      const visual = order[start]!, end = Math.abs(runEnds[run]!);
+      if (visual.mesh) cover.draw(visual.mesh, visual);
+      else if (runEnds[run]! < 0) cover.draw(visual.sprite!.batch!.mesh, visual, false, true);
+      else cover.draw(this.copyRun(order, start, end).mesh, visual, true);
+      start = end;
+    }
+    this.endOffer();
   }
 
   /** Whether `batch` has nothing in view but sprites that cover something, as of plan `pass`. */
@@ -1162,19 +1187,65 @@ export class WorldSpriteBatcher {
     return true;
   }
 
-  /** Copies `order[start, end)`, sprites of one batch, into the copy `index`, writing only rows that changed. */
-  private copyRun(index: number, order: readonly CoverVisual<Layer>[], start: number, end: number): SpriteBatch {
-    const first = order[start]!.sprite!, count = end - start;
-    let batch: SpriteBatch | undefined = this.copies[index];
-    if (batch && batch.mirrored !== first.mirrored) {
-      this.dropCopy(batch);
-      batch = undefined;
+  /** Offers the last plan's copies to this one, `pass`: to their own batch as many as it takes, and the others to any. */
+  private offerCopies(pass: number): void {
+    const last = this.copies;
+    this.copies = this.lastCopies;
+    this.lastCopies = last;
+    this.copiesTaken = 0;
+    for (let index = last.length - 1; index >= 0; index -= 1) {
+      const copy = last[index]!, source = copy.source!;
+      if (source.coverPass === pass && source.copyRuns > 0) {
+        source.copyRuns -= 1;
+        copy.nextCopy = source.firstCopy;
+        source.firstCopy = copy;
+      } else {
+        copy.nextCopy = this.spareCopy;
+        this.spareCopy = copy;
+      }
     }
-    if (!batch) {
-      batch = this.copies[index] = this.acquireBatch(first.mirrored);
-      batch.copy = true;
-      this.activeBatchCount += 1;
+  }
+
+  /** Gives back the offered copies that no draw took: each batch took all of its own. */
+  private endOffer(): void {
+    while (this.spareCopy) {
+      const copy = this.spareCopy;
+      this.spareCopy = copy.nextCopy;
+      copy.nextCopy = null;
+      this.dropCopy(copy);
     }
+    // The lists keep their room: one emptied for each plan would be made anew.
+    if (this.copies.length > this.copiesTaken) this.copies.length = this.copiesTaken;
+  }
+
+  /**
+   * A copy for sprites of `source`, its own of the last plan if it had one. It shares the batch's bounds: their middle tells
+   * which Reflection Probe lights a mesh, and a cover looks as its batch does beside the cut. A mesh that changes its probe
+   * has every mesh of the Scene asked anew whether it is ready.
+   */
+  private takeCopy(source: SpriteBatch): SpriteBatch {
+    let copy = source.firstCopy;
+    if (copy) source.firstCopy = copy.nextCopy;
+    else {
+      copy = this.spareCopy;
+      if (copy && copy.mirrored === source.mirrored) this.spareCopy = copy.nextCopy;
+      else {
+        copy = this.acquireBatch(source.mirrored);
+        copy.copy = true;
+        copy.ownBounds = copy.mesh.getBoundingInfo();
+        this.activeBatchCount += 1;
+      }
+      copy.source = source;
+      copy.mesh.setBoundingInfo(source.mesh.getBoundingInfo());
+    }
+    copy.nextCopy = null;
+    this.copies[this.copiesTaken++] = copy;
+    return copy;
+  }
+
+  /** Copies `order[start, end)`, sprites of one batch, writing only rows that changed. */
+  private copyRun(order: readonly CoverVisual<Layer>[], start: number, end: number): SpriteBatch {
+    const first = order[start]!.sprite!, count = end - start, batch = this.takeCopy(first.batch!);
     const { owner } = first;
     if (batch.count === 0 || batch.lighting !== first.lighting || batch.receiveShadows !== first.receiveShadows || batch.texture !== first.sampledTexture ||
       batch.mesh.renderingGroupId !== owner.renderingGroupId || batch.mesh.alphaIndex !== owner.alphaIndex) {
@@ -1199,12 +1270,14 @@ export class WorldSpriteBatcher {
     return batch;
   }
 
-  /** Gives back the copies this frame does not draw. */
-  private dropCopies(kept: number): void {
-    while (this.copies.length > kept) this.dropCopy(this.copies.pop()!);
+  private dropCopies(): void {
+    while (this.copies.length > 0) this.dropCopy(this.copies.pop()!);
+    this.lastCopies.length = 0;
   }
 
   private dropCopy(batch: SpriteBatch): void {
+    batch.mesh.setBoundingInfo(batch.ownBounds!);
+    batch.source = batch.ownBounds = null;
     this.activeBatchCount -= 1;
     this.recycleBatch(batch);
   }
@@ -1381,7 +1454,12 @@ export class WorldSpriteBatcher {
       claim: 0,
       copy: false,
       copied: [],
+      source: null,
+      ownBounds: null,
+      firstCopy: null,
+      nextCopy: null,
       covering: 0,
+      copyRuns: 0,
       coverPass: 0,
     };
     this.allBatches.push(batch);

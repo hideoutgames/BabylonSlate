@@ -111,6 +111,24 @@ for (const look of ["unlit", "lights2d", "shadows", "pixelArt"] as SpriteOrderLo
   });
 }
 
+test("what covers a see-through sprite in a room with a Reflection Probe is lit as its batch is", async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/?test=1&spriteOrderProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __spriteOrderProof?: unknown }).__spriteOrderProof === "function");
+  const run = (request: Partial<SpriteOrderRequest>) => page.evaluate((request) => (window as unknown as { __spriteOrderProof: typeof runSpriteOrderProof }).__spriteOrderProof(request), { batching: true, planes: false, look: "probes", ...request } as SpriteOrderRequest);
+  const once = await run({ behind: true }), again = await run({}), first = await run({ first: true });
+  for (const [name, result] of [["once", once], ["again", again], ["first", first]] as const) await testInfo.attach(`${name}-${result.draws}-draws.png`, {
+    body: Buffer.from(encodeRgbaPng(result.width, result.height, new Uint8Array(result.pixels))), contentType: "image/png",
+  });
+  // The covers draw once more, and each room has its own light: the two are not one image in other colours.
+  expect(again.draws).toBeGreaterThan(once.draws);
+  expect(differences(once.pixels, again.pixels, once.width)).toEqual({ count: 0, first: [] });
+  expect(differences(once.pixels, first.pixels, once.width), "the first frame").toEqual({ count: 0, first: [] });
+  expect(errors).toEqual([]);
+});
+
 test("a see-through sprite of a Scene Layer shows over an opaque one of the world, whatever their orders say", async ({ page }) => {
   test.setTimeout(240_000);
   await page.goto("/?test=1&spriteOrderProof=1");

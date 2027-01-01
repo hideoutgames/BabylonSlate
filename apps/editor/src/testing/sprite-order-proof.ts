@@ -6,6 +6,10 @@
  * with each sprite a quad of its own, unlit, lit by 2D lights, lit with shadows, and as Pixel Art.
  *
  * With `layer`, a Scene Layer's see-through sprite lies over an opaque one of the world, whatever their orders say.
+ *
+ * As `probes`, two rooms of other light, each with a Reflection Probe away from the world's origin, have a see-through sprite
+ * under an opaque one each. With `behind` the see-through ones lie behind every Z-Order of the others, so that what covers
+ * them draws once: where it does, the picture is the same.
  */
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -14,17 +18,21 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import type { Light } from "@babylonjs/core/Lights/light";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
-import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultSpriteAnimationSheet, createDefaultTilemapPayload, normalizeTilesetPayload, setTile, type SpriteAnimationPayload, type SpritePayload } from "@haptic/assets";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
-import { normalizePixelArtSettings, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings, parseLight2DProperties } from "@haptic/core";
+import { normalizePixelArtSettings, normalizeRenderEffectsSettings, normalizeRenderingQuality, normalizeShadowSettings, parseLight2DProperties, parseReflectionProbeProperties } from "@haptic/core";
 import { applyAuthoredLightProperties, configureEditorRenderingGroups } from "@haptic/render";
 import "@haptic/render/babylon-registrations";
 import {
   add2DLight, CameraShakeView, compileMaterialPlan, ejectBatchedSprite, applyAnimStateToScene, applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding, dropPooledSpriteBatches, encodeRgbaPng, ownedVisualTexturePreparation,
-  pendingDriverEffects, readEngineDrawCalls, ResourceCache, sceneAnimHostFromBinding, SceneLayerCompositor, setScene2DLighting, setSceneRenderSettings, setSceneWorldSpriteBatching,
+  pendingDriverEffects, readEngineDrawCalls, ResourceCache, sceneAnimHostFromBinding, sceneReflectionProbes, SceneLayerCompositor, setScene2DLighting, setSceneRenderSettings, setSceneWorldSpriteBatching,
 } from "@haptic/render/editor-proofs";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
@@ -33,13 +41,13 @@ const WIDTH = 320, HEIGHT = 200;
 /** World units a pixel, and how far apart the piles' Z-Orders are where each visual has its own. */
 const UNITS = 5, STEP = 1 / 512;
 
-export type SpriteOrderLook = "unlit" | "lights2d" | "shadows" | "pixelArt";
+export type SpriteOrderLook = "unlit" | "lights2d" | "shadows" | "pixelArt" | "probes";
 /**
  * `roll`: the camera turned about its line of sight, in radians. `shake`: a Camera Shake moves, turns and zooms it as each
  * frame is drawn. `first`: the see-through ones lie before all others until the picture stands, and it is that of the
  * first frame in which they are covered.
  */
-export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; shake?: boolean; first?: boolean; layer?: { alpha: number } }
+export interface SpriteOrderRequest { batching: boolean; planes: boolean; look: SpriteOrderLook; roll?: number; shake?: boolean; first?: boolean; behind?: boolean; layer?: { alpha: number } }
 
 /** A 16 px image: two shades in squares, a hole the cutout drops and a ramp of alpha. */
 function image(red: number, green: number, blue: number, width = 16): Uint8Array {
@@ -78,7 +86,15 @@ function piles(): Visual[] {
   return result;
 }
 
-export async function runSpriteOrderProof({ batching, planes, look, roll = 0, shake = false, first = false, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
+/** One see-through sprite in each room, whole under an opaque one; another of its image beside keeps that one a part of its batch. */
+function lit(): Visual[] {
+  return ([["left", -400, "red"], ["right", 400, "blue"]] as const).flatMap(([room, x, image]): Visual[] => [
+    { actor: `${room}-glass`, order: 0, x: x - 100, y: 0, image: "green", alpha: 0.5 },
+    { actor: `${room}-cover`, order: 1, x: x - 100, y: 0, image }, { actor: `${room}-beside`, order: 1, x: x + 120, y: 0, image },
+  ]);
+}
+
+export async function runSpriteOrderProof({ batching, planes, look, roll = 0, shake = false, first = false, behind = false, layer }: SpriteOrderRequest): Promise<{ width: number; height: number; pixels: number[]; draws: number; renderer: string }> {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH; canvas.height = HEIGHT;
   document.getElementById("root")!.append(canvas);
@@ -116,6 +132,26 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
       add2DLight(scene, { properties: parseLight2DProperties({ lightKind: "global", intensity: 0.2 }), x: 0, y: 0, directionX: 0, directionY: 1 });
     }
 
+    const probes = look === "probes" ? sceneReflectionProbes(scene) : null;
+    if (probes) {
+      const panels = new Set<AbstractMesh>();
+      for (const [room, x, color] of [["left", -400, new Color3(1, 0.15, 0.1)], ["right", 400, new Color3(0.1, 0.2, 1)]] as const) {
+        // It glows at the sprites, and turns its back to the camera, which does not draw that.
+        const panel = MeshBuilder.CreatePlane(`${room} panel`, { width: 780, height: 980 }, scene), glow = new StandardMaterial(`${room} glow`, scene);
+        panel.position.set(x, 0, -180);
+        panel.rotation.y = Math.PI;
+        glow.disableLighting = true;
+        glow.emissiveColor = color;
+        panel.material = glow;
+        panels.add(panel);
+        const root = new Mesh(`${room} probe`, scene);
+        root.position.set(x, 0, 0);
+        root.computeWorldMatrix(true);
+        probes.upsert(room, root, [{ id: "probe", properties: { ...parseReflectionProbeProperties({ size: [780, 1000, 400], enabled: true }) }, transforms: [] }]);
+      }
+      probes.setStaticPredicate((mesh) => panels.has(mesh));
+    }
+
     const sprite = (textureGuid: string): SpritePayload => ({ textureGuid, pixelsPerUnit: 0.1, pivot: { x: 0.5, y: 0.5 }, collision: [{ kind: "box" as const, x: 0, y: 0, width: 1, height: 1, blocks: "physicsAndLight" as const }], width: 16, height: 16 });
     const images = new Map([["red", image(230, 60, 50)], ["green", image(60, 220, 80)], ["blue", image(60, 90, 240)], ["sheet", image(230, 200, 60, 32)]]);
     for (const target of [binding, layerBinding]) {
@@ -133,10 +169,10 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
     binding.tilemaps = new Map([["map", { ...setTile(createDefaultTilemapPayload(), "layer-1", 0, 0, 1), tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 2 }] }]]);
     binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "sheet", atlasWidth: 32, atlasHeight: 16, tileWidth: 16, tileHeight: 16 })]]);
 
-    const visuals = layer ? [{ actor: "cover", order: 5, x: 0, y: 0, image: "blue" }] : piles();
+    const visuals = layer ? [{ actor: "cover", order: 5, x: 0, y: 0, image: "blue" }] : look === "probes" ? lit() : piles();
     // The place of each in the one order: by Order in Layer, then by actor.
     const ranks = [...visuals].sort((a, b) => a.order - b.order || (a.actor < b.actor ? -1 : 1));
-    const shadingMode = look === "shadows" ? "3d" : look === "lights2d" ? "2d" : "unlit";
+    const shadingMode = look === "shadows" || look === "probes" ? "3d" : look === "lights2d" ? "2d" : "unlit";
     visuals.forEach((visual: Visual, slotId) => {
       applyAssignMesh(scene, binding, {
         type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ? "map" : visual.crossfade ? "sheet" : visual.image ?? "red", actorGuid: visual.actor,
@@ -148,7 +184,7 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
     const pose = (slotId: number, x: number, y: number, z: number, scale = 1) => ({ slotId, flags: SNAPSHOT_FLAG_VISIBLE, position: new Vector3(x, y, z), rotation: Quaternion.Identity(), scale: new Vector3(scale, scale, 1) });
     const actors = visuals.map((visual: Visual, slotId) => pose(slotId, visual.x, visual.y, planes ? -ranks.indexOf(visual as never) * STEP : 0));
     if (look === "shadows") actors.push(pose(visuals.length, -380, 260, -300, 3));
-    const before = actors.map((actor) => { const visual = visuals[actor.slotId] as Visual | undefined; return first && (visual?.alpha !== undefined || visual?.crossfade) ? { ...actor, position: actor.position.add(new Vector3(0, 0, -2)) } : actor; });
+    const before = actors.map((actor) => { const visual = visuals[actor.slotId] as Visual | undefined; return (first || behind) && (visual?.alpha !== undefined || visual?.crossfade) ? { ...actor, position: actor.position.add(new Vector3(0, 0, behind ? 2 : -2)) } : actor; });
     applySnapshotToScene(scene, binding, { frameId: 1, tickIndex: 1, actorCount: actors.length, actors: before });
     visuals.forEach((visual: Visual, slotId) => {
       if (visual.map) for (const mesh of scene.meshes) if (new RegExp(`^actor-${slotId}\\b`).test(mesh.name)) mesh.visibility = visual.alpha!;
@@ -208,7 +244,7 @@ export async function runSpriteOrderProof({ batching, planes, look, roll = 0, sh
       await compositor?.prepare("hud", () => {});
       const before = drawCalls(), result = frame();
       draws = drawCalls() - before;
-      const shadowsDrawn = lights.every((light) => !light.shadowEnabled || (light.getShadowGenerator() as ShadowGenerator | null)?.getDarkness() !== 1);
+      const shadowsDrawn = lights.every((light) => !light.shadowEnabled || (light.getShadowGenerator() as ShadowGenerator | null)?.getDarkness() !== 1) && (probes?.diagnostics().every(({ published }) => published) ?? true);
       settled = result.rendered && result.readyForPresentation && shadowsDrawn && layerPresented && !pendingDriverEffects(engine).length ? settled + 1 : 0;
       if (performance.now() > deadline) throw new Error("The piles did not settle");
       await tick();
