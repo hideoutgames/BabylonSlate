@@ -177,7 +177,7 @@ export function runParticleBirthsProof(): Promise<number[][][][]> {
           } while (Array.from({ length: plan.capacity }, (_, slot) => slot * stride).some((at) => data[at + 3] !== 0 || data[at + 7] === 0));
           generations.push(Array.from({ length: plan.capacity }, (_, slot) => {
             const particle = data.subarray(slot * stride, (slot + 1) * stride), velocity = Vector3.FromArray(particle, 12);
-            return [particle[7]!, particle[4]!, particle[5]!, particle[6]!, particle[15]!, velocity.length(), particle[0]!, particle[1]!, Math.atan2(velocity.x, velocity.z), particle[8]!, particle[10]!];
+            return [particle[7]!, particle[4]!, particle[5]!, particle[6]!, particle[15]!, velocity.length(), particle[0]!, particle[1]!, Math.atan2(velocity.x, velocity.z), particle[8]!, particle[16]!];
           }));
         }
       } finally { Math.random = random; }
