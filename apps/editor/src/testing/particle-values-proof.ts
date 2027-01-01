@@ -13,7 +13,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan, sampleScalarCurve } from "@haptic/assets";
 import { applyBasicEmitterPlan, bindParticleMaterial, compileMaterialPlan, createBabylonParticleSystem } from "@haptic/render";
 import { createDefaultMaterialDocument, lowerMaterialDocument, materialPinDefaultPropertyKey, newCustomGlslProperties } from "@haptic/shader-graph";
-import { readParticles, type ParticleBufferInternals } from "./particle-launch-proof";
+import { readParticles, withGpuScene, type ParticleBufferInternals } from "./particle-launch-proof";
 import "@haptic/render/babylon-registrations";
 
 const SIZE = 64;
@@ -85,6 +85,38 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
   const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain" });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   return compiled;
+}
+
+/**
+ * The random number behind a Random Range of Param 1 for every particle of an emitter that fills its Capacity of 16 in a
+ * second, a step later for those same particles, and a second later, when each has had a successor.
+ */
+export function runParticleRandomsProof({ gpu }: { gpu: boolean }): Promise<Record<"born" | "flying" | "successors", number[]>> {
+  return withGpuScene(async (scene, engine, simulate) => {
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+      emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: 16 } }, initialize: { lifetime: { mode: "constant", value: 0.99 } },
+      overLife: { dynamicParameters: { enabled: true, param1: { mode: "range", min: 0, max: 1 } } },
+    }), { backend: gpu ? "transformFeedback" : "cpu", space: "world" });
+    const system = createBabylonParticleSystem("randoms", scene, plan.capacity, gpu);
+    system.emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+    applyBasicEmitterPlan(system, plan, "create");
+    const compiled = materialFor(scene, "input.dynamicParameter", "params", -2, 2, []);
+    await compiled.ready;
+    await bindParticleMaterial(system, compiled.material);
+    const numbers = () => {
+      if (!gpu) return (system as unknown as { particles: Particle[] }).particles.map(({ metadata }) => Number(metadata) * 127.1 % 1);
+      const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
+      return Array.from({ length: plan.capacity }, (_, slot) => data[slot * stride + 8]! * 127.1 % 1);
+    };
+    system.start(0);
+    await simulate(system, 12);
+    const born = numbers();
+    // The oldest dies as its successor comes: the others fly on.
+    await simulate(system, 1);
+    const flying = numbers();
+    await simulate(system, 12);
+    return { born, flying, successors: numbers() };
+  });
 }
 
 /** What each node gives (`drawn`) and what the particle's record says (`told`), places from the emitter. */

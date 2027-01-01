@@ -84,6 +84,37 @@ vHapticParticleDynamic+=fract(${SEED}*127.1)*hapticDynamicSpread;
 #endif`).value;
 }
 
+/** Has a GPU system draw a particle's seed anew at each birth (`drawNewSeeds`). */
+const NEW_SEED_DEFINE = "HAPTIC_NEW_SEED";
+
+/**
+ * `gpuUpdateParticles.vertex`, which can also give a particle a new seed at its birth. Babylon's seed belongs to the
+ * place in the buffer, so every successor there would read the same random numbers as the particle before it. The step
+ * is by the numbers the birth has drawn anyway.
+ */
+export function gpuParticleSeedShader(source: string): string {
+  // Twice: at a birth, then for a particle that lives on.
+  return checkedShader(source, "particle seeds on the GPU").replace("outSeed=seed;", `
+#ifdef ${NEW_SEED_DEFINE}
+outSeed=fract(seed+randoms.gbar);
+#else
+outSeed=seed;
+#endif
+`, 2).value;
+}
+
+let seedsAdapted = false;
+/** Has `system` give each particle random numbers of its own. Call before its first step: its program is made then. */
+function drawNewSeeds(system: GPUParticleSystem): void {
+  if (!seedsAdapted) {
+    seedsAdapted = true;
+    const store = ShaderStore.ShadersStore;
+    store.gpuUpdateParticlesVertexShader = gpuParticleSeedShader(store.gpuUpdateParticlesVertexShader!);
+  }
+  const platform = (system as unknown as GpuInternals)._platform, create = platform.createUpdateBuffer;
+  platform.createUpdateBuffer = (defines) => create.call(platform, `${defines}\n#define ${NEW_SEED_DEFINE}`);
+}
+
 let registered = false;
 /** Names both programs in Babylon's store, each built from Babylon's source the first time one compiles: a CPU system's arrives by a later import. */
 function registerPrograms(): void {
@@ -111,7 +142,7 @@ type SystemInternals = {
 type GpuInternals = SystemInternals & {
   _attributesStrideSize: number;
   _renderVertexBuffers: Attributes[];
-  _platform: { createVertexBuffers(updateBuffer: unknown, render: Attributes): void };
+  _platform: { createVertexBuffers(updateBuffer: unknown, render: Attributes): void; createUpdateBuffer(defines: string): unknown };
   _velocityGradientsTexture: BaseTexture | null;
   _dragGradientsTexture: BaseTexture | null;
 };
@@ -146,6 +177,7 @@ export function setParticleDynamics(system: IParticleSystem, source: ParticleDyn
       }
     }
     source.parameters.forEach(({ spread }, index) => { given.spread[index] = spread; });
+    if (system instanceof GPUParticleSystem && !dynamics.has(system)) drawNewSeeds(system);
   }
   dynamics.set(system, given);
 }

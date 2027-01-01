@@ -41,7 +41,7 @@ export function readParticles(engine: Engine, system: ParticleBufferInternals, c
 }
 
 /** A scene that simulates `frames` twelfths of a second of a GPU system at a time, once the system is ready. */
-async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>, size = 32): Promise<T> {
+export async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>, size = 32): Promise<T> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   document.getElementById("root")!.append(canvas);

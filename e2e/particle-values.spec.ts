@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ParticleValuesCase, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
+import type { ParticleValuesCase, runParticleRandomsProof, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -42,5 +42,18 @@ for (const gpu of [true, false]) {
       expect(told.size[1]! / told.size[0]!).toBeCloseTo(4 / 3, 3);
       expect(told.time[0]!).toBeGreaterThan(0.1);
     }
+  });
+}
+
+for (const gpu of [true, false]) {
+  test(`a particle keeps its random number for its life, and the next one in its place draws a new one, on the ${gpu ? "GPU" : "CPU"}`, async ({ page }) => {
+    await page.goto("/?test=1&particleValuesProof=1");
+    await page.waitForFunction(() => typeof (window as unknown as { __particleRandomsProof?: unknown }).__particleRandomsProof === "function");
+    const { born, flying, successors } = await page.evaluate((wanted) => (window as unknown as { __particleRandomsProof: typeof runParticleRandomsProof }).__particleRandomsProof(wanted), { gpu });
+    expect(born.length).toBeGreaterThan(12);
+    expect(new Set(born).size).toBe(born.length);
+    expect(flying.filter((number) => born.includes(number)).length).toBeGreaterThan(12);
+    expect(successors.length).toBeGreaterThan(12);
+    expect(successors.filter((number) => born.includes(number))).toEqual([]);
   });
 }
