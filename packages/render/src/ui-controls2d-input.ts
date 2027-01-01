@@ -365,8 +365,10 @@ export class UIControls2DInput {
     if (option !== null) { this.expand(capture, false); this.change(capture, option); this.commit(capture); } else if (inside) {
       if (visual.classId === "2DCheckboxComponent" || visual.classId === "2DToggleComponent" || visual.classId === "2DRadioButtonComponent") {
         this.change(capture, visual.classId === "2DRadioButtonComponent" ? true : !p.checked); this.commit(capture);
-      } else if (visual.classId === "2DDropdownComponent") this.expand(capture, !visual.expanded);
-      else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
+      } else if (visual.classId === "2DDropdownComponent") {
+        // The focus may have left it since the finger went down (`refuseFocus`): only the focused control's list closes again.
+        this.expand(capture, !visual.expanded && this.focused?.visual === visual);
+      } else if (visual.classId === "2DNumericInputComponent" && local.x >= p.width * 0.3 && !p.readOnly) {
         this.change(capture, stepUIControl2DValue(p.value, local.y >= 0 ? 1 : -1, p, p.step || 1)); this.commit(capture);
       }
     }

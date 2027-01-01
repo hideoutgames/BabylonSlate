@@ -79,6 +79,21 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
     expect(game.focus("field")).toEqual([false, false]);
   });
 
+  it("opens no list of a Dropdown that the focus left again before the finger lifts, which a tap elsewhere would not close", async () => {
+    const game = await conversation(SCRIPT, [], [LIST], atOnce);
+    game.tap(60); game.key("Escape"); game.deliver();
+    game.runtime.pause();
+    // The game answers while the finger is down: the field keeps the focus.
+    game.press(0); game.deliver(); game.lift(0); game.deliver();
+    expect(game.visual("list").expanded).toBe(false);
+    // Back in play the same tap gives the Dropdown the focus and opens its list, and one elsewhere closes it.
+    game.runtime.resume(); game.tick(); game.deliver();
+    game.press(0); game.deliver(); game.lift(0); game.deliver();
+    expect([...game.focus("list"), game.visual("list").expanded]).toEqual([true, true, true]);
+    game.tap(-60); game.deliver();
+    expect(game.visual("list").expanded).toBe(false);
+  });
+
   it("goes on in a field whose submit begins the next edit", async () => {
     const game = await conversation(`${SCRIPT}\nexport function again(ctx) { count(ctx); call(ctx, "field", "beginTextEditing"); }`,
       [{ name: "again", event: "onUITextSubmitted", componentId: "field" }], [], atOnce);

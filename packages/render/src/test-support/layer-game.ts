@@ -97,6 +97,8 @@ export async function layerGame(components: SerializedComponent[], source: strin
   return {
     actor: form, runtime, handle, frame, tick, deliver, component, visual, pointer, editor, type,
     tap: (y: number) => { pointer("pointerdown", 0, y); pointer("pointerup", 0, y); },
+    press: (y: number) => pointer("pointerdown", 0, y),
+    lift: (y: number) => pointer("pointerup", 0, y),
     wheel: (x: number, y: number, deltaY: number) => canvas.dispatchEvent(Object.assign(new Event("wheel", { cancelable: true, bubbles: true }),
       { clientX: SIZE / 2 + x, clientY: SIZE / 2 - y, deltaX: 0, deltaY, deltaMode: 0 })),
     /** A key goes down, or repeats while it is held, on what has the page's focus; a text field takes the character it types. */
