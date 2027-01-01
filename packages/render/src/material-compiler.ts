@@ -113,6 +113,7 @@ import { emitSceneColorLimit, SceneFragmentOutputBlock } from "./scene-color-lim
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { followLayerMultiplyAlphaMode } from "./layer-composite";
 import { createHeldThreadBound, SCENE_SHADER_WARM_TIMEOUT_MS, type HeldThreadBound } from "./stall-deadline";
+import { drawnMaterialVariants } from "./drawn-variants";
 import { DriverCompileWatch, renewOnCompileProgress } from "./driver-compile";
 import { noteAdoptedProgram, noteMaterialBuild, noteSameShaderRebuild } from "./material-program-census";
 import { isLayerDepthVisual } from "./layer-depth-visuals";
@@ -2767,6 +2768,13 @@ function materialBuildEnded(material: NodeMaterial, bound: HeldThreadBound): Pro
   });
 }
 
+/** `prewarmMaterial` for what draws `mesh`: the mesh itself, its instances, or both. */
+export async function prewarmDrawnMaterial(material: NodeMaterial, mesh: Mesh): Promise<void> {
+  const drawn = drawnMaterialVariants(mesh);
+  if (drawn.plain) await prewarmMaterial(material, mesh);
+  if (drawn.instanced) await prewarmMaterial(material, mesh, true);
+}
+
 /**
  * Pre-warm a compiled material so the first draw does not wait for its link.
  * Surface materials compile against the mesh they will actually be drawn with.
@@ -2779,6 +2787,7 @@ function materialBuildEnded(material: NodeMaterial, bound: HeldThreadBound): Pro
 export async function prewarmMaterial(
   material: NodeMaterial,
   mesh: Mesh | null,
+  useInstances = false,
 ): Promise<void> {
   const errors = await materialBuilds.get(material);
   if (errors?.length) throw new Error(errors[0]!.message);
@@ -2805,7 +2814,7 @@ export async function prewarmMaterial(
   const meshGone = mesh.onDisposeObservable.addOnce(gone);
   try {
     await Promise.race([
-      material.forceCompilationAsync(mesh),
+      useInstances ? material.forceCompilationAsync(mesh, { useInstances }) : material.forceCompilationAsync(mesh),
       disposed,
       new Promise<never>((_, reject) => {
         const check = () => {

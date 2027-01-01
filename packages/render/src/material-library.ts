@@ -35,7 +35,7 @@ import {
   compileMaterialPlan,
   MaterialCompileStalled,
   materialCompileFailed,
-  prewarmMaterial,
+  prewarmDrawnMaterial,
   acquireWaterVariant,
   copyCompiledMaterial,
   sharesMaterialGraph,
@@ -632,8 +632,8 @@ export class MaterialLibrary {
           if (retired || scene.isDisposed) return [cancelledDiagnostic()];
           if (water) {
             warmedWater ??= acquireWaterVariant(compiled.material) ?? null;
-            if (warmedWater) await prewarmMaterial(warmedWater.compiled.material, mesh);
-          } else await prewarmMaterial(compiled.material, mesh);
+            if (warmedWater) await prewarmDrawnMaterial(warmedWater.compiled.material, mesh);
+          } else await prewarmDrawnMaterial(compiled.material, mesh);
         }
         return retired || scene.isDisposed ? [cancelledDiagnostic()] : [];
       } catch (error) {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
@@ -603,6 +604,23 @@ describe("material library", () => {
     const compile = vi.spyOn(first.material, "forceCompilationAsync").mockRejectedValue(log);
     expect(await first.ready).toEqual([{ code: "material.compile.failed", message: log, severity: "error" }]);
     expect(compile).toHaveBeenCalledWith(mesh);
+  });
+
+  it("compiles a replacement for the instances of its meshes too, before they draw it", async () => {
+    const scene = host(), library = new MaterialLibrary();
+    disposers.push(() => library.dispose());
+    const first = library.acquire(scene, "mat-1", tinted(1)), mesh = MeshBuilder.CreateBox("box", {}, scene);
+    if (!first.ok) throw new Error("Expected a compiled material");
+    await first.ready;
+    mesh.material = first.material;
+    mesh.createInstance("copy");
+    const compile = vi.spyOn(NodeMaterial.prototype, "forceCompilationAsync");
+    disposers.push(() => compile.mockRestore());
+    const second = library.acquire(scene, "mat-1", tinted(0.5));
+    if (!second.ok) throw new Error("Expected a compiled material");
+    await second.ready;
+    expect(mesh.material).toBe(second.material);
+    expect(compile.mock.calls.map(([target, options]) => [target, options?.useInstances === true])).toEqual([[mesh, false], [mesh, true]]);
   });
 
   it("compiles a replacement for its meshes while the published generation stays bound", async () => {
