@@ -2442,7 +2442,7 @@ describe("DocumentProvider actions and route", () => {
     const before = storage.getReadMetrics!().actualBytesRead;
     const required = new Set<string>();
     expect(await actions.compileGameScripts(required)).toEqual({ bundles: [], diagnostics: [] });
-    expect(await actions.compileEditorUtilityScripts()).toEqual([]);
+    expect(await actions.compileEditorUtilityScripts()).toEqual({ scripts: [], sources: [] });
     expect(await actions.collectEditorFontFaceEntries(required)).toEqual([]);
     expect((await actions.collectEditorWaterContent(required)).size).toBe(0);
     const targets = await actions.collectEditorRenderTargets(required);

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { EngineObject } from "@haptic/object-model";
@@ -29,8 +29,8 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
     projectDocument: {
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
-    openDocuments: [] as Array<{ ref: { kind: string } }>,
-    compileEditorUtilityScripts: vi.fn(async (): Promise<Array<{ classId: string; source?: string }>> => [{ classId: "Tools" }]),
+    openDocuments: [] as Array<{ ref: { kind: string; path?: string }; content?: unknown }>,
+    compileEditorUtilityScripts: vi.fn(async (): Promise<{ scripts: Array<{ classId: string; source?: string }>; sources: string[] }> => ({ scripts: [{ classId: "Tools" }], sources: [] })),
     registryEpoch: 0,
     documentRevisions: {} as Record<string, number>,
     pluginDescriptors: [] as Array<{
@@ -95,7 +95,7 @@ afterEach(() => {
   docs.openDocuments = [];
   docs.registryEpoch = 0;
   docs.documentRevisions = {};
-  docs.compileEditorUtilityScripts.mockReset().mockImplementation(async () => [{ classId: "Tools" }]);
+  docs.compileEditorUtilityScripts.mockReset().mockImplementation(async () => ({ scripts: [{ classId: "Tools" }], sources: [] }));
   docs.pluginDescriptors = [];
   docs.assetRegistry.getRoot.mockReset();
   docs.assetRegistry.list.mockReset().mockReturnValue([]);
@@ -149,8 +149,8 @@ describe("EditorUtilityRuntime", () => {
   it("shuts down plugin utilities when their root becomes blocked despite staying enabled", async () => {
     docs.projectDocument = { settings: { editorUtilityObjects: [] } };
     docs.compileEditorUtilityScripts
-      .mockResolvedValueOnce([{ classId: "PluginTools" }])
-      .mockResolvedValueOnce([]);
+      .mockResolvedValueOnce({ scripts: [{ classId: "PluginTools" }], sources: [] })
+      .mockResolvedValueOnce({ scripts: [], sources: [] });
     docs.pluginDescriptors = [
       {
         pluginGuid: "tools",
@@ -285,7 +285,7 @@ describe("EditorUtilityRuntime", () => {
   it("stops loading an unmounted host's remaining scripts", async () => {
     let finishFirst!: () => void;
     load.mockImplementationOnce(() => new Promise<void>((resolve) => { finishFirst = resolve; }));
-    docs.compileEditorUtilityScripts.mockResolvedValueOnce([{ classId: "Tools" }, { classId: "More" }]);
+    docs.compileEditorUtilityScripts.mockResolvedValueOnce({ scripts: [{ classId: "Tools" }, { classId: "More" }], sources: [] });
     const view = render(<EditorUtilityRuntime />);
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
     view.unmount();
@@ -314,85 +314,129 @@ describe("EditorUtilityRuntime", () => {
   });
 
   describe("Restart Tools", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
     const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /></EditorToolsProvider></TooltipProvider>;
     const button = () => screen.queryByRole("button", { name: /^Restart Tools/ });
     const events = () => invokeEvent.mock.calls.map((call) => call[1]);
-    /** The tools compiled as they are now, with `source` for the listed one. */
-    const compileAs = (source: string) => docs.compileEditorUtilityScripts.mockImplementation(async () => [{ classId: "Tools", source }]);
-    /** Starts the tools; the returned `edit` changes a document or the registry and waits until it was looked at. */
+    const looks = () => docs.compileEditorUtilityScripts.mock.calls.length;
+    const TOOLS = "assets/Tools.class.hasset", HERO = "assets/Hero.class.hasset";
+    const asset = (path: string) => ({ path, header: { guid: path, type: "Class", name: path, dependencies: [], payload: {} } });
+    /** The tools compiled as they are now, with `source` for the listed one; they come from Tools alone. */
+    const compileAs = (source: string) => docs.compileEditorUtilityScripts.mockImplementation(async () => ({ scripts: [{ classId: "Tools", source }], sources: [TOOLS] }));
+    const settle = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    /** Starts the tools with Tools and Hero open. `edit` changes a tab, `save` a file's header; both say how often the tools were compiled for it. */
     async function start(source = "print(1)") {
       compileAs(source);
+      const tab = (path: string) => ({ ref: { kind: "graph", path }, content: {} });
+      docs.openDocuments = [tab(TOOLS), tab(HERO)];
+      docs.assetRegistry.list.mockReturnValue([asset(TOOLS), asset(HERO), asset("assets/Saved.class.hasset")]);
       const view = render(editor());
-      await waitFor(() => expect(events()).toContain(EDITOR_UTILITY_EVENTS.startup));
+      await settle(0);
+      expect(events()).toContain(EDITOR_UTILITY_EVENTS.startup);
       invokeEvent.mockClear();
-      const edit = async (next: string, what: "document" | "registry" = "document") => {
-        compileAs(next);
-        const looked = docs.compileEditorUtilityScripts.mock.calls.length;
-        if (what === "registry") docs.registryEpoch += 1;
-        else docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+      const after = async (change: () => void) => {
+        const before = looks();
+        change();
         view.rerender(editor());
-        await waitFor(() => expect(docs.compileEditorUtilityScripts.mock.calls.length).toBeGreaterThan(looked), { timeout: 3000 });
-        await act(async () => { await docs.compileEditorUtilityScripts.mock.results.at(-1)!.value; });
+        await settle(5000);
+        return looks() - before;
       };
-      return { view, edit };
+      const edit = (path: string, next?: string) => after(() => {
+        if (next !== undefined) compileAs(next);
+        docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === path ? { ...doc, content: {} } : doc);
+        docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+      });
+      const save = (path: string) => after(() => {
+        docs.assetRegistry.list.mockReturnValue(docs.assetRegistry.list().map((entry) => (entry as { path: string }).path === path ? asset(path) : entry));
+        docs.registryEpoch += 1;
+      });
+      return { view, edit, save };
     }
 
     it("is offered once a running tool's code differs from what runs, restarts nothing by itself, and restarts every tool when pressed", async () => {
       const { edit } = await start();
       expect(button()).toBeNull();
       // An edit that leaves the code as it is, such as a moved node, changes no tool.
-      await edit("print(1)");
+      expect(await edit(TOOLS, "print(1)")).toBe(1);
       expect(button()).toBeNull();
-      await edit("print(2)");
-      await waitFor(() => expect(button()).toBeTruthy());
+      await edit(TOOLS, "print(2)");
+      expect(button()).toBeTruthy();
       expect(events()).toEqual([]);
       expect(hostServices).toHaveLength(1);
       fireEvent.click(button()!);
-      await waitFor(() => expect(events()).toEqual([EDITOR_UTILITY_EVENTS.shutdown, EDITOR_UTILITY_EVENTS.beginPlay, EDITOR_UTILITY_EVENTS.startup]));
+      await settle(0);
+      expect(events()).toEqual([EDITOR_UTILITY_EVENTS.shutdown, EDITOR_UTILITY_EVENTS.beginPlay, EDITOR_UTILITY_EVENTS.startup]);
       expect(hostServices).toHaveLength(2);
-      await waitFor(() => expect(button()).toBeNull());
+      expect(button()).toBeNull();
       // The new version is what runs now, so going back to the old one is a change again.
-      await edit("print(1)", "registry");
-      await waitFor(() => expect(button()).toBeTruthy());
-    }, 15_000);
+      await edit(TOOLS, "print(1)");
+      expect(button()).toBeTruthy();
+    });
+
+    it("compiles no tool for an edit or a save of a file they do not come from", async () => {
+      const { edit, save } = await start();
+      expect([await edit(HERO), await edit(HERO), await save("assets/Saved.class.hasset"), await save(HERO)]).toEqual([0, 0, 0, 0]);
+      expect(await edit(TOOLS)).toBe(1);
+      // Looked at once, it is not looked at again for the next edit of something else.
+      expect(await edit(HERO)).toBe(0);
+    });
+
+    it("looks at an edit made while it compiles for the one before", async () => {
+      const { view } = await start();
+      let finish!: (compiled: { scripts: Array<{ classId: string; source: string }>; sources: string[] }) => void;
+      docs.compileEditorUtilityScripts.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      const touch = async () => {
+        docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === TOOLS ? { ...doc, content: {} } : doc);
+        docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+        view.rerender(editor());
+        await settle(600);
+      };
+      await touch();
+      const started = looks();
+      compileAs("print(3)");
+      await touch();
+      expect(looks()).toBe(started);
+      await act(async () => { finish({ scripts: [{ classId: "Tools", source: "print(1)" }], sources: [TOOLS] }); });
+      await settle(600);
+      expect(looks()).toBe(started + 1);
+      expect(button()).toBeTruthy();
+    });
 
     it("goes away when the change is undone", async () => {
       const { edit } = await start();
-      await edit("print(2)");
-      await waitFor(() => expect(button()).toBeTruthy());
-      await edit("print(1)");
-      await waitFor(() => expect(button()).toBeNull());
+      await edit(TOOLS, "print(2)");
+      expect(button()).toBeTruthy();
+      await edit(TOOLS, "print(1)");
+      expect(button()).toBeNull();
       expect(events()).toEqual([]);
     });
 
-    it("is offered when a listed tool that did not compile compiles now", async () => {
+    it("is offered when a listed tool that did not compile compiles now, and when its missing Class comes", async () => {
       docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "Broken"] } };
       const { view } = await start();
       expect(trust.appendLog).toHaveBeenCalledWith(editorUtilityNotStartedMessage("Broken"));
-      docs.compileEditorUtilityScripts.mockImplementation(async () => [{ classId: "Tools", source: "print(1)" }, { classId: "Broken", source: "" }]);
-      docs.documentRevisions = { code: 1 };
+      docs.compileEditorUtilityScripts.mockImplementation(async () => ({ scripts: [{ classId: "Tools", source: "print(1)" }, { classId: "Broken", source: "" }], sources: [TOOLS] }));
+      docs.assetRegistry.list.mockReturnValue([...docs.assetRegistry.list(), asset("assets/Broken.class.hasset")]);
+      docs.registryEpoch += 1;
       view.rerender(editor());
-      await waitFor(() => expect(button()).toBeTruthy(), { timeout: 3000 });
+      await settle(600);
+      expect(button()).toBeTruthy();
     });
 
     it("looks at nothing while no tool is listed or the project is not trusted", async () => {
-      vi.useFakeTimers();
-      try {
-        for (const [trusted, list] of [[true, []], [false, ["Tools"]]] as const) {
-          trust.trusted = trusted;
-          docs.projectDocument = { settings: { editorUtilityObjects: [...list] } };
-          const view = render(editor());
-          await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-          const before = docs.compileEditorUtilityScripts.mock.calls.length;
-          docs.documentRevisions = { graph: before + 1 };
-          view.rerender(editor());
-          await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
-          expect(docs.compileEditorUtilityScripts).toHaveBeenCalledTimes(before);
-          expect(button()).toBeNull();
-          view.unmount();
-        }
-      } finally {
-        vi.useRealTimers();
+      for (const [trusted, list] of [[true, []], [false, ["Tools"]]] as const) {
+        trust.trusted = trusted;
+        docs.projectDocument = { settings: { editorUtilityObjects: [...list] } };
+        const view = render(editor());
+        await settle(5000);
+        const before = looks();
+        docs.documentRevisions = { graph: before + 1 };
+        view.rerender(editor());
+        await settle(5000);
+        expect(looks()).toBe(before);
+        expect(button()).toBeNull();
+        view.unmount();
       }
     });
   });
