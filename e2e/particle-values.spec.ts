@@ -10,11 +10,15 @@ const slowed = { overLife: { velocity: { enabled: true, multiplier: { mode: "cur
 /** One number, a random one that stays, one that changes over the particle's life, and another random one. */
 const dynamic = { enabled: true, param1: { mode: "constant", value: 0.5 }, param2: { mode: "range", min: -1, max: 1 },
   param3: { mode: "curve", keys: [{ t: 0, value: -2 }, { t: 0.2, value: -1 }, { t: 0.5, value: 1.8 }, { t: 1, value: 0 }] }, param4: { mode: "range", min: 0, max: 2 } };
+/** Faster than it may fly: it is held back until it does not. */
+const limited = { overLife: { speedLimit: { enabled: true, limit: { mode: "constant", value: 100 }, damping: 0.7 } } };
 const CASES: [label: string, options: Omit<ParticleValuesCase, "gpu">][] = [
   ["World Space", { space: "world" }],
   ["Local Space, slower over its life", { space: "local", payload: slowed }],
   ["World Space, slower over its life, a kilometre out", { space: "world", far: [100_000, 0, 100_000], payload: slowed }],
   ["Local Space, a kilometre out, stretched", { space: "local", far: [100_000, 0, 100_000], billboard: "stretched" }],
+  ["World Space, away from the camera, under a Speed Limit", { space: "world", turn: 1.2, payload: limited }],
+  ["Local Space, away from the camera", { space: "local", turn: 1.2 }],
   ["Dynamic Parameters", { space: "world", payload: { overLife: { dynamicParameters: dynamic } } }],
   ["World Space, standing up, pulled aside", { space: "world", billboard: "y", payload: { forces: { gravity: { enabled: true, acceleration: [30, 0, 0], local: false } } } }],
 ];
@@ -35,7 +39,9 @@ for (const gpu of [true, false]) {
         told[value].forEach((expected, channel) => expect(Math.abs(drawn[value][channel]! - expected), `${label}: ${value} ${JSON.stringify(drawn[value])} for ${JSON.stringify(told[value])}`).toBeLessThan(range * 0.01));
       }
       // The records themselves: it left along the emitter's own up, and what was asked of it holds.
-      if (!options.payload) {
+      if (options.turn) expect(told.direction[2]!).toBeGreaterThan(0.4);
+      if (options.payload === limited) expect(told.speed[0]!).toBeLessThan(100);
+      if (!options.turn && !options.payload) {
         launched.forEach((expected, axis) => expect(told.direction[axis]!).toBeCloseTo(expected, 2));
         expect(told.speed[0]!).toBeCloseTo(120, 0);
       }

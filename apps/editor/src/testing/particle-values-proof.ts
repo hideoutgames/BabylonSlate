@@ -24,6 +24,8 @@ export interface ParticleValuesCase {
   /** Where the emitter stands, with Large World Rendering on. */
   far?: readonly [number, number, number];
   billboard?: "all" | "y" | "stretched";
+  /** How far the emitter is turned about X as well (radians), which sends the particle away from the camera. */
+  turn?: number;
   /** Emitter settings beside those of the one particle. */
   payload?: Record<string, unknown>;
 }
@@ -120,7 +122,7 @@ export function runParticleRandomsProof({ gpu }: { gpu: boolean }): Promise<Reco
 }
 
 /** What each node gives (`drawn`) and what the particle's record says (`told`), places from the emitter. */
-export async function runParticleValuesProof({ gpu, space, far, billboard = "all", payload = {} }: ParticleValuesCase): Promise<{ drawn: ParticleValues; told: ParticleValues; glError: number }> {
+export async function runParticleValuesProof({ gpu, space, far, billboard = "all", turn = 0, payload = {} }: ParticleValuesCase): Promise<{ drawn: ParticleValues; told: ParticleValues; glError: number }> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = SIZE;
   document.getElementById("root")!.append(canvas);
@@ -137,7 +139,7 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
     camera.orthoRight = camera.orthoTop = 200;
     const emitter = MeshBuilder.CreateBox("emitter", { size: 0.01 }, scene);
     emitter.position.copyFrom(origin);
-    emitter.rotation.z = -Math.PI / 3;
+    emitter.rotation.set(turn, 0, -Math.PI / 3);
     emitter.scaling.setAll(2);
     const initialize = { lifetime: { mode: "constant", value: 4 }, speed: { mode: "constant", value: 60 }, size: { mode: "constant", value: 20 },
       scale: { enabled: true, x: { mode: "constant", value: 3 }, y: { mode: "constant", value: 4 } } };
