@@ -894,7 +894,18 @@ describe("compileEditorUtilityScripts", () => {
     expect(compiled).toEqual(bundles.find((script) => script.classId === "Shared"));
   });
 
+  it("says why a tool gave no script, a graph as well as Code", async () => {
+    const broken = utility("Broken", "EditorUtilityObject", { nodes: [{ id: "startup", type: "flow.event.editorStartup", position, data: {} }], edges: [null] } as unknown as SerializedGraph);
+    const code = { guid: "guid-Coded", type: "Code", name: "Coded", path: "assets/Coded.code.hasset", content: { source: "export default class Coded extends EditorUtilityObject { oops( }" }, parentClass: "EditorUtilityObject" };
+    const { scripts, failures } = await createPlayContent([...ASSETS, broken, code], undefined, { settings: { editorUtilityObjects: ["Tools", "Broken", "Coded"] } } as unknown as ProjectDocument)
+      .playContent.compileEditorUtilityScripts();
+    expect(scripts.map((script) => script.classId)).toContain("Tools");
+    expect([...failures.keys()].sort()).toEqual(["Broken", "Coded"]);
+    for (const reason of failures.values()) expect(reason).toMatch(/\w/);
+    expect(failures.get("Coded")).not.toBe("Its file could not be read.");
+  });
+
   it("loads nothing for a project that lists no utility", async () => {
-    expect(await collect([])).toEqual({ scripts: [], sources: [] });
+    expect(await collect([])).toEqual({ scripts: [], sources: [], failures: new Map() });
   });
 });

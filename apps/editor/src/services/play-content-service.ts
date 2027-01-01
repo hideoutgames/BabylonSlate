@@ -292,6 +292,8 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
 export interface EditorUtilityCompile {
   scripts: ScriptBundleEntry[];
   sources: string[];
+  /** Why each class that gave no script did not compile, by class id. */
+  failures: ReadonlyMap<string, string>;
 }
 
 /**
@@ -663,7 +665,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         .map((plugin) => plugin.settings),
     );
     const classIds = new Set(registered.map((id) => id.trim()).filter(Boolean));
-    if (classIds.size === 0) return { scripts: [], sources: [] };
+    if (classIds.size === 0) return { scripts: [], sources: [], failures: new Map() };
     // The host holds the registered classes, their parents (whose variables and events they inherit) and every Editor
     // Function Library, which a utility may call, whether a graph or Code. With them, the other Function Libraries those
     // call, and the ones these call in turn. Only the registered ones get an object (`createEditorUtilityObjects`).
@@ -715,7 +717,18 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
       scripts: selected.map((document) => document.content),
     });
-    return { scripts: [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles], sources };
+    const reasons = new Map<string, string>();
+    for (const document of codeDocuments) {
+      const messages = code.diagnostics.filter((entry) => entry.severity === "error" && entry.assetGuid === document.path).map((entry) => entry.message);
+      if (messages.length > 0) reasons.set(classIdForGraphPath(document.path), messages.join(" "));
+    }
+    const graphs = compileGraphDocuments(selected, { ...classes, cache: compileCache,
+      onCodegenError: (document, error) => { reasons.set(classIdForGraphPath(document.path), error instanceof Error ? error.message : String(error)); } });
+    const scripts = [...graphs, ...code.bundles];
+    const compiled = new Set(scripts.map((script) => script.classId));
+    const failures = new Map(assets.filter((asset) => read.has(asset.header.guid)).map((asset) => classIdForGraphPath(asset.path))
+      .filter((classId) => !compiled.has(classId)).map((classId) => [classId, reasons.get(classId) ?? "Its file could not be read."]));
+    return { scripts, sources, failures };
   };
 
   const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{

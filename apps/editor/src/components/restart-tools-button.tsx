@@ -15,7 +15,7 @@ export function RestartToolsButton() {
     <ToolbarOverflowItem
       id="restart-tools"
       priority={TOOLBAR_OVERFLOW_PRIORITY.documentAction}
-      items={[{ id: "restart-tools", label: "Restart Tools", icon: <RotateCcwIcon />, onSelect: restart }]}
+      items={[{ id: "restart-tools", label: "Restart Tools", icon: <RotateCcwIcon />, onSelect: () => void restart().catch(() => { /* The Output Log says why. */ }) }]}
     >
       <ActionFeedbackButton
         icon={RotateCcwIcon}

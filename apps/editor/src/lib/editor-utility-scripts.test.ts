@@ -9,6 +9,7 @@ import {
   editorUtilityScriptsKey,
   fireEditorUtilityEvent,
   selectEditorUtilityGraphs,
+  createEditorUtilityDelays,
   shutdownEditorUtilityHost,
 } from "./editor-utility-scripts";
 import { featureTestEditorProbeGraph } from "./feature-test/scripting";
@@ -257,4 +258,19 @@ it("compares compiled tools by what they run, not by where their code was author
     { variables: [{ id: "v", name: "title", type: "string", defaultValue: "B" }] },
   ]) expect(key(change)).not.toBe(key());
   expect(editorUtilityScriptsKey([])).not.toBe(key());
+});
+
+it("drops the waiting Delays of one tool that ends and leaves another's", async () => {
+  vi.useFakeTimers();
+  try {
+    const delays = createEditorUtilityDelays();
+    const [ended, kept] = [{}, {}];
+    const passed: string[] = [];
+    void delays.delay(1, ended).then(() => passed.push("ended"));
+    void delays.delay(1, kept).then(() => passed.push("kept"));
+    delays.stop(ended);
+    void delays.delay(1, ended).then(() => passed.push("ended later"));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(passed).toEqual(["kept"]);
+  } finally { vi.useRealTimers(); }
 });
