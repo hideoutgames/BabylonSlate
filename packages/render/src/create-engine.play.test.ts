@@ -82,7 +82,7 @@ import {
   type SerializedScene,
   setCustomEasingCurves,
 } from "@haptic/core";
-import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
 import { recordShortfalls } from "./render-target-shortfall";
@@ -1620,6 +1620,32 @@ describe("Play createEngine view", () => {
     };
     return { clock, engine, canvas, handle, pose, frame, load, createLayer, presentLayer, control, begin, worldShown };
   }
+
+  it("draws the light of glowing Materials from the Scene load that brings one, and warns once of one a script brings later", async () => {
+    const lamp: MaterialDocument = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "custom", color: [1, 0.5, 0], intensity: 2, range: 500 } };
+    const diagnostics: string[] = [];
+    const { engine, handle, load, pose, frame } = loadedPlayView({ onMaterialDiagnostic: ({ code }) => diagnostics.push(code) });
+    engine.createRawTexture3D = (data, width, height, _depth, ...rest) => engine.createRawTexture(data, width, height, rest[0], rest[1], rest[2], rest[3]);
+    const light = () => handle.renderDiagnostics().rendererWork?.emissiveLight;
+    const wear = () => handle.applyCommand({ type: "assignMaterial", slotId: 1, materialAssetGuid: "lamp" });
+    await load(1);
+    pose(0, 1);
+    await frame();
+    expect(light()).toBeUndefined();
+    const release = await handle.acquireSceneSources({ materialDocuments: new Map([["lamp", lamp]]) }, {});
+    wear();
+    wear();
+    await frame();
+    expect(diagnostics).toEqual(["material.emitLight.late"]);
+    expect(light()).toBeUndefined();
+    await load(2, wear);
+    pose(100, 2);
+    await frame();
+    await frame();
+    expect(light()).toMatchObject({ lights: 1, waiting: 0 });
+    expect(diagnostics).toEqual(["material.emitLight.late"]);
+    release();
+  });
 
   it("shows a loaded world only from the frame that applies the pose sent before its game began, and keeps its picture until then", async () => {
     const { handle, pose, frame, load, begin, worldShown } = loadedPlayView();
