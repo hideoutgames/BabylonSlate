@@ -67,6 +67,13 @@ Saved games keep an actor's variable values when you rename the variable in its 
 - A Structure value in a save (a variable's or a Save Game field's) keeps loading after you change the Structure: a renamed field keeps its value, a deleted field's value is ignored and reported, a field whose new type cannot hold its saved value takes its default and is reported, and an added field takes its default.
 - If you turn off a variable's checkbox in the Save Game component after saving, older saves that hold its value still load: that value is ignored, and the load reports it once, as for a deleted variable.
 
+A save also loads after you change the level it was made in. The load restores the rest, leaves out what the Scene no longer has, and warns once for each in the **Preview Session Report**:
+
+- The state of a saved actor that you deleted from the Scene, or whose Save Game component you removed, is ignored. An actor without the component stays as it is.
+- A saved variable or an Actor Reference field that names a deleted actor is empty, and so is a saved variable that names a deleted component. In an array or a Map only that entry is empty.
+- An actor that was attached to a deleted actor has no parent. It stands where it stood when that parent's place is in the save too, and otherwise where the Scene has it.
+- With **Save Transform** turned off since, the saved position is ignored.
+
 ## Games with several levels
 
 [Load Game](class/load-game.md) works in every scene. The Save Game's fields always load. The saved actors are restored only when the current scene is the one the save was made in; otherwise they are skipped and the current scene's actors stay as they are. Load Game tells you which happened:

@@ -273,7 +273,7 @@ export class SessionBoundaries {
       stageState: (saved, data) => {
         settleMembership();
         const staged = state.stage(saved);
-        if (staged.restores) state.validateDataReferences(data, options.definition, staged);
+        if (staged.restores) state.resolveDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);
         return staged;
       },

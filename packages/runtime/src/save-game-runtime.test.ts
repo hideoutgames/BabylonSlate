@@ -752,7 +752,7 @@ describe("runtime Save Game", () => {
     } finally { runtime.stop(); }
   });
 
-  it("refuses to load a save whose actor field names an actor the Scene no longer has", async () => {
+  it("loads the rest of a save whose actor fields name an actor the Scene no longer has, and warns once for each field", async () => {
     const storage = new MemoryStorage();
     const refs: SaveGameDefinition = { ...definition, fields: [...definition.fields,
       { id: "target", name: "target", type: "actor", defaultValue: null },
@@ -763,12 +763,16 @@ describe("runtime Save Game", () => {
       first.service.getSaveData().party = ["hero", "reference-only"];
       expect((await first.service.saveGame()).ok).toBe(true);
     } finally { first.runtime.stop(); }
-    const next = await boot(storage, { definition: refs });
+    const warnings: string[] = [];
+    const next = await boot(storage, { definition: refs, onCommand: (command) => { if (command.type === "diagnostic") warnings.push(command.message); } });
     try {
       hero(next.runtime).setVariable("health", 23);
-      expect(await next.service.loadGame()).toMatchObject({ ok: false, error: { code: "incompatible" } });
-      expect(next.service.getSaveData().target).toBeNull();
-      expect(hero(next.runtime).getVariable("health")).toBe(23);
+      expect(await next.service.loadGame()).toMatchObject({ ok: true, value: { actorsRestored: true } });
+      expect(next.service.getSaveData()).toMatchObject({ target: null, party: ["hero", null] });
+      expect(hero(next.runtime).getVariable("health")).toBe(100);
+      expect(warnings).toEqual(["The loaded save has values the game no longer takes. The field target named an actor the Scene no longer has; it is empty. The field party named an actor the Scene no longer has; it is empty."]);
+      // What loaded can be saved again.
+      expect((await next.service.saveGame()).ok).toBe(true);
     } finally { next.runtime.stop(); }
   });
 
@@ -938,6 +942,99 @@ describe("runtime Save Game", () => {
     /** An actor Class whose Begin Play runs `body`. */
     const beginning = (classId: string, body: string): CompiledScript => ({ assetGuid: `${classId}-asset`, classId, parentClassId: "Actor", anchors: [],
       entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }], source: `export function begin(ctx) { ${body} }` });
+
+    describe("when the level changed after the save", () => {
+      const at = (x: number) => ({ position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number], scale: [1, 1, 1] as [number, number, number] });
+      const guard: CompiledScript = { ...beginning("Guard", ""), variables: [{ id: "m-health", name: "health", type: "float", defaultValue: 100 }, { id: "m-target", name: "target", type: "Actor" },
+        { id: "m-weapon", name: "weapon", type: "ActorComponent" }, { id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const pick = { saveTransform: true, persistDestruction: true, actorVariables: ["m-health", "m-target", "m-weapon", "m-seen"] };
+      const saver = (selection: Record<string, unknown> = pick) => ({ id: "save", classId: "SaveGameComponent", properties: selection });
+      const placed = (id: string, x: number, extra: Parameters<typeof createActor>[2] = {}) => createActor(id, id, { classId: "Guard", transform: at(x), components: [saver()], ...extra });
+      const before = () => [placed("guard", 100), placed("chest", 200, { components: [saver(), { id: "gun", classId: "ActorComponent", properties: {} }] }), placed("rider", 30, { parentId: "chest" })];
+
+      /** Saves `before` with every guard at 40 health, 7 further, and loads that in the level `after`. */
+      async function load(after: ReturnType<typeof createActor>[], prepare: (world: { find(id: string): Actor; destroy(id: string): void }) => void = () => {}) {
+        const storage = new MemoryStorage(), first = await level(before(), [guard], storage);
+        try {
+          const world = first.runtime.getWorld(), find = (id: string) => world.findActor(id)!;
+          for (const actor of world.getActors()) { actor.setVariable("health", 40); actor.transform.position.x += 7; }
+          prepare({ find, destroy: (id) => { world.destroyActor(id); world.flushPending(); } });
+          expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        } finally { first.runtime.stop(); }
+        const next = await level(after, [guard], storage);
+        try {
+          const result = await next.service.loadGame(), again = await next.service.saveGame();
+          const find = (id: string) => next.runtime.getWorld().findActor(id);
+          const state = (id: string) => { const actor = find(id); return actor && [actor.getVariable("health"), actor.transform.position.x, actor.getVariable("parentId") ?? null]; };
+          return { result, again, find, state, warnings: next.reports() };
+        } finally { next.runtime.stop(); }
+      }
+      const report = (...lines: string[]) => [`warning: The loaded save has values the game no longer takes. ${lines.join(" ")}`];
+
+      it("leaves out a saved actor that was deleted from the Scene, and stands one attached to it where it stood", async () => {
+        const { result, again, state, warnings } = await load([placed("guard", 100), placed("rider", 0)]);
+        expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
+        expect([state("guard"), state("chest"), state("rider")]).toEqual([[40, 107, null], undefined, [40, 207 + 37, null]]);
+        expect(warnings).toEqual(report("The Scene no longer has the actor chest (Guard); its saved state is ignored.",
+          "Guard (rider) was attached to an actor the Scene no longer has; it has no parent."));
+      });
+
+      it("leaves an actor attached to one whose place is not in the save where the Scene has it", async () => {
+        const storage = new MemoryStorage(), cart = createActor("cart", "cart", { transform: at(500) });
+        const first = await level([cart, placed("rider", 30, { parentId: "cart" })], [guard], storage);
+        first.runtime.getWorld().findActor("rider")!.setVariable("health", 40);
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        first.runtime.stop();
+        const next = await level([placed("rider", 12)], [guard], storage);
+        try {
+          expect(await next.service.loadGame()).toMatchObject({ ok: true });
+          const rider = next.runtime.getWorld().findActor("rider")!;
+          expect([rider.getVariable("health"), rider.transform.position.x, rider.getVariable("parentId") ?? null]).toEqual([40, 12, null]);
+          expect(next.reports()).toEqual(report("Guard (rider) was attached to an actor the Scene no longer has; it has no parent and stays where the Scene has it."));
+        } finally { next.runtime.stop(); }
+      });
+
+      it("empties what named the deleted actor or a deleted component, and keeps the rest of an array", async () => {
+        const name = (world: { find(id: string): Actor }) => {
+          const chest = world.find("chest"), holder = world.find("guard");
+          holder.setVariable("target", chest);
+          holder.setVariable("weapon", chest.components.find((component) => component.guid === "gun"));
+          holder.setVariable("seen", [chest, holder]);
+        };
+        const gone = await load([placed("guard", 100)], (world) => { name(world); world.destroy("rider"); });
+        expect(gone.result).toMatchObject({ ok: true });
+        const guardAfter = gone.find("guard")!;
+        expect([guardAfter.getVariable("target"), guardAfter.getVariable("weapon"), guardAfter.getVariable("seen")]).toEqual([null, null, [null, guardAfter]]);
+        expect(gone.warnings).toEqual(report("The Scene no longer has the actor chest (Guard); its saved state is ignored.",
+          ...["target", "weapon", "seen"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
+        // The chest is still there, without its gun.
+        const unarmed = await load([placed("guard", 100), placed("chest", 200), placed("rider", 30, { parentId: "chest" })], name);
+        expect(unarmed.result).toMatchObject({ ok: true });
+        const holder = unarmed.find("guard")!, chest = unarmed.find("chest")!;
+        expect([holder.getVariable("target"), holder.getVariable("weapon"), holder.getVariable("seen")]).toEqual([chest, null, [chest, holder]]);
+        expect(unarmed.warnings).toEqual(report("Guard's weapon named an actor or component the Scene no longer has; it is empty there."));
+      });
+
+      it("leaves an actor alone that lost its Save Game component, or the choices in it", async () => {
+        const bare = await load([placed("guard", 100), placed("chest", 200, { components: [] }), placed("rider", 30, { parentId: "chest" })], ({ find }) => find("guard").setVariable("target", find("chest")));
+        expect(bare.result).toMatchObject({ ok: true });
+        expect([bare.state("guard"), bare.state("chest"), bare.state("rider")]).toEqual([[40, 107, null], [100, 200, null], [40, 37, "chest"]]);
+        expect(bare.find("guard")!.getVariable("target")).toBe(bare.find("chest"));
+        expect(bare.warnings).toEqual(report("Guard (chest) no longer has a Save Game Component; its saved state is ignored."));
+        const still = await load([placed("guard", 100, { components: [saver({ ...pick, saveTransform: false })] }), placed("chest", 200), placed("rider", 30, { parentId: "chest" })]);
+        expect(still.result).toMatchObject({ ok: true });
+        expect(still.state("guard")).toEqual([40, 100, null]);
+        expect(still.warnings).toEqual(report("Guard (guard) no longer saves its transform; the saved one is ignored."));
+      });
+
+      it("says nothing of a destroyed actor that the Scene no longer has, and keeps one that no longer saves it", async () => {
+        const gone = await load([placed("guard", 100)], ({ destroy }) => { destroy("rider"); destroy("chest"); });
+        expect([gone.result, gone.state("guard"), gone.warnings]).toMatchObject([{ ok: true }, [40, 107, null], []]);
+        const kept = await load([placed("guard", 100), placed("chest", 200, { components: [] })], ({ destroy }) => { destroy("rider"); destroy("chest"); });
+        expect([kept.result, kept.state("chest")]).toMatchObject([{ ok: true }, [100, 200, null]]);
+        expect(kept.warnings).toEqual(report("Guard (chest) no longer saves that it was destroyed; its saved state is ignored."));
+      });
+    });
 
     it("spawns an actor whose saved variable names a spawned actor no save knows", async () => {
       const turret: CompiledScript = { assetGuid: "turret-asset", classId: "Turret", parentClassId: "Actor", anchors: [], entryPoints: [], source: "",
