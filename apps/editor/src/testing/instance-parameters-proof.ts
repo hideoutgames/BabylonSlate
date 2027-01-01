@@ -164,7 +164,7 @@ export async function runInstanceRandomProof() {
     await foliagePreparation(foliage);
     // A cell is 3,200 to a side: two hold two plants each.
     for (const cell of foliage.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances))
-      cell.thinInstanceGetWorldMatrices().forEach((matrix, index, all) => objects.push({ kind: "plant", place: matrix.getTranslation(), number: () => plantRandoms(cell, all.length)[index]! }));
+      cell.thinInstanceGetWorldMatrices().forEach((matrix, index) => objects.push({ kind: "plant", place: matrix.getTranslation(), number: () => plantRandoms(cell)!()[index]! }));
     for (const mesh of scene.meshes) mesh.renderingGroupId = RENDERING_GROUP.world;
     const graph = new ForwardSceneFrameGraph(scene, {}), deadline = performance.now() + 60_000;
     for (let presented = 0; presented < 4;) {
