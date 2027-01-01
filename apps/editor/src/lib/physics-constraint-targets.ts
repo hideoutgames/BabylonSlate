@@ -7,11 +7,13 @@ export function physicsConstraintTargets(scene: SerializedScene, ownerId: string
   const names = sceneActorDisplayNames(scene);
   return scene.actors.filter((actor) => actor.id !== ownerId && actor.components.some((component) =>
     component.classId === "RigidBodyComponent" ||
+    component.classId === "MovementComponent" ||
     component.classId === "BlockingVolumeComponent" ||
     component.classId === "TilemapComponent" ||
     (scene.settings.physicsWorld === "3d" && (
       (component.classId === "MeshComponent" && component.properties.collisionMode !== "none") ||
       (component.classId === "LandscapeComponent" && component.properties.collisionsEnabled === true) ||
+      (component.classId === "DynamicRuntimeMeshComponent" && component.properties.enableCollision === true) ||
       component.classId === "WaterBuoyancyComponent"
     )),
   )).map((actor) => ({

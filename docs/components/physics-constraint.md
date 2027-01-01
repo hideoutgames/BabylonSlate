@@ -15,7 +15,7 @@ Select an actor, then choose **Add Component > Physics > Physics Constraint**. B
 | Setting | Description |
 | --- | --- |
 | Enabled | Connects the bodies during Play. Default on. |
-| Target Actor | The other actor. Pick a physics actor in the scene. Empty leaves the constraint unconnected. |
+| Target Actor | The other actor. The list has every actor of the scene with a physics body: a Rigid Body, [Movement](movement.md), a [Blocking Volume](blocking-volume.md), or a Mesh, Dynamic Runtime Mesh, Landscape or Tilemap with collision. Empty leaves the constraint unconnected. |
 | Constraint Type | **Fixed**, **Ball Socket** (**Pivot** in 2D), **Hinge** or **Distance** (3D only). Default Ball Socket. |
 | Collide Connected | Lets the two bodies collide with each other. Default off. |
 | Local Anchor | Connection point in this actor's local space. |

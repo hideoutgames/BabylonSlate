@@ -5,7 +5,7 @@ Join physics bodies with joints, or let a character's skeleton fall and tumble a
 ## Connect two bodies
 
 1. Select an actor with physics and choose **Add Component > Physics > Physics Constraint**.
-2. Pick the **Target Actor**: another physics actor in the scene. Its Rigid Body, Mesh collision or Blocking Volume all count.
+2. Pick the **Target Actor**: another physics actor in the scene. Its Rigid Body, Movement, Mesh collision or Blocking Volume all count.
 3. Choose the **Constraint Type** and set the anchors.
 
 At least one of the two bodies must be dynamic, or nothing moves. Leave **Target Actor** empty to keep the constraint unconnected. In a Class, choose the target after placing the Class in a scene, or call **Set Connected Actor** from a graph.
