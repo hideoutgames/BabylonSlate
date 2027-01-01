@@ -13,6 +13,8 @@ const main = (made: { nodes: KitNode[]; edges: KitEdge[] }, members: GraphClassM
   ({ name: "Main", parent: "Actor", graph: { ...made, members, ...(functionGraphs ? { functionGraphs } : {}) } });
 
 const LIST = { id: "list", kind: "variable", name: "List", typeId: "int", container: "array", defaultValue: [1, 2, 3] } as GraphClassMember, LIST_GET = getVar("list-get", LIST, "Main"), EACH = node("each", "flow.forEach");
+/** `branch` tells whether `set` has run. */
+const FLAG = { id: "flag", kind: "variable", name: "Flag", typeId: "bool", defaultValue: false } as GraphClassMember, FLAG_GET = getVar("flag-get", FLAG, "Main"), FLAG_SET = setVar("set", FLAG, "Main", { "default:value": true }), BRANCH = node("branch", "flow.branch");
 const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], expected: readonly string[]]> = [
   ["runs outputs without a wait one after another", ["begin seq", "seq:0 A B", "seq:1 C", "seq:2 D"], ["0 A B C D"]],
   ["starts the next output while the one before it waits", ["begin seq", "seq:0 A d2 B", "seq:1 C"], ["0 A C", "2 B"]],
@@ -34,11 +36,16 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
   ["ends only the loop a Break is in, also after a wait", ["begin loop2", "loop2:loopBody loop3", "loop2:completed DONE", "loop3:loopBody seq", "loop3:completed IN", "seq:0 A d1 break", "seq:1 B d2 C"], ["0 A B", "2 C IN A B", "4 C IN DONE"]],
   ["runs the outputs of a loop in an output that is left, and the outputs after that loop", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 loop3", "loop3:loopBody A break", "loop3:completed X", "seq:1 B"], ["0 A X B A X B DONE"]],
   ["runs what is left of every Sequence around a Break", ["begin loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 seqi", "seqi:0 A break", "seqi:1 B d1 C", "seq:1 D"], ["0 A B D", "1 C DONE"]],
+  // Unreal runs the later outputs too, but only after it has followed the wire.
   ["runs the outputs after a wire back to the loop, and starts the loop again after the pass", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A once loop2", "seq:1 B"], ["0 A B A B A B DONE"]],
   ["starts a loop again once the others are over when an output leads back to it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A once loop2", "seq:1 B d1 C"], ["0 A B", "1 C A B", "2 C A B", "3 C DONE"]],
   ["leaves a loop by the first output that leaves it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A break", "seq:1 B once loop2"], ["0 A B DONE"]],
   ["runs the outputs after a wire back to a node before the Sequence first", ["begin N seq", "seq:0 A once N", "seq:1 B"], ["0 N A B N A B"]],
   ["follows a wire back while the last output waits on its own", ["begin A seq", "seq:0 C once A", "seq:1 d2 D"], ["0 A C A C", "2 D D"]],
+  ["ends a loop after the pass for a Break that the pass reaches once an output waits", ["begin loop3", "loop3:loopBody branch", "loop3:completed DONE", "branch:true X break", "branch:false set seq", "seq:0 A d2 B", "seq:1 C branch"], ["0 A C X", "2 B DONE"]],
+  ["starts a loop again after the pass for a wire back that the pass reaches once an output waits", ["begin loop2", "loop2:loopBody branch", "loop2:completed DONE", "branch:true X once loop2", "branch:false set seq", "seq:0 A d2 B", "seq:1 C branch"], ["0 A C X", "2 B X X DONE"]],
+  ["starts a loop again after the pass from a loop in it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A d2 B", "seq:1 loop1", "loop1:loopBody C once loop2"], ["0 A C", "2 B A C", "4 B A C", "6 B DONE"]],
+  ["starts a loop again after the pass from a loop in it that waits too", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A d3 B", "seq:1 loop1", "loop1:loopBody seqi", "seqi:0 d1 C", "seqi:1 D once loop2"], ["0 A D", "1 C", "3 B A D", "4 C", "6 B A D", "7 C"]],
   ["starts over from a node before it, each output that leads there on its own", ["begin A seq", "seq:0 d2 B", "seq:1 d5 C A"], ["0 A", "2 B", "5 C A", "7 B"]],
   ["runs a wire back inside one output there alone", ["begin seq", "seq:0 X d2 X", "seq:1 C d3 D"], ["0 X C", "2 X", "3 D", "4 X", "6 X"]],
   ["keeps both chains that lead back to the same node", ["begin N seq", "seq:0 d2 A N", "seq:1 d3 B N"], ["0 N", "2 A N", "3 B N", "4 A N", "5 B A N N", "6 B A N N", "7 B A A N N N"]],
@@ -49,8 +56,9 @@ describe("Sequence", () => {
   describe.each(COMPILE_MODES)("in %s", (_mode, compile) => {
     it.each(CASES)("%s", async (_title, lines, expected) => {
       const each = lines.some((line) => line.includes("each")) ? [EACH, LIST_GET] : [];
-      const made = flowGraph(lines, [beginPlay(), node("once", "flow.doOnce"), node("while", "flow.whileLoop", { "default:condition": true }), ...each], each.length ? [link(LIST_GET, "List", EACH, "array")] : []);
-      const result = await ticks([main(made, [LIST])], 7, compile);
+      const made = flowGraph(lines, [beginPlay(), node("once", "flow.doOnce"), node("while", "flow.whileLoop", { "default:condition": true }), BRANCH, FLAG_GET, FLAG_SET, ...each],
+        [link(FLAG_GET, "Flag", BRANCH, "condition"), ...(each.length ? [link(LIST_GET, "List", EACH, "array")] : [])]);
+      const result = await ticks([main(made, [LIST, FLAG])], 7, compile);
       expect(result.problems).toEqual([]);
       if (_title.startsWith("keeps both")) {
         // Chains that end in one tick run in the order they began; what matters is how many there are.

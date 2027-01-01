@@ -29,6 +29,7 @@ import {
   type EmitAlong,
 } from "./compile-codegen-state";
 import { withChains } from "./compile-exec-chains";
+import { waitsAlong } from "./compile-exec-merges";
 import { makeCtx, wiredDataSource } from "./compile-expressions";
 import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
@@ -48,7 +49,9 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  */
 function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], visited: ExecPath, along: EmitAlong): void {
   s.loopStack.push({ opening, fork: s.forks.length, chains: s.chains! });
-  ownRegion(s, () => withChains(s, visited, along, () => along(s, targets, visited)));
+  // A Break before the first output that waits has to know of it: the pass may reach both.
+  const mayWait = s.hasOutputsInOrder && targets.some((edge) => waitsAlong(s, edge, visited));
+  ownRegion(s, () => withChains(s, visited, along, mayWait, () => along(s, targets, visited)));
   s.loopStack.pop();
 }
 

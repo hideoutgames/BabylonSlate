@@ -42,9 +42,10 @@ import { ENTERED_INPUT_KEY, FUNCTION_INPUT_NODE_TYPE } from "./variable-referenc
 
 /**
  * Runs the chains of `edges` in order, each up to its first wait: one that waits goes on by itself while the next starts
- * (`startChain`), but the last needs no chain of its own while none does. Several share one function scope, so each gets
- * its own block: a node reached on two of them must not declare a local twice. As in Unreal, one that leaves for the code
- * around the node, by a Break or a wire back, does so once the ones after it have run (`ForkFrame.output`).
+ * (`startChain`), but the last needs no chain of its own while none does and none left. Several share one function scope,
+ * so each gets its own block: a node reached on two of them must not declare a local twice. One that leaves for the code
+ * around the node, by a Break or a wire back, does so once the ones after it have run up to their first wait
+ * (`ForkFrame.output`). That these run is as in Unreal, which follows a wire back first though.
  */
 export function emitAlong(s: CodegenState, edges: ExecTarget[], visited: ExecPath) {
   const outputs = edges.map((edge) => ({

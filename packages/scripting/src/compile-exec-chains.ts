@@ -1,7 +1,5 @@
-import { emitBody, emitLeaving, jumpBlock, ownRegion, type ChainGroup, type CodegenState, type EmitAlong, type ExecPath, type ForkFrame } from "./compile-codegen-state";
+import { emitBody, emitLeaving, jumpBlock, nameGroup, ownRegion, type ChainGroup, type CodegenState, type EmitAlong, type ExecPath, type ForkFrame } from "./compile-codegen-state";
 
-/** The outermost group's variable: what ends a waiting entry hands it the entry's held locals (`assembleModule`). */
-export const ENTRY_CHAINS = "__chains";
 /** The variable whose `end` finishes a waiting entry, in an entry that has chains (`LATENT_DRIVER`). */
 export const ENTRY_WAIT = "__entry";
 
@@ -43,23 +41,16 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
 
 /**
  * Emits code that waits at its end for the chains started in it. `visited`: the nodes on the way to it. A group that no
- * chain joins leaves no trace.
+ * chain joins leaves no trace. `mayWait`: whether one may still join it (`ChainGroup.mayWait`).
  */
-export function withChains(s: CodegenState, visited: ExecPath, along: EmitAlong, emit: () => void): void {
+export function withChains(s: CodegenState, visited: ExecPath, along: EmitAlong, mayWait: boolean, emit: () => void): void {
   const around = s.chains;
-  const group: ChainGroup = { opening: emitBody(s, ""), around, fork: s.forks.length, pass: jumpBlock(s, "pass"), visited: new Map(visited), left: { jumps: new Map(), returns: false }, restarts: new Map() };
+  const group: ChainGroup = { opening: emitBody(s, ""), around, mayWait, fork: s.forks.length, pass: jumpBlock(s, "pass"), visited: new Map(visited), left: { jumps: new Map(), returns: false }, restarts: new Map() };
   s.chains = group;
   emit();
   if (group.pass.used) emitBody(s, "  }");
   if (group.name) closeChains(s, group, along);
   s.chains = around;
-}
-
-function nameGroup(s: CodegenState, group: ChainGroup): string {
-  if (group.name) return group.name;
-  if (group.around) nameGroup(s, group.around);
-  else s.outputDecls.set(ENTRY_CHAINS, `  var ${ENTRY_CHAINS};`);
-  return group.name = group.around ? `${ENTRY_CHAINS}_${s.nextLabel++}` : ENTRY_CHAINS;
 }
 
 /** Starts what `emit` emits as a chain of its own, which goes on by itself once it waits. */

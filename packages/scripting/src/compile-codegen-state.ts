@@ -58,6 +58,8 @@ export type ChainGroup = {
   /** The variable that holds the group at run time, once a chain starts in it. */
   name?: string;
   readonly opening: BodyLine;
+  /** Whether a chain may start in it, also later than the code being emitted: some way through a loop's pass waits. */
+  readonly mayWait: boolean;
   /** The group of the code around it, which counts these chains too; the outermost has none. */
   readonly around?: ChainGroup;
   /** How many frames deep the group's code is, and the block around it, which a jump out of it leaves to wait for the chains. */
@@ -664,15 +666,35 @@ export function leaveBlock(s: CodegenState, block: JumpBlock): void {
   emitBody(s, `  break ${block.label};`);
 }
 
+/** The outermost group's variable: what ends a waiting entry hands it the entry's held locals (`assembleModule`). */
+export const ENTRY_CHAINS = "__chains";
+
+/** The variable of `group`, which it and the groups around it have from now on. */
+export function nameGroup(s: CodegenState, group: ChainGroup): string {
+  if (group.name) return group.name;
+  if (group.around) nameGroup(s, group.around);
+  else s.outputDecls.set(ENTRY_CHAINS, `  var ${ENTRY_CHAINS};`);
+  return group.name = group.around ? `${ENTRY_CHAINS}_${s.nextLabel++}` : ENTRY_CHAINS;
+}
+
+/** The innermost group that a jump from here leaves and that chains start in, if it is left from the group's own code. */
+function groupLeft(s: CodegenState, jump: Jump): ChainGroup | undefined {
+  for (let group = s.chains; group && group !== jump.chains && group.fork === s.forks.length; group = group.around) {
+    if (group.name || group.mayWait) return group;
+  }
+  return undefined;
+}
+
 /**
- * `continue label;` or `break label;`. What lies between here and there is left first: the chains of this pass that wait are
- * waited for, a chain's function returns the jump, and an output keeps it until the outputs after it have run.
+ * `continue label;` or `break label;`. What lies between here and there is left first: the chains of each pass around here
+ * are waited for, the innermost pass first, a chain's function returns the jump, and an output keeps it until the outputs
+ * after it have run.
  */
 export function emitJump(s: CodegenState, jump: Jump, anchor: Parameters<typeof emitBody>[2]): void {
-  const text = `${jump.keyword} ${jump.label}`, literal = JSON.stringify(text), group = s.chains, depth = s.forks.length;
-  if (group?.name && group.fork === depth && jump.chains !== group) {
+  const text = `${jump.keyword} ${jump.label}`, literal = JSON.stringify(text), depth = s.forks.length, group = groupLeft(s, jump);
+  if (group) {
     group.left.jumps.set(text, jump);
-    emitBody(s, `  ${group.name}.leave(${literal});`, anchor);
+    emitBody(s, `  ${nameGroup(s, group)}.leave(${literal});`, anchor);
     leaveBlock(s, group.pass);
     return;
   }
@@ -730,7 +752,6 @@ export function beginEntry(s: CodegenState): void {
   s.inputRuns.length = 0;
   s.forks.length = 0;
   s.chains = undefined;
-  s.hasOutputsInOrder = false;
   s.region = { merges: [] };
   s.outputDecls.clear();
   s.boundTargets.clear();
