@@ -8,10 +8,12 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { Scene } from "@babylonjs/core/scene";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
+import type { CompilesForEnvironment } from "./mesh-environment";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 
 /** A Scene resource, deliberately separate from the existing 2D texture pins. */
-export class EnvironmentSampleBlock extends NodeMaterialBlock {
+export class EnvironmentSampleBlock extends NodeMaterialBlock implements CompilesForEnvironment {
+  readonly compilesForEnvironment = true;
   private scene: Scene | null = null;
   private sampler = "";
   private available = "";

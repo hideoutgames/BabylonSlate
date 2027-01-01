@@ -2,6 +2,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { PBRBaseMaterial } from "@babylonjs/core/Materials/PBR/pbrBaseMaterial";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { Material } from "@babylonjs/core/Materials/material";
+import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import type { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -54,6 +55,21 @@ export function noteMeshEnvironmentDrawn(scene: Scene): void {
 /** Changes whenever a cube of `scene`'s own meshes (not the Scene's) comes, goes, moves or is drawn again. */
 export function meshEnvironmentRevision(scene: Scene): number {
   return sceneRevisions.get(scene) ?? 0;
+}
+
+/** A block of a Node Material that compiles other code where there is an environment cube than where there is none. */
+export interface CompilesForEnvironment { readonly compilesForEnvironment: true }
+
+/**
+ * Whether `material` draws a mesh with another program once its cube is `to` instead of `from`. Babylon's PBR Materials
+ * compile for the format and the box of each cube. A Node Material's lighting (`haptic-lighting-block.ts`) binds them, so
+ * only a block that says so (`CompilesForEnvironment`) has another program, where the cube comes or goes.
+ */
+export function compilesForCube(material: Material | null, from: BaseTexture | null, to: BaseTexture | null): boolean {
+  if (!material || from === to) return false;
+  if (material instanceof MultiMaterial) return material.subMaterials.some((part) => compilesForCube(part, from, to));
+  if (material instanceof NodeMaterial) return !from !== !to && material.attachedBlocks.some((block) => "compilesForEnvironment" in block);
+  return material instanceof PBRBaseMaterial;
 }
 
 /**
