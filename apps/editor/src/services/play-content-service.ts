@@ -72,7 +72,7 @@ import {
 import { createAppSettingsStore } from "@haptic/vfs";
 import { collectAreaEmissions } from "../lib/collect-area-emissions";
 import { collectGpuTextureBytes, texturePixelSizeFromHeader, texturePixelSizesFromHeaders } from "../lib/collect-gpu-texture-bytes";
-import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
+import { classAssetLabels, knownClassLookup, registryClassParentLookup } from "../lib/class-asset-lookup";
 import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
@@ -841,7 +841,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }));
     // The editor's own check, loaded with the first compile. Play passes its own Classes and names, and no Model documents:
     // the warnings about components that need each other stay in the editor.
-    const { classAssetLabels, scriptGraphRows } = await scriptDiagnosticsModule();
+    const { scriptGraphRows } = await scriptDiagnosticsModule();
     const catalogs = {
       parentOf, hierarchy, otherClassGraphs: classGraphs, subsystemClasses, scriptInterfaces, animGraphs, sceneDocuments,
       sceneLayerNames: {}, timelineAssets, typeSchemas, inputAssets, saveGameDefinition, materialDomains, dataAssets, globalEvents,

@@ -28,6 +28,7 @@ export function signatureOfPins(
 export function delegateSignatureEntries(
   graphs: Readonly<Record<string, SerializedGraph | undefined>>,
   ownClassId?: string,
+  classNameOf?: (classId: string) => string | undefined,
 ): DelegateSignatureEntry[] {
   const entries: DelegateSignatureEntry[] = [];
   const classIds = Object.keys(graphs).sort((left, right) => {
@@ -43,7 +44,7 @@ export function delegateSignatureEntries(
       entries.push({
         id: delegateSignatureSource(classId, dispatcher.name),
         label: dispatcher.name,
-        description: classLabel(classId),
+        description: classLabel(classId, classNameOf),
         signature: signatureOfPins(dispatcher.pins),
         parameterNames: (dispatcher.pins ?? []).filter((pin) => pin.typeId !== "exec").map((pin) => pin.name),
       });

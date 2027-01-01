@@ -30,6 +30,7 @@ import {
   ToolbarStrip,
   TreeView,
   TypeVisualIcon,
+  classTooltip,
   resolveTypeVisual,
   type ChecklistDialogGroup,
   type ColorValue,
@@ -210,7 +211,7 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
     return ["Engine", "Project"].map((group) => ({
       id: group, label: group,
       items: entries.filter((entry) => entry.group === group).map((entry) => ({
-        id: entry.id, label: entry.name, testId: `timeline-proxy-class-${entry.id}`,
+        id: entry.id, label: entry.name, keywords: entry.classId, tooltip: classTooltip(entry.name, entry.classId), testId: `timeline-proxy-class-${entry.id}`,
         trailing: <TypeVisualIcon visual={resolveTypeVisual({ classId: entry.id, ancestry: entry.ancestry ? [...entry.ancestry] : undefined, family: "class" })} />,
       })),
     }));
@@ -218,7 +219,8 @@ export function TimelineClipProxiesPanel(_props: IDockviewPanelProps) {
 
   const add = (represents: TimelineProxyRepresents, classId: string) => {
     const proxyId = crypto.randomUUID();
-    commit(addTimelineProxy(payload, represents, classId, proxyId, proxyName), `timeline-clip-asset:add-proxy:${proxyId}`);
+    const className = groups.flatMap((group) => group.items).find((item) => item.id === classId)?.label;
+    commit(addTimelineProxy(payload, represents, classId, proxyId, proxyName.trim() || className), `timeline-clip-asset:add-proxy:${proxyId}`);
     selectProxy(id, proxyId);
   };
   const nodes: TreeViewNode[] = payload.proxies.map((proxy) => {

@@ -1,5 +1,6 @@
 import { isClassAssetType, isEditorUtilityObjectClass } from "@haptic/core";
 import type { ClassPickerEntry } from "@haptic/editor-kit";
+import { namedClassEntries } from "./class-picker-entries";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
 
 export function editorUtilityObjectClassEntries(
@@ -9,7 +10,7 @@ export function editorUtilityObjectClassEntries(
   }>,
 ): ClassPickerEntry[] {
   const parentOf = classParentLookup(assets);
-  const entries: ClassPickerEntry[] = [
+  const entries: Omit<ClassPickerEntry, "classId">[] = [
     {
       id: "EditorUtilityObject",
       name: "Editor Utility Object",
@@ -23,9 +24,9 @@ export function editorUtilityObjectClassEntries(
     if (!isEditorUtilityObjectClass(id, parentOf)) continue;
     entries.push({
       id,
-      name: id,
+      name: asset.header.name,
       group: "Project",
     });
   }
-  return entries;
+  return namedClassEntries(entries);
 }

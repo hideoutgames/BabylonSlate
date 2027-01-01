@@ -22,6 +22,8 @@ export interface ChecklistDialogItem {
   trailing?: ReactNode;
   /** Extra search text. */
   keywords?: string;
+  /** The row's tooltip: what its label does not say, such as a Class's id. */
+  tooltip?: string;
   /** Already included: shown with a check and not selectable. */
   included?: boolean;
   /** Muted text after the label, such as what the item already holds. */
@@ -181,6 +183,7 @@ export function ChecklistDialog({
                     key={item.id}
                     htmlFor={unavailable ? undefined : inputId}
                     role="listitem"
+                    title={item.tooltip}
                     data-testid={item.testId}
                     data-included={item.included ? "true" : undefined}
                     data-disabled={item.disabledReason ? "true" : undefined}

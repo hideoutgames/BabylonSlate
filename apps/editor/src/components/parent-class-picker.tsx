@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { SearchInput, TreeView, TypeVisualIcon, resolveTypeVisual, walkAncestry } from "@haptic/editor-kit";
+import { SearchInput, TreeView, classTooltip, TypeVisualIcon, resolveTypeVisual, walkAncestry } from "@haptic/editor-kit";
 import { MAX_CLASS_INHERITANCE_DEPTH } from "@haptic/object-model";
 import { FieldLabel } from "@haptic/ui/components/field";
 import { cn } from "@haptic/ui/lib/utils";
@@ -72,6 +72,7 @@ export function ParentClassPicker({
             nodes={rows.filter((row) => search || !walkAncestry(row.id, parentOf).slice(1).some((id) => collapsed.has(id))).map((row) => ({
               id: row.id,
               label: row.label,
+              tooltip: classTooltip(row.label, row.id),
               depth: row.depth,
               hasChildren: rows.some((child) => child.parentClassId === row.id),
               expanded: Boolean(search) || !collapsed.has(row.id),

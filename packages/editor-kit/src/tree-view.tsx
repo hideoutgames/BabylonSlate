@@ -102,6 +102,8 @@ export interface TreeViewNode {
   label: string;
   /** `label` in pieces, for a row that draws part of it muted. Joined with single spaces they are exactly `label`. */
   labelParts?: readonly TreeLabelPart[];
+  /** The label's tooltip: what it does not say, such as a Class's id. */
+  tooltip?: string;
   depth: number;
   hasChildren: boolean;
   expanded: boolean;
@@ -1125,7 +1127,7 @@ export function TreeView({
                   <span
                     id={`${rowId(node.id)}-label`}
                     data-tree-label={node.renamable ? "" : undefined}
-                    title={node.renamable ? `${node.label} (double-click to rename)` : undefined}
+                    title={node.renamable ? `${node.label} (double-click to rename)` : node.tooltip}
                     className={cn(
                       "relative min-w-0 truncate",
                       node.renamable ? "shrink" : "flex-1",

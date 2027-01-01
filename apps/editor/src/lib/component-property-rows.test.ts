@@ -1593,15 +1593,28 @@ describe("subclassClassEntries", () => {
     expect(componentEntries.map((entry) => entry.id)).not.toContain("Actor");
   });
 
-  it("names components as Add Component does, with the class id beside it, and finds other engine classes by their words", () => {
+  it("names components as Add Component does and every other class as the editor does, each with its id where that is another text", () => {
     const entry = (base: string, id: string) => subclassClassEntries(base, [
       { header: { type: "Class", name: "2DTextFx", parentClass: "ActorComponent" } },
     ]).find((candidate) => candidate.id === id);
-    expect(entry("ActorComponent", "2DTextComponent")).toMatchObject({ name: "2D Text", classId: "2DTextComponent" });
-    expect(entry("Actor", "2DTextActor")).toMatchObject({ name: "2DTextActor", keywords: "2D Text Actor" });
-    expect(entry("Actor", "SceneLayerActor")).toMatchObject({ name: "SceneLayerActor", keywords: "Scene Layer Actor" });
+    expect(entry("ActorComponent", "2DTextComponent")).toMatchObject({ name: "2D Text", classId: "2DTextComponent", idLine: true });
+    expect(entry("Actor", "2DTextActor")).toMatchObject({ name: "2D Text Actor", classId: "2DTextActor" });
+    expect(entry("Actor", "SceneLayerActor")).toMatchObject({ name: "Scene Layer Actor", classId: "SceneLayerActor" });
+    expect(entry("Actor", "Actor")).toEqual({ id: "Actor", name: "Actor", group: "Engine", ancestry: ["Actor", "Object"] });
     // The project's own Classes keep the name they were given.
     expect(entry("ActorComponent", "2DTextFx")).toEqual({ id: "2DTextFx", name: "2DTextFx", group: "Project", ancestry: ["2DTextFx", "ActorComponent", "Object"] });
+  });
+
+  it("names a project Class as its tile does, also as the base of the list, and tells Classes of one name apart by their ids", () => {
+    const file = (path: string, name: string, parentClass: string) => ({ path: `assets/${path}.class.hasset`, header: { type: "Class", name, parentClass } });
+    const assets = [file("Level_c477a4", "日本 Level", "Actor"), file("Enemy", "Enemy", "Level_c477a4"), file("Enemy_2", "Enemy", "Level_c477a4")];
+    expect(subclassClassEntries("Level_c477a4", assets).map(({ id, name, classId, idLine, group }) => [id, name, classId, idLine, group])).toEqual([
+      ["Level_c477a4", "日本 Level", "Level_c477a4", undefined, "Project"],
+      ["Enemy", "Enemy", "Enemy", true, "Project"],
+      ["Enemy_2", "Enemy", "Enemy_2", true, "Project"],
+    ]);
+    expect(gameInstanceClassEntries([file("My_Game", "My Game", "GameInstance")]).map(({ name, classId }) => [name, classId]))
+      .toEqual([["Game Instance", "GameInstance"], ["My Game", "My_Game"]]);
   });
 
   it("lists the project's Classes before the default actor classes, which stay pickable", () => {
@@ -1699,17 +1712,10 @@ describe("subclassClassEntries", () => {
     expect(gameInstanceClassEntries(assets).map((entry) => entry.id)).toEqual(["GameInstance"]);
   });
 
-  it("uses the compile class id for a Class asset named main.class", () => {
-    const assets = [
-      {
-        path: "assets/main.class.hasset",
-        header: { type: "Class", name: "main.class", parentClass: "Actor" },
-      },
-    ];
-    const entries = subclassClassEntries("Object", assets);
-    const main = entries.find((entry) => entry.id === "main");
-    expect(main).toMatchObject({ id: "main", name: "main", group: "Project" });
-    expect(entries.map((entry) => entry.id)).not.toContain("main.class");
+  it("uses the compile class id of a Class asset's file, under the asset's name", () => {
+    const entries = subclassClassEntries("Object", [{ path: "assets/main.class.hasset", header: { type: "Class", name: "Main", parentClass: "Actor" } }]);
+    expect(entries.find((entry) => entry.id === "main")).toMatchObject({ name: "Main", classId: "main", group: "Project" });
+    expect(entries.map((entry) => entry.id)).not.toContain("Main");
   });
 });
 

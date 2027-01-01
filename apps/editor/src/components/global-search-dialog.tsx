@@ -265,6 +265,7 @@ export function GlobalSearchDialog({
                       onClick={() => {
                         openResult(entry);
                       }}
+                      title={entry.tooltip}
                       data-testid={`global-search-item-${entry.id}`}
                     >
                       <span className="flex min-w-0 items-center gap-2">

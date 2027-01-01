@@ -553,8 +553,8 @@ export function getMood(self) {
 
 | Key | Use |
 | --- | --- |
-| `id` | The class ID: what Class pickers show, and what `object` pins name. It starts with a letter or `_` and uses letters, digits and `_`. |
-| `displayName` | The name its nodes and messages use. |
+| `id` | The class ID, which `object` pins name. It starts with a letter or `_` and uses letters, digits and `_`. |
+| `displayName` | The name that Class pickers, its nodes and messages use. |
 | `properties` | Variables of each object: `{ "id", "displayName", "type", "required"?, "default"? }`. The variable is named by `displayName`. A `default` can be given to `bool`, `int`, `float`, `string` and enum properties. |
 | `events` | Events the game code fires: `{ "id", "displayName", "pins" }`. Pins are `{ "id", "name", "type" }`, with no default. |
 | `functions` | Functions your graphs call: `{ "id", "displayName", "category"?, "call", "pure"?, "latent"?, "inputs"?, "outputs"? }`, with `call`, `pure`, `latent` and pins as for [graph nodes](#graph-nodes). |

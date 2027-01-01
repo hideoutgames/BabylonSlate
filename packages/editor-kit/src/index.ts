@@ -338,6 +338,7 @@ export {
   typeAssetRowIdentity,
   unresolvedPickerLabel,
 } from "./picker-identity";
+export { classTooltip } from "./class-search-item";
 export {
   SearchDialog,
   type SearchDialogItem,

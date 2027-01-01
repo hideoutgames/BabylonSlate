@@ -17,6 +17,7 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { patchScriptInterfaceMethod, scriptInterfaceMethodNameError } from "../lib/asset-settings";
+import { classAssetLabels } from "../lib/class-asset-lookup";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import {
   collectGraphTypeAssets,
@@ -37,7 +38,7 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
   const { applyAssetDocumentChange } = useDocumentActions();
-  const { assetRegistry } = useRegistryState();
+  const { assetRegistry, registryEpoch } = useRegistryState();
   const typeDocuments = useOpenDocumentsOfKinds(TYPE_KINDS);
   const classGraphs = useClassGraphs();
   const { selectedMemberId, selectedPinId, setSelectedPinId } =
@@ -70,8 +71,9 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
   useEffect(() => setNameError(null), [selectedIndex]);
   // Event Dispatchers of every Class, for a Delegate pin's Signature.
   const delegateSignatures = useMemo(() => {
-    return delegateSignatureEntries(classGraphs);
-  }, [classGraphs]);
+    void registryEpoch;
+    return delegateSignatureEntries(classGraphs, undefined, classAssetLabels(assetRegistry?.list() ?? []));
+  }, [assetRegistry, classGraphs, registryEpoch]);
 
   if (!method || selectedIndex === null) {
     return (

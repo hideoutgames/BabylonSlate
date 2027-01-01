@@ -26,6 +26,7 @@ import {
 } from "@haptic/editor-kit";
 import { ENGINE_BASE_CLASSES, ENGINE_CODE_BASE_CLASSES } from "@haptic/object-model";
 import {
+  classAssetLabels,
   classIdFromClassAsset,
   classParentLookup,
 } from "./class-asset-lookup";
@@ -130,7 +131,7 @@ const TEXTURE_COMPRESSION_STATES: TextureCompressionState[] = [
 
 type ParentClassTreeRow = {
   id: string;
-  /** An engine base by its display name, a project class by its id; the search matches both. */
+  /** An engine base by its display name, a project class by its asset's name; the search matches the id too. */
   label: string;
   parentClassId: string | null;
   depth: number;
@@ -162,6 +163,8 @@ export function buildParentClassTreeRows(
   const engineBases = options?.engineBases ?? ENGINE_BASE_CLASSES;
   const parentOf = classParentLookup(assets);
   const projectIds: string[] = [];
+  const nameOf = classAssetLabels(assets);
+  const labelOf = (id: string) => engineBases.includes(id) ? engineClassDisplayName(id) : nameOf(id) ?? id;
   const seenProject = new Set<string>();
   for (const asset of assets) {
     if (!projectTypes.includes(asset.header.type)) continue;
@@ -170,7 +173,7 @@ export function buildParentClassTreeRows(
     seenProject.add(id);
     projectIds.push(id);
   }
-  projectIds.sort((a, b) => a.localeCompare(b));
+  projectIds.sort((a, b) => labelOf(a).localeCompare(labelOf(b)) || a.localeCompare(b));
 
   const children = new Map<string | null, string[]>();
   const addChild = (parent: string | null, id: string) => {
@@ -193,7 +196,7 @@ export function buildParentClassTreeRows(
   // By name, the default actor classes (about sixty, under Actor and Scene Layer Actor) after their siblings, so the
   // project's Classes under a base come first.
   for (const [, list] of children) {
-    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || a.localeCompare(b));
+    list.sort((a, b) => Number(isDefaultActorClassId(a)) - Number(isDefaultActorClassId(b)) || labelOf(a).localeCompare(labelOf(b)) || a.localeCompare(b));
   }
 
   const rows: ParentClassTreeRow[] = [];
@@ -208,7 +211,7 @@ export function buildParentClassTreeRows(
       : "Project";
     rows.push({
       id,
-      label: group === "Engine" ? engineClassDisplayName(id) : id,
+      label: labelOf(id),
       parentClassId: parentOf(id),
       depth,
       group,

@@ -272,7 +272,7 @@ export function ContentBrowserDeleteDialogs({
 
       <ClassPicker open={replacementPicker !== null} onOpenChange={(open) => { if (!open) setReplacementPicker(null); }}
         title="Replacement Class" classes={pickerCandidates.map((asset) => ({ id: asset.header.guid,
-          name: classIdFromClassAsset(asset), description: asset.path }))}
+          name: asset.header.name, classId: classIdFromClassAsset(asset), description: asset.path }))}
         onPick={(guid) => {
           if (replacementPicker) setClassReplacementChoices((current) => ({ ...current, [replacementPicker]: guid }));
           setReplacementPicker(null);

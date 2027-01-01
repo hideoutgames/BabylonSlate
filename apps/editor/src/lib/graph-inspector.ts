@@ -645,6 +645,7 @@ function pushPinDefaultRows(
           defaultValue: pinDefaultAsString(typeDefault) || null,
           displayLabel: identity.displayLabel,
           displayType: identity.displayType,
+          displayTooltip: identity.displayTooltip,
           visual: identity.visual,
           // An unset Class is None (the compiler reports it); the base class only filters the picker.
           placeholder: "None",

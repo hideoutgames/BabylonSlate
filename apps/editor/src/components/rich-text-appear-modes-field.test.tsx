@@ -43,7 +43,7 @@ describe("RichTextAppearModesField", () => {
 
   it("offers the project's custom modes as '<Class> (Custom)' beside the built-in ones", async () => {
     const onChange = vi.fn();
-    render(<RichTextAppearModesField value={["fade", "class:Gone"]} customClassIds={["Rise"]} onChange={onChange} />);
+    render(<RichTextAppearModesField value={["fade", "class:Gone"]} customClasses={[{ id: "Rise_2", name: "Rise" }]} onChange={onChange} />);
     // A stored mode whose Class no longer exists still shows what it is.
     expect(screen.getByRole("combobox", { name: "Appear Modes Mode 2" }).textContent).toContain("Gone (Custom)");
     fireEvent.click(screen.getByRole("combobox", { name: "Appear Modes Mode 1" }));
@@ -53,7 +53,7 @@ describe("RichTextAppearModesField", () => {
       dispatchPointerEvent(custom, "pointerup", { pointerType: "mouse" });
     });
     fireEvent.click(custom, { detail: 1 });
-    expect(onChange).toHaveBeenLastCalledWith(["class:Rise", "class:Gone"]);
+    expect(onChange).toHaveBeenLastCalledWith(["class:Rise_2", "class:Gone"]);
   });
 
   it("combines different modes and makes Instant replace the combination", async () => {

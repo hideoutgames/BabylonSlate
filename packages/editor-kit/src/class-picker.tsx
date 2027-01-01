@@ -18,10 +18,10 @@ export interface ClassPickerEntry {
   name: string;
   description?: string;
   group?: string;
-  /** The class id, for a class shown by another name (`2D Text`): its second line, which the search also finds. */
+  /** The class id, for a class shown by another name (`2D Text`): in the tooltip, and found by the search. */
   classId?: string;
-  /** Extra text the search finds but never shows, such as an id's words (`2D Text Actor`). */
-  keywords?: string;
+  /** Shows `classId` as the second line too: a component, or one of several Classes with the same name. */
+  idLine?: boolean;
   /** Most-specific first; project classes resolve their engine-base glyph from it. */
   ancestry?: readonly string[];
 }

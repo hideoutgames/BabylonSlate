@@ -7,7 +7,7 @@
 1. Open **Project Settings > Project Extensions**.
 2. Turn on **Enable** for **Dialogue** and confirm.
 
-The **Dialogue Player** Class and the **Dialogue State** enum appear in Class pickers, Add Node and type pickers while the extension is enabled. Class pickers list the Class by its ID, **DialoguePlayer**. Dialogue Player calls extension code, so Play, Preview Build and packaging need a [trusted project](extensions.md#trust-project-extensions). Projects you create in Haptic are trusted.
+The **Dialogue Player** Class and the **Dialogue State** enum appear in Class pickers, Add Node and type pickers while the extension is enabled. Dialogue Player calls extension code, so Play, Preview Build and packaging need a [trusted project](extensions.md#trust-project-extensions). Projects you create in Haptic are trusted.
 
 ## Make a speaker and a dialogue
 
@@ -40,9 +40,9 @@ Add nodes with **Add Node**, wire them from **Start**, and select a node to set 
 
 A **Dialogue Player** runs one Dialogue at a time. There are two ways to get one.
 
-**Create one.** In any Class graph, add **Create Object** and pick **DialoguePlayer** on its **Class** input. The node gains a **Dialogue** input: pick your Dialogue there, or connect one. It is required, so leaving it empty is an error in **Compiler Results**. Keep the object in a variable of type Dialogue Player, so it lives while you use it ([Objects and lifetime](../scripting/object-lifetime.md)).
+**Create one.** In any Class graph, add **Create Object** and pick **Dialogue Player** on its **Class** input. The node gains a **Dialogue** input: pick your Dialogue there, or connect one. It is required, so leaving it empty is an error in **Compiler Results**. Keep the object in a variable of type Dialogue Player, so it lives while you use it ([Objects and lifetime](../scripting/object-lifetime.md)).
 
-**Extend it.** Create a Class with **DialoguePlayer** as its **Parent Class**. Its graph has the player's events, functions and **Dialogue** variable as its own, all on Self, so it can bind its events in **Event On Init** and call **Start Dialogue**. Inherited variables are read-only in the **Class** window, so you cannot give Dialogue a different default there: set it on **Create Object**, which still requires it for your Class, or with **Set Dialogue** in the graph before **Start Dialogue**. A value Create Object sets is in place before Event On Init runs, so a Set Dialogue there replaces it.
+**Extend it.** Create a Class with **Dialogue Player** as its **Parent Class**. Its graph has the player's events, functions and **Dialogue** variable as its own, all on Self, so it can bind its events in **Event On Init** and call **Start Dialogue**. Inherited variables are read-only in the **Class** window, so you cannot give Dialogue a different default there: set it on **Create Object**, which still requires it for your Class, or with **Set Dialogue** in the graph before **Start Dialogue**. A value Create Object sets is in place before Event On Init runs, so a Set Dialogue there replaces it.
 
 Then, on the player:
 

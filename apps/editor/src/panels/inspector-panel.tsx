@@ -59,6 +59,8 @@ import {
   componentGraphMembers,
 } from "../lib/component-graph-members";
 import { classDocumentShowsPrefab, classIdFromClassAsset } from "../lib/content-browser-helpers";
+import { classAssetLabels } from "../lib/class-asset-lookup";
+import { namedClassEntries } from "../lib/class-picker-entries";
 import { engineClassDisplayName } from "../lib/code-members";
 import { useRetainedValue } from "../lib/use-retained-value";
 import { reparentParentOptions } from "../lib/reparent-class-options";
@@ -119,12 +121,12 @@ function ReparentClassPicker({ open, classId, classAssets, classNameOf, parentOf
   onPick: (classId: string | null) => void;
   "data-testid": string;
 }) {
-  const classes = useRetainedValue(open ? reparentParentOptions(classId, classAssets, parentOf).map(({ id, group }): ClassPickerEntry => ({
+  const classes = useRetainedValue(open ? namedClassEntries(reparentParentOptions(classId, classAssets, parentOf).map(({ id, group }) => ({
     id,
-    name: group === "Engine" ? engineClassDisplayName(id) : classNameOf(id),
+    name: classNameOf(id),
     group,
     ancestry: walkAncestry(id, parentOf),
-  })) : null, NO_CLASSES);
+  }))) : null, NO_CLASSES);
   return <ClassPicker {...picker} open={open} title="Parent Class" allowNone={false} classes={classes} />;
 }
 
@@ -213,15 +215,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     fontPixelSize,
     defaultFontGuid,
   } = catalogs;
-  // Each Class asset's own name by class id; the first file of a shared id wins.
-  const classAssetNames = useMemo(() => {
-    const names = new Map<string, string>();
-    for (const asset of classAssets) {
-      const id = classIdFromClassAsset(asset);
-      if (!names.has(id)) names.set(id, asset.header.name);
-    }
-    return names;
-  }, [classAssets]);
+  const classAssetName = useMemo(() => classAssetLabels(classAssets), [classAssets]);
   // Class Defaults are typed values, edited with the catalogs the graph's own rows use.
   const valuePicks = useValuePicks();
   const { onPick: onPickValue } = valuePicks;
@@ -391,8 +385,8 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
     // The shared record is copied before the open graph joins it.
     const graphs = { ...classGraphs };
     if (graph && graphClassId) graphs[graphClassId] = graph;
-    return delegateSignatureEntries(graphs, graphClassId);
-  }, [classGraphs, graph, graphClassId]);
+    return delegateSignatureEntries(graphs, graphClassId, classAssetName);
+  }, [classAssetName, classGraphs, graph, graphClassId]);
   const selectedNode = hydratedInspectGraph
     ? hydratedInspectGraph.nodes.find(
         (node) => node.id === selectedSerializedNode?.id,
@@ -583,7 +577,7 @@ function AuthoringInspectorPanel(_props: IDockviewPanelProps) {
       },
     });
     // A Class asset's own name, or an engine class's display name (Game Instance, not GameInstance).
-    const parentClassName = (id: string) => classAssetNames.get(id) ?? engineClassDisplayName(id);
+    const parentClassName = (id: string) => classAssetName(id) ?? engineClassDisplayName(id);
     const changeParent = (classId: string) => void reparentClassDocument(classDoc.id, classId).then(setParentClassError);
     return (
       <>

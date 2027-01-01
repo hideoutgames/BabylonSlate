@@ -26,8 +26,12 @@ import {
   ENGINE_COMPONENT_CLASS_IDS,
   isCreatableObjectChain,
   isHiddenEngineBaseClassId,
+  isLockedEngineClassId,
 } from "@haptic/object-model";
 import { classParentLookup, classIdFromClassAsset } from "./content-browser-helpers";
+import { classAssetLabels } from "./class-asset-lookup";
+import { namedClassEntries } from "./class-picker-entries";
+import { engineClassDisplayName } from "./code-members";
 import { componentTypeLabel } from "../panels/add-component-catalog";
 import { physicsConstraintPropertyRows } from "./physics-constraint-property-rows";
 import { deformerPropertyRows } from "./deformer-property-rows";
@@ -256,7 +260,7 @@ export function gameInstanceClassEntries(
   }>,
 ): ClassPickerEntry[] {
   const parentOf = classParentLookup(assets);
-  const entries: ClassPickerEntry[] = [
+  const entries: Omit<ClassPickerEntry, "classId">[] = [
     { id: "GameInstance", name: "Game Instance", group: "Engine" },
   ];
   for (const asset of assets) {
@@ -265,9 +269,9 @@ export function gameInstanceClassEntries(
     if (id === "GameInstance") continue;
     const ancestry = walkAncestry(id, parentOf);
     if (!ancestry.includes("GameInstance")) continue;
-    entries.push({ id, name: id, group: "Project", ancestry });
+    entries.push({ id, name: asset.header.name, group: "Project", ancestry });
   }
-  return entries;
+  return namedClassEntries(entries);
 }
 
 const ENGINE_COMPONENTS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_CLASS_IDS);
@@ -290,9 +294,10 @@ export function subclassClassEntries(
   options?: { editorGraph?: boolean; creatableOnly?: boolean },
 ): ClassPickerEntry[] {
   const parentOf = classParentLookup(assets);
-  const entries: ClassPickerEntry[] = [];
+  const nameOf = classAssetLabels(assets);
+  const entries: Omit<ClassPickerEntry, "classId">[] = [];
   const seen = new Set<string>();
-  const add = (id: string, name: string, group: string) => {
+  const add = (id: string) => {
     if (seen.has(id)) return;
     // Hidden engine bases (Subsystem) stay known but are never offered.
     if (isHiddenEngineBaseClassId(id)) return;
@@ -303,24 +308,23 @@ export function subclassClassEntries(
     }
     if (options?.creatableOnly && !isCreatableObjectChain(ancestry)) return;
     seen.add(id);
-    // Components go by the name Add Component and the Inspector give them; every engine class is found by its words too.
-    const label = group === "Engine" ? componentTypeLabel(id) : name;
-    entries.push(ENGINE_COMPONENTS.has(id) ? { id, name: label, classId: id, group, ancestry }
-      : { id, name, ...(label === name ? {} : { keywords: label }), group, ancestry });
+    // A component goes by the name Add Component and the Inspector give it, over its class id.
+    entries.push(ENGINE_COMPONENTS.has(id) ? { id, name: componentTypeLabel(id), idLine: true, group: "Engine", ancestry }
+      : isLockedEngineClassId(id) ? { id, name: engineClassDisplayName(id), group: "Engine", ancestry }
+      : { id, name: nameOf(id) ?? id, group: "Project", ancestry });
   };
   // Order: the base, the engine bases and components, the project's Classes, then the default actor classes (one per
   // Place Actors kind: about sixty), so a picker's first rows still show the project's own Classes. Every class stays
   // searchable.
-  add(baseClassId, baseClassId, "Engine");
-  for (const id of ENGINE_BASE_CLASS_IDS) if (!isDefaultActorClassId(id)) add(id, id, "Engine");
-  for (const id of ENGINE_COMPONENT_CLASS_IDS) add(id, id, "Engine");
+  add(baseClassId);
+  for (const id of ENGINE_BASE_CLASS_IDS) if (!isDefaultActorClassId(id)) add(id);
+  for (const id of ENGINE_COMPONENT_CLASS_IDS) add(id);
   for (const asset of assets) {
     if (!isClassAssetType(asset.header.type)) continue;
-    const id = classIdFromClassAsset(asset);
-    add(id, id, "Project");
+    add(classIdFromClassAsset(asset));
   }
-  for (const id of ENGINE_BASE_CLASS_IDS) if (isDefaultActorClassId(id)) add(id, id, "Engine");
-  return entries;
+  for (const id of ENGINE_BASE_CLASS_IDS) if (isDefaultActorClassId(id)) add(id);
+  return namedClassEntries(entries);
 }
 
 /** The four properties (Left, Top, Right, Bottom) a component Margin row edits, by its row id's last part. */

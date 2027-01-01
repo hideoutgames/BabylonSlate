@@ -3,7 +3,7 @@ import { classLabel } from "./code-members";
 import { sceneActorDisplayNames } from "./scene-actor-names";
 
 /** Authorable body candidates; runtime diagnostics report missing or invalid collision. */
-export function physicsConstraintTargets(scene: SerializedScene, ownerId: string) {
+export function physicsConstraintTargets(scene: SerializedScene, ownerId: string, classNameOf?: (classId: string) => string | undefined) {
   const names = sceneActorDisplayNames(scene);
   return scene.actors.filter((actor) => actor.id !== ownerId && actor.components.some((component) =>
     component.classId === "RigidBodyComponent" ||
@@ -17,7 +17,7 @@ export function physicsConstraintTargets(scene: SerializedScene, ownerId: string
   )).map((actor) => ({
     id: actor.id,
     label: names.get(actor.id)!,
-    description: classLabel(actor.classId),
+    description: classLabel(actor.classId, classNameOf),
     group: "Physics Actors",
   }));
 }

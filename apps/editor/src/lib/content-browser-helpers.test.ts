@@ -1263,9 +1263,10 @@ describe("content-browser-helpers", () => {
     // Every typed word, in any order.
     expect(buildParentClassTreeRows([], { search: "panel mask 2d" }).at(-1)?.label).toBe("2D Mask Panel Actor");
     expect(buildParentClassTreeRows([], { search: "2DPostProcessingPanelActor" }).at(-1)?.label).toBe("2D Post-Processing Panel Actor");
-    // A project class keeps the name its author gave it.
-    const rows = buildParentClassTreeRows([{ path: "assets/BigDoor.class.hasset", header: { type: "Class", name: "BigDoor", parentClass: "Actor" } }]);
-    expect(rows.find((row) => row.id === "BigDoor")?.label).toBe("BigDoor");
+    // A project class keeps the name its author gave it, sorts by it, and is found by its id too.
+    const assets = [["Level_c477a4", "日本 Level"], ["BigDoor", "BigDoor"], ["Zeta_2", "Alpha"]].map(([stem, name]) => ({ path: `assets/${stem}.class.hasset`, header: { type: "Class", name: name!, parentClass: "Actor" } }));
+    const project = (search?: string) => buildParentClassTreeRows(assets, { search }).filter((row) => row.group === "Project").map((row) => row.label);
+    expect([project(), project("level_c4"), project("日本")]).toEqual([["Alpha", "BigDoor", "日本 Level"], ["日本 Level"], ["日本 Level"]]);
   });
 
   it.each(["GameSubsystem", "Subsystem", "SceneSubsystem", "Actor"])(

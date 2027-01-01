@@ -78,6 +78,15 @@ describe("GlobalSearchDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it("has the id of a Class shown by another name in its row's tooltip", () => {
+    searchState.results = () => [
+      { id: "actor:scene:first", kind: "actor", label: "First", description: "日本 Level, assets/garden.scene.hasset", tooltip: "日本 Level (Level_c477a4)", ofClass: "Level_c477a4", keywords: [], target: { kind: "scene-actor", scenePath: "assets/garden.scene.hasset", sceneType: "Scene", actorId: "first" } },
+    ];
+    const { getByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "first" } });
+    expect(getByTestId("global-search-item-actor:scene:first").title).toBe("日本 Level (Level_c477a4)");
+  });
+
   it("gives focus back to what had it when closed", async () => {
     const page = (open: boolean) => <><button>Sort</button><GlobalSearchDialog open={open} onOpenChange={() => {}} /></>;
     const { getByRole, getByTestId, rerender } = render(page(false));

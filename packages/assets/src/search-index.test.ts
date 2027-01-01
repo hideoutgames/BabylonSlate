@@ -513,6 +513,28 @@ describe("ProjectSearchIndex", () => {
     expect(rows("LightActor").map(([kind, label]) => [kind, label])).toEqual([["class", "Light Actor"], ["actor", "Lamp"]]);
   });
 
+  it("names a project Class in the rows of its actors and children, with its id in the tooltip, and finds it by its id", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    const write = async (stem: string, name: string, parentClass: string) => storage.writeBinary(`assets/${stem}.class.hasset`, await encodeAssetDocument(
+      { guid: stem, type: "Class", name, version: 1, payload: { nodes: [], edges: [] } }, { parentClass }));
+    await write("Level_c477a4", "日本 Level", "Actor");
+    await write("Cave", "Cave", "Level_c477a4");
+    await writeDocument(storage, "assets/garden.scene.hasset", {
+      guid: "garden", type: "Scene", name: "garden",
+      payload: { actors: [{ id: "first", name: "First", classId: "Level_c477a4", components: [] }, { id: "second", name: "Second", classId: "Cave", components: [] }] },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage);
+    await index.rebuild(registry);
+    const rows = (needle: string) => index.query(needle).filter(({ kind }) => kind !== "asset").map(({ kind, label, description, tooltip }) => [kind, label, description, tooltip]);
+    expect(rows("First")).toEqual([["actor", "First", "日本 Level, assets/garden.scene.hasset", "日本 Level (Level_c477a4)"]]);
+    expect(rows("Second")).toEqual([["actor", "Second", "Cave, assets/garden.scene.hasset", undefined]]);
+    expect(rows("Cave")[0]).toEqual(["class", "Cave", "extends 日本 Level", undefined]);
+    expect(rows("Level_c477a4")[0]).toEqual(["class", "日本 Level", "extends Actor", "日本 Level (Level_c477a4)"]);
+  });
+
   it("keeps an engine class typed by its exact id among the results, however many rows mention it", async () => {
     const storage = await createStorage();
     await storage.mkdir("assets", true);
