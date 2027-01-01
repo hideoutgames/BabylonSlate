@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { applyScalabilityPatch, defaultScalabilitySettings, normalizePixelArtSettings, ok, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { applyScalabilityPatch, defaultScalabilitySettings, err, normalizePixelArtSettings, ok, qualityPresetPatch, qualitySettingPatch } from "@haptic/core";
 import { encodeIcns } from "@haptic/exporter/app-icon";
 import { strToU8, unzipSync, zipSync } from "fflate";
 import { appIconImages } from "@haptic/exporter/test-support/app-icon-images";
@@ -8,11 +8,13 @@ import { electronExe } from "@haptic/exporter/test-support/windows-executable";
 import { defaultEngineSettings } from "@haptic/vfs";
 import { MemoryAppSettingsStore } from "@haptic/vfs/test-support/memory-app-settings";
 import { AppSettingsProvider, updateAppSettings } from "../context/app-settings-context";
+import type { SaveAllOutcome } from "../context/document-context-types";
 import type { GameShellManifest } from "../lib/game-shells";
 import { PackagingDialog } from "./packaging-dialog";
 
-const { exportGameArtifact, zipExportedGame, appendLog, project, shells } = vi.hoisted(() => ({
+const { exportGameArtifact, saveAll, zipExportedGame, appendLog, project, shells } = vi.hoisted(() => ({
   exportGameArtifact: vi.fn(),
+  saveAll: vi.fn<(purpose?: string) => Promise<SaveAllOutcome>>(async () => "saved"),
   appendLog: vi.fn(),
   zipExportedGame: vi.fn(),
   project: { startupSceneGuid: "scene-main" as string | null, iconTextureGuid: null as string | null, displayName: "", pixelated: false, pixelArt: false, exportScalability: null as import("@haptic/core").ProjectSettings["exportScalability"], unsaved: {} as { dirtyDocuments?: unknown; unsavedAssets?: unknown; projectDirty?: boolean } },
@@ -66,6 +68,7 @@ vi.mock("../context/document-context", async () => {
       assetRegistry: { list: () => [scene], getByGuid: (guid: string) => assets.get(guid) },
       readAssetChunk: async () => new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
       exportGameArtifact,
+      saveAll,
       zipExportedGame,
     };
   });
@@ -74,6 +77,7 @@ vi.mock("../context/document-context", async () => {
 afterEach(() => {
   cleanup();
   exportGameArtifact.mockReset();
+  saveAll.mockClear();
   zipExportedGame.mockReset();
   appendLog.mockReset();
   project.startupSceneGuid = "scene-main";
@@ -542,26 +546,61 @@ it("says which part of the packaged Scalability is this device's and which the p
   expect(warning()).toBeUndefined();
 });
 
-it("says, while something is unsaved, that the package holds the saved project, and names what it leaves out", async () => {
-  const notice = () => screen.queryByTestId("packaging-unsaved")?.textContent;
-  await renderDialog();
-  expect(notice()).toBeUndefined();
-  cleanup();
-
+it("asks before it packages unsaved changes, for every platform: Save & Package saves everything first, Cancel packages nothing", async () => {
+  shells.manifest = SHELLS;
   project.unsaved = {
     dirtyDocuments: [{ ref: { label: "MainMenu", path: "assets/MainMenu.scene.hasset" } }],
     unsavedAssets: [{ path: "assets/Door.class.hasset", label: "Door" }],
+    projectDirty: true,
   };
+  exportGameArtifact.mockResolvedValue(err("stop here"));
   await renderDialog();
-  expect(notice()).toContain("Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved. Save All to include them.");
-  expect(notice()).toContain("MainMenu, Door");
-  expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
-  cleanup();
+  const question = () => screen.queryByTestId("play-unsaved-dialog");
+  const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)); });
+  for (const target of ["web", "windows", "linux"]) {
+    saveAll.mockClear();
+    exportGameArtifact.mockClear();
+    await press(`packaging-target-${target}`);
+    await press("packaging-package");
+    expect(question()!.textContent).toContain("Packaging uses the saved project. Save your changes before packaging?");
+    expect(screen.getByTestId("play-unsaved-names").textContent).toBe("MainMenu, Door, Project Settings");
+    expect(within(question()!).getAllByRole("button").map((button) => button.textContent)).toEqual(["Cancel", "Save & Package"]);
+    await press("play-unsaved-cancel");
+    await waitFor(() => expect(question()).toBeNull());
+    expect([saveAll.mock.calls.length, exportGameArtifact.mock.calls.length]).toEqual([0, 0]);
 
-  // Project Settings are packaged as they are, saved or not.
+    await press("packaging-package");
+    let saved: (outcome: SaveAllOutcome) => void = () => {};
+    saveAll.mockImplementationOnce(() => new Promise((resolve) => { saved = resolve; }));
+    await press("play-unsaved-save");
+    await waitFor(() => expect(question()).toBeNull());
+    expect(saveAll).toHaveBeenCalledExactlyOnceWith("packaging");
+    expect(screen.getByText("Packaging… Saving your changes.")).toBeTruthy();
+    expect(exportGameArtifact).not.toHaveBeenCalled();
+    await act(async () => { saved("saved"); });
+    expect(exportGameArtifact.mock.calls.map(([options]) => options.platform)).toEqual([target]);
+  }
+});
+
+it.each(["locked", "assets-failed"] as const)("packages nothing when saving ends %s, which Save Failed explains", async (outcome) => {
   project.unsaved = { projectDirty: true };
+  saveAll.mockResolvedValueOnce(outcome);
   await renderDialog();
-  expect(notice()).toBeUndefined();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(saveAll).toHaveBeenCalledOnce();
+  expect(exportGameArtifact).not.toHaveBeenCalled();
+  expect((screen.getByTestId("packaging-package") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("shows in the window why a save failed, and packages nothing", async () => {
+  project.unsaved = { projectDirty: true };
+  saveAll.mockRejectedValueOnce(new Error("There is not enough storage space on this device."));
+  await renderDialog();
+  await act(async () => { fireEvent.click(screen.getByTestId("packaging-package")); });
+  await act(async () => { fireEvent.click(screen.getByTestId("play-unsaved-save")); });
+  expect(screen.getByTestId("packaging-error").textContent).toContain("Your changes could not be saved, so nothing was packaged. There is not enough storage space on this device.");
+  expect(exportGameArtifact).not.toHaveBeenCalled();
 });
 
 it("sends a lowered Resolution Scale that follows this device to Engine Settings, though the project sets other groups", async () => {

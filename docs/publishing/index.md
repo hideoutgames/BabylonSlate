@@ -5,16 +5,15 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. **Save All** (<kbd>Mod</kbd>+<kbd>S</kbd>). Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved; while something is unsaved, the **Packaging** window says so and lists it. Packaging stops when the game needs such a new asset. Project Settings are packaged as they are, saved or not.
-3. Bake each NavMesh your scenes use. Packaging does not bake navigation.
-4. Try a [Preview Build](preview-build.md) to check the packaged game.
+2. Bake each NavMesh your scenes use. Packaging does not bake navigation.
+3. Try a [Preview Build](preview-build.md) to check the packaged game.
 
 ## Package the game
 
 1. In the toolbar, choose **Settings > Packaging** (<kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>).
 2. In the platform list, select a platform under **Available**. Platforms under **Unavailable** can't be packaged with this copy of Haptic.
 3. Check the summary: the output file, **Startup Scene**, **Scalability From** and **Overall Quality** (the [quality the game starts with](#quality-in-the-packaged-game) and whether it comes from this device or the project), **Bundle Debugger** and **Always Package Folders**. If no Startup Scene is set, choose **Game Settings** to set one; **Package** stays unavailable until you do.
-4. Choose **Package**.
+4. Choose **Package**. If anything is unsaved, Haptic lists it and asks you to save, because Packaging uses the saved project. Choose **Save & Package**, which saves everything first, or **Cancel**, which packages nothing. With **Auto Increment Build Number** on, the new number is an unsaved change after each package, so the next one asks.
 5. Save the file when Haptic asks (see [Saving exported files](../projects/index.md#saving-exported-files)); in a browser, a message such as **Game package downloaded. Check your downloads.** appears. The file is named after the project (after **App Identity > Display Name** for macOS, Android and iOS, when it is set), with underscores for spaces, and packages end in `-Web`, `-Windows`, `-Linux`, `-macOS`, `-Android` or `-iOS`.
 
 The web ZIP has `index.html` at its root. Upload it to itch.io as an HTML game, or unzip it and serve the folder from any static web host over HTTPS; [Hosting web games](web-hosting.md) covers the headers and settings a host needs. The page's title is the **Display Name** from **App Identity**, or the project name when it is empty. For desktop ZIPs, see [Desktop games](#desktop-games).
@@ -25,7 +24,6 @@ If packaging fails, the reason appears in the **Packaging** window. A part of th
 - A Save Game node that names a field the default Save Game no longer has.
 - An error in a Scene, Scene Layer or Timeline Clip the game includes, or in a [Behaviour Tree](../assets/behaviour-tree.md) it includes, such as a node that has no children. Play lists these as **Content Errors**.
 - A Project Setting that names an asset that no longer exists, or an asset the game requires that is missing or cannot be read.
-- A new asset that was never saved and that the game needs: one a Project Setting names, such as the **Startup Scene** or the **App Icon**, one that an asset of the game requires, or the parent Class of one. The message says **it is not saved yet**: choose **Save All** and package again. When something in the game only uses such an asset and can load without it, the game is made without it and a warning names both. This cannot happen in a Preview Build, which saves first.
 - A Texture that an [Area Rect Light](../components/area-rect-light.md) emits and whose emission is not prepared. Open the Texture and choose **Prepare Emission**.
 - An [App Icon](#app-icon) Texture that no longer exists. This one stops packaging only, because a Preview Build does not use the icon.
 
