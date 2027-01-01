@@ -4,6 +4,7 @@ import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { isPoolMember, materialIneligibility, sceneInstancePool } from "./instance-pool";
+import { drawAmongCutouts } from "./sorted-cutouts";
 
 /**
  * Visuals drawn through the instance pool: a slot root or named part stays a `Mesh` without geometry, and its drawn
@@ -115,6 +116,7 @@ export function sortPooledLeaf(root: AbstractMesh): void {
   const metadata = root.metadata as { sortingGroupId?: string; sortingLayerKey?: number } | null;
   leaf.alphaIndex = root.alphaIndex;
   leaf.metadata = { ...(leaf.metadata as object | null), sortingGroupId: metadata?.sortingGroupId, sortingLayerKey: metadata?.sortingLayerKey ?? 0 };
+  drawAmongCutouts(leaf);
   sceneInstancePool(root.getScene()).update(leaf, {
     renderingGroupId: root.renderingGroupId,
     sortKey: `${root.alphaIndex}|${metadata?.sortingGroupId ?? ""}|${metadata?.sortingLayerKey ?? 0}`,

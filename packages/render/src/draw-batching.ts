@@ -99,7 +99,7 @@ export interface PassEnding {
 }
 const endings = new WeakMap<object, PassEnding>();
 
-/** Ends the next pass that draws `list` (a rendering group's opaque or alpha-tested `SmartArray`, never an empty one) with `ending`. */
+/** Ends the next pass that draws `list` (a rendering group's alpha-tested `SmartArray`, never an empty one) with `ending`. */
 export function endSortedPass(list: object, ending: PassEnding): void {
   if (endings.get(list) === ending) return;
   installSortedRender();

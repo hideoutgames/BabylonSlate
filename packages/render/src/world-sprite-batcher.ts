@@ -47,6 +47,7 @@ import {
   type SpriteBounds,
   type SpriteLayerState as BaseSpriteLayerState,
 } from "./sprite-batch-handle";
+import { drawAmongCutouts } from "./sorted-cutouts";
 import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
 import { isSorted2DVisual, setSceneCoverPlanner, SpriteCoverPlan, type CoverVisual, type DrawnCoverPlan } from "./sprite-cover-order";
@@ -673,6 +674,7 @@ export class WorldSpriteBatcher {
     root.alphaIndex = alphaIndex;
     const metadata = typeof root.metadata === "object" && root.metadata ? root.metadata : {};
     root.metadata = { ...metadata, sortingGroupId, sortingLayerKey: 0 };
+    drawAmongCutouts(root);
     root.isVisible = visible;
     root.isPickable = true;
     // Without a texture it draws no white placeholder: only a Material override (or a texture bound later) shows it.

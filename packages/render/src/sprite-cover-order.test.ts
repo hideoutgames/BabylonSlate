@@ -4,7 +4,6 @@ import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { Scene } from "@babylonjs/core/scene";
 import type { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
@@ -174,6 +173,16 @@ function particles(scene: Scene, name: string, z: number, drawn: string[][]): vo
   vi.spyOn(system, "render").mockImplementation(() => { drawn.push([name]); return 0; });
 }
 
+/** Gives the Sprite `name` a Material of its own whose Blend Mode is Opaque. */
+function opaqueMaterial({ scene, visuals }: ReturnType<typeof world>, name: string): void {
+  const lowered = lowerMaterialDocument(createDefaultMaterialDocument(name));
+  if (!lowered.ok) throw new Error("The Material did not lower");
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name });
+  if (!compiled.ok) throw new Error("The Material did not compile");
+  const root = scene.getMeshByName(`actor-${visuals.findIndex((visual) => visual.name === name)}`) as Mesh;
+  (ejectBatchedSprite(root) ?? root).material = compiled.material;
+}
+
 /** Adds a solid box to the world's side whose Material reads the scene's depth: what blends then draws after that is copied. */
 function readsDepth(scene: Scene): void {
   Object.assign(scene.getEngine().getCaps(), { textureHalfFloatRender: true, textureFloatRender: true, maxMSAASamples: 1 });
@@ -338,13 +347,19 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     expect(clips.slice(-10)).toEqual([own, "end", own, "end", cut, both, cut, both, cut, "end"]);
   });
 
-  it("is covered by a Sprite whose Material is opaque", async () => {
-    const game = world(batching, [{ name: "ghost", alpha: 0.5 }, { name: "cover", order: 1 }, { name: "under", order: -1 }]);
-    const root = game.scene.getMeshByName("actor-1") as Mesh, cover = ejectBatchedSprite(root) ?? root;
-    const material = new StandardMaterial("solid", game.scene);
-    material.disableLighting = true;
-    cover.material = material;
-    expect(seen(await game.draws())).toEqual(["under", "ghost", "cover"]);
+  it("lies among Sprites whose Material is opaque as among others, and those among themselves, over the whole picture", async () => {
+    // The Materials are made against the order of the Sprites that draw with them.
+    const game = world(batching, [
+      { name: "ghost", alpha: 0.5 }, { name: "crate", order: 1, x: 20, y: 30 }, { name: "sign", order: 2, x: 40, y: 10 }, { name: "base", order: -1, x: -30, y: -20 }, { name: "post", order: 3, x: 70, y: 40 },
+      { name: "floor", order: -2, x: 10, y: -40 }, { name: "far", z: 10, x: -60, y: 20 }, { name: "apart", order: 1, x: 300 }, { name: "over", order: 2, x: 330, y: 10 },
+    ]);
+    for (const name of ["over", "far", "post", "base", "sign"]) opaqueMaterial(game, name);
+    expect(await wrongPoints(game)).toEqual([]);
+    // Once it is opaque again nothing draws twice, and the order is the same.
+    game.fade("ghost", 1);
+    delete game.visuals[0]!.alpha;
+    vi.restoreAllMocks();
+    expect(await wrongPoints(game)).toEqual([]);
   });
 
   it("keeps its place in a group that draws water, whose surface needs the finished scene behind it", async () => {
