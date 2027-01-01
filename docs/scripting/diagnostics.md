@@ -345,6 +345,7 @@ Graphs that an extension's graph type defines, such as a Dialogue.
 | `material.globalParameter` | A Global Parameter node names a parameter that is gone or has another type. Choose another one. |
 | `material.parameter.missingName` | A parameter has no name. Name it. |
 | `material.parameter.duplicateName` | Two parameters share a name. Rename one of them. |
+| `material.staticSwitch.value` | A Static Switch is given a value that can change, but it chooses while the Material compiles. Type a number or connect a Float, or use **Select** instead. |
 | `material.reroute.missingName` | A Named Reroute has no name. Name it. |
 | `material.reroute.duplicateName` | Two Named Reroutes share a name. Rename one of them. |
 | `material.reroute.missingDeclaration` | A node reads a Named Reroute that is gone. Choose another one, or delete the node. |

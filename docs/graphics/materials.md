@@ -60,6 +60,8 @@ Parameters are the values you can change per instance or from scripts.
 
 For a value the whole game shares, such as a sky tint every Material follows, add a [Global Parameter](../scripting/material/global-parameter.md) node and pick a parameter of a [Global Parameter Collection](../assets/global-parameter-collection.md) in the **Inspector**. Class graphs change it with **Set Global Color Parameter** and the Float and Vector versions.
 
+For a part of the graph that only some instances need, such as a moss layer, add a [Static Switch Parameter](../scripting/material/static-switch-parameter.md): an instance that leaves the part out does not pay for it.
+
 For a fixed texture, a [Texture Sample](../scripting/material/texture-sample.md) node can also pick its Texture directly. An unconnected UV uses the mesh's UVs, or screen UVs in a post-process Material.
 
 ## Named Reroutes
@@ -72,7 +74,7 @@ To carry a value across a large graph without long wires, give it a name with a 
 2. Each parent parameter appears with its inherited value. Edit a row to override it; reset it to inherit again.
 3. **Remove Unused** clears overrides the parent no longer has.
 
-Instances never recompile the shader, so they are cheap to create and switch. Every Material picker also lists instances of the matching domain.
+Instances never recompile the shader, so they are cheap to create and switch. The one exception is an instance that turns a [Static Switch Parameter](../scripting/material/static-switch-parameter.md): it compiles a shader once, and shares it with every instance that makes the same choices. Every Material picker also lists instances of the matching domain.
 
 ## Material Functions
 

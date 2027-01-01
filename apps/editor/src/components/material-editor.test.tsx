@@ -384,6 +384,27 @@ describe("Material details panel", () => {
     fireEvent.blur(alpha!);
     expect(lastCommit().nodes.find((node) => node.id === "tint")?.properties.value).toEqual([0.1, 0.2, 0.3, 0.75]);
   });
+  it("gives a Static Switch Parameter a name and a Default Value to check, and no Type to change", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "wet", type: "param.staticSwitch", position: { x: 0, y: 0 }, properties: { name: "Wet" } });
+    harness.content = doc as unknown as Record<string, unknown>;
+    harness.selectedNodeId = "wet";
+    render(<MaterialDetailsPanel {...panelProps} />);
+    expect(screen.queryByTestId("property-parameterType")).toBeNull();
+    expect(screen.getByTestId("property-name")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("property-value"));
+    expect(lastCommit().nodes.find((node) => node.id === "wet")?.properties).toMatchObject({ name: "Wet", value: true });
+  });
+  it("lists a Static Switch that is given a value only the shader knows, before the Material is built", () => {
+    const doc = createDefaultMaterialDocument();
+    doc.nodes.push({ id: "switch", type: "logic.staticSwitch", position: { x: 0, y: 0 }, properties: {} },
+      { id: "amount", type: "param.float", position: { x: 0, y: 0 }, properties: { name: "Amount", value: [1] } });
+    doc.edges.push({ id: "value", sourceNodeId: "amount", sourcePinId: "out", targetNodeId: "switch", targetPinId: "value" },
+      { id: "out", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" });
+    harness.content = doc as unknown as Record<string, unknown>;
+    render(<MaterialCompilerResultsPanel {...panelProps} />);
+    expect(screen.getByTestId("material-diagnostic-material.staticSwitch.value").getAttribute("data-severity")).toBe("error");
+  });
   it("marks a Float or Color parameter Per Instance, and offers it on no other node", () => {
     const doc = createDefaultMaterialDocument();
     doc.nodes.push({ id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 1, 1, 1] } });
@@ -936,7 +957,7 @@ describe("Material Instance compiler results", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
     harness.kind = "material-instance";
     harness.content = document as unknown as Record<string, unknown>;
-    harness.instance = { document, status: "ready", parameters: [{ name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } }] };
+    harness.instance = { document, status: "ready", parameters: [{ name: "Tint", inherited: { kind: "color", value: [1, 1, 1, 1] } }], hidden: [] };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     const row = screen.getByTestId("material-diagnostic-materialInstance.unusedOverride");
     expect(row.getAttribute("data-severity")).toBe("warning");
@@ -947,7 +968,7 @@ describe("Material Instance compiler results", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Rock Wet", "root"), overrides: { Tint: { kind: "float", value: 1 } } };
     harness.kind = "material-instance";
     harness.content = document as unknown as Record<string, unknown>;
-    harness.instance = { document, status: "loading", parameters: [] };
+    harness.instance = { document, status: "loading", parameters: [], hidden: [] };
     render(<MaterialCompilerResultsPanel {...panelProps} />);
     expect(screen.getByText("No Issues")).toBeTruthy();
   });

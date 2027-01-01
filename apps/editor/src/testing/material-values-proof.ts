@@ -22,7 +22,7 @@ const SIZE = 32;
 
 export interface MaterialValueCase {
   /** Node id, node type, the literal of each unwired pin and, of a name, the node's property. */
-  nodes: ReadonlyArray<readonly [id: string, type: string, pins?: Readonly<Record<string, readonly number[] | string>>]>;
+  nodes: ReadonlyArray<readonly [id: string, type: string, pins?: Readonly<Record<string, readonly number[] | string | boolean>>]>;
   wires?: ReadonlyArray<readonly [source: string, sourcePin: string, target: string, targetPin: string]>;
   read: readonly [node: string, pin: string];
   range: readonly [low: number, high: number];
@@ -75,9 +75,9 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       doc.shadingModel = "unlit";
       doc.twoSided = !decal;
       doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
-      const add = (id: string, type: string, pins: Readonly<Record<string, readonly number[] | string>> = {}) => doc.nodes.push({
+      const add = (id: string, type: string, pins: Readonly<Record<string, readonly number[] | string | boolean>> = {}) => doc.nodes.push({
         id, type, position: { x: 0, y: 0 },
-        properties: Object.fromEntries(Object.entries(pins).map(([key, value]) => [type.startsWith("const.") || typeof value === "string" ? key : materialPinDefaultPropertyKey(key), typeof value === "string" ? value : [...value]])),
+        properties: Object.fromEntries(Object.entries(pins).map(([key, value]) => [type.startsWith("const.") || !Array.isArray(value) ? key : materialPinDefaultPropertyKey(key), Array.isArray(value) ? [...value] : value])),
       });
       const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) =>
         doc.edges.push({ id: `${sourceNodeId}.${sourcePinId}-${targetNodeId}.${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });

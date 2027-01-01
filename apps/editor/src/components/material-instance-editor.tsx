@@ -79,7 +79,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
     ? assetRowIdentity({ name: parent.header.name, type: parent.header.type })
     : {};
   const parameters = instance?.parameters ?? [];
-  const unused = unusedMaterialInstanceOverrides(document, parameters);
+  const unused = unusedMaterialInstanceOverrides(document, parameters, instance?.hidden ?? []);
   // The Instance takes its root Material's domain (through any parent Instances); pickers read the cached copy.
   const commitParent = (parentGuid: string | null) => {
     const domain = parentGuid ? materialDomainsFromAssets(assets, materialDocuments)[parentGuid] : undefined;
@@ -100,7 +100,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
             label: "Parent",
             value: document.parentGuid,
             placeholder: "None",
-            description: "A Material or another Material Instance. The shader is compiled once for the root Material.",
+            description: "A Material or another Material Instance. It draws with the root Material's shader, or one of its own where it sets a Static Switch.",
             ...parentIdentity,
             onPick: () => setPickParent(true),
             onChange: (parentGuid) => commitParent(parentGuid),
@@ -119,7 +119,7 @@ export function MaterialInstanceDetailsPanel(_props: IDockviewPanelProps) {
         ) : (
           <FieldDescription className="px-2 py-1" data-testid="material-instance-parameters-empty">
             {instance?.status === "error" ? instance.error
-              : instance?.status === "ready" ? "The parent Material has no parameters. Add Float, Vector2, Vector3, Color or Texture Parameters to it."
+              : instance?.status === "ready" ? "The parent Material has no parameters. Add Parameters to its graph to set them here."
                 : "Loading parent parameters…"}
           </FieldDescription>
         )}

@@ -1,5 +1,6 @@
 import type { AssetRegistry } from "@haptic/assets";
 import {
+  lowerMaterialDocumentCached,
   validateMaterialDocument,
   validateMaterialFunctionDocument,
   type MaterialDiagnostic,
@@ -27,12 +28,18 @@ export function materialDocumentDiagnostics(
       document: MaterialInstanceDocument;
       status: "loading" | "ready" | "error";
       parameters: Parameters<typeof materialInstanceOverrideDiagnostics>[1];
+      hidden: Parameters<typeof materialInstanceOverrideDiagnostics>[2];
     } | null;
   },
   options: Pick<NonNullable<Parameters<typeof validateMaterialDocument>[1]>, "functions" | "textureExists" | "globalParameters" | "functionGuid">,
 ): MaterialDiagnostic[] {
   // An Instance has no graph: its warnings are the overrides it skips, once its root's parameters are known.
-  if (instance) return instance.status === "ready" ? materialInstanceOverrideDiagnostics(instance.document, instance.parameters) : [];
+  if (instance) return instance.status === "ready" ? materialInstanceOverrideDiagnostics(instance.document, instance.parameters, instance.hidden) : [];
   if (materialFunction) return validateMaterialFunctionDocument(materialFunction, options);
-  return material ? validateMaterialDocument(material, { ...options, warnPostProcessCost: true }) : [];
+  if (!material) return [];
+  const rows = validateMaterialDocument(material, { ...options, warnPostProcessCost: true });
+  if (rows.some((row) => row.severity === "error")) return rows;
+  // What a Static Switch is given is only known once the graph, with its functions, is followed.
+  const lowered = lowerMaterialDocumentCached(material, options.functions);
+  return lowered.ok ? rows : [...rows, ...lowered.diagnostics.filter((row) => !rows.some((found) => found.code === row.code && found.nodeId === row.nodeId))];
 }

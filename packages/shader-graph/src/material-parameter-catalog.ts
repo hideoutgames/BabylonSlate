@@ -36,6 +36,26 @@ function functionsRecord(functions: ReadonlyMap<string, MaterialFunctionDocument
 }
 
 /**
+ * The values a Material's reachable parameters start with and the choices at its Static Switch Parameters. Null when it
+ * does not lower.
+ */
+export function materialGraphParameters(document: MaterialDocument, functions: Record<string, MaterialFunctionDocument>): {
+  values: Record<string, MaterialParameterValue>;
+  staticSwitches: Record<string, boolean>;
+  /** A choice made while the Material compiles is in the way of what it shows, so another one may show other parameters. */
+  switched: boolean;
+} | null {
+  const lowered = lowerMaterialDocumentCached(document, functions);
+  if (!lowered.ok) return null;
+  const { staticSwitches } = lowered.plan;
+  return {
+    values: materialParameterDefaults(lowered.plan),
+    staticSwitches: Object.fromEntries(staticSwitches.map(({ name, value }) => [name, value])),
+    switched: staticSwitches.length > 0,
+  };
+}
+
+/**
  * Match compiled parameter bindings: only reachable root parameters are public. Lowers through the
  * realm's shared memo (`lowerMaterialDocumentCached`), so documents are replaced, never edited in place.
  */

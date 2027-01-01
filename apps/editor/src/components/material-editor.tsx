@@ -55,6 +55,8 @@ import {
   convertMaterialConstantToParameter,
   convertMaterialParameterToConstant,
   isMaterialParameterNode,
+  STATIC_SWITCH_PARAMETER_TYPE,
+  staticSwitchValue,
   materialParameterName,
   materialParameterValueType,
   renameMaterialParameter,
@@ -1100,7 +1102,15 @@ function materialNodeRows<T extends MaterialGraphDocument>(
     setProperties,
   );
   if (isMaterialParameterNode(node.type)) {
-    rows.unshift({
+    // A Static Switch Parameter holds a choice, which no other parameter can take the place of.
+    if (node.type === STATIC_SWITCH_PARAMETER_TYPE) rows.unshift({
+      id: "value",
+      kind: "boolean",
+      label: "Default Value",
+      value: staticSwitchValue(node.properties),
+      onChange: (value) => setProperties({ value }),
+    });
+    else rows.unshift({
       id: "parameterType",
       kind: "enum",
       label: "Type",

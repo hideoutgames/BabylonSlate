@@ -1,4 +1,5 @@
 import { lowercaseShortPrepositions, UNITS_PER_METRE } from "@haptic/core";
+import { STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE } from "./static-switch";
 import { isNumericType, type MaterialValueType } from "./types";
 
 /**
@@ -188,6 +189,8 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "input.reflectionVector": ["reflection","reflected view","cubemap","reflect camera","reflection vector ws"],
   "input.twoSidedSign": ["front face","back face","two sided","inside"],
   "logic.if": ["compare","branch","switch","a > b","a = b","a < b"],
+  "logic.staticSwitch": ["switch","branch","compile time","static bool"],
+  "param.staticSwitch": ["switch parameter","static bool parameter","feature toggle","variant","permutation"],
   "logic.equal": ["=","==","===","a == b","compare"],
   "logic.notEqual": ["!=","!==","≠","a != b","compare"],
   "logic.lessThan": ["<","a < b","compare"],
@@ -347,6 +350,17 @@ const CONSTANT_NODES: MaterialNodeDefinition[] = [
     cost: 0,
     inputs: [],
     outputs: [{ id: "out", name: "Out", type: VEC3, colorHint: true }],
+  },
+  {
+    type: STATIC_SWITCH_PARAMETER_TYPE,
+    title: "Static Switch Parameter",
+    category: "Parameter",
+    cost: 0,
+    inputs: [
+      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+    ],
+    outputs: [{ id: "out", name: "Out", type: GENERIC }],
   },
   {
     type: "param.float",
@@ -1175,6 +1189,19 @@ const LOGIC_NODES: MaterialNodeDefinition[] = [
       { id: "condition", name: "Condition", type: GENERIC, defaultValue: [0] },
       { id: "whenTrue", name: "When True", type: GENERIC, defaultValue: [0] },
       { id: "whenFalse", name: "When False", type: GENERIC, defaultValue: [0] },
+    ],
+    outputs: [{ id: "out", name: "Out", type: GENERIC }],
+  },
+  {
+    // Chosen while the Material compiles: the input it does not take is not in the shader.
+    type: STATIC_SWITCH_TYPE,
+    title: "Static Switch",
+    category: "Logic",
+    cost: 0,
+    inputs: [
+      { id: "whenTrue", name: "True", type: GENERIC, defaultValue: [0] },
+      { id: "whenFalse", name: "False", type: GENERIC, defaultValue: [0] },
+      { id: "value", name: "Value", type: FLOAT, defaultValue: [0] },
     ],
     outputs: [{ id: "out", name: "Out", type: GENERIC }],
   },

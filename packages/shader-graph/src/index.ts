@@ -137,11 +137,12 @@ export {
 export { customGlslInterface, customGlslInterfaceError, newCustomGlslProperties, type CustomGlslPin } from "./custom-glsl";
 export { materialGradientStops, type MaterialGradientStop } from "./gradient";
 export * from "./vector-mask";
+export * from "./static-switch";
 export * from "./space-transform";
 export * from "./global-parameter";
 
 export { ignoredMaterialOutputPins } from "./output-pin-use";
-export { buildMaterialParameterCatalog, materialParameterDefaults } from "./material-parameter-catalog";
+export { buildMaterialParameterCatalog, materialParameterDefaults, materialGraphParameters } from "./material-parameter-catalog";
 export { convertGlslToMaterial, type GlslToMaterialOptions, type GlslToMaterialResult } from "./glsl-to-material";
 export {
   MATERIAL_INSTANCE_MAX_DEPTH,
@@ -153,6 +154,7 @@ export {
   normalizeMaterialInstanceDocument,
   resolveMaterialInstance,
   type MaterialInstanceDocument,
+  type MaterialInstanceOverride,
   type MaterialInstanceResolution,
   type MaterialSource,
 } from "./material-instance";

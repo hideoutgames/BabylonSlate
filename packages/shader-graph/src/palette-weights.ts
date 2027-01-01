@@ -62,6 +62,8 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "noise.perlin": 6,
   "texture.rotator": 6,
   "logic.select": 6,
+  "param.staticSwitch": 5,
+  "logic.staticSwitch": 3,
   "vector.normalize": 6,
   "vector.dot": 6,
   "vector.length": 6,

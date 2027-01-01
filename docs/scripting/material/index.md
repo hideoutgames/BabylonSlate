@@ -77,6 +77,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Color Parameter](color-parameter.md) | Outputs a named color that can be changed at runtime or overridden per Material Instance. |
 | [Float Parameter](float-parameter.md) | Outputs a named Float that can be changed at runtime or overridden per Material Instance. |
 | [Global Parameter](global-parameter.md) | Outputs one parameter of a Global Parameter Collection, a value the whole game shares. |
+| [Static Switch Parameter](static-switch-parameter.md) | Chooses between True and False by a named setting that each Material Instance can turn on or off. |
 | [Texture Parameter](texture-parameter.md) | Outputs a named texture that can be changed at runtime or overridden per Material Instance. |
 | [Vector2 Parameter](vector2-parameter.md) | Outputs a named Vector2 that can be changed at runtime or overridden per Material Instance. |
 | [Vector3 Parameter](vector3-parameter.md) | Outputs a named Vector3 that can be changed at runtime or overridden per Material Instance. |
@@ -172,6 +173,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Not Equal](not-equal.md) | Returns 1 where A differs from B and 0 where it is equal. |
 | [Or](or.md) | Returns 1 where A or B is true and 0 where neither is. |
 | [Select](select.md) | Chooses between When True and When False using Condition. |
+| [Static Switch](static-switch.md) | Chooses between True and False while the material compiles, so the input it does not take costs nothing. |
 
 ## Derivative
 

@@ -647,7 +647,7 @@ export function compileMaterialPlan(
     asColor: boolean,
   ): NodeMaterialConnectionPoint | null => {
     if (operand.kind === "constant") {
-      return constantPoint(operand.type, operand.value, name, asColor, recordPlan?.operandSlot.get(operand));
+      return constantPoint(operand.type, operand.value, name, asColor && !operand.wired, recordPlan?.operandSlot.get(operand));
     }
     const producer = realized.get(operand.operationId);
     if (!producer) return null;

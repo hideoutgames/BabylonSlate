@@ -218,6 +218,20 @@ const ROWS: Row[] = [
   ["Reflection Vector off a Normal of its own", one("input.reflectionVector", { normal: [0, 2, -2] }, [-1, 1], "direction"), [0, 1, 0]],
 ];
 
+/** One input of a switch that chooses while the Material compiles: the others would show. */
+const chosen = (type: string, inputs: Record<string, number[]>, choice: Record<string, number[] | string | boolean> = {}): MaterialValueCase => ({
+  nodes: [...Object.entries(inputs).map(([pin, value]) => [pin, "const.vec3", { value }] as const), ["node", type, choice]],
+  wires: Object.keys(inputs).map((pin) => [pin, "out", "node", pin] as const), read: ["node", "out"], range: [0, 1],
+});
+const [first, second] = [[0.2, 0.4, 0.6], [0.9, 0.1, 0.5]];
+const SWITCHES: Row[] = [
+  ["Static Switch on", chosen("logic.staticSwitch", { whenTrue: first, whenFalse: second }, { value: [1] }), first],
+  ["Static Switch off", chosen("logic.staticSwitch", { whenTrue: first, whenFalse: second }, { value: [0] }), second],
+  ["Static Switch off, by a number of one channel", chosen("logic.staticSwitch", { whenTrue: first }, { value: [0], whenFalse: [0.25] }), [0.25, 0.25, 0.25]],
+  ["Static Switch Parameter on", chosen("param.staticSwitch", { whenTrue: first, whenFalse: second }, { name: "Wet", value: true }), first],
+  ["Static Switch Parameter off", chosen("param.staticSwitch", { whenTrue: first, whenFalse: second }, { name: "Wet", value: false }), second],
+];
+
 /** Draws each row's value and holds it to what is expected. */
 async function check(page: Page, rows: readonly Row[], at?: [number, number, number]): Promise<void> {
   test.setTimeout(180_000);
@@ -236,4 +250,5 @@ test("Vector Transform and Position Transform lead from space to space on every 
 test("a transform moves the surface by World Position Offset as far as it says", ({ page }) => check(page, MOVES));
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
+test("a Static Switch draws the one input it takes", ({ page }) => check(page, SWITCHES));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

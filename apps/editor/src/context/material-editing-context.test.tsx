@@ -119,6 +119,8 @@ const harness = vi.hoisted(() => ({
   acquireCalls: 0,
   /** The documents the preview compiled, in order. */
   acquiredDocuments: [] as MaterialDocument[],
+  /** The values written onto the compiled Material, in order. */
+  parameterWrites: [] as Array<[string, unknown]>,
   invalidateCalls: 0,
   cacheDisposeCalls: 0,
   content: null as ReturnType<typeof createDefaultMaterialDocument> | null,
@@ -217,6 +219,8 @@ vi.mock("@haptic/render", async (importOriginal) => {
       dispose() {}
       materialFor() { return null; }
       fallbackFor() { return harness.checkerboard; }
+      setParameter(_scene: unknown, _guid: string, name: string, value: unknown) { harness.parameterWrites.push([name, value]); return true; }
+      resetParameter() { return true; }
       release() {}
       markDirty() {}
       cancelPending() {}
@@ -321,6 +325,7 @@ describe("MaterialEditingProvider preview isolation", () => {
     harness.libraryOptions = null;
     harness.acquireCalls = 0;
     harness.acquiredDocuments = [];
+    harness.parameterWrites = [];
     harness.invalidateCalls = 0;
     harness.cacheDisposeCalls = 0;
     harness.contextRestored = null;
@@ -1083,5 +1088,55 @@ describe("MaterialEditingProvider preview isolation", () => {
       </MaterialRenderControlProvider>,
     );
     await waitFor(() => expect(screen.getByTestId("instance-status").textContent).toBe("error"));
+  });
+
+  /** Roughness from `type`, with a Float of each pin's own value behind it. */
+  function switchedRock(type: string, pins: Record<string, number>, properties: Record<string, unknown> = {}) {
+    const doc = createDefaultMaterialDocument("Rock");
+    doc.nodes.push({ id: "switch", type, position: { x: 0, y: 0 }, properties });
+    doc.edges.push({ id: "out", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" });
+    for (const [pin, value] of Object.entries(pins)) {
+      doc.nodes.push({ id: pin, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pin, value: [value] } });
+      doc.edges.push({ id: `e-${pin}`, sourceNodeId: pin, sourcePinId: "out", targetNodeId: "switch", targetPinId: pin });
+    }
+    return doc;
+  }
+  /** The parameters the previewed graph was lowered with. */
+  function LoweredProbe() {
+    const { lowering, instance } = useMaterialEditing();
+    const names = lowering?.ok ? lowering.plan.operations.filter((operation) => operation.nodeType === "param.float").map((operation) => operation.properties.name) : [];
+    return <output data-testid="lowered">{[...names, ...(instance?.hidden ?? []).map(({ name }) => `hidden ${name}`)].join(",")}</output>;
+  }
+
+  it("compiles a Material Instance with its own choice of a Static Switch, and anew when it makes another", async () => {
+    const root = switchedRock("param.staticSwitch", { whenTrue: 0.1, whenFalse: 0.9 }, { name: "Wet", value: false });
+    harness.rootMaterialAsset = { path: "assets/Switched.material.hasset", header: { guid: "root", type: "Material", name: "Rock", payload: root } };
+    const instance = (overrides: Record<string, unknown>) => ({ kind: "materialInstance", name: "Rock Instance", parentGuid: "root", overrides });
+    harness.instanceContent = instance({ whenTrue: { kind: "float", value: 0.3 } });
+    const tree = () => (
+      <MaterialRenderControlProvider>
+        <MaterialEditingProvider documentId="material-instance:assets/RockInstance.material-instance.hasset" active>
+          <AttachCanvas /><LoweredProbe />
+        </MaterialEditingProvider>
+      </MaterialRenderControlProvider>
+    );
+    const view = render(tree());
+    await waitFor(() => expect(screen.getByTestId("lowered").textContent).toBe("whenFalse,hidden whenTrue"));
+    await waitFor(() => expect(harness.acquireCalls).toBe(1));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    // A value is a uniform write, a choice compiles.
+    harness.instanceContent = instance({ whenTrue: { kind: "float", value: 0.4 } });
+    view.rerender(tree());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 350)); });
+    expect(harness.acquireCalls).toBe(1);
+    expect(harness.parameterWrites).toEqual([]);
+    harness.instanceContent = instance({ whenTrue: { kind: "float", value: 0.4 }, Wet: { kind: "staticSwitch", value: true } });
+    view.rerender(tree());
+    await waitFor(() => expect(harness.acquireCalls).toBe(2));
+    expect(screen.getByTestId("lowered").textContent).toBe("whenTrue,hidden whenFalse");
+    expect(harness.acquiredDocuments[1]!.nodes.find((node) => node.id === "switch")!.properties.value).toBe(true);
+    // The values stay writes on it: the compiled graph holds the root's own. What waited behind the switch is written now.
+    await waitFor(() => expect(harness.parameterWrites.at(-1)).toEqual(["whenTrue", { kind: "float", value: 0.4 }]));
+    expect(harness.acquiredDocuments[1]!.nodes.find((node) => node.id === "whenTrue")!.properties.value).toEqual([0.1]);
   });
 });

@@ -18,7 +18,9 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE } from "./global-parameter";
+import { materialParameterName } from "./parameters";
 import { createTypeResolver, type TypeResolver } from "./resolve";
+import { isCompileTimeSwitch, STATIC_SWITCH_PARAMETER_TYPE, STATIC_SWITCH_TYPE, staticSwitchValue } from "./static-switch";
 import { materialDefaultComponents, readMaterialPinType, resolveMaterialPinDefault } from "./pin-defaults";
 import { conversionFor, convertMaterialValue, isNumericType, type MaterialConversion, type MaterialValueType } from "./types";
 import {
@@ -53,6 +55,8 @@ export type MaterialOperand =
        * bound value (`valueHash`), not code.
        */
       hoisted?: true;
+      /** A number a switch passes on, as a wire would: an input that takes its own literal as a picked color takes this as it is. */
+      wired?: true;
     };
 
 export interface MaterialOperation {
@@ -112,6 +116,8 @@ export interface MaterialBuildPlan {
   outputFlags: MaterialOutputFlags;
   /** Scene buffers a post-process plan samples. Surface plans are all false. */
   bufferRequirements: MaterialBufferRequirements;
+  /** The Material's own Static Switch Parameters that the plan passed through, with the choice each was lowered with. */
+  staticSwitches: { name: string; value: boolean }[];
   /** Stable content hash. Node positions and names are deliberately excluded. */
   hash: string;
   /**
@@ -202,6 +208,8 @@ interface Frame {
    * input the body never reads emits nothing (and requires no scene buffer).
    */
   bindInput?: (pinId: string) => MaterialOperand;
+  /** The call this frame inlines and the frame it is made in, to find what a static choice is given. */
+  caller?: { frame: Frame; node: MaterialGraphNode };
 }
 
 /** Node and input-wire lookups for one graph; the first of duplicates wins, as `find` did. */
@@ -284,10 +292,15 @@ function hashPlan(
   return fnv1a(parts.join("\n"));
 }
 
+/** What a literal gives: its numbers, and whether they are a wired number even where an input picks a color. */
+function describeLiteral({ value, wired }: Extract<MaterialOperand, { kind: "constant" }>): string {
+  return `${value.join("/")}${wired ? ":wired" : ""}`;
+}
+
 function describeOperand(operand: MaterialOperand | null | undefined): string {
   if (!operand) return "none";
   if (operand.kind === "constant") {
-    return `c:${operand.type}:${operand.value.join("/")}`;
+    return `c:${operand.type}:${describeLiteral(operand)}`;
   }
   return `o:${operand.operationId}:${operand.pinId}${
     operand.conversions?.map(({ from, to }) => `:${from}>${to}`).join("") ?? ""
@@ -325,7 +338,7 @@ function hashPlanParts(
   const isHoisted = (value: MaterialOperand) => value.kind === "constant" && value.hoisted === true;
   const operand = (value: MaterialOperand | null | undefined): string => {
     if (!value) return "none";
-    if (value.kind === "constant") return isHoisted(value) ? `h:${value.type}` : `c:${value.type}:${value.value.join("/")}`;
+    if (value.kind === "constant") return isHoisted(value) ? `h:${value.type}` : `c:${value.type}:${describeLiteral(value)}`;
     return `o:${positions.get(value.operationId) ?? "?"}:${value.pinId}${
       value.conversions?.map(({ from, to }) => `:${from}>${to}`).join("") ?? ""
     }`;
@@ -346,7 +359,7 @@ function hashPlanParts(
     const value = keys.filter((key) => isBoundProperty(operation, key, hoisted)).map((key) => property(operation, key));
     for (const pinId of Object.keys(operation.inputs).sort()) {
       const input = operation.inputs[pinId]!;
-      if (input.kind === "constant" && isHoisted(input)) value.push(`${pinId}=${input.value.join("/")}`);
+      if (input.kind === "constant" && isHoisted(input)) value.push(`${pinId}=${describeLiteral(input)}`);
     }
     const binding = bound.get(operation.id);
     if (binding) value.push(`binding:${binding.textureGuid}:${binding.filter ?? "linear"}`);
@@ -355,7 +368,7 @@ function hashPlanParts(
   for (const key of Object.keys(outputs).sort()) {
     program.push(`out:${key}=${operand(outputs[key])}`);
     const output = outputs[key];
-    if (output?.kind === "constant" && isHoisted(output)) values.push(`out:${key}=${output.value.join("/")}`);
+    if (output?.kind === "constant" && isHoisted(output)) values.push(`out:${key}=${describeLiteral(output)}`);
   }
   return { programHash: fnv1a(program.join("\n")), valueHash: fnv1a(values.join("\n")) };
 }
@@ -410,6 +423,7 @@ export function lowerMaterialDocument(
   try {
     return lowerWithinBudget(doc, context);
   } catch (error) {
+    if (error instanceof StaticValueUnknown) return { ok: false, diagnostics: [error.diagnostic] };
     if (!(error instanceof PlanTooLarge)) throw error;
     return {
       ok: false,
@@ -431,6 +445,22 @@ export const MATERIAL_MAX_OPERATIONS = 4096;
 
 class PlanTooLarge extends Error {}
 
+/** A Static Switch whose Value only the running shader would know. */
+class StaticValueUnknown extends Error {
+  readonly diagnostic: MaterialDiagnostic;
+  constructor(frame: Frame, node: MaterialGraphNode) {
+    super("static value");
+    this.diagnostic = {
+      code: "material.staticSwitch.value",
+      message: "Static Switch chooses while the Material compiles, so its Value must be a fixed number. Connect a Float or a Function Input that is given one, or use Select or If for a value that changes.",
+      severity: "error",
+      // Inside a Material Function it is the call in the Material itself that can be shown.
+      nodeId: frame.callPath[0] ?? node.id,
+      pinId: frame.callPath.length ? undefined : "value",
+    };
+  }
+}
+
 function lowerWithinBudget(
   doc: MaterialDocument,
   context: MaterialLowerContext,
@@ -447,6 +477,7 @@ function lowerWithinBudget(
   /** Named Reroute usages being followed to their source, by frame prefix and node id. */
   const readingUsages = new Set<string>();
   const textures: MaterialTextureBinding[] = [];
+  const staticSwitches = new Map<string, boolean>();
 
   const rootFrame: Frame = {
     graph: doc,
@@ -485,6 +516,7 @@ function lowerWithinBudget(
       callPath: [...frame.callPath, callNode.id],
       functionGuid: guid as string,
       functionInterface: fn,
+      caller: { frame, node: callNode },
       bindInput: (pinId) => {
         let operand = bound.get(pinId);
         if (!operand) {
@@ -534,7 +566,7 @@ function lowerWithinBudget(
     const conversion = conversionFor(sourceType, targetType);
     if (!conversion) return operand;
     if (operand.kind === "constant") {
-      return { kind: "constant", type: targetType, value: convertMaterialValue(operand.value, conversion) };
+      return { ...operand, type: targetType, value: convertMaterialValue(operand.value, conversion) };
     }
     return { ...operand, conversions: [...(operand.conversions ?? []), conversion] };
   }
@@ -588,9 +620,73 @@ function lowerWithinBudget(
       return operandForInput(child, outputNode, pinId);
     }
 
+    if (isCompileTimeSwitch(node.type)) {
+      const chosen = chosenPin(frame, node);
+      if (node.type === STATIC_SWITCH_PARAMETER_TYPE && !frame.callPath.length) {
+        staticSwitches.set(materialParameterName(node), staticSwitchValue(node.properties));
+      }
+      // At the type every input shares, so the choice never changes what the wires behind it carry.
+      const operand = operandForInput(frame, node, chosen);
+      return operand.kind === "constant" ? { ...operand, wired: true } : operand;
+    }
+
     const operation = emitOperation(frame, node);
     if (!operation) return null;
     return { kind: "operation", operationId: operation.id, pinId };
+  }
+
+  /** A choice that cannot be made is an error in a branch nothing takes now, too: an Instance may. */
+  function checkStaticValues(frame: Frame, node: MaterialGraphNode, seen: Set<string>): void {
+    const key = `${frame.prefix}${node.id}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (seen.size > MATERIAL_MAX_OPERATIONS * 4) throw new PlanTooLarge();
+    if (node.type === STATIC_SWITCH_TYPE && staticInput(frame, node, "value") === null) throw new StaticValueUnknown(frame, node);
+    const check = (from: Frame, nodeId: string | undefined) => {
+      const source = nodeId === undefined ? undefined : lookupOf(from).node(nodeId);
+      if (source) checkStaticValues(from, source, seen);
+    };
+    if (isNamedRerouteUsageType(node.type)) check(frame, namedRerouteDeclarationId(node));
+    if (node.type === "function.call") {
+      const body = frameForCall(frame, node);
+      if (body) check(body, body.graph.nodes.find((entry) => entry.type === "function.output")?.id);
+    }
+    for (const pin of frame.resolver.definitionOf(node.id)?.inputs ?? []) check(frame, lookupOf(frame).incoming(node.id, pin.id)?.sourceNodeId);
+  }
+
+  /** The input a compile-time switch takes. */
+  function chosenPin(frame: Frame, node: MaterialGraphNode): string {
+    const value = node.type === STATIC_SWITCH_PARAMETER_TYPE ? staticSwitchValue(node.properties) : staticInput(frame, node, "value");
+    if (value === null) throw new StaticValueUnknown(frame, node);
+    return (typeof value === "number" ? value > 0.5 : value) ? "whenTrue" : "whenFalse";
+  }
+
+  /** The number an input is given before anything runs, or null where only the shader knows it. */
+  function staticInput(frame: Frame, node: MaterialGraphNode, pinId: string): number | null {
+    const edge = lookupOf(frame).incoming(node.id, pinId);
+    if (edge) return staticOutput(frame, edge.sourceNodeId, edge.sourcePinId);
+    const pin = frame.resolver.definitionOf(node.id)?.inputs.find((entry) => entry.id === pinId);
+    return (pin && resolveMaterialPinDefault(node, pin)?.[0]) ?? 0;
+  }
+
+  function staticOutput(frame: Frame, nodeId: string, pinId: string): number | null {
+    const node = lookupOf(frame).node(nodeId);
+    if (!node) return null;
+    if (node.type === "const.float") return propertyVector(node, "float")?.[0] ?? 0;
+    if (node.type === "function.input") {
+      if (frame.caller) return staticInput(frame.caller.frame, frame.caller.node, pinId);
+      return frame.functionInterface?.inputs.find((entry) => entry.id === pinId)?.defaultValue?.[0] ?? 0;
+    }
+    if (node.type === "function.call") {
+      const body = frameForCall(frame, node), output = body?.graph.nodes.find((entry) => entry.type === "function.output");
+      return body && output ? staticInput(body, output, pinId) : null;
+    }
+    if (isNamedRerouteUsageType(node.type)) {
+      // Validation rejects a declaration that reads itself.
+      const declaration = lookupOf(frame).node(namedRerouteDeclarationId(node));
+      return declaration ? staticInput(frame, declaration, "in") : null;
+    }
+    return isCompileTimeSwitch(node.type) ? staticInput(frame, node, chosenPin(frame, node)) : null;
   }
 
   function emitOperation(
@@ -671,6 +767,8 @@ function lowerWithinBudget(
   const terminalDefinition = materialNodeDefinition(terminalType);
   const outputs: Record<string, MaterialOperand | null> = {};
   if (terminal && terminalDefinition) {
+    const graphs = [doc, ...[...functionResolvers.keys()].map((guid) => functions[guid])];
+    if (graphs.some((graph) => graph?.nodes.some((node) => node.type === STATIC_SWITCH_TYPE))) checkStaticValues(rootFrame, terminal, new Set());
     const lookup = lookupOf(rootFrame);
     for (const pin of terminalDefinition.inputs) {
       const wired = lookup.incoming(terminal.id, pin.id) !== undefined;
@@ -718,6 +816,7 @@ function lowerWithinBudget(
         textures: [...new Set(textures.map((entry) => entry.textureGuid))].sort(),
       },
       bufferRequirements: bufferRequirementsOf(operations),
+      staticSwitches: [...staticSwitches].map(([name, value]) => ({ name, value })),
       hash: hashPlan(operations, outputs, header),
       hoistedConstants,
       outputFlags,

@@ -1,10 +1,13 @@
 import { materialFailureMessage, materialProgramFailure } from "@haptic/render/material-failures";
-import { lowerMaterialDocumentCached, normalizeMaterialDocument, normalizeMaterialFunctionDocument, type MaterialFunctionDocument } from "@haptic/shader-graph";
+import {
+  lowerMaterialDocumentCached, materializeMaterialInstance, normalizeMaterialDocument, normalizeMaterialFunctionDocument, normalizeMaterialInstanceDocument,
+  resolveMaterialInstance, type MaterialDocument, type MaterialFunctionDocument, type MaterialSource,
+} from "@haptic/shader-graph";
 
 /**
- * Packaged Materials that cannot compile: their graph does not lower, or this session already saw their program fail
- * (the viewport, a preview or Play). Packaging compiles nothing itself, so a Material nothing has drawn yet is not
- * known to fail. Material Instances share their Material's program, which ships with them.
+ * Packaged Materials that cannot compile: their graph does not lower, or this session already saw their program fail (the
+ * viewport, a preview or Play). Packaging compiles nothing itself, so a Material nothing has drawn yet is not known to fail. A Material Instance is named only for a program of its own, which it has where it turns a
+ * Static Switch: it shares every other with its Material.
  */
 export function materialPackageWarnings(
   assets: readonly { guid: string; type: string; name: string }[],
@@ -12,14 +15,38 @@ export function materialPackageWarnings(
 ): string[] {
   const functions: Record<string, MaterialFunctionDocument> = {};
   for (const asset of assets) if (asset.type === "MaterialFunction") functions[asset.guid] = normalizeMaterialFunctionDocument(payloadOf(asset.guid), asset.name);
-  return assets.flatMap((asset) => {
-    if (asset.type !== "Material") return [];
-    const document = normalizeMaterialDocument(payloadOf(asset.guid), asset.name);
+  const byGuid = new Map(assets.map((asset) => [asset.guid, asset]));
+  const sources = new Map<string, MaterialSource | null>();
+  const sourceOf = (guid: string): MaterialSource | null => {
+    let source = sources.get(guid);
+    if (source !== undefined) return source;
+    const asset = byGuid.get(guid);
+    source = asset?.type === "Material" ? { kind: "material", document: normalizeMaterialDocument(payloadOf(guid), asset.name) }
+      : asset?.type === "MaterialInstance" ? { kind: "instance", document: normalizeMaterialInstanceDocument(payloadOf(guid), asset.name) } : null;
+    sources.set(guid, source);
+    return source;
+  };
+  /** The first failure of `document` among its variants, leaving out programs in `known` and adding those it meets. */
+  const failureOf = (document: MaterialDocument, known: Set<string>) => {
     for (const unlit of [false, true]) {
       const lowered = lowerMaterialDocumentCached(document, functions, unlit);
-      const failure = lowered.ok ? materialProgramFailure(lowered.plan) : lowered.diagnostics.filter((entry) => entry.severity === "error");
-      if (failure?.length) return [`${materialFailureMessage(`Material "${asset.name}"`, failure, document, functions)}. Objects that use it draw a pink and black checkerboard in the game.`];
+      if (!lowered.ok) return known.size ? undefined : lowered.diagnostics.filter((entry) => entry.severity === "error");
+      if (known.has(lowered.plan.programHash)) continue;
+      known.add(lowered.plan.programHash);
+      const failure = materialProgramFailure(lowered.plan);
+      if (failure?.length) return failure;
     }
-    return [];
+    return undefined;
+  };
+  return assets.flatMap((asset) => {
+    const resolved = asset.type === "Material" || asset.type === "MaterialInstance" ? resolveMaterialInstance(asset.guid, sourceOf) : null;
+    if (!resolved?.ok) return [];
+    const known = new Set<string>(), instance = resolved.chain.length > 1;
+    const ofMaterial = failureOf(resolved.root, known);
+    // One that fails as its Material does is named with that.
+    const document = instance ? materializeMaterialInstance(resolved.root, resolved.rootGuid, resolved.overrides) : resolved.root;
+    const failure = instance ? ofMaterial ? undefined : failureOf(document, known) : ofMaterial;
+    return failure?.length
+      ? [`${materialFailureMessage(`${instance ? "Material Instance" : "Material"} "${asset.name}"`, failure, document, functions)}. Objects that use it draw a pink and black checkerboard in the game.`] : [];
   });
 }
