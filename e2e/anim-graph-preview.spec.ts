@@ -65,17 +65,12 @@ test.describe("Animation Graph Preview", () => {
       await expect(cards).toHaveCount(count);
     }
     await editor.getByRole("button", { name: "Size Graph to Fit" }).click();
-    const middles = async () => Promise.all([cards.first(), cards.last()].map(async (card) => {
-      const box = (await card.boundingBox())!;
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2, right: box.x + box.width };
-    }));
-    // Settled once two reads agree.
-    let last = "";
-    await expect.poll(async () => { const now = JSON.stringify(await middles()), same = now === last; last = now; return same; }).toBe(true);
-    const [from, to] = await middles();
-    await page.mouse.move(from!.right, from!.y);
+    // Hovering waits for a card to stand still, and to be what the pointer meets there.
+    await cards.first().hover();
+    const from = (await cards.first().boundingBox())!;
+    await cards.first().hover({ position: { x: from.width - 1, y: from.height / 2 } });
     await page.mouse.down();
-    await page.mouse.move(to!.x, to!.y, { steps: 12 });
+    await cards.last().hover();
     await page.mouse.up();
     await expect(editor.locator("[data-id$=':left-in'].react-flow__edge")).toHaveCount(1);
   });
