@@ -4,7 +4,7 @@ node: input.vertexPosition
 
 # Vertex Position (Local)
 
-Returns the vertex position in the mesh's local space, including morph target changes.
+Returns the vertex position in the component's own space, in centimetres, including morph target changes.
 
 ## Outputs
 
@@ -14,4 +14,5 @@ Returns the vertex position in the mesh's local space, including morph target ch
 
 ## Notes
 
+- Before the component's own position, rotation and scale: a component scaled to 2 gives the same values. An imported Model's **Import Scale** and the way its file places the mesh are included, so its values read as a shape's do. Only where one file uses the same mesh several times can copies read as one another.
 - Only in Surface and Landscape materials.

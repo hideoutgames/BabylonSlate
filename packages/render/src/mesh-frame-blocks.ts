@@ -6,7 +6,7 @@ import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { meshFileAxes } from "./mesh-file-axes";
+import { meshFileAxes, meshFileMatrix } from "./mesh-file-axes";
 import { surfaceFrontFacing } from "./surface-facing";
 
 /** Two Sided Sign: 1 on the outside of the mesh, -1 on its inside. */
@@ -25,35 +25,66 @@ export class TwoSidedSignBlock extends NodeMaterialBlock {
 }
 
 /**
- * What a component's world matrix makes of its axes: the way its up axis points in the world and how long each axis is.
- * In the vertex stage, where an instance's own matrix is; the same for every vertex. An imported model's own nodes and
- * Import Scale are in the mesh's matrix and taken out (`meshFileAxes`).
+ * A mesh's component in the world, and the mesh's vertices in the component's space. In the vertex stage, where an
+ * instance's own matrix is. An imported model's own nodes and Import Scale are in the mesh's matrix: they are taken out
+ * of it (`meshFileAxes`) and put on the vertices (`meshFileMatrix`), so "local" is the component's space for a Model as
+ * for a shape. One block serves every node of a Material that reads it, and writes only what they read.
  */
 export class MeshAxesBlock extends NodeMaterialBlock {
+  private axesUniform = "";
   private fileUniform = "";
   constructor(name: string) {
     super(name, NodeMaterialBlockTargets.Vertex);
     this.registerInput("world", Types.Matrix);
+    this.registerInput("position", Types.Vector3, true);
+    this.registerInput("normal", Types.Vector3, true);
     this.registerOutput("worldUp", Types.Vector3);
     this.registerOutput("worldScale", Types.Vector3);
+    this.registerOutput("localPosition", Types.Vector3);
+    this.registerOutput("localNormal", Types.Vector3);
   }
   get world() { return this._inputs[0]!; }
+  /** The mesh's own vertex, as its file has it. */
+  get position() { return this._inputs[1]!; }
+  get normal() { return this._inputs[2]!; }
+  /** The way the component's up axis points in the world. */
   get up() { return this._outputs[0]!; }
+  /** How long each of the component's axes is in the world. */
   get scale() { return this._outputs[1]!; }
+  get localPosition() { return this._outputs[2]!; }
+  get localNormal() { return this._outputs[3]!; }
   override getClassName(): string { return "MeshAxesBlock"; }
   override bind(effect: Effect, _material: NodeMaterial, mesh?: AbstractMesh): void {
-    effect.setMatrix(this.fileUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
+    if (this.axesUniform) effect.setMatrix(this.axesUniform, mesh ? meshFileAxes(mesh) : Matrix.IdentityReadOnly);
+    if (this.fileUniform) effect.setMatrix(this.fileUniform, mesh ? meshFileMatrix(mesh) : Matrix.IdentityReadOnly);
   }
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
-    this.fileUniform = state._getFreeVariableName("hapticFileAxes");
-    state._emitUniformFromString(this.fileUniform, Types.Matrix);
+    const uniform = (name: string) => {
+      const own = state._getFreeVariableName(name);
+      state._emitUniformFromString(own, Types.Matrix);
+      return own;
+    };
+    const inWorld = this.up.hasEndpoints || this.scale.hasEndpoints;
+    this.axesUniform = inWorld || this.localNormal.hasEndpoints ? uniform("hapticFileAxes") : "";
+    this.fileUniform = this.localPosition.hasEndpoints ? uniform("hapticFileMatrix") : "";
     state.sharedData.forcedBindableBlocks.push(this);
-    const world = state._getFreeVariableName("componentAxes");
-    state.compilationString += `mat3 ${world} = mat3(${this.world.associatedVariableName}) * mat3(${this.fileUniform});\n`;
-    if (this.up.hasEndpoints) state.compilationString += `${state._declareOutput(this.up)} = ${world}[1] / max(length(${world}[1]), 1e-9);\n`;
-    if (this.scale.hasEndpoints) {
-      state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0]), length(${world}[1]), length(${world}[2]));\n`;
+    if (inWorld) {
+      const world = state._getFreeVariableName("componentAxes");
+      state.compilationString += `mat3 ${world} = mat3(${this.world.associatedVariableName}) * mat3(${this.axesUniform});\n`;
+      if (this.up.hasEndpoints) state.compilationString += `${state._declareOutput(this.up)} = ${world}[1] / max(length(${world}[1]), 1e-9);\n`;
+      if (this.scale.hasEndpoints) {
+        state.compilationString += `${state._declareOutput(this.scale)} = vec3(length(${world}[0]), length(${world}[1]), length(${world}[2]));\n`;
+      }
+    }
+    if (this.localPosition.hasEndpoints) {
+      state.compilationString += `${state._declareOutput(this.localPosition)} = (${this.fileUniform} * vec4(${this.position.associatedVariableName}, 1.0)).xyz;\n`;
+    }
+    if (this.localNormal.hasEndpoints) {
+      // By the inverse turned over, which keeps a normal square to a surface that its file stretches.
+      const normal = state._getFreeVariableName("componentNormal");
+      state.compilationString += `vec3 ${normal} = ${this.normal.associatedVariableName} * mat3(${this.axesUniform});\n`
+        + `${state._declareOutput(this.localNormal)} = ${normal} / max(length(${normal}), 1e-9);\n`;
     }
     return this;
   }

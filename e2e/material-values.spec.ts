@@ -65,6 +65,10 @@ const ROWS: Row[] = [
   ["Object Scale", one("input.objectScale", {}, [0, 4], "scale", { rotation: [turned, 0.4, 0], scale: [1, 3, 2] }), [1, 3, 2]],
   ["Object Orientation of a Model", { ...one("input.objectOrientation", {}, [-1, 1], "up", { rotation: [turned, 0, 0], scale: [1, 3, 1] }), model: true }, [0, Math.cos(turned), Math.sin(turned)]],
   ["Object Scale of a Model", { ...one("input.objectScale", {}, [0, 4], "scale", { rotation: [turned, 0.4, 0], scale: [1, 3, 2] }), model: true }, [1, 3, 2]],
+  // The pixel read lies at the world's origin, from where the component stands 20 to the left and 30 below.
+  ["Vertex Position (Local)", one("input.vertexPosition", {}, [-30, 30], "position", { scale: [1, 3, 2], position: [-20, -30, 0] }), [20, 10, 0]],
+  ["Vertex Position (Local) of a Model", { ...one("input.vertexPosition", {}, [-30, 30], "position", { scale: [1, 3, 2], position: [-20, -30, 0] }), model: true }, [20, 10, 0]],
+  ["Vertex Normal (Local) of a Model", { ...one("input.vertexNormal", {}, [-1, 1], "normal", { rotation: [turned, 0, 0], scale: [1, 3, 2] }), model: true }, [0, 0, -1]],
   // The camera looks along +Z at a plane that faces it: the view comes straight back.
   ["Reflection Vector", one("input.reflectionVector", {}, [-1, 1], "direction"), [0, 0, -1]],
   ["Reflection Vector off a tilted plane", one("input.reflectionVector", {}, [-1, 1], "direction", { rotation: [turned, 0, 0] }), [0, Math.sin(2 * turned), -Math.cos(2 * turned)]],

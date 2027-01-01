@@ -1,12 +1,9 @@
-import { afterEach, expect, it, vi } from "vitest";
-import type { Effect } from "@babylonjs/core/Materials/effect";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { afterEach, expect, it } from "vitest";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { meshFileAxes, setMeshFileMatrix } from "./mesh-file-axes";
-import { MeshAxesBlock } from "./mesh-frame-blocks";
+import { meshFileAxes, meshFileMatrix, setMeshFileMatrix } from "./mesh-file-axes";
 import { createTestEngine } from "./test-support/test-engine";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 
@@ -107,9 +104,13 @@ it("reads each plant of foliage, whose matrices hold the file's", () => {
   expectComponent(axes(cell, file.multiply(plant)), [1, 1.5, 1], UP);
 });
 
-it("binds the drawn mesh's own", () => {
-  const { leaf } = placed();
-  const setMatrix = vi.fn();
-  new MeshAxesBlock("axes").bind({ setMatrix } as unknown as Effect, {} as NodeMaterial, leaf);
-  expect(setMatrix.mock.calls[0]![1]).toBe(meshFileAxes(leaf));
+it("puts a model's own vertices in its component's space, and a shape's are there", () => {
+  const { scene, component, leaf } = placed(), corner = new Vector3(0.5, 0.5, 0.5);
+  const local = Vector3.TransformCoordinates(corner, meshFileMatrix(leaf));
+  // Half the corner, (0.25, 0.25, 0.25), turned by -90 degrees about X: (0.25, 0.25, -0.25). Then 0.2 to the side, mirrored
+  // in Z and turned half about up: (-0.45, 0.25, -0.25), by an Import Scale of 100.
+  expect(local.asArray().map((value) => Math.round(value * 1e4) / 1e4)).toEqual([-45, 25, -25]);
+  const world = Vector3.TransformCoordinates(local, component.computeWorldMatrix(true));
+  expect(Vector3.Distance(world, Vector3.TransformCoordinates(corner, leaf.computeWorldMatrix(true)))).toBeLessThan(1e-3);
+  expect(meshFileMatrix(MeshBuilder.CreateBox("box", { size: 1 }, scene)).isIdentity()).toBe(true);
 });

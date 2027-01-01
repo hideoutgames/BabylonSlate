@@ -117,6 +117,8 @@ export interface MaterialPlumbing {
   world?: NodeMaterialConnectionPoint;
   /** The mesh's (or its instance's) world matrix alone, without its bones. */
   meshWorld?: NodeMaterialConnectionPoint;
+  /** The Material's one reader of the mesh's component, once a node asked for it (`meshAxes`). */
+  meshAxes?: MeshAxesBlock;
   worldPosition?: NodeMaterialConnectionPoint;
   /** The surface's world position before any displacement: the rest point a Water Waves node evaluates at. */
   restWorldPosition?: NodeMaterialConnectionPoint;
@@ -1541,16 +1543,23 @@ ADAPTERS["input.worldPosition"] = ({ name, plumbing }) => {
   return { blocks: [split], inputs: {}, outputs: { position: split.xyzOut } };
 };
 
-ADAPTERS["input.vertexPosition"] = ({ name, plumbing }) => {
-  if (plumbing.position) return { blocks: [], inputs: {}, outputs: { position: plumbing.position } };
-  const block = attributeVector(name, "position", 3);
-  return single(block, {}, { position: block.output });
-};
-ADAPTERS["input.vertexNormal"] = ({ name, plumbing }) => {
-  if (plumbing.localNormal) return { blocks: [], inputs: {}, outputs: { normal: plumbing.localNormal } };
-  const block = attributeVector(name, "normal", 3);
-  return single(block, {}, { normal: block.output });
-};
+/** The one block that reads the drawn mesh's component, made by the first node that asks. */
+function meshAxes(plumbing: MaterialPlumbing): { axes: MeshAxesBlock; blocks: NodeMaterialBlock[] } {
+  if (plumbing.meshAxes) return { axes: plumbing.meshAxes, blocks: [] };
+  if (!plumbing.meshWorld || !plumbing.position || !plumbing.localNormal) throw new Error("A mesh's own space is only available in a Surface material");
+  const axes = plumbing.meshAxes = new MeshAxesBlock("materialMeshAxes");
+  plumbing.meshWorld.connectTo(axes.world);
+  plumbing.position.connectTo(axes.position);
+  plumbing.localNormal.connectTo(axes.normal);
+  return { axes, blocks: [axes] };
+}
+for (const [type, pin, output] of [["input.vertexPosition", "position", "localPosition"], ["input.vertexNormal", "normal", "localNormal"],
+  ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"]] as const) {
+  ADAPTERS[type] = ({ plumbing }) => {
+    const { axes, blocks } = meshAxes(plumbing);
+    return { blocks, inputs: {}, outputs: { [pin]: axes[output] } };
+  };
+}
 
 /** The surface's world normal at unit length, whatever the mesh's scale and wherever it is read. */
 ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
@@ -1671,15 +1680,6 @@ ADAPTERS["input.twoSidedSign"] = ({ name }) => {
   const block = new TwoSidedSignBlock(name);
   return single(block, {}, { sign: block.sign });
 };
-
-for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
-  ADAPTERS[type] = ({ name, plumbing }) => {
-    if (!plumbing.meshWorld) throw new Error(`${type} is only available in a Surface material`);
-    const block = new MeshAxesBlock(name);
-    plumbing.meshWorld.connectTo(block.world);
-    return single(block, {}, { [output]: block[output] });
-  };
-}
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
   if (!plumbing.viewDirection) {
