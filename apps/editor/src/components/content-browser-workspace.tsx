@@ -1101,13 +1101,6 @@ function ContentBrowserWorkspaceBody({
           <Button variant="outline" size="sm" onClick={() => setOperationError(null)}>Dismiss</Button>
         </Alert>
       ) : null}
-      {createNotice ? (
-        <Alert data-testid="content-browser-create-notice">
-          <AlertTitle>Check the New Material</AlertTitle>
-          <AlertDescription>{createNotice}</AlertDescription>
-          <Button variant="outline" size="sm" onClick={() => setCreateNotice(null)}>Dismiss</Button>
-        </Alert>
-      ) : null}
       <ContentBrowserToolbar
         phone={phone}
         touchSizing={touchSizing}
@@ -1350,6 +1343,8 @@ function ContentBrowserWorkspaceBody({
         importErrors={importErrors}
         setImportErrors={setImportErrors}
         importedFileCount={importedFileCount}
+        createNotice={createNotice}
+        setCreateNotice={setCreateNotice}
         openError={openError}
         setOpenError={setOpenError}
       />

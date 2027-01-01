@@ -3456,7 +3456,7 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect(tileset.header.dependencies).toEqual(["tex-Run_2"]);
   });
 
-  it("says of a Material made from a dx normal map that its bumps look upside down, until dismissed or the next Create", async () => {
+  it("says of a Material made from a dx normal map that its bumps look upside down, in a window over the tab that opens", async () => {
     const registry = await mountProject();
     for (const name of ["Rock_albedo", "Rock_nor_dx", "Slate_nor_gl"]) {
       await registry.createAsset("project", `${name}.texture.hasset`, {
@@ -3480,10 +3480,10 @@ describe("ContentBrowserWorkspace creating assets", () => {
     expect((await screen.findByTestId("content-browser-create-notice")).textContent).toMatch(/Rock has a DirectX normal map.*upside down/);
     // No failure: the Material is there.
     expect(screen.queryByText("Asset Action Failed")).toBeNull();
-    await create("Slate_nor_gl");
+    fireEvent.click(screen.getByTestId("content-browser-create-notice-dismiss"));
     await waitFor(() => expect(screen.queryByTestId("content-browser-create-notice")).toBeNull());
-    await create("Rock_nor_dx");
-    fireEvent.click(within(await screen.findByTestId("content-browser-create-notice")).getByRole("button", { name: "Dismiss" }));
+    await create("Slate_nor_gl");
+    await waitFor(() => expect(docs.openDocument).toHaveBeenCalledWith(expect.objectContaining({ label: "Slate" })));
     expect(screen.queryByTestId("content-browser-create-notice")).toBeNull();
   });
 
