@@ -120,6 +120,15 @@ describe("Sequence", () => {
       expect(run.lines.join(" ").replace(/\d /g, "")).toBe("A B BLUE A B BLUE DONE");
     });
 
+    it.each([["is stopped", false], ["destroys its object", true]])("runs nothing more after a function whose loop was left while an output still waits, when the game %s", async (_how, destroys) => {
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
+      const body = flowGraph(["fn-in loop2", "loop2:loopBody seq", "seq:0 d9 A", "seq:1 B break"], [fn.input]);
+      const made = flowGraph(["begin call AFTER"], [beginPlay(), callFn("call", WORK, "Main")]);
+      const run = await ticks([main(made, [WORK], { [WORK.id]: body })], 3, compile, (tick, runtime) => { if (destroys && tick === 2) runtime.getWorld().destroyActor("main"); });
+      expect(run.problems).toEqual([]);
+      expect([run.lines, run.afterStop]).toEqual([["0 B"], []]);
+    });
+
     it("ends with an object that is destroyed, whatever its other outputs wait for", async () => {
       const made = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 d2 A", "seq:1 d4 B"], [beginPlay()]);
       const run = await ticks([main(made)], 6, compile, (tick, runtime) => { if (tick === 3) runtime.getWorld().destroyActor("main"); });

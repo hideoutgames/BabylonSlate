@@ -42,7 +42,7 @@ export function flowGraph(lines: readonly string[], nodes: readonly KitNode[] = 
   return { nodes: [...made.values()], edges };
 }
 
-/** Runs `docs` and returns what each tick logged, tick 0 being Begin Play: `"0 A B"`. */
+/** Runs `docs` and returns what each tick logged, tick 0 being Begin Play: `"0 A B"`, and what still ran once it was stopped. */
 export async function ticks(docs: readonly ClassDoc[], count: number, compile: object = {}, each?: (tick: number, runtime: ReturnType<typeof createInProcessRuntime>) => void | Promise<void>,
   { actors = [createActor("main", "Main", { classId: "Main" })], scripts = [], options = {} }: {
     actors?: SerializedActor[]; scripts?: readonly ScriptBundleEntry[]; options?: Partial<Parameters<typeof createInProcessRuntime>[0]>;
@@ -73,5 +73,8 @@ export async function ticks(docs: readonly ClassDoc[], count: number, compile: o
   }
   const held = (runtime as unknown as { scriptHost: { latentFrames: { size: number } } }).scriptHost.latentFrames.size;
   runtime.stop();
-  return { lines, held, problems: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
+  await settle();
+  const stopped = lines.length;
+  take(count);
+  return { lines: lines.slice(0, stopped), afterStop: lines.slice(stopped), held, problems: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
 }

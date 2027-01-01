@@ -868,7 +868,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           host.reportLatentError(error, this.self);
           // A wait that another call replaced ends its own output alone; one whose owner or session is gone ends the rest as it is.
           const replaced = error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered");
-          if (replaced && !this.#owner?.destroyed) return null;
+          if (replaced && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false) return null;
           return error instanceof Error && error.name === "AbortError" ? error : new RuntimeContinuationCancelled("chainFailed");
         },
         $keepVariable(name) {
