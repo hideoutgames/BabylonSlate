@@ -49,7 +49,9 @@ Get the Cable component in a graph, then call:
 - **Set Attach End to**: attaches the end to an **Actor**, or to a **Component** of it, and turns **Attach End** on. **End Position** is the offset from there, 0 by default. A Component alone is enough, its actor follows from it. With neither connected, the end lets go and hangs: **Attach End** turns off. To pin it to a place of the cable's own, connect the Cable itself as Component.
 - **Get Attached Actor** and **Get Attached Component**: what the end is attached to. Both give None while the end hangs, and when it has no target.
 
-Set Attach End to keeps the end where it is, with a warning, when the actor or component is destroyed, when the component belongs to another actor than **Actor**, or when the actor is on a Scene Layer. The other settings are variables of the component. **Target Actor ID** and **Target Component ID** hold the same target as text.
+Set Attach End to keeps the end where it is, with a warning, when the actor or component is destroyed, when the component belongs to another actor than **Actor**, or when the actor is on a Scene Layer. A save does not hold what the end is attached to: attach it again after a load, from [Event On Game Loaded](../scripting/class/event-on-game-loaded.md) ([what a save leaves out](../scripting/save-games.md#save-actors)).
+
+The other settings are variables of the component. **Target Actor ID** and **Target Component ID** hold the same target as text.
 
 ## Related
 
