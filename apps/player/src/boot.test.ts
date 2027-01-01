@@ -604,12 +604,14 @@ describe("player startup and Stop ownership", () => {
 
   it.each([
     { name: "a debugger export writes them, each once", bundleDebugger: true, previewDiagnostics: false,
-      written: { error: ['[Script] Class "Door" was not found.', "late is not a function", '[Render] No program for actor "Crate".'], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "World" (assets/Levels/World.scene.hasset)'] } },
+      written: { error: ['[Script] Class "Door" was not found.', "late is not a function", '[Render] No program for actor "Crate".'], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "Cave" (assets/Cave.scene.hasset)'] } },
     { name: "a release export stays silent, as an Unreal Shipping build does", bundleDebugger: false, previewDiagnostics: false, written: { error: [], warn: ["native"], log: [] } },
     { name: "a Preview Build leaves them to the editor's Output Log and Session Report", bundleDebugger: true, previewDiagnostics: true, written: { error: [], warn: ["native"], log: [] } },
   ])("what the game logs and gets wrong in the browser's console: $name", async ({ bundleDebugger, previewDiagnostics, written }) => {
     const { game, canvas } = await fixture();
     game.manifest.bundleDebugger = bundleDebugger;
+    const cave = "7d0c1f52-9a3e-4b7c-8d21-5e6f708192a3";
+    game.manifest.assets.push({ ...game.manifest.assets.find((entry) => entry.type === "Scene")!, guid: cave, name: "Cave", assetPath: "assets/Cave.scene.hasset" });
     const spies = { error: vi.spyOn(console, "error"), warn: vi.spyOn(console, "warn"), log: vi.spyOn(console, "log") };
     for (const spy of Object.values(spies)) spy.mockImplementation(() => {});
     sessions.push(startPlayer({ game, canvas, previewDiagnostics }));
@@ -621,7 +623,7 @@ describe("player startup and Stop ownership", () => {
     worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.log", severity: "error", message: 'Class "Door" was not found.', frameId: 1, logged: true } });
     worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "late is not a function", frameId: 1 } });
     log("warning", "Physics", "Too many bodies.");
-    log("log", "Script", "opened world");
+    log("log", "Script", `opened ${cave}`);
     // The renderer names a mesh by its actor's slot, as on the error screen.
     log("error", "Render", 'No program for "actor-12|mesh-1".');
     // A console line of the game's own code, which the browser shows by itself: from the worker, and on the page.

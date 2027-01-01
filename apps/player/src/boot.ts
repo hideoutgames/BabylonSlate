@@ -48,7 +48,7 @@ import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContaine
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { pageFileUrl } from "./build-id";
 import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
-import { writeToBrowserConsole } from "./browser-log";
+import { browserConsoleWriter } from "./browser-log";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -226,11 +226,13 @@ function initializePlayer(
   const manifest: GameManifest = game.manifest;
   /** What the renderer calls the actor in a slot: set once the view exists. */
   let actorName: NonNullable<PlayerNames["actorName"]> = () => undefined;
+  const toBrowserConsole = manifest.bundleDebugger && !given.previewDiagnostics
+    ? browserConsoleWriter({ assets: manifest.assets, actorName: (slotId) => actorName(slotId) }) : null;
   const options: PlayerBootOptions = {
     ...given,
     onConsoleEvent: (command) => {
       tellHost?.(command);
-      if (manifest.bundleDebugger && !given.previewDiagnostics) writeToBrowserConsole(command, { assets: manifest.assets, actorName });
+      toBrowserConsole?.(command);
     },
   };
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));

@@ -1,4 +1,4 @@
-import { withNames, type PlayerNames } from "./asset-names";
+import { lineNamer, type PlayerNames } from "./asset-names";
 
 const METHODS = { verbose: "debug", log: "log", warning: "warn", error: "error" } as const;
 
@@ -7,13 +7,15 @@ const METHODS = { verbose: "debug", log: "log", warning: "warn", error: "error" 
  * and no Session Report. What reached that console by itself is left out: a `console` line of the game's own code
  * (`captureConsoleLogs`) and an error the page threw (`native`).
  */
-export function writeToBrowserConsole(
-  command: { type: string } & Record<string, unknown>,
+export function browserConsoleWriter(
   names: PlayerNames,
   target: Pick<Console, "debug" | "log" | "warn" | "error"> = console,
-): void {
-  if (command.type === "diagnostic" ? command.logged === true : command.type !== "log" || command.native === true || command.category === "console") return;
-  const method = METHODS[(command.severity ?? (command.type === "diagnostic" ? "error" : "log")) as keyof typeof METHODS] ?? "log";
-  const category = typeof command.category === "string" && command.category ? `[${command.category}] ` : "";
-  target[method](category + withNames(String(command.message ?? ""), names));
+): (command: { type: string } & Record<string, unknown>) => void {
+  const named = lineNamer(names);
+  return (command) => {
+    if (command.type === "diagnostic" ? command.logged === true : command.type !== "log" || command.native === true || command.category === "console") return;
+    const method = METHODS[(command.severity ?? (command.type === "diagnostic" ? "error" : "log")) as keyof typeof METHODS] ?? "log";
+    const category = typeof command.category === "string" && command.category ? `[${command.category}] ` : "";
+    target[method](category + named(String(command.message ?? "")));
+  };
 }
