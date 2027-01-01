@@ -101,6 +101,12 @@ export class ScriptMaterialOwnership {
     return material instanceof PostProcessMaterialObject ? material.isCurrent() : material.component.getVariable("materialObject") === material;
   }
 
+  /** Ends the script's call where the parameter does not take a Texture of that kind, before anything of the one it has is given up. */
+  refuseWrongTextureKind(material: unknown, name: string, guid: string): void {
+    const refused = this.materialAvailable(material) && typeof name === "string" ? this.host.services.refusedMaterialTexture?.(material, name.trim(), guid) : null;
+    if (refused) throw new Error(refused);
+  }
+
   getMaterialParameter(material: unknown, name: string, kind: MaterialParameterValue["kind"]): MaterialParameterValue | null {
     if (!this.materialAvailable(material) || typeof name !== "string" || !name.trim()) return null;
     return this.host.services.getMaterialParameter?.(material, name.trim(), kind) ?? null;

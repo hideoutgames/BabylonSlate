@@ -22,6 +22,15 @@ describe("the birth of a particle on the GPU", () => {
     expect(birth!.match(/gl_VertexID/g)).toEqual(["gl_VertexID"]);
   });
 
+  it("gives each value a number of its own, where Babylon reads Lifetime and Start Rotation from one, Scale X and Color, and Scale Y, Speed, Rotation Speed and a sprite's first cell", () => {
+    /** By channel of the one lookup that Babylon has for all of these, what is worked out from it. */
+    const readers = (shader: string) => Object.fromEntries(["r", "g", "b", "a"].map((channel) =>
+      [channel, [...new Set([...shader.matchAll(new RegExp(`(\\w+(?:\\.\\w)?)=[^;=]*randoms\\.${channel}`, "g"))].map(([, value]) => value))].sort()]));
+    const [babylons] = gpuUpdateParticlesVertexShader.shader.split("} else {float directionScale");
+    expect(readers(babylons!)).toEqual({ r: ["outAngle", "outAngle.x", "outLife"], g: ["outSize.x"], b: ["outColor", "outSize.y"], a: ["outAngle.y", "outCellStartOffset", "outSize.z", "power"] });
+    expect(readers(birth!)).toEqual({ r: ["outLife"], g: ["outSize.x"], b: ["outSize.y"], a: ["outSize.z"] });
+  });
+
   it("is the program of every GPU emitter, whatever it randomizes", async () => {
     const { createBabylonParticleSystem } = await import("./particle-system-factory");
     const engine = new NullEngine(), scene = new Scene(engine);

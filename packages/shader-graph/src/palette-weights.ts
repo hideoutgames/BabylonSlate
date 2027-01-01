@@ -22,6 +22,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "param.float": 8,
   "param.color": 8,
   "param.texture": 8,
+  "param.textureCube": 2,
   // Domain inputs: what a User Interface or Particle Material is opened for.
   "input.ui": 8,
   "input.particleColor": 8,
@@ -126,6 +127,10 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "texture.sampleBias": 2,
   "texture.sampleDerivatives": 2,
   "texture.sampleCube": 3,
+  "attributes.make": 3,
+  "attributes.break": 2,
+  "attributes.set": 3,
+  "attributes.blend": 3,
   "texture.size": 2,
   "color.desaturate": 3,
   "color.luminance": 3,

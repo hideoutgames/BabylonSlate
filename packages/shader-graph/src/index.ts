@@ -2,6 +2,7 @@ export {
   MATERIAL_CATALOG,
   materialNodeDefinition,
   materialNodeNeedsSeeThrough,
+  materialNodeHandsTextureOn,
   materialNodeSamplesTexture,
   PER_INSTANCE_RANDOM_TYPE,
   materialNodeTakesCubeTexture,
@@ -85,6 +86,8 @@ export {
 } from "./pin-defaults";
 export {
   componentCount,
+  isMaterialTextureType,
+  isNumericType,
   materialTypeLabel,
   type MaterialConversion,
   type MaterialNumericType,
@@ -110,7 +113,7 @@ export {
   type MaterialPreviewState,
   type MaterialPreviewStatus,
 } from "./preview-state";
-export { isMaterialParameterNode, isPerInstanceParameter, materialParameterName, validateMaterialParameterNames } from "./parameters";
+export { isMaterialParameterNode, isMaterialTextureParameter, isPerInstanceParameter, materialParameterKind, materialParameterName, validateMaterialParameterNames } from "./parameters";
 export {
   canConvertMaterialConstantToParameter,
   canConvertMaterialParameterToConstant,
@@ -149,6 +152,8 @@ export * from "./noise-settings";
 export * from "./global-parameter";
 
 export { ignoredMaterialOutputPins } from "./output-pin-use";
+export { ATTRIBUTE_BLENDS, attributeBlend, BLEND_ATTRIBUTES_TYPE, MATERIAL_ATTRIBUTES, takesMaterialAttributes, usesMaterialAttributes, type AttributeBlend } from "./material-attributes";
+export { setUseMaterialAttributes } from "./use-material-attributes";
 export { buildMaterialParameterCatalog, materialParameterDefaults, materialGraphParameters } from "./material-parameter-catalog";
 export { convertGlslToMaterial, type GlslToMaterialOptions, type GlslToMaterialResult } from "./glsl-to-material";
 export {

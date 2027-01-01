@@ -47,7 +47,7 @@ describe("Material parameter Name pin", () => {
   it("stays free text without a known parameter and applies only to Material parameter nodes", () => {
     renderPin("material.getFloatParameter", "", ["rock"]);
     expect((screen.getByTestId("property-n:name") as HTMLInputElement).tagName).toBe("INPUT");
-    expect(materialParameterPinTypes({ nodeType: "material.resetTextureParameter", pin: { id: "name" } as never })).toEqual(["texture"]);
+    expect(materialParameterPinTypes({ nodeType: "material.resetTextureParameter", pin: { id: "name" } as never })).toEqual(["texture", "textureCube"]);
     expect(materialParameterPinTypes({ nodeType: "material.setFloatParameter", pin: { id: "value" } as never })).toBeUndefined();
   });
 
