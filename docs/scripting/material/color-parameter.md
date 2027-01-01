@@ -32,4 +32,4 @@ Outputs a named color that can be changed at runtime or overridden per Material 
 - Names are unique across all parameters in the material, whatever their type. A new, copied or pasted parameter gets a free name.
 - With **Per Instance** on, an actor that changes only per-instance parameters keeps sharing the material, so many actors with different values still draw in one batch. Changing any other parameter on an actor gives that actor its own copy of the material.
 - **Per Instance** applies to the material's own parameters, not to parameters inside a Material Function.
-- The plants of a [Foliage](../../components/foliage.md) component all have the material's value.
+- The plants of a [Foliage](../../components/foliage.md) component all have the material's value. To make them differ, use [**Per Instance Random**](per-instance-random.md).

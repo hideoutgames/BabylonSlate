@@ -3,6 +3,7 @@ export {
   materialNodeDefinition,
   materialNodeNeedsSeeThrough,
   materialNodeSamplesTexture,
+  PER_INSTANCE_RANDOM_TYPE,
   materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   type MaterialCapability,

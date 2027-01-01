@@ -93,6 +93,8 @@ export const NAMED_REROUTE_DECLARATION_TYPE = "reroute.declaration";
 /** A Named Reroute usage: one output carrying its declaration's input (`properties.declarationId`). */
 export const NAMED_REROUTE_USAGE_TYPE = "reroute.usage";
 
+export const PER_INSTANCE_RANDOM_TYPE = "input.perInstanceRandom";
+
 export function isNamedRerouteDeclarationType(type: string): boolean {
   return type === NAMED_REROUTE_DECLARATION_TYPE;
 }
@@ -169,6 +171,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "vector.mask": ["mask","component mask","channel"],
   "vector.swizzle": ["reorder","rearrange","channels","xzy","bgr"],
   "input.objectPosition": ["object position ws","bounds center","object center"],
+  "input.perInstanceRandom": ["random per instance","object random","actor random","random value","variation","vary","seed"],
   "input.objectPivot": ["actor position","pivot","object origin","actor position ws","object pivot point"],
   "input.objectBounds": ["object size","bounding box","box extent","object local bounds"],
   "input.objectRadius": ["bounding sphere","bounds radius"],
@@ -600,6 +603,16 @@ const INPUT_NODES: MaterialNodeDefinition[] = [
     cost: 1,
     inputs: [],
     outputs: [{ id: "position", name: "Position", type: VEC3 }],
+  },
+  {
+    // Each component's own number, the same wherever it is read: an attribute of what draws it (`instance-parameters.ts`).
+    type: PER_INSTANCE_RANDOM_TYPE,
+    title: "Per Instance Random",
+    category: "Input",
+    domains: ["surface"],
+    cost: 0,
+    inputs: [],
+    outputs: [{ id: "random", name: "Random", type: FLOAT }],
   },
   {
     type: "input.objectPivot",

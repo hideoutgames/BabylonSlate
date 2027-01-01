@@ -51,10 +51,10 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition, materialNodeSamplesTexture } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isPerInstanceParameter, materialNodeDefinition, materialNodeSamplesTexture } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
-import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
+import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, INSTANCE_RANDOM, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
 import { materialDoesNotCompile } from "./material-failures";
 import { materialGlslDiagnostics } from "./material-glsl-diagnostics";
 import {
@@ -766,6 +766,17 @@ export function compileMaterialPlan(
         inputs: {},
         outputs,
       });
+      return true;
+    }
+
+    if (operation.nodeType === PER_INSTANCE_RANDOM_TYPE) {
+      // One attribute, however many nodes read it.
+      let block = created.find((each) => each.name === INSTANCE_RANDOM.attribute) as ReturnType<typeof createInstanceParameterBlock> | undefined;
+      if (!block) {
+        created.push(block = createInstanceParameterBlock(INSTANCE_RANDOM.attribute, INSTANCE_RANDOM.kind));
+        instanceParameters.push({ ...INSTANCE_RANDOM, value: { kind: "float", value: 0 } });
+      }
+      realized.set(operation.id, { blocks: [block], inputs: {}, outputs: { random: block.output } });
       return true;
     }
 

@@ -8,6 +8,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { MaterialParameterValue } from "@haptic/core";
+import { plantRandoms, setVisualRandom, visualRandom } from "./instance-random";
 import { drawingMesh } from "./instance-source";
 import { sharedVertexBuffer } from "./shared-vertex-buffer";
 
@@ -16,6 +17,7 @@ import { sharedVertexBuffer } from "./shared-vertex-buffer";
  * (`createInstanceParameterBlock`), so every mesh, and every instance of a group's source, draws its own value and
  * meshes that differ only in it still draw in one batch. A Material registers the attribute on each mesh it draws,
  * holding the Material's value (`prepareInstanceParameters`), so a mesh with no value of its own draws that one.
+ * Per Instance Random takes the same road: an attribute whose value is each object's own number (`instance-random.ts`).
  */
 
 export interface InstanceParameter {
@@ -25,8 +27,13 @@ export interface InstanceParameter {
   readonly kind: "float" | "color";
 }
 
+/** The attribute of Per Instance Random, which no one sets: every object has its own (`visualRandom`). */
+export const INSTANCE_RANDOM: InstanceParameter = { name: "", attribute: "instanceRandom", kind: "float" };
+
 interface MaterialInstanceParameters {
   readonly parameters: ReadonlyMap<string, InstanceParameter>;
+  /** What a mesh it draws needs: its parameters, and Per Instance Random where its graph reads it. */
+  readonly attributes: readonly InstanceParameter[];
   /** Each parameter's Material value, as the buffer holds it (a color in linear space). */
   readonly values: Map<string, number | Color4>;
   /** The meshes holding the Material's value because they have none of their own. */
@@ -83,8 +90,10 @@ function authoredValue(value: number | Color4): MaterialParameterValue {
 export function attachInstanceParameters(material: Material, parameters: ReadonlyArray<InstanceParameter & { value: MaterialParameterValue }>): void {
   if (!parameters.length) return;
   const values = new Map<string, number | Color4>();
-  for (const parameter of parameters) values.set(parameter.name, bufferValue(parameter.value) ?? 0);
-  materials.set(material, { parameters: new Map(parameters.map(({ name, attribute, kind }) => [name, { name, attribute, kind }])), values, meshes: new Set() });
+  const named = parameters.filter(({ attribute }) => attribute !== INSTANCE_RANDOM.attribute);
+  for (const parameter of named) values.set(parameter.name, bufferValue(parameter.value) ?? 0);
+  const byName = new Map(named.map(({ name, attribute, kind }) => [name, { name, attribute, kind }]));
+  materials.set(material, { parameters: byName, attributes: named.length < parameters.length ? [...byName.values(), INSTANCE_RANDOM] : [...byName.values()], values, meshes: new Set() });
   const isReadyForSubMesh = material.isReadyForSubMesh.bind(material);
   material.isReadyForSubMesh = (mesh: AbstractMesh, subMesh: SubMesh, useInstances?: boolean) => {
     prepareInstanceParameters(mesh, material);
@@ -110,6 +119,7 @@ const preparedFor = new WeakMap<AbstractMesh, Material>();
 
 /** The value `holder` draws `parameter` of `record` with: its own, when of the parameter's kind, or the Material's. */
 function holderValue(holder: AbstractMesh, record: MaterialInstanceParameters, parameter: InstanceParameter): number | Color4 {
+  if (parameter === INSTANCE_RANDOM) return visualRandom(holder);
   const own = overrides.get(holder)?.get(parameter.name);
   const value = own && own.kind === parameter.kind ? bufferValue(own) : null;
   const resolved = value ?? record.values.get(parameter.name)!;
@@ -142,7 +152,8 @@ function writeThinInstances(mesh: Mesh, parameter: InstanceParameter, value: num
   const buffers = mesh._userThinInstanceBuffersStorage;
   const held = buffers?.data[parameter.attribute];
   const data = held?.length === count * width ? held : new Float32Array(count * width);
-  if (typeof value === "number") data.fill(value);
+  if (parameter === INSTANCE_RANDOM) data.set(plantRandoms(mesh, count));
+  else if (typeof value === "number") data.fill(value);
   else for (let at = 0; at < data.length; at += 4) value.toArray(data, at);
   valueRevisions.set(mesh, instanceParameterRevision(mesh) + 1);
   if (data === held) mesh.thinInstanceBufferUpdated(parameter.attribute);
@@ -157,7 +168,7 @@ export function shareThinInstanceValues(mesh: Mesh): void {
 
 /** Writes every per-instance value of `record` that `holder` draws with. */
 function writeHolder(holder: AbstractMesh, record: MaterialInstanceParameters): void {
-  for (const parameter of record.parameters.values()) writeValue(holder, record, parameter);
+  for (const parameter of record.attributes) writeValue(holder, record, parameter);
 }
 
 /**
@@ -170,7 +181,7 @@ export function prepareInstanceParameters(mesh: AbstractMesh, material: Material
   if (!record) return;
   const drawing = drawingMesh(mesh) as Mesh;
   if (typeof drawing.registerInstancedBuffer !== "function" || preparedFor.get(drawing) === material) return;
-  if (!drawing.hasThinInstances) for (const parameter of record.parameters.values()) {
+  if (!drawing.hasThinInstances) for (const parameter of record.attributes) {
     if (drawing.instancedBuffers?.[parameter.attribute] === undefined) drawing.registerInstancedBuffer(parameter.attribute, parameter.kind === "float" ? 1 : 4);
   }
   writeHolder(drawing, record);
@@ -192,6 +203,12 @@ export function refreshInstanceParameters(member: AbstractMesh): void {
   const material = preparedFor.get(drawing);
   const record = material && materials.get(material);
   if (record) writeHolder(member, record);
+}
+
+/** Names the component that `visual`, and all that hangs under it, draws: Per Instance Random is a number of it. */
+export function nameVisual(visual: AbstractMesh, actorId: string, componentId: string): void {
+  setVisualRandom(visual, actorId, componentId);
+  for (const mesh of [visual, ...visual.getChildMeshes()]) refreshInstanceParameters(mesh);
 }
 
 /** Whether every one of `names` is a per-instance parameter of `material`, so values of them need no Material of their own. */
@@ -220,13 +237,12 @@ export function setMeshInstanceParameters(mesh: AbstractMesh, material: Material
 }
 
 /**
- * Gives `mesh`, which replaces `holder`, the values `holder` carries of its own: written now when what draws `mesh` is
- * prepared already (a pool group it joined), otherwise by its Material when it prepares it.
+ * Gives `mesh`, which replaces `holder` in its place, the values `holder` carries of its own: written now when what draws
+ * `mesh` is prepared already (a pool group it joined), otherwise by its Material when it prepares it.
  */
 export function carryInstanceParameters(holder: AbstractMesh, mesh: AbstractMesh): void {
   const own = overrides.get(holder);
-  if (!own) return;
-  overrides.set(mesh, own);
+  if (own) overrides.set(mesh, own);
   refreshInstanceParameters(mesh);
 }
 

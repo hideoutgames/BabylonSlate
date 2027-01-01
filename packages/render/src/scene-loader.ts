@@ -1,4 +1,5 @@
 import { createPooledPrimitiveVisual, POOLED_LEAF_SUFFIX } from "./pooled-primitive-visual";
+import { nameVisual } from "./instance-parameters";
 import { syncPooledLeafFlags } from "./pooled-visuals";
 import { applyOccluderProperty } from "./view-occlusion";
 import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vector";
@@ -269,6 +270,12 @@ export function createActorMesh(
 ): Mesh {
   const mesh = createUnboundActorMesh(scene, actor, assets, allActors);
   editorActorRoots.add(mesh);
+  const parts = isEditorActorOrigin(mesh) ? visualMeshesOfActorRoot(mesh) : null;
+  for (const component of visualComponentsOf(actor, allActors)) {
+    const visual = parts ? parts.find(({ name }) => name === editorComponentMeshName(actor.id, component.id)) : mesh;
+    if (visual) nameVisual(visual, actor.id, component.id);
+    if (!parts) break;
+  }
   try {
     applyAuthoredActorMaterialInstances(mesh, actor, assets);
     return mesh;

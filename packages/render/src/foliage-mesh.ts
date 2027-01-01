@@ -14,6 +14,7 @@ import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
 import { shareThinInstanceValues } from "./instance-parameters";
+import { placeRandom, setPlantRandoms } from "./instance-random";
 import { setMeshFileMatrix, type ModelPart } from "./mesh-file-axes";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
@@ -544,7 +545,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       batches.push({ root: batchRoot, batch });
       const scale = normalizeModelImportScale(assets?.modelPayloads?.get(batch.modelGuid)?.importScale);
       // Instance indices by 32 m spatial cell, read straight from the batch's floats.
-      const transforms = batch.transforms;
+      const transforms = batch.transforms, places = new Uint32Array(transforms.buffer, transforms.byteOffset, transforms.length);
       // Found by column and row, so an instance names nothing; a cell is named once, in the order cells first appear.
       const cells = new Map<string, { instances: number[]; mirrored: boolean }>();
       // Plants under a negative scale wind the other way, which one draw cannot mix: they have cells of their own.
@@ -601,6 +602,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
             largestScale = Math.max(largestScale, matrixScale(matrices, i * 16));
           }
           mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
+          setPlantRandoms(mesh, () => Float32Array.from(instances, (instance) => placeRandom(places, instance * FOLIAGE_FLOATS_PER_INSTANCE)));
           mesh.thinInstanceRefreshBoundingInfo(true);
           // A cell's instances are final: a view that does not see its bounds draws none of them.
           markBoundsHoldInstances(mesh);

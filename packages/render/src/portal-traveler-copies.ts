@@ -6,6 +6,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { portalLocalPoint, portalMap, type PortalFrame, type PortalMap } from "@haptic/core";
 import { carryInstanceParameters } from "./instance-parameters";
+import { copyVisualRandom } from "./instance-random";
 import { isPortalSurfaceMesh } from "./portal-surface-state";
 import { scenePortalOpenings } from "./portals";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
@@ -110,6 +111,7 @@ export class PortalTravelerCopies {
     const mesh = source instanceof InstancedMesh ? source.sourceMesh.createInstance(name) : source.clone(name, null, true, false);
     mesh.setEnabled(false);
     mesh.parent = null;
+    copyVisualRandom(source, mesh);
     carryInstanceParameters(source, mesh);
     mesh.isPickable = false;
     mesh.doNotSerialize = true;

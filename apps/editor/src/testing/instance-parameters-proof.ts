@@ -3,6 +3,7 @@
  * Material whose Tint is marked Per Instance, through a world view's Forward FrameGraph. Each crate's leaf carries its
  * own Tint in its instance buffer; the plain box draws the Material's. The crates draw in one group.
  */
+import { Camera } from "@babylonjs/core/Cameras/camera";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -11,12 +12,15 @@ import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { Scene } from "@babylonjs/core/scene";
-import { normalizeRenderingQuality, normalizeShadowSettings } from "@haptic/core";
+import { installAssetBytes } from "@haptic/assets";
+import { identitySerializedTransform, normalizeRenderingQuality, normalizeShadowSettings, packFoliageTransforms } from "@haptic/core";
 import { compileMaterialPlan, createPrimitiveMesh, RENDERING_GROUP, setSceneRenderSettings } from "@haptic/render";
 import { ForwardSceneFrameGraph } from "@haptic/render/framegraph-forward-scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
-import { instanceParameterOf, prepareInstanceParameters } from "@haptic/render/editor-proofs";
+import { encodeUvSphereGlb } from "@haptic/render/glb-test-fixtures";
+import { createFoliageMesh, foliagePreparation, instanceParameterOf, nameVisual, plantRandoms, prepareInstanceParameters, visualRandom } from "@haptic/render/editor-proofs";
 import { sceneInstancePool, setSceneInstancing } from "@haptic/render/editor-proofs";
 import { createPooledPrimitiveVisual } from "@haptic/render/editor-proofs";
 import { pooledLeafOf, setActorMeshMaterial } from "@haptic/render/editor-proofs";
@@ -100,6 +104,86 @@ export async function runInstanceParametersProof() {
       sources: new Set(leaves.map((leaf) => leaf instanceof InstancedMesh ? leaf.sourceMesh : leaf)).size,
       pool: sceneInstancePool(scene).diagnostics().pooled,
     };
+  } finally {
+    scene.dispose();
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+/**
+ * Per Instance Random as it draws: crates of one group, a plain box, a box drawn a second time as its instance and the
+ * plants of a Foliage, all with one unlit Material whose red is the number and whose green is a Tint marked Per Instance.
+ * `drawn` is the red and green in the middle of each, from 0 to 1, and `told` the number the object has.
+ */
+export async function runInstanceRandomProof() {
+  const size = 128, canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  document.getElementById("root")!.append(canvas);
+  const engine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
+  engine.setSize(size, size);
+  const scene = new Scene(engine);
+  try {
+    setSceneInstancing(scene, true);
+    const camera = new FreeCamera("camera", new Vector3(0, 0, -1000), scene);
+    camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    camera.orthoLeft = camera.orthoBottom = -400;
+    camera.orthoRight = camera.orthoTop = 400;
+    scene.activeCamera = camera;
+    setSceneRenderSettings(scene, { quality: normalizeRenderingQuality({}), shadows: normalizeShadowSettings({ enabled: false }) });
+    const doc = createDefaultMaterialDocument("varied"), position = { x: 0, y: 0 };
+    doc.shadingModel = "unlit";
+    doc.nodes = doc.nodes.filter((node) => node.id !== "baseColor");
+    doc.nodes.push({ id: "random", type: "input.perInstanceRandom", position, properties: {} }, { id: "color", type: "vector.combine", position, properties: {} },
+      { id: "green", type: "param.float", position, properties: { name: "Green", value: [0.5], perInstance: true } });
+    const wire = (source: string, sourcePin: string, target: string, targetPin: string) => ({ id: `${source}-${targetPin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
+    doc.edges = [wire("random", "random", "color", "x"), wire("green", "out", "color", "y"), wire("color", "xyz", "output", "baseColor")];
+    const lowered = lowerMaterialDocument(doc);
+    if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name: "varied" });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    await compiled.ready;
+    const { material } = compiled, objects: { kind: string; place: Vector3; number: () => number }[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const root = createPooledPrimitiveVisual(scene, `crate-${index}`, "box")!;
+      root.position.set(-300 + index * 200, 250, 0);
+      setActorMeshMaterial(root, material);
+      nameVisual(root, `crate-${index}`, "body");
+      objects.push({ kind: "crate", place: root.position, number: () => visualRandom(pooledLeafOf(root)!) });
+    }
+    const plain = createPrimitiveMesh(scene, "plain", "box");
+    plain.position.set(-300, 0, 0);
+    plain.material = material;
+    nameVisual(plain, "plain", "body");
+    const instance = plain.createInstance("instance");
+    instance.position.set(-100, 0, 0);
+    for (const mesh of [plain, instance]) objects.push({ kind: "plain", place: mesh.position, number: () => visualRandom(mesh) });
+    const places = [-300, -100, 100, 300].map((x): [number, number, number] => [x, -250, 0]);
+    const foliage = createFoliageMesh(scene, "stroke", { batches: [{ modelGuid: "ball", materialGuid: "varied", transforms: packFoliageTransforms(places.map((place) => ({ ...identitySerializedTransform(), position: place }))) }] },
+      { modelSources: new Map([["ball", installAssetBytes(encodeUvSphereGlb(8, 12), "model/gltf-binary")]]), resolveMaterial: () => material });
+    await foliagePreparation(foliage);
+    // A cell is 3,200 to a side: two hold two plants each.
+    for (const cell of foliage.getChildMeshes().filter((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances))
+      cell.thinInstanceGetWorldMatrices().forEach((matrix, index, all) => objects.push({ kind: "plant", place: matrix.getTranslation(), number: () => plantRandoms(cell, all.length)[index]! }));
+    for (const mesh of scene.meshes) mesh.renderingGroupId = RENDERING_GROUP.world;
+    const graph = new ForwardSceneFrameGraph(scene, {}), deadline = performance.now() + 60_000;
+    for (let presented = 0; presented < 4;) {
+      await graph.prepare(camera);
+      engine.beginFrame();
+      try { if (graph.render(camera, false).rendered !== false) presented += 1; } finally { engine.endFrame(); }
+      if (performance.now() > deadline) throw new Error("The view did not present");
+      if (presented < 4) await new Promise<void>((resolve) => setTimeout(resolve, 8));
+    }
+    const gl = engine._gl as WebGL2RenderingContext, pixel = new Uint8Array(4);
+    const linear = (byte: number) => byte / 255 <= 0.04045 ? byte / 255 / 12.92 : ((byte / 255 + 0.055) / 1.055) ** 2.4;
+    const result = objects.map(({ kind, place, number }) => {
+      gl.readPixels(Math.floor((place.x + 400) / 800 * size), Math.floor((place.y + 400) / 800 * size), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return { kind, drawn: [linear(pixel[0]!), linear(pixel[1]!)], told: number() };
+    });
+    const glError = gl.getError();
+    graph.dispose();
+    await graph.whenReleased();
+    return { objects: result, glError };
   } finally {
     scene.dispose();
     engine.dispose();

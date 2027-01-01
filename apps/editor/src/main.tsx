@@ -80,7 +80,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialCopiesProof")) {
   void import("./testing/material-copies-proof").then(({ runMaterialCopiesProof }) => Object.assign(window, { __materialCopiesProof: runMaterialCopiesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("instanceParametersProof")) {
-  void import("./testing/instance-parameters-proof").then(({ runInstanceParametersProof }) => Object.assign(window, { __instanceParametersProof: runInstanceParametersProof }));
+  void import("./testing/instance-parameters-proof").then(({ runInstanceParametersProof, runInstanceRandomProof }) => Object.assign(window, { __instanceParametersProof: runInstanceParametersProof, __instanceRandomProof: runInstanceRandomProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("pooledLodProof")) {
   void import("./testing/pooled-lod-proof").then(({ runFoliageWindingProof, runPooledLodProof, runPrimitiveLodProof, runSharedLodProof }) =>
     Object.assign(window, { __pooledLodProof: runPooledLodProof, __primitiveLodProof: runPrimitiveLodProof, __sharedLodProof: runSharedLodProof, __foliageWindingProof: runFoliageWindingProof }));

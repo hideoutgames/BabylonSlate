@@ -98,6 +98,7 @@ export const MATERIAL_PALETTE_WEIGHTS: Readonly<Record<string, number>> = {
   "input.viewDirection": 3,
   "input.objectPosition": 3,
   "input.objectPivot": 3,
+  "input.perInstanceRandom": 4,
   "input.objectBounds": 3,
   "input.objectRadius": 2,
   "input.cameraPosition": 3,

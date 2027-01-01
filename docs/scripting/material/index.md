@@ -35,6 +35,7 @@ Nodes for Material and Material Function graphs, grouped as in **Add Node**.
 | [Particle Relative Time](particle-relative-time.md) | Returns how much of its life the particle being drawn has behind it, from 0 at its birth to 1 at its death. |
 | [Particle Size](particle-size.md) | Returns the width and height of the particle being drawn, in world units (centimetres). |
 | [Particle Speed](particle-speed.md) | Returns how fast the particle being drawn is moving, in world units (centimetres) per second. |
+| [Per Instance Random](per-instance-random.md) | Returns a random number from 0 to 1 that is different for each object and stays the same for its life. |
 | [Pixel Depth](pixel-depth.md) | Returns how deep into the view this point of the surface is. |
 | [Reflection Vector](reflection-vector.md) | Returns the direction the camera sees mirrored in the surface. |
 | [Scene Color](scene-color.md) | Returns the color of the rendered scene behind a see-through surface, or at a position on the screen. |
