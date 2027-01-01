@@ -2,7 +2,7 @@
 
 **Not for merging.** This file only reports. The real commits are listed below and are taken by their id.
 
-**State: finished.** All pages in scope are covered, the plain faults are fixed, and the six leftover items are settled. Three questions need the owner's answer.
+**State: finished, with the fix round of the independent review.** All pages in scope are covered, the plain faults are fixed, and the six leftover items are settled. Three questions need the owner's answer.
 
 Branch: `agent/feature-audit-animation-ai-s12a`, cut from `859684e809`. `origin/main` (`c324aa54f6`) is merged in at `90ed88d081` without a conflict, and all final checks ran after that. Nothing of the gameplay branch is merged in.
 
@@ -28,6 +28,37 @@ Skills used: writing-tests, babylonjs, wait-efficiently.
 | `5a4874b92a` | Page: the move of the 129th agent warns | Page only | |
 
 `9856bfbc09` is an earlier state of this report.
+
+## Fix round
+
+The points of the independent review. I ran each one before changing anything, and every one of them held.
+
+| Commit | Point | What happens now | What its test showed before |
+| --- | --- | --- | --- |
+| `1a3e3af82a` | B1, blocking | Restore State puts an actor with a Kinematic Rigid Body back where it stood. A pose counts as unchanged within what the physics engine rounds it to: 0.05 units, and 0.1 degrees with either sign of the rotation. The test runs the native 3D and 2D engines with physics steps between Set Position, or Stop, and Play | 6 cases failed, in 2D as well: at 109.36 and 10.1 units instead of 0, turned by 32.7 degrees |
+| `722f2720d5` | S1 | A Stop of a clip that does not play remembers what was there first | 2 cases: 0 instead of 9 |
+| `fba7311900` | S2 | The 129th agent's move fails with a Dynamic Rigid Body too, in the graph's node and in the task | 2 cases: nothing came instead of Failed |
+| `41b56845da` | S3 | A load that gives an actor another parent, or none, lets go of its bone | No release was sent |
+| `ceacbc63ab` | S4 | The effects of both Spawn Particles nodes, and a spawned actor whose Save Game component was removed, are saved as empty | 3 cases: the next Load Game refused the save |
+| `15b75ee575` | S5 | Set Save gives the true reason: no component, spawned in a streamed Scene, spawned in a Scene Layer, or a deferred spawn that is not finished. The page names the streamed Scene and the Scene Layer | All four said "has no Save Game component" |
+| `a4d8550239` | S6 | A save warns once for each actor and variable it empties, and for a parent it leaves out | 2 cases: no report |
+| `9c8acff19c` | S7 | Both Tick Mode pages say that the actor changes to another graph that plays | Page only; a test ran it already |
+| `7716a503e6` | Note | No object for the wind's time on each tick | |
+| `2164818e4e` | Note | The browser test waits until the states stand still, by Playwright's own check of two frames, before it drags and before it drops | |
+
+**S3, what is missing:** the game cannot know where a bone is. Only the renderer poses skeletons, and it sends no bone back but for a Ragdoll that starts. To save an actor in the hand where it is drawn, a save would have to ask the renderer and wait for its answer. The Save games page now says that such an actor is saved at its holder's place.
+
+**Note on Set Position called every tick:** what this clip keeps to compare are numbers in one object it reuses, and values that are one number, text or switch. Only a color or vector of a component that really changed is copied. Poses and plain values make no new object.
+
+Checks on `2164818e4e`, with `main` unchanged since the last merge:
+
+| Check | Result |
+| --- | --- |
+| All runtime test files, by path | 270 files, 3594 passed, 31 skipped |
+| Navigation, animation graph, object model, animation in the renderer, docs, the three fixed ones | 64 files, 963 passed |
+| `pnpm test:tooling` | 315 passed |
+| Browser: Animation Graph Preview, movement and navigation, Save Game (4), Timeline proxies (4) | 10 of 10 |
+| Types: 7 packages, the player, the editor (4 projects); eslint; hygiene of files, commits and range; chunk cycles | Passed |
 
 ## Ledger
 
