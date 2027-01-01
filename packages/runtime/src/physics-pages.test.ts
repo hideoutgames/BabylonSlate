@@ -191,6 +191,26 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
       } finally { lab.stop(); }
     };
 
+    it("limits the turn of the actor that carries it less the target's turn when both can turn", async () => {
+      const turnOf = (lab: Awaited<ReturnType<typeof physicsLab>>, id: string) => { const { z, w } = lab.runtime.getPhysicsSync()!.getBackend().getBodyTransform(`body:${id}`)!.rotation; return 2 * Math.atan2(z, w) * 180 / Math.PI; };
+      for (const push of [1, -1]) {
+        const free = { ...still, angularDamping: 1, linearDamping: 1 }, carrier = body("carrier", [-60, 0], box(kind, 50, 10, 10), free), target = body("target", [60, 0], box(kind, 50, 10, 10), free);
+        carrier.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: {
+          kind: "hinge", targetActorId: "target", anchorA: { x: 60, y: 0, z: 0 }, anchorB: { x: -60, y: 0, z: 0 }, limitsEnabled: true, minAngle: -20, maxAngle: 50,
+          ...(kind === "3d" ? { axisA: { x: 0, y: 0, z: 1 }, axisB: { x: 0, y: 0, z: 1 }, referenceAxisA: { x: 1, y: 0, z: 0 }, referenceAxisB: { x: 1, y: 0, z: 0 } } : {}),
+        } });
+        const lab = await physicsLab(kind, [carrier, target]);
+        try {
+          lab.run(0.1);
+          // The carrier one way, the target the other.
+          for (let frame = 0; frame < 90; frame++) lab.script((ctx) => { for (const [id, way] of [["carrier", push], ["target", -push]] as const) ctx.addTorque(lab.actor(id), { x: 0, y: 0, z: way * 2e5 }, ctx.getDeltaSeconds()); });
+          lab.run(1);
+          expect(Math.abs(turnOf(lab, "target"))).toBeGreaterThan(5);
+          expect(Math.abs(turnOf(lab, "carrier") - turnOf(lab, "target") - (push > 0 ? 50 : -20))).toBeLessThan(2);
+        } finally { lab.stop(); }
+      }
+    });
+
     it.each(kind === "3d" ? ["y", "z"] as const : ["z"] as const)("counts the turn of the actor that carries it about %s: a door from 0 to 90 opens to 90", async (axis) => {
       expect([await turned("door", 1, axis), await turned("door", -1, axis)]).toEqual([90, 0]);
       // Carried by the post, it is the post's turn against the door, so the door opens the other way.
