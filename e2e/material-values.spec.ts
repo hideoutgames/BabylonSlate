@@ -302,6 +302,16 @@ const NOISES: Row[] = [
   noisy("simplex", { levels: 2, turbulence: false, tile: 3, repeatSize: 2 }, [-3, 3]),
   noisy("simplex", { levels: 3, turbulence: false, tile: 9, repeatSize: 8 }, [-3, 3]),
   noisy("simplex", { tile: 513, repeatSize: 512 }, [-1, 4]),
+  // One Level stays between Output Min and Max, also where Gradient's corners all rise and where the nearest point is farther than a cell.
+  ["Gradient at its lowest", { nodes: [["node", "noise.levels", { position: [109.359375, 31.484375, 2.484375], function: "gradient", levels: 1, turbulence: false } as never]], read: ["node", "out"], range: [-1.1, -0.9] }, gray(-0.9766)],
+  ["Voronoi far from every point", { nodes: [["node", "noise.levels", { position: [-12.59375, 16.953125, -1.75], function: "voronoi", levels: 1, turbulence: false } as never]], read: ["node", "out"], range: [0.5, 1.5] }, gray(1)],
+  // In numbers, which hold the shader and the reference both.
+  ...([["simplex", 0.6536], ["gradient", -0.0198], ["value", 0.2039], ["voronoi", 0.1851]] as const).map(([kind, value]): Row =>
+    [`Noise, ${kind}, in numbers`, { nodes: [["node", "noise.levels", { position: spot, function: kind, levels: 1, turbulence: false } as never]], read: ["node", "out"], range: [-1, 1] }, gray(value)]),
+  vectorNoise("cell", "xyz", [0, 1], [0.9133, 0.287, 0.5707]),
+  vectorNoise("perlin", "xyz", [-1, 1], [0.6536, -0.3894, 0.1828]),
+  vectorNoise("curl", "xyz", [-3, 3], [0.2091, 1.3764, 1.6005]),
+  vectorNoise("voronoi", "xyz", [-3, 3], [2.6875, -1.6129, 2.3331]),
   vectorNoise("cell", "xyz", [0, 1], cellNoise(spot)),
   vectorNoise("cell", "w", [0, 2], gray(1)),
   vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot)),

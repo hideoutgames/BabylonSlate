@@ -44,7 +44,7 @@ This is the Noise node of Unreal Engine.
 
 ## How it adds up
 
-Level 0 samples the function at P = Position × Scale, and level i at P × Level Scale^i. The function gives n from -1 to 1, or for Voronoi 2 × distance - 1.
+Level 0 samples the function at P = Position × Scale, and level i at P × Level Scale^i. The function gives n from -1 to 1. For Voronoi that is 2 × distance - 1, with the distance to the nearest point held at 1.
 
 - Without **Turbulence**: Sum = n₀ + n₁ / Level Scale + n₂ / Level Scale² and so on, and Value = Output Min + (Output Max - Output Min) × (Sum / 2 + 0.5).
 - With **Turbulence**: Sum adds the absolute values, and Value = Output Min + (Output Max - Output Min) × Sum.
@@ -53,7 +53,7 @@ Level 0 samples the function at P = Position × Scale, and level i at P × Level
 ## Notes
 
 - For soft noise from 0 to 1, turn **Turbulence** off and set **Output Min** to 0.
-- Several levels together can go past **Output Min** and **Output Max**. Add a [**Clamp**](clamp.md) where that matters.
+- One level stays between **Output Min** and **Output Max**. Several together can go past them. Add a [**Clamp**](clamp.md) where that matters.
 - Units are centimetres with [**World Position**](world-position.md), so start with a **Scale** near 0.01: a pattern about a metre across.
 - A pattern far away flickers when its finest levels are smaller than a pixel. Connect the length of [**Fwidth**](fwidth.md) of the position to **Filter Width**, or use fewer levels.
 - To tile, use a whole **Level Scale**. **Simplex** repeats at the multiple of 3 nearest to **Repeat Size**.

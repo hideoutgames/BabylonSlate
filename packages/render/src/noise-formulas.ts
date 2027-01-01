@@ -24,7 +24,7 @@ const HASH: FormulaHelper = {
 }`,
 };
 
-/** One of the twelve directions from the middle of a cube to its edges, which keep Gradient and Simplex within 1. */
+/** One of the twelve directions from the middle of a cube to its edges, which bound what the corners of a cell give together. */
 const EDGE: FormulaHelper = {
   name: "hapticNoiseEdge",
   source: `vec3 hapticNoiseEdge(highp uint random) {
@@ -35,7 +35,7 @@ const EDGE: FormulaHelper = {
 };
 
 /** What the eight corners of a cell give, each by its share of the place: `corner` is GLSL over `random` and `arm`. */
-const cornered = (name: string, corner: string): FormulaHelper => ({
+const cornered = (name: string, corner: string, scale = ""): FormulaHelper => ({
   name,
   source: `float ${name}(vec3 place, float tile) {
   vec3 cell = floor(place), within = place - cell;
@@ -48,10 +48,11 @@ const cornered = (name: string, corner: string): FormulaHelper => ({
     vec3 arm = within - at;
     sum += share.x * share.y * share.z * (${corner});
   }
-  return sum;
+  return sum${scale};
 }`,
 });
-const GRADIENT = cornered("hapticGradientNoise", "dot(hapticNoiseEdge(random.x), arm)");
+// The most that eight corners can give together is 1.0363.
+const GRADIENT = cornered("hapticGradientNoise", "dot(hapticNoiseEdge(random.x), arm)", " * 0.9649");
 const VALUE = cornered("hapticValueNoise", "float(random.x) / 32767.5 - 1.0");
 
 /** The nearest of the points that each cell holds, one a cell: where it is, and how far. */
@@ -105,8 +106,8 @@ const LEVELS: Readonly<Record<NoiseFunction, { helpers: readonly FormulaHelper[]
   simplex: { helpers: [HASH, EDGE, SIMPLEX], value: "hapticSimplexNoise(place, cells).w" },
   gradient: { helpers: [HASH, EDGE, GRADIENT], value: "hapticGradientNoise(place, cells)" },
   value: { helpers: [HASH, VALUE], value: "hapticValueNoise(place, cells)" },
-  // A distance, which is 0 or more, brought to where the others lie.
-  voronoi: { helpers: [HASH, VORONOI], value: "hapticVoronoiNoise(place, cells).w * 2.0 - 1.0" },
+  // A distance, which is 0 or more, brought to where the others lie. Past 1 only in about one place in a thousand.
+  voronoi: { helpers: [HASH, VORONOI], value: "min(hapticVoronoiNoise(place, cells).w, 1.0) * 2.0 - 1.0" },
 };
 /** GLSL for how many cells a tile of `size` cells really has: on a simplex lattice the nearest multiple of three. */
 const tiled = (threes: boolean, size: number) => `${threes ? Math.max(Math.round(size / 3), 1) * 3 : size}.0`;

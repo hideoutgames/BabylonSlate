@@ -38,7 +38,8 @@ function cornered(place: Vec, give: (numbers: Vec, arm: Vec) => number, tile: nu
   }
   return sum;
 }
-export const gradientNoise = (place: Vec, tile = 0) => cornered(place, (numbers, arm) => dot(edgeOf(numbers[0]), arm), tile);
+/** 1.0363 is the most that eight corners can give together. */
+export const gradientNoise = (place: Vec, tile = 0) => 0.9649 * cornered(place, (numbers, arm) => dot(edgeOf(numbers[0]), arm), tile);
 export const valueNoise = (place: Vec, tile = 0) => cornered(place, (numbers) => numbers[0] / 32767.5 - 1, tile);
 
 export function voronoiNoise(place: Vec, tile = 0): { point: Vec; distance: number } {
@@ -79,7 +80,7 @@ export const cellNoise = (place: Vec, tile = 0): Vec => map((axis) => random(map
 
 const LEVEL = {
   simplex: (place: Vec, tile: number) => simplexNoise(place, tile)[0], gradient: gradientNoise, value: valueNoise,
-  voronoi: (place: Vec, tile: number) => voronoiNoise(place, tile).distance * 2 - 1,
+  voronoi: (place: Vec, tile: number) => Math.min(voronoiNoise(place, tile).distance, 1) * 2 - 1,
 };
 /** What Noise gives: its levels, each finer and weaker than the one before. */
 export function noise(kind: keyof typeof LEVEL, place: Vec, options: { levels?: number; turbulence?: boolean; tile?: number; scale?: number; levelScale?: number; outputMin?: number; outputMax?: number; filterWidth?: number } = {}): number {
