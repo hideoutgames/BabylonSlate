@@ -13,7 +13,7 @@ A Class defines a kind of object: its parent class, variables, functions, events
 
 The **Parent Class** list shows engine classes by their display names, such as **Scene Layer Actor**. The search finds them by every word you type, in any order, and also by their class names, such as `SceneLayerActor`.
 
-Lists of Classes show your own classes by their names. Where two classes of a list share a name, each also shows its folder, such as **Enemy (Content/Forest)**.
+Lists of Classes show your own classes by their names. The tooltip also has the class ID where that is another text, and the search finds both. Where two classes of a list share a name, each also shows its folder, such as **Enemy (Content/Forest)**.
 
 | Parent Class | Use it for |
 | --- | --- |
