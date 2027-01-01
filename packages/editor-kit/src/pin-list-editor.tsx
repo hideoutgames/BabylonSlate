@@ -499,6 +499,7 @@ export function PinListEditor({
                       <PickerIdentity
                         label={classIdentity.displayLabel ?? classId}
                         description={classIdentity.displayType}
+                        tooltip={classIdentity.displayTooltip}
                         visual={classIdentity.visual}
                       />
                     </ValueButton>

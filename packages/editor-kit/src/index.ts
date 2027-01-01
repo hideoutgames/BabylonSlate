@@ -86,6 +86,7 @@ export {
   chordSteps,
   describeChord,
   isApplePlatform,
+  KEY_SEQUENCE_TIMEOUT_MS,
   normalizeChord,
   parseChord,
   type ChordModifier,
@@ -337,6 +338,7 @@ export {
   typeAssetRowIdentity,
   unresolvedPickerLabel,
 } from "./picker-identity";
+export { classListLabels, classTooltip } from "./class-search-item";
 export {
   SearchDialog,
   type SearchDialogItem,

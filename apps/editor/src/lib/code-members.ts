@@ -35,9 +35,12 @@ export function engineClassDisplayName(classId: string): string {
     .replace("Post Process", "Post-Process");
 }
 
-/** A Class as menus and messages name it: an engine Class by its display name (`Game Subsystem`), a project Class by its id. */
-export function classLabel(classId: string): string {
-  return isLockedEngineClassId(classId) ? engineClassDisplayName(classId) : classId;
+/**
+ * A Class as menus and messages name it: an engine Class by its display name (`Game Subsystem`), a project Class by the
+ * name `nameOf` (`classAssetLabels`) has for it, else by its id.
+ */
+export function classLabel(classId: string, nameOf?: (classId: string) => string | undefined): string {
+  return isLockedEngineClassId(classId) ? engineClassDisplayName(classId) : nameOf?.(classId) ?? classId;
 }
 
 /** `(alpha: number): number`, the signature completion shows for a member. */

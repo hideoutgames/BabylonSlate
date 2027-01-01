@@ -26,6 +26,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from "@haptic/ui/components/alert-dialog";
+import { savedFileNotice } from "../lib/file-export";
 import { resolvePluginIcon } from "../lib/plugin-icons";
 import { SettingsSection } from "./settings-section";
 
@@ -92,6 +93,8 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  /** What the last export did, until something else is done here. */
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Entry | null>(null);
   // The prompt keeps its last change while it animates closed, so its text never blanks.
   const [scopePrompt, setScopePrompt] = useState<{ entry: Entry; enabled: boolean } | null>(null);
@@ -122,6 +125,7 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    setExportNotice(null);
     try {
       // One library per action: an uncached fallback library re-reads the bundled index.
       const library = await ensureLibrary();
@@ -186,6 +190,7 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
           </AlertDescription>
         </Alert>
       ) : null}
+      {exportNotice ? <p role="status" className="text-sm text-muted-foreground">{exportNotice}</p> : null}
       {entries.map((entry) => {
         const guid = guidOf(entry);
         const Icon = resolvePluginIcon(entry.settings.iconKey);
@@ -221,7 +226,7 @@ export function EngineLibrarySettings<Entry extends EngineLibrarySettingsEntry>(
                   disabled={busy || loading || Boolean(entry.invalid)}
                   onClick={() =>
                     void run(async (library) => {
-                      await save(await library.export(guid), entry.settings.displayName);
+                      setExportNotice(savedFileNotice(entry.settings.displayName, await save(await library.export(guid), entry.settings.displayName)));
                     })
                   }
                 >

@@ -14,7 +14,7 @@ Record what frames, ticks and scripts cost, capture the render stages of one fra
 
 Opening it does not record anything, and the game keeps running. It fills the screen, or covers the lower half beside the game ([The debug tools](index.md#the-debug-tools)). Results stay when the game stops: **Debug > Profiler…** opens them again without playing.
 
-Its views stand in the top line, and one button there records what the open view shows:
+Its views stand in the top line, and one button there records what the open view shows. Until the first recording or capture, that button stands in the middle of the view instead:
 
 | View | Its button records |
 | --- | --- |
@@ -111,7 +111,7 @@ Changes apply to the next recording.
 
 A trace records the whole game state on every tick, with its logs, prints and input, so you can step through what happened.
 
-1. During Play or a Preview Build, open the Profiler's **Traces** view and tap **Record**. In a Simulation, type `snapshot start` in the [console](console.md).
+1. During Play or a Preview Build, open the Profiler's **Traces** view and tap **Record**. You can also type `snapshot start` in the [console](console.md). A Simulation records no trace.
 2. Play through the problem.
 3. Tap the red button in the toolbar over the game, type `snapshot stop`, or stop the game.
 

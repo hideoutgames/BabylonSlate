@@ -5,7 +5,7 @@ Join physics bodies with joints, or let a character's skeleton fall and tumble a
 ## Connect two bodies
 
 1. Select an actor with physics and choose **Add Component > Physics > Physics Constraint**.
-2. Pick the **Target Actor**: another physics actor in the scene. Its Rigid Body, Mesh collision or Blocking Volume all count.
+2. Pick the **Target Actor**: another physics actor in the scene. Its Rigid Body, Movement, Mesh collision or Blocking Volume all count.
 3. Choose the **Constraint Type** and set the anchors.
 
 At least one of the two bodies must be dynamic, or nothing moves. Leave **Target Actor** empty to keep the constraint unconnected. In a Class, choose the target after placing the Class in a scene, or call **Set Connected Actor** from a graph.
@@ -22,13 +22,13 @@ At least one of the two bodies must be dynamic, or nothing moves. Leave **Target
 | Setting | Description |
 | --- | --- |
 | Enabled | Creates the joint during Play. On by default. |
-| Collide Connected | Lets the two connected bodies collide. Off by default. |
+| Collide Connected | Lets the two connected bodies collide. Off by default, so they pass through each other, also a walking character and [what it carries](../components/physics-constraint.md#notes). |
 | Local Anchor | Connection point in this actor's local space, in world units. |
 | Target Local Anchor | Connection point in the target actor's local space. |
 | Local Frame Rotation, Target Frame Rotation | Fixed only. The locked relative orientation, in degrees. |
 | Local Hinge Axis, Target Hinge Axis | Hinge only. The rotation axis in each body's local space. |
 | Local Reference Axis, Target Reference Axis | Hinge only. The direction that counts as zero degrees. It must not be parallel to the hinge axis. |
-| Angle Limits | Hinge only. Restricts rotation to **Minimum Angle** and **Maximum Angle**, from -180 to 180 degrees (default -45 and 45). |
+| Angle Limits | Hinge only. Restricts rotation to **Minimum Angle** and **Maximum Angle**, from -180 to 180 degrees (default -45 and 45). They count how far this actor turns, seen from the target: [which way a hinge turns](../components/physics-constraint.md#notes). |
 | Distance | Distance only. The separation between the anchors, in world units. Default 100 (1 m). |
 
 Chain several actors with constraints to build bridges, pendulums or machines.

@@ -170,18 +170,21 @@ describe("Sequence", () => {
     });
 
     it.each([
-      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE"],
-      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE"],
-    ])("%s", async (_title, lines, expected) => {
+      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE", null],
+      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE", null],
+      ["ends what called a function when another event sets the material the function waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody work CALLED", "loop2:completed DONE", "two second BLUE"], "A BLUE", ["fn-in A first RED fn-out"]],
+    ] as ReadonlyArray<readonly [string, readonly string[], string, readonly string[] | null]>)("%s", async (_title, lines, expected, inFunction) => {
       const set = (id: string, guid: string): [KitNode, KitNode] => [node(id, "material.setMaterialInstance", { "default:instance": guid }), node(`${id}-mesh`, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
       const [first, firstMesh] = set("first", "red"), [second, secondMesh] = set("second", "blue");
       const events = [customEvent("one", "One"), customEvent("two", "Two")], calls = [callEvent("callOne", "one", "One", "Main"), callEvent("callTwo", "two", "Two", "Main")];
-      const made = flowGraph(lines, [beginPlay(), first, firstMesh, second, secondMesh, ...(lines[0]!.startsWith("begin call") ? [...events, ...calls] : [])],
-        [wire(firstMesh.id, "out", first.id, "target"), wire(secondMesh.id, "out", second.id, "target")]);
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), waits = [wire(firstMesh.id, "out", first.id, "target")];
+      const made = flowGraph(lines, [beginPlay(), ...(inFunction ? [callFn("work", WORK, "Main")] : [first, firstMesh]), second, secondMesh, ...(lines[0]!.startsWith("begin call") ? [...events, ...calls] : [])],
+        [...(inFunction ? [] : waits), wire(secondMesh.id, "out", second.id, "target")]);
+      const doc = inFunction ? main(made, [WORK], { [WORK.id]: flowGraph(inFunction, [fn.input, fn.output, first, firstMesh], waits) }) : main(made);
       const actors = [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })];
       // Materials load between ticks, as they do from a project.
       const asked: Array<{ preloadId: string; assetGuids: readonly string[] }> = [];
-      const run = await ticks([main(made)], 8, compile, async (_tick, runtime) => {
+      const run = await ticks([doc], 8, compile, async (_tick, runtime) => {
         for (const { preloadId, assetGuids } of asked.splice(0)) {
           runtime.setAssetLoadStates(assetGuids.map((guid) => ({ guid, state: "ready" })));
           runtime.notifyAssetPreloadResult({ preloadId, success: true });

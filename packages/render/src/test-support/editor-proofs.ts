@@ -6,6 +6,7 @@ export { applyAnimStateToScene, sceneAnimHostFromBinding } from "../anim-apply";
 export { antiAliasingSettingsFor } from "./anti-aliasing-mode";
 export { setRectLightEmission } from "../area-emission-array";
 export { retainAreaLightLookup } from "../area-light-resources";
+export { whenAreaLightTableSettled } from "../area-light-table";
 export { OwnedRectAreaLight } from "../area-rect-light";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";

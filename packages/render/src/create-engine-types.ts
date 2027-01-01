@@ -539,6 +539,8 @@ export interface CreateEngineOptions {
   dracoBasePath?: string;
   /** Self-hosted meshopt glTF decoder directory. Editor uses `/meshopt/`. */
   meshoptBasePath?: string;
+  /** Self-hosted directory of the rectangular lights' table. Editor uses `/area-lights/`. */
+  areaLightsBasePath?: string;
   /** Compiled Material documents keyed by asset guid. */
   materialDocuments?: ReadonlyMap<string, MaterialDocument>;
   /** Material Function documents keyed by asset guid. */

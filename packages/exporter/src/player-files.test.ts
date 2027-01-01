@@ -11,6 +11,11 @@ describe("selectPlayerRuntimeFiles", () => {
     expect([...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web", includePreviewDiagnostics: true }).keys()])
       .toEqual(["player.js", "player-preview-diagnostics.js"]);
   });
+  it("keeps the page's memory counters only for a game with the debugger", () => {
+    const files = new Map([["player.js", new Uint8Array([1])], ["player-debug-memory.js", new Uint8Array([2])]]);
+    const kept = (bundleDebugger: boolean) => [...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web", bundleDebugger }).keys()];
+    expect([kept(false), kept(true)]).toEqual([["player.js"], ["player.js", "player-debug-memory.js"]]);
+  });
   it("keeps Havok for 3d, Rapier for 2d and both for a game with both", () => {
     const files = new Map([
       ["player.js", new Uint8Array([1])],

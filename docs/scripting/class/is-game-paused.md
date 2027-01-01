@@ -10,7 +10,7 @@ Returns true while the game is paused.
 
 | Pin | Type | Description |
 | --- | --- | --- |
-| Paused | Bool | The state the last [**Set Game Paused**](set-game-paused.md) asked for. |
+| Paused | Bool | The state the last [**Set Game Paused**](set-game-paused.md) asked for, and false again once [**Change Scene**](change-scene.md) has ended a pause. |
 
 ## Notes
 

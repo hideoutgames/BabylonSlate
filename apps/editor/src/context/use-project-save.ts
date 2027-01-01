@@ -616,7 +616,7 @@ export function useProjectSave({
   );
 
   /**
-   * Writes `layout.json` when the open tabs or a remembered editor camera changed since it was last written, in the
+   * Writes `layout.json` when the open tabs, their windows or a remembered editor camera changed since it was last written, in the
    * project write queue (after a running Save All). Requests while one waits there share it; a project whose writes are
    * blocked (read-only, Simulation) writes nothing. Neither is unsaved work: nothing here marks a document dirty.
    * Resolves false when they are, so the caller asks again.
@@ -627,6 +627,7 @@ export function useProjectSave({
       layoutWriteRef.current = null;
       if (!projectService.guid) return true;
       if (projectService.authoringWriteBlockedReason || documentService.getAuthoringLock().readOnly) return false;
+      captureAllLayouts();
       documentService.captureEditorCameras((path) => projectService.guidForPath(path));
       if (!documentService.layoutUnwritten()) return true;
       const layouts = documentService.buildLayouts();
@@ -635,12 +636,12 @@ export function useProjectSave({
         documentService.markLayoutWritten(layouts);
       } catch (error) {
         // A convenience, like the layout on close: a failed write leaves the change for the next one.
-        console.warn("[editor] Could not remember the open tabs and editor cameras", error);
+        console.warn("[editor] Could not remember the open tabs, windows and editor cameras", error);
       }
       return true;
     });
     return layoutWriteRef.current;
-  }, [documentService, enqueueProjectWrite, projectService]);
+  }, [captureAllLayouts, documentService, enqueueProjectWrite, projectService]);
 
   const actions = useMemo(
     (): Pick<

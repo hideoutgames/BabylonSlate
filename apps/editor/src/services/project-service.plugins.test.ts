@@ -160,6 +160,19 @@ describe("ProjectService plugin roots", () => {
     expect(service.plugins.find((entry) => entry.pluginGuid === "pack")!.settings).toMatchObject({ version: "0.2", engineVersion: ENGINE_VERSION, pluginDependencies: [{ guid: "base", version: "2.7" }] });
   });
 
+  it("records the installed version of a dependency removed and added again, as its warning says to", async () => {
+    const { storage, service } = await scaffolded();
+    const base = { ...createDefaultPluginSettings({ pluginGuid: "base", displayName: "Base" }), version: "2.7" };
+    const pack = { ...createDefaultPluginSettings({ pluginGuid: "pack", displayName: "Pack" }), engineVersion: "older", pluginDependencies: [{ guid: "base", version: "0.1" }] };
+    await writeProjectPlugin(storage, "base", base);
+    await writeProjectPlugin(storage, "pack", pack);
+    await service.remountRegistry();
+    const path = "plugins/pack/pack.plugin.hasset";
+    const opened = await service.loadDocument("plugin-settings", path);
+    await service.saveDocument("plugin-settings", path, { ...opened, pluginDependencies: [{ guid: "base", version: "2.7" }] });
+    expect(service.plugins.find((entry) => entry.pluginGuid === "pack")!.settings).toMatchObject({ engineVersion: "older", pluginDependencies: [{ guid: "base", version: "2.7" }] });
+  });
+
   it("mounts and exports plugins with version warnings, including after a dependency version changes", async () => {
     const { storage, service } = await scaffolded();
     const base = createDefaultPluginSettings({ pluginGuid: "base", displayName: "Base" });
@@ -315,7 +328,7 @@ describe("ProjectService plugin roots", () => {
     await service.remountRegistry();
     await service.applyPluginOverrides({ pack: { enabled: true } });
     const registry = service.registry!;
-    const usersOutside = () => inboundRefsFromOtherRoots(registry.list(), (guid) => registry.showReferences(guid), pluginRootId("pack")).map((ref) => ref.guid);
+    const usersOutside = () => inboundRefsFromOtherRoots(registry, [], pluginRootId("pack")).map((ref) => ref.guid);
 
     await service.syncPlugins();
     expect(registry.showReferences("plug").inbound).toEqual(["gone", "user"]);
@@ -405,7 +418,7 @@ describe("ProjectService plugin roots", () => {
     await service.remountRegistry();
     expect(service.registry?.getRoot("plugin:dependent")).toBeUndefined();
     expect(service.pluginGraphDiagnostics).toMatchObject([
-      { code: "plugin.missing", pluginGuid: "dependent", dependencyGuid: "dependency" },
+      { code: "plugin.dependency_blocked", pluginGuid: "dependent", dependencyGuid: "dependency" },
     ]);
     await service.applyPluginOverrides({ dependency: { enabled: true } });
     expect(service.registry?.getRoot("plugin:dependent")).toBeTruthy();
