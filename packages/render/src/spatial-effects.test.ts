@@ -318,7 +318,6 @@ it("reflects as far across a sharp screen as across a 1080-line one, and steps t
   for (const scale of [0.25, 0.5, 0.75, 1]) {
     for (const height of [480, 720, 1080]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(32 * 2 / height, 6);
     const usual = reflectionReach(1080, scale);
-    for (const height of [2160, 4320]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(usual, 6);
-    for (const height of [1440, 1640]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeGreaterThan(usual * 0.95);
+    for (const height of [1081, 1200, 1349, 1440, 1640, 1889, 2160, 4320]) expect(reflectionReach(height, scale), `${height} at ${scale}`).toBeCloseTo(usual, 6);
   }
 });
