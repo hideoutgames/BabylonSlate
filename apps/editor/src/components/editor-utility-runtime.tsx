@@ -115,7 +115,10 @@ export function EditorUtilityRuntime() {
     latestRef.current = latest;
   });
   const sessionsRef = useRef<ToolSession[]>([]);
-  /** The listed tools once started, with those that could not start or were left as they were. Null while none are. */
+  /**
+   * The listed tools once started, with the classes that did not compile then: tools that could not start or were left as
+   * they were, parents and libraries. Null while none are.
+   */
   const [running, setRunning] = useState<{ registered: readonly string[]; failed: ReadonlySet<string> } | null>(null);
   /** The tools' files at the compile looked at last, and which they were: null when it did not come to say. */
   const lookedAtRef = useRef<{ snapshot: ToolSourceSnapshot; sources: readonly string[] | null } | null>(null);
@@ -209,7 +212,7 @@ export function EditorUtilityRuntime() {
     const settled = (snapshot: ToolSourceSnapshot, sources: readonly string[] | null, scripts: readonly ScriptBundleEntry[], failures: ReadonlyMap<string, string>) => {
       if (registeredKey) {
         lookedAtRef.current = { snapshot, sources };
-        setRunning({ registered, failed: new Set(registered.filter((classId) => editorUtilityFailure(classId, scripts, failures) !== null)) });
+        setRunning({ registered, failed: new Set([...failures.keys(), ...registered.filter((classId) => editorUtilityFailure(classId, scripts, failures) !== null)]) });
       }
       setChanged(false);
     };
@@ -244,7 +247,7 @@ export function EditorUtilityRuntime() {
       const starting = registered.filter((classId) => compiled.has(classId) && !fails(classId));
       // A library that does not compile now stays as it was for the tools that call it.
       const before = new Map(running.flatMap((session) => session.scripts).filter((script) => failures.has(script.classId)).map((script) => [script.classId, script]));
-      const session = starting.length > 0 ? await load([...scripts, ...before.values()], starting) : null;
+      const session = starting.length > 0 ? await load([...scripts.filter((script) => !before.has(script.classId)), ...before.values()], starting) : null;
       if (cancelled || heldRef.current) return false;
       for (const old of running) end(old, kept);
       if (session) boot(session);
@@ -307,7 +310,7 @@ export function EditorUtilityRuntime() {
         }));
         setLooks((count) => count + 1);
       };
-      // A graph's repair can leave its code as it was, so while a tool waits for one its errors are looked at too.
+      // A graph's repair can leave its code as it was, so while a class waits for one its errors are looked at too.
       void latestRef.current.compileScripts({ check: running.failed.size > 0 }).then(
         (compiled) => look(compiled.sources, compiled),
         () => look(lookedAt.sources),
