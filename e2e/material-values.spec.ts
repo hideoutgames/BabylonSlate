@@ -266,13 +266,14 @@ const SIZES: Row[] = [
   }, [1 / 3, 1, 0]],
 ];
 
-type NoiseOptions = NonNullable<Parameters<typeof noise>[2]>;
+/** `tile`: after how many cells the pattern must repeat, for a Repeat Size of `repeatSize`, or of the same. */
+type NoiseOptions = NonNullable<Parameters<typeof noise>[2]> & { repeatSize?: number };
 const spot: [number, number, number] = [1.3, -2.7, 0.45];
 /** A Noise node at `spot`, with what the node then has on its pins and in its settings. */
-const noisy = (kind: Parameters<typeof noise>[0], { levels, turbulence, tile, ...pins }: NoiseOptions = {}, range: [number, number] = [-1, 1]): Row => {
+const noisy = (kind: Parameters<typeof noise>[0], { levels, turbulence, tile, repeatSize = tile, ...pins }: NoiseOptions = {}, range: [number, number] = [-1, 1]): Row => {
   const value = noise(kind, spot, { levels, turbulence, tile, ...pins });
-  return [`Noise, ${kind} ${JSON.stringify({ levels, turbulence, tile, ...pins })}`, { nodes: [["node", "noise.levels", {
-    position: spot, ...Object.fromEntries(Object.entries(pins).map(([pin, number]) => [pin, [number]])), function: kind, ...(levels ? { levels } : {}), ...(turbulence === undefined ? {} : { turbulence }), ...(tile ? { tiling: true, repeatSize: tile } : {}),
+  return [`Noise, ${kind} ${JSON.stringify({ levels, turbulence, tile, repeatSize, ...pins })}`, { nodes: [["node", "noise.levels", {
+    position: spot, ...Object.fromEntries(Object.entries(pins).map(([pin, number]) => [pin, [number]])), function: kind, ...(levels ? { levels } : {}), ...(turbulence === undefined ? {} : { turbulence }), ...(tile ? { tiling: true, repeatSize } : {}),
   } as never]], read: ["node", "out"], range }, [value, value, value]];
 };
 const vectorNoise = (kind: string, pin: string, range: [number, number], expected: number[], tile = 0): Row =>
@@ -295,7 +296,11 @@ const NOISES: Row[] = [
   noisy("gradient", { levels: 3, turbulence: false, scale: 1.7, levelScale: 3, outputMin: 2, outputMax: -4 }, [-6, 4]),
   noisy("value", { levels: 4, turbulence: false, filterWidth: 0.3 }, [-2, 2]),
   noisy("value", { levels: 10, turbulence: false }, [-3, 3]),
-  ...(["simplex", "gradient", "value", "voronoi"] as const).map((kind) => noisy(kind, { levels: 2, turbulence: false, tile: 2 }, [-3, 3])),
+  ...(["gradient", "value", "voronoi"] as const).map((kind) => noisy(kind, { levels: 2, turbulence: false, tile: 2 }, [-3, 3])),
+  // Simplex repeats at a multiple of three: that of the first level, and every finer one within it.
+  noisy("simplex", { levels: 2, turbulence: false, tile: 3, repeatSize: 2 }, [-3, 3]),
+  noisy("simplex", { levels: 3, turbulence: false, tile: 9, repeatSize: 8 }, [-3, 3]),
+  noisy("simplex", { tile: 513, repeatSize: 512 }, [-1, 4]),
   vectorNoise("cell", "xyz", [0, 1], cellNoise(spot)),
   vectorNoise("cell", "w", [0, 2], gray(1)),
   vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot)),
@@ -313,6 +318,9 @@ const NOISES: Row[] = [
   vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot, 6), 5),
   // A tile further on along each axis, over a whole plane, the pattern is the same one.
   ...(["simplex", "gradient", "value", "voronoi"] as const).map((kind): Row => [`Noise, ${kind}, a tile further on`, repeated("noise.levels", "out", { function: kind, tiling: true, turbulence: false }, [3, -6, 9], { levels: 3, repeatSize: 3 }), nowhere]),
+  // As the node starts once Tiling is on: Simplex, six Levels, Turbulence, 512.
+  ["Noise as it starts, a tile further on", repeated("noise.levels", "out", { tiling: true }, [513, -513, 1026], {}), nowhere],
+  ...[[8, 9], [7, 6], [1024, 1023]].map(([size, tile]): Row => [`Noise, simplex at ${size}, a tile further on`, repeated("noise.levels", "out", { function: "simplex", tiling: true, turbulence: false }, [tile!, -tile!, 2 * tile!], { levels: 3, repeatSize: size! }), nowhere]),
   ...["cell", "perlin", "gradient", "curl"].map((kind): Row => [`Vector Noise, ${kind}, a tile further on`, repeated("noise.vector", "xyz", { function: kind, tiling: true }, [6, 3, -3], { tileSize: 3 }), nowhere]),
 ];
 

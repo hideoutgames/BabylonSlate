@@ -102,8 +102,8 @@ const LEVELS: Readonly<Record<NoiseFunction, { helpers: readonly FormulaHelper[]
   // A distance, which is 0 or more, brought to where the others lie.
   voronoi: { helpers: [HASH, VORONOI], value: "hapticVoronoiNoise(place, cells).w * 2.0 - 1.0" },
 };
-/** GLSL for how many cells a tile of `size` really has: whole ones, and for a simplex lattice a multiple of three. */
-const tiled = (threes: boolean, size: string) => threes ? `max(floor(${size} / 3.0 + 0.5), 1.0) * 3.0` : `max(floor(${size} + 0.5), 1.0)`;
+/** GLSL for how many cells a tile of `size` cells really has: on a simplex lattice the nearest multiple of three. */
+const tiled = (threes: boolean, size: number) => `${threes ? Math.max(Math.round(size / 3), 1) * 3 : size}.0`;
 
 /** The functions a Noise node of these settings calls; the last is its own, over `NOISE_PINS`. */
 export function noiseHelpers({ function: kind, levels, turbulence, tiling, repeatSize }: ReturnType<typeof noiseSettings>): FormulaHelper[] {
@@ -113,12 +113,13 @@ export function noiseHelpers({ function: kind, levels, turbulence, tiling, repea
     name,
     source: `float ${name}(vec3 position, float scale, float levelScale, float outputMin, float outputMax, float filterWidth) {
   vec3 place = position * scale;
-  float finer = max(levelScale, 1.0), width = filterWidth * scale, share = 1.0, sum = 0.0${tiling ? `, tile = ${repeatSize}.0` : ""};
+  float finer = max(levelScale, 1.0), width = filterWidth * scale, share = 1.0, sum = 0.0;
+  // Rounded once: a level of its own rounding would repeat at a distance of its own, and the sum of them nowhere.
+  float cells = ${tiling ? tiled(kind === "simplex", repeatSize) : "0.0"};
   for (int level = 0; level < ${levels}; level++) {
     share *= clamp(1.0 - width, 0.0, 1.0);
-    float cells = ${tiling ? tiled(kind === "simplex", "tile") : "0.0"};
     sum += ${turbulence ? `abs(${value})` : `(${value})`} * share;
-    place *= finer; width *= finer; share /= finer;${tiling ? " tile *= finer;" : ""}
+    place *= finer; width *= finer; share /= finer;${tiling ? " cells *= finer;" : ""}
   }
   return mix(outputMin, outputMax, ${turbulence ? "sum" : "sum * 0.5 + 0.5"});
 }`,
@@ -139,5 +140,5 @@ const VECTORS: Readonly<Record<VectorNoiseFunction, { helpers: readonly FormulaH
 };
 export function vectorNoiseHelpers({ function: kind, tiling, tileSize }: ReturnType<typeof vectorNoiseSettings>): FormulaHelper[] {
   const { helpers, threes, body } = VECTORS[kind], name = `hapticVectorNoise_${kind}${tiling ? `_${tileSize}` : ""}`;
-  return [...helpers, { name, source: `vec4 ${name}(vec3 place) {\n  float cells = ${tiling ? tiled(threes === true, `${tileSize}.0`) : "0.0"};\n  ${body}\n}` }];
+  return [...helpers, { name, source: `vec4 ${name}(vec3 place) {\n  float cells = ${tiling ? tiled(threes === true, tileSize) : "0.0"};\n  ${body}\n}` }];
 }

@@ -1,6 +1,7 @@
 /**
  * Noise and Vector Noise worked out apart from the shaders, from what their pages say: the numbers drawn are held to
- * these. Each function takes its cells modulo `tile`, or does not repeat at 0.
+ * these. Each function takes its cells modulo `tile`, or does not repeat at 0. A tile is the distance after which the
+ * pattern really repeats: nothing here rounds it, so a caller says what the node must make of its setting.
  */
 type Vec = [number, number, number];
 const AXES = [0, 1, 2] as const;
@@ -77,7 +78,7 @@ export function simplexCurl(place: Vec, tile = 0): Vec {
 export const cellNoise = (place: Vec, tile = 0): Vec => map((axis) => random(map((entry) => Math.floor(place[entry])), tile)[axis] / 65535);
 
 const LEVEL = {
-  simplex: (place: Vec, tile: number) => simplexNoise(place, tile && Math.round(tile / 3) * 3)[0], gradient: gradientNoise, value: valueNoise,
+  simplex: (place: Vec, tile: number) => simplexNoise(place, tile)[0], gradient: gradientNoise, value: valueNoise,
   voronoi: (place: Vec, tile: number) => voronoiNoise(place, tile).distance * 2 - 1,
 };
 /** What Noise gives: its levels, each finer and weaker than the one before. */
