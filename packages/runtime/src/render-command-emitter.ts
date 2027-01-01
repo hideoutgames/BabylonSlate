@@ -816,8 +816,10 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const passes = (component: ActorComponent) => !takesPointer || !layerComponentTakesInput(component);
   const passed = (pick: OverlayPick): OverlayPick => ({ ...pick, hitTest: "ignore", notHitTestable: true });
   const base = pickOf(drawn.find(free) ?? drawn[0]), whole = !takesPointer || drawn.length > 0 && drawn.every(passes) ? passed(base) : base;
+  // Without a button of its own and with every control on, all an actor draws takes a hit alike.
+  const alike = !own.length && !drawn.some(isOverlayControlOff);
   const parts = new Map(drawn.map((component) => {
-    const pick = own.length ? pickOf(component) : base;
+    const pick = alike ? base : pickOf(component);
     return [component.guid, passes(component) ? passed(pick) : pick] as const;
   }).filter(([, pick]) => pick.hitTest !== whole.hitTest || pick.hasButton !== whole.hasButton || pick.buttonComponentId !== whole.buttonComponentId ||
     pick.buttonActorGuid !== whole.buttonActorGuid || pick.notHitTestable !== whole.notHitTestable || pick.disabledInButton !== whole.disabledInButton));

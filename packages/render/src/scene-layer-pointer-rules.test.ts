@@ -141,15 +141,15 @@ describe("what a tap on something disabled on a child actor in a button reaches"
       export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }`;
     const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) })], source, { handlers: clicks.slice(0, 1), others });
     const part = (actorId: string, id: string) => game.runtime.getWorld().findActor(game.actor.guid.replace("form", actorId))!.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
-    /** What a tap in the middle did: how many clicks the button got, and whether the Checkbox is checked now. */
-    const tap = () => {
-      game.tap(0); game.deliver(); game.tick();
+    /** What a tap in the middle, or `y` above it, did: how many clicks the button got, and whether the Checkbox is checked now. */
+    const tap = (y = 0) => {
+      game.tap(y); game.deliver(); game.tick();
       const clicked = (game.actor.getVariable("clicked") as string[] | undefined)?.length ?? 0;
       game.actor.setVariable("clicked", undefined);
       return [clicked, part("card", "check").getVariable("checked") === true];
     };
     const run = (event: string) => { game.run(event); game.tick(); };
-    return { tap, run };
+    return { tap, run, part };
   };
   const check = layerPart("check", "2DCheckboxComponent", { width: 20, height: 20, enabled: false });
 
@@ -167,6 +167,18 @@ describe("what a tap on something disabled on a child actor in a button reaches"
   it("gives it to the button past the panel that holds the control in it", async () => {
     const { tap } = await held(actor("panel", "form", [layerPart("back", "2DPanelComponent", { hitTest: "block", ...sized(120) })]), actor("card", "panel", [check]));
     expect(tap()).toEqual([1, false]);
+  });
+
+  it.each([["before", 0], ["after", 1]])("lets each part of the child actor take its own taps, with the disabled control %s the others", async (_name, at) => {
+    const among = (...others: ReturnType<typeof layerPart>[]) => held(actor("card", "form", others.toSpliced(at ? others.length : 0, 0, check)));
+    // A settings row: a label and a panel beside it.
+    const row = await among(layerPart("label", "2DTextComponent", { text: "Sound", size: 12, wrapWidth: 40, wrapHeight: 12 }, { y: 60 }), layerPart("back", "2DPanelComponent", {}, { y: -60, scale: [0.2, 0.2] }));
+    expect(row.tap()).toEqual([1, false]);
+    // A control that is on keeps its taps, and the game hears of them.
+    const both = await among(layerPart("volume", "2DSliderComponent", { width: 80, height: 20, min: 0, max: 10, step: 1, value: 0 }, { y: 40 }));
+    expect(both.tap(40)).toEqual([0, false]);
+    expect(both.part("card", "volume").getVariable("value")).toBe(5);
+    expect(both.tap()).toEqual([1, false]);
   });
 
   it("gives it to the button from a 2D Button of the child actor too, and what that one holds", async () => {
