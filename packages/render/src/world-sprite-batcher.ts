@@ -114,6 +114,8 @@ const LIGHTING_NONE = 0;
 const LIGHTING_2D = 1;
 const LIGHTING_3D = 2;
 type Lighting = typeof LIGHTING_NONE | typeof LIGHTING_2D | typeof LIGHTING_3D;
+/** A batch's part in shadows, by what its sprites receive. */
+const RECEIVES_SHADOWS = { castShadows: false, receiveShadows: true }, TAKES_NO_SHADOWS = { castShadows: false, receiveShadows: false };
 
 /** Instance buffers, in upload order: kind and floats per instance. */
 const KIND_MATRIX = 0;
@@ -1404,7 +1406,7 @@ export class WorldSpriteBatcher {
       batch.boundBlend = batch.blend;
     }
     // A batch never casts: the shadow depth pass would draw its raw unit quad (casting sprites never batch).
-    sceneShadowController(this.scene).setParticipation(mesh, { castShadows: false, receiveShadows: batch.receiveShadows });
+    sceneShadowController(this.scene).setParticipation(mesh, batch.receiveShadows ? RECEIVES_SHADOWS : TAKES_NO_SHADOWS);
     // The controller applies it before the next frame's passes; a copy, made within a pass, draws in this one.
     if (batch.copy) setMeshShadowFlags(mesh, batch.receiveShadows, false);
     this.queueBatch(batch);

@@ -163,8 +163,8 @@ const CUTS_LIMIT = 64;
 const FEW = 8;
 
 const CELLS = 32;
-/** The column or row of a place in the view, 0 to 1. By `| 0`, a whole number to V8 too: a rounded fraction it may keep as an object. */
-const cellOf = (at: number): number => Math.min(CELLS - 1, (at * CELLS) | 0);
+/** The column or row of `rects[at]`, 0 to 1. By `| 0`, a whole number to V8 too: a rounded fraction it may keep as an object. */
+const cellOf = (rects: Rects, at: number): number => Math.min(CELLS - 1, (rects[at]! * CELLS) | 0);
 
 /** What each of 32 × 32 parts of the view holds: lists of numbers, the one added last first. */
 class CellLists {
@@ -181,8 +181,8 @@ class CellLists {
 
   /** Puts `item` in every cell the rectangle at `at` touches. */
   add(item: number, rects: Rects, at: number): void {
-    const right = cellOf(rects[at + RIGHT]!), top = cellOf(rects[at + TOP]!);
-    for (let y = cellOf(rects[at + BOTTOM]!); y <= top; y += 1) for (let x = cellOf(rects[at + LEFT]!); x <= right; x += 1) {
+    const right = cellOf(rects, at + RIGHT), top = cellOf(rects, at + TOP);
+    for (let y = cellOf(rects, at + BOTTOM); y <= top; y += 1) for (let x = cellOf(rects, at + LEFT); x <= right; x += 1) {
       if (this.used === this.next.length) this.grow();
       const node = this.used++, cell = y * CELLS + x;
       this.items[node] = item;
@@ -498,7 +498,7 @@ export class SpriteCoverPlan<Sprite = never> {
   /** Marks the see-through visuals an opaque one covers; whether it marked one. Each cell gives them in the order, so the first that draws after it ends the list. */
   private findUnder(index: number): boolean {
     const { open, opaqueRects: rects } = this, { items, rects: others } = this.seeThrough, plane = this.planes[this.opaquePlanes[index]!]!, at4 = index * 4;
-    const right = cellOf(rects[at4 + RIGHT]!), top = cellOf(rects[at4 + TOP]!);
+    const right = cellOf(rects, at4 + RIGHT), top = cellOf(rects, at4 + TOP);
     this.knownBefore = plane.from;
     this.knownAfter = plane.to;
     this.described = false;
@@ -513,7 +513,7 @@ export class SpriteCoverPlan<Sprite = never> {
       }
       return found;
     }
-    for (let y = cellOf(rects[at4 + BOTTOM]!); y <= top; y += 1) for (let x = cellOf(rects[at4 + LEFT]!); x <= right; x += 1) {
+    for (let y = cellOf(rects, at4 + BOTTOM); y <= top; y += 1) for (let x = cellOf(rects, at4 + LEFT); x <= right; x += 1) {
       const cell = y * CELLS + x;
       for (let node = open.heads[cell]!, previous = -1; node >= 0;) {
         this.compared += 1;
@@ -661,12 +661,12 @@ export class SpriteCoverPlan<Sprite = never> {
       return used;
     }
     const { cutCells: cells, opaqueRects: rects, reaches } = this, at = index * 4;
-    const left = cellOf(rects[at + LEFT]!), bottom = cellOf(rects[at + BOTTOM]!), right = cellOf(rects[at + RIGHT]!), top = cellOf(rects[at + TOP]!);
+    const left = cellOf(rects, at + LEFT), bottom = cellOf(rects, at + BOTTOM), right = cellOf(rects, at + RIGHT), top = cellOf(rects, at + TOP);
     for (let y = bottom; y <= top; y += 1) for (let x = left; x <= right; x += 1) for (let node = cells.heads[y * CELLS + x]!; node >= 0; node = cells.next[node]!) {
       this.compared += 1;
       const cut = cells.items[node]!;
       // Each pair is asked once: in the first cell the two share.
-      if (this.cutPlane[cut] !== planeIndex || x !== Math.max(left, cellOf(reaches[cut * 4 + LEFT]!)) || y !== Math.max(bottom, cellOf(reaches[cut * 4 + BOTTOM]!))) continue;
+      if (this.cutPlane[cut] !== planeIndex || x !== Math.max(left, cellOf(reaches, cut * 4 + LEFT)) || y !== Math.max(bottom, cellOf(reaches, cut * 4 + BOTTOM))) continue;
       used = this.addCover(index, cut, used);
     }
     return used;
@@ -716,8 +716,8 @@ export class SpriteCoverPlan<Sprite = never> {
 
   private touchesMoved(visual: CoverVisual<Sprite>): boolean {
     const { movedCells: cells } = this, { items, rects } = this.seeThrough, { rect } = visual;
-    const right = cellOf(rects[rect + RIGHT]!), top = cellOf(rects[rect + TOP]!);
-    for (let y = cellOf(rects[rect + BOTTOM]!); y <= top; y += 1) for (let x = cellOf(rects[rect + LEFT]!); x <= right; x += 1) {
+    const right = cellOf(rects, rect + RIGHT), top = cellOf(rects, rect + TOP);
+    for (let y = cellOf(rects, rect + BOTTOM); y <= top; y += 1) for (let x = cellOf(rects, rect + LEFT); x <= right; x += 1) {
       for (let node = cells.heads[y * CELLS + x]!; node >= 0; node = cells.next[node]!) {
         const other = items[cells.items[node]!]!;
         this.compared += 1;
@@ -770,7 +770,7 @@ export class SpriteCoverPlan<Sprite = never> {
     const last = this.lastPlane;
     if (last >= 0 && this.planes[last]!.depth === depth && this.planes[last]!.renderingGroupId === renderingGroupId) return last;
     const table = this.planeTable, mask = table.length - 1;
-    for (let at = hashPlane(renderingGroupId, depth) & mask; table[at]! > 0; at = (at + 1) & mask) {
+    for (let at = hashPlane(renderingGroupId, (depth * 65536) | 0) & mask; table[at]! > 0; at = (at + 1) & mask) {
       const plane = this.planes[table[at]! - 1]!;
       if (plane.depth === depth && plane.renderingGroupId === renderingGroupId) return (this.lastPlane = table[at]! - 1);
     }
@@ -788,7 +788,7 @@ export class SpriteCoverPlan<Sprite = never> {
 
   private insertPlane(index: number): void {
     const table = this.planeTable, mask = table.length - 1, plane = this.planes[index]!;
-    let at = hashPlane(plane.renderingGroupId, plane.depth) & mask;
+    let at = hashPlane(plane.renderingGroupId, (plane.depth * 65536) | 0) & mask;
     while (table[at]! > 0) at = (at + 1) & mask;
     table[at] = index + 1;
   }
@@ -808,7 +808,8 @@ export class SpriteCoverPlan<Sprite = never> {
   }
 }
 
-const hashPlane = (renderingGroupId: number, depth: number): number => (Math.imul((depth * 65536) | 0, 0x9e3779b1) >>> 8) + renderingGroupId * 31;
+/** Of a plane whose depth, in 65,536ths, is `depth`. */
+const hashPlane = (renderingGroupId: number, depth: number): number => (Math.imul(depth, 0x9e3779b1) >>> 8) + renderingGroupId * 31;
 
 function describeMesh(visual: CoverVisual, mesh: AbstractMesh): void {
   const metadata = mesh.metadata as { sortingGroupId?: string; sortingLayerKey?: number; tilemapLayer?: { ordinal?: number }; sortingName?: string; sortingUniqueId?: number } | null;
