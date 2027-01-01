@@ -46,24 +46,23 @@ for (const { level, border, ends, strip, softer, change } of borders)
  * How often a pixel reads the sun's shadow map, per cascade and band of view depth: at a shadow's edge, and where it is
  * wholly lit or wholly shadowed. A cascade starts with its own kernel; from 85% of its end its widened filter takes nine taps,
  * then sixteen once it is wider than 7 texels; over the last tenth of its length an edge reads the next cascade's four
- * besides, and a pixel off an edge does not.
+ * besides, and a pixel off an edge only where the filter would have to widen past its most (9 and 12).
  */
 const reads = {
-  low: [[[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4]]],
-  medium: [[[9, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
-  high: [[[21, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
-  ultra: [[[21, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
+  low: [[[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 12]], [[4, 4]]],
+  medium: [[[9, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 12]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
+  high: [[[21, 5], [9, 5], [13, 5]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 9], [20, 12]], [[4, 4]]],
+  ultra: [[[21, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 12]], [[4, 4], [9, 5], [13, 9], [20, 12]], [[4, 4]]],
 } as const;
 
-for (const [level, cappedSkip] of [["low", true], ["medium", true], ["high", true], ["ultra", true], ["medium", false]] as const)
-  test(`at ${level} shadow quality a pixel reads the sun's shadow map as often as the lights readout says${cappedSkip ? "" : ", with the next cascade read too where the filter is capped"}`, async ({ page }) => {
+for (const [level, cappedSkip] of [["low", false], ["medium", false], ["high", false], ["ultra", false], ["medium", true]] as const)
+  test(`at ${level} shadow quality a pixel reads the sun's shadow map as often as the lights readout says${cappedSkip ? ", with the next cascade left out where the filter is capped too" : ""}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/?test=1&cascadeBorderProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __cascadeReadsProof?: unknown }).__cascadeReadsProof === "function");
     const result = await page.evaluate(([quality, skip]) =>
       (window as unknown as { __cascadeReadsProof: typeof runCascadeReadsProof }).__cascadeReadsProof(quality, skip), [level, cappedSkip] as const);
-    // Medium's second cascade alone is capped there, and its last band is the strip: the next cascade's four come on top for every pixel.
-    const expected = reads[level].map((bands, cascade) => bands.map(([edge, clear], index) => [edge, !cappedSkip && cascade === 1 && index === 3 ? clear + 4 : clear] as const));
+    const expected = reads[level].map((bands) => bands.map(([edge, clear]) => [edge, cappedSkip && clear === 12 ? 8 : clear] as const));
     expect(result.reads.map((bands) => bands.map(({ edge, clear }) => [edge, clear]))).toEqual(expected);
     result.counted.slice(0, -1).forEach((bands, cascade) => bands.forEach((band, index) => {
       const [edge, clear] = expected[cascade]![index]!, where = `cascade ${cascade}, band ${index}`;
@@ -71,12 +70,17 @@ for (const [level, cappedSkip] of [["low", true], ["medium", true], ["high", tru
       const deep = (result.reads[cascade]![index + 1]?.from ?? result.ends[cascade]!) - result.reads[cascade]![index]!.from;
       if (deep < 20) return;
       // Where both are read for every pixel, one this cascade finds whole may still be partly lit by the next: the rim it would lack.
-      const readsBoth = !cappedSkip && cascade === 1 && index === 3;
-      expect(Object.keys(band.between).map(Number), `${where}, at an edge`).toEqual(readsBoth ? [clear, edge] : [edge]);
+      const readsBoth = clear === 9 || clear === 12;
+      const between = Object.keys(band.between).map(Number);
+      expect(between, `${where}, at an edge`).toContain(edge);
+      expect(between.filter((count) => count !== edge && !(readsBoth && count === clear)), `${where}, at an edge`).toEqual([]);
+      if (readsBoth && level === "medium") expect(between, `${where}, the rim`).toContain(clear);
       // The first taps may disagree over a texel the box does not cover: then the cascade's own others are read too, never the next one's.
       const own = (edge === 13 || edge === 20) && !readsBoth ? edge - 4 : edge;
       for (const [kind, tally] of [["lit", band.lit], ["shadowed", band.shadowed]] as const) {
         const pixels = Object.values(tally).reduce((sum, count) => sum + count, 0);
+        // Seventy metres away and more the next cascade's edges are wider than the wall's shadow: where both are read, none of it is whole.
+        if (kind === "shadowed" && readsBoth && cascade === 2 && pixels === 0) continue;
         expect(tally[clear]! / pixels, `${where}, wholly ${kind}`).toBeGreaterThan(0.9);
         expect(Math.max(...Object.keys(tally).map(Number)), `${where}, wholly ${kind}`).toBeLessThanOrEqual(own);
       }

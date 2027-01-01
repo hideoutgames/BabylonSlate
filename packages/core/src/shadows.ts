@@ -337,7 +337,10 @@ export function componentCastsShadows(classId: string, castShadows: unknown): bo
  * it draws the parts, as other GPUs do, and loads the pages for it; the shadows are the same), and every tile at its full size (`fulltiles`: off, every map is drawn again at half its edge, a quarter of its texels,
  * with the same cascades, lights and casters, into the same atlas: the level's edge and pages do not change), and the next
  * cascade left out where a cascade whose filter cannot widen as far as the next one is soft finds a pixel wholly lit or
- * wholly shadowed (`cappedskip`: off, the next cascade is read there too, so its wider edge is mixed in whole).
+ * wholly shadowed (`cappedskip`,
+ * the one part that starts off: the next cascade is read there too, so its wider edge is mixed in whole; on, it is not read).
  */
 export const SHADOW_DEBUG_PARTS = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages", "cappedskip"] as const;
 export type ShadowDebugPart = (typeof SHADOW_DEBUG_PARTS)[number];
+/** The parts that are off until a session switches them on. */
+export const SHADOW_DEBUG_PARTS_OFF: readonly ShadowDebugPart[] = ["cappedskip"];

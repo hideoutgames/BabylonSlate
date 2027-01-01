@@ -394,7 +394,7 @@ hapticSpecularLight = vec3(0.0);`);
 }
 
 /** What the reads of the sun's shadow map are said to be at a quality level, per cascade and band of view depth, and what the pixels there take. */
-export async function runCascadeReadsProof(level: CascadeBorderOptions["level"], cappedSkip = true) {
+export async function runCascadeReadsProof(level: CascadeBorderOptions["level"], cappedSkip = false) {
   const view = await openCascadeBorder({ level, width: 800, height: 600, antiAliasing: "off", shader: countShadowReads });
   try {
     findSceneShadowController(view.scene)!.setDebug("cappedskip", cappedSkip);

@@ -40,7 +40,8 @@ describe("shadow filter kernel", () => {
     expect(firstFrom).toBeCloseTo(722.5, 5);
     // Five times as many are more than sixteen taps can draw.
     expect(second).toBe(10.5);
-    expect(secondFrom).toBeCloseTo(1472.2, 5);
+    // Negative: the next cascade is read for every pixel there.
+    expect(secondFrom).toBeCloseTo(-1472.2, 5);
     expect([last, lastFrom, ...rest]).toEqual([0, 0]);
     expect(shadowCascadeSoftening(map(ShadowGenerator.QUALITY_LOW), ratios, [])).toEqual([0, 0, 0, 0, 0, 0]);
     expect(shadowCascadeSoftening(map(ShadowGenerator.QUALITY_HIGH, true), ratios, [])).toEqual([0, 0, 0, 0, 0, 0]);

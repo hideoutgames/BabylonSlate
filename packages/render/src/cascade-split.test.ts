@@ -15,6 +15,7 @@ import type { AtlasCascadedShadowGenerator } from "./shadow-atlas";
 import { sceneShadowController, shadowLightDiagnostics } from "./shadow-controller";
 import { captureShadowDiagnostics } from "./shadow-diagnostics";
 import { screenShadowThicknessCaps } from "./screen-shadows";
+import { shadowDebugFingerprint } from "./shadow-debug";
 import { casterNormalBias, markSmoothNormalShadowCaster } from "./shadow-bias";
 import { shadowCascadeReach, shadowViewFetches } from "./shadow-filter";
 
@@ -217,29 +218,30 @@ describe("the sun's drawn cascades", () => {
 
   // Per cascade, from which view depth a lit pixel takes how many reads at a shadow's edge, and how many off it: a kernel of
   // 3, 5 or 7 texels 4/4, 9/5 or 21/5; from 85% of the end 9/5, or 16/8 once the filter is wider than 7 texels; and over the last
-  // tenth of the length the next cascade's four besides, at an edge alone.
+  // tenth of the length the next cascade's four besides, at an edge alone, or for every pixel where the filter would have to widen to more than
+  // 10.5 texels to be as soft as the next one.
   it.each<[ShadowProfile, string[][]]>([
     ["low", [
       ["0.0 m: 9/5", "7.4 m: 9/5", "7.8 m: 13/5", "8.7 m: 20/8"],
-      ["8.7 m: 4/4", "18.7 m: 9/5", "20.5 m: 16/8", "20.7 m: 20/8"],
+      ["8.7 m: 4/4", "18.7 m: 9/5", "20.5 m: 16/8", "20.7 m: 20/12"],
       ["22.0 m: 4/4"],
     ]],
     ["medium", [
       ["0.0 m: 9/5", "7.2 m: 9/5", "7.9 m: 13/5"],
-      ["8.5 m: 4/4", "14.7 m: 9/5", "16.1 m: 16/8", "16.4 m: 20/8"],
+      ["8.5 m: 4/4", "14.7 m: 9/5", "16.1 m: 16/8", "16.4 m: 20/12"],
       ["17.3 m: 4/4", "43.3 m: 9/5", "47.6 m: 13/5", "48.7 m: 20/8"],
       ["51.0 m: 4/4"],
     ]],
     ["high", [
       ["0.0 m: 21/5", "8.2 m: 9/5", "8.9 m: 13/5"],
       ["9.7 m: 4/4", "19.0 m: 9/5", "20.9 m: 16/8", "21.1 m: 20/8"],
-      ["22.4 m: 4/4", "63.6 m: 9/5", "69.5 m: 13/5", "69.6 m: 20/8"],
+      ["22.4 m: 4/4", "63.6 m: 9/5", "69.5 m: 13/9", "69.6 m: 20/12"],
       ["74.8 m: 4/4"],
     ]],
     ["ultra", [
       ["0.0 m: 21/5", "9.2 m: 9/5", "10.0 m: 13/5", "10.6 m: 20/8"],
-      ["10.9 m: 4/4", "24.0 m: 9/5", "26.3 m: 16/8", "26.5 m: 20/8"],
-      ["28.3 m: 4/4", "90.4 m: 9/5", "98.6 m: 13/5", "99.0 m: 20/8"],
+      ["10.9 m: 4/4", "24.0 m: 9/5", "26.3 m: 16/8", "26.5 m: 20/12"],
+      ["28.3 m: 4/4", "90.4 m: 9/5", "98.6 m: 13/9", "99.0 m: 20/12"],
       ["106.4 m: 4/4"],
     ]],
   ])("report a pixel's reads in each band of view depth at %s", (profile, expected) => {
@@ -247,16 +249,21 @@ describe("the sun's drawn cascades", () => {
     expect(shadowViewFetches(generator).map(({ bands }) => bands.map(({ from, edge, clear }) => `${(from / UNITS_PER_METRE).toFixed(1)} m: ${edge}/${clear}`))).toEqual(expected);
   });
 
-  it("are both read for every pixel of a strip whose filter cannot widen as far as the next one is soft, and only there, with `shadowdebug cappedskip` off", () => {
-    const { scene, generator } = sunScene("medium", Camera.PERSPECTIVE_CAMERA, 1, true);
-    const strips = () => shadowViewFetches(generator).slice(0, -1).map(({ bands, widensAt }) => [`${bands.at(-1)!.edge}/${bands.at(-1)!.clear}`, Math.round(widensAt!)]);
-    const before = strips();
-    expect(before).toEqual([["13/5", 723], ["20/8", 1472], ["20/8", 4333]]);
-    expect(sceneShadowController(scene).setDebug("cappedskip", false)).toBe(true);
+  it("are read for every pixel of a strip whose filter cannot widen as far as the next one is soft, but only at an edge with `shadowdebug cappedskip` on", () => {
+    const { scene } = sunScene("medium", Camera.PERSPECTIVE_CAMERA, 1, true);
+    const controller = sceneShadowController(scene);
+    const strips = () => lightsDebugText({ shadowLights: shadowLightDiagnostics(scene, controller) } as RenderDiagnostics)!.match(/\d+\/\d+ from [\d.]+ m(?=\))/g);
     // The third cascade, at half size, is six times as coarse as the second, whose filter would have to widen to 18 texels.
-    expect(strips()).toEqual([["13/5", 723], ["20/12", 1472], ["20/8", 4333]]);
-    sceneShadowController(scene).setDebug("cappedskip", true);
-    expect(strips()).toEqual(before);
+    const started = ["13/5 from 7.9 m", "20/12 from 16.4 m", "20/8 from 48.7 m"];
+    expect(strips()).toEqual(started);
+    expect(shadowDebugFingerprint(scene)).toBe("none");
+    expect(controller.setDebug("cappedskip", false)).toBe(false);
+    expect(controller.setDebug("cappedskip", true)).toBe(true);
+    expect(strips()).toEqual(["13/5 from 7.9 m", "20/8 from 16.4 m", "20/8 from 48.7 m"]);
+    expect(shadowDebugFingerprint(scene)).toBe("cappedskip");
+    expect(controller.setDebug("cappedskip", false)).toBe(true);
+    expect(strips()).toEqual(started);
+    expect(shadowDebugFingerprint(scene)).toBe("none");
   });
 
   it("are read four times a lookup in CEL, whatever the filter, and twice that where two mix", () => {
@@ -281,7 +288,7 @@ describe("the sun's drawn cascades", () => {
     [1228.3, 4250].forEach((depth, index) => expect(capture[index]!.widensAt).toBeCloseTo(depth, 0));
     expect(capture[2]!.widensAt).toBeNull();
     expect(capture.map(({ reads }) => reads!.map(({ edge, clear }) => [edge, clear]))).toEqual([
-      [[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]],
+      [[9, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [13, 9], [20, 12]], [[4, 4]],
     ]);
     expect(capture.map((projection) => projection.cascadeEnd)).toEqual([...generator.cascadeEnds]);
     expect(capture[0]!.texelsPerMetre).toBeCloseTo(first!.texelsPerMetre, 4);

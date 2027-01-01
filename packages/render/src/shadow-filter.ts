@@ -95,7 +95,7 @@ function softenedBox(shadow: AtlasCascadedShadowGenerator, ratios: readonly numb
 /**
  * Per cascade, the width its filter widens to (`softenedBox`, at most `SHADOW_BOX_MOST_TEXELS`) and the view depth it starts
  * to widen at, 0 where it does not. Negative where the light block reads the next cascade for every pixel it mixes, not only
- * for one this cascade finds partly lit: with `shadowdebug cappedskip` off, where the width is capped. Into `out`, a caller's
+ * for one this cascade finds partly lit: where the width is capped, unless `shadowdebug cappedskip` is on. Into `out`, a caller's
  * kept list, two each.
  */
 export function shadowCascadeSoftening(shadow: AtlasCascadedShadowGenerator, ratios: readonly number[], out: number[]): number[] {
