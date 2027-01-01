@@ -205,3 +205,28 @@ describe("an object in an array of its parent Class", () => {
     expect(errors(validateDoc(docs[0]!, docs))).toEqual([expect.stringMatching(/^pin\.invalid_reference: "Target Array" on Append Array Item/)]);
   });
 });
+
+describe("an Object variable nothing was set on", () => {
+  const target: GraphClassMember = { id: "v-target", kind: "variable", name: "Target", typeId: "object", typeClassId: "Actor" };
+  const actors: GraphClassMember = { id: "v-actors", kind: "variable", name: "Actors", typeId: "object", typeClassId: "Actor", container: "array", defaultValue: [] };
+  const scores: GraphClassMember = { id: "v-scores", kind: "variable", name: "Scores", typeId: "int", container: "map", keyTypeId: "object", keyTypeClassId: "Actor", defaultValue: [] };
+
+  it("is the same no object that a node without one returns, in an array, as a map key and as text", async () => {
+    const begin = beginPlay(), unset = getVar("unset", target), owner = node("owner", "actor.getOwner"), list = getVar("list", actors), map = getVar("map", scores);
+    const append = node("append", "array.append"), add = node("add", "map.set", { "default:value": 5 }), find = node("find", "array.find"), has = node("has", "array.contains"), key = node("key", "map.has"), text = node("text", "string.format");
+    const show = say("show", "found", [["index", { kind: "int" }], ["has", { kind: "bool" }], ["key", { kind: "bool" }], ["text", { kind: "string" }]]);
+    const doc: ClassDoc = { name: "Hero", parent: "Actor", graph: {
+      nodes: [begin, unset, owner, list, map, append, add, find, has, key, text, show],
+      edges: [
+        ...chain(begin, append, add, show),
+        wire("list", "value", "append", "target"), wire("owner", "out", "append", "item"), wire("map", "value", "add", "target"), wire("owner", "out", "add", "key"),
+        wire("list", "value", "find", "array"), wire("unset", "value", "find", "item"), wire("list", "value", "has", "array"), wire("unset", "value", "has", "item"),
+        wire("map", "value", "key", "map"), wire("unset", "value", "key", "key"), wire("unset", "value", "text", "arg:input"),
+        wire("find", "out", "show", sayIn("index")), wire("has", "out", "show", sayIn("has")), wire("key", "out", "show", sayIn("key")), wire("text", "out", "show", sayIn("text")),
+      ],
+      members: [target, actors, scores],
+    } };
+    expect(errors(validateDoc(doc, [doc]))).toEqual([]);
+    expect(await runLogs([doc], ["Hero"])).toEqual(['found=[0,true,true,"null"]']);
+  });
+});
