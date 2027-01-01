@@ -174,12 +174,11 @@ it("binds a draw batch's textures and measures a clip a pass without allocating"
   const names = new Set<string>(), effect = { setTexture: (name: string) => { names.add(name); } } as unknown as Effect, textures = [own, null, own, own];
   expect(allocatedBytesPerCall(() => { bindDrawBatchTextures(effect, "sampler", textures, own, own); })).toBeLessThan(4);
   expect([...names]).toEqual(["sampler", "samplerBatch1", "samplerBatch2", "samplerBatch3"]);
-  const clips = new PassClipPixels(), clip = { x: 0, y: 0, width: 2, height: 2 };
+  const clips = new PassClipPixels(), clip = { x: 0.3, y: 0.7, width: 2.3, height: 1.1 };
   const measured = clips.of(scene, clip, 100, 100);
-  // Beyond what measuring one into a rectangle at hand does, whose numbers V8 keeps off the heap only once it optimises it.
+  // By itself and in a pass alike: no fraction goes through a call or a field on the way, which V8 makes an object of where it does not inline the call.
   const into = { x: 0, y: 0, width: 0, height: 0 };
-  allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
-  const measuring = allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); });
-  expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); }) - measuring).toBeLessThan(4);
+  expect(allocatedBytesPerCall(() => { overlayClipPixels(scene, clip, into); })).toBeLessThan(4);
+  expect(allocatedBytesPerCall(() => { clips.begin(); clips.of(scene, clip, 100, 100); })).toBeLessThan(4);
   expect(clips.of(scene, clip, 100, 100)).toBe(measured);
 });
