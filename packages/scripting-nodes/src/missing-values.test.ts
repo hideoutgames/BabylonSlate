@@ -135,6 +135,22 @@ describe("a value a graph finds missing", () => {
     expect(stats[0]).not.toBe(stats[1]);
   });
 
+  it.each<[title: string, GraphNode[], string[], read: (run: Run) => unknown]>([
+    ["Set Variable", [variable("source", "Item", STRUCT), node("use", "variables.set", { variableName: "Item", implicitSelf: true, ...STRUCT })], [], ({ variables }) => variables.Item],
+    ["Append Array Item", [variable("source", "Items", { ...STRUCT, container: "array" }), node("use", "array.append")], ["source.value > use.target"], ({ variables }) => (variables.Items as unknown[])[0]],
+    ["a Call", [node("use", "functions.call", { functionName: "f", classId: "L", static: true, pins: [{ id: "in", name: "In", direction: "in", ...STRUCT }] })], [], ({ variables }) => variables.sent],
+  ])("an unconnected Structure input of %s is a new value", (_title, nodes, edges, read) => {
+    const sent: Record<string, unknown> = { Items: [] };
+    const result = run(nodes, ["start.execOut > use.execIn", ...edges], sent, typeSchemas,
+      { setVariable: (name: string, value: unknown) => { sent[name] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
+    expect(read(result)).toEqual(STATS);
+  });
+
+  it("an unconnected Structure field of Make Structure that has no default of its own is a new value of its Structure", () => {
+    const made = run([node("make", "struct.make", statsNode), node("print", "debug.print")], ["start.execOut > print.execIn", "make.out > print.value"]).printed;
+    expect((made[0] as typeof STATS).Spot).toEqual(STATS.Spot);
+  });
+
   it("an Any output that was never set is None, which shows as null", () => {
     const call = node("read", "functions.call", { functionName: "f", classId: "L", static: true, pins: [{ id: "any", name: "Any", direction: "out", typeId: "wildcard" }] });
     expect(call.pins.find((pin) => pin.id === "any")!.type.kind).toBe("boxedWildcard");

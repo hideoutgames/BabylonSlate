@@ -67,6 +67,7 @@ When a graph reads a value that is not there, an Enum reads as its first member 
 - [Get Array Item](class/get-array-item.md) with an index outside the array, [Get First Array Item](class/get-first-array-item.md) and [Get Last Array Item](class/get-last-array-item.md) of an empty array, and [Get Map Value](class/get-map-value.md) with a key the map lacks.
 - [Find Array Item by Field](class/find-array-item-by-field.md) when no item matches, and the items [Resize Array](class/resize-array.md) adds.
 - A function's output that nothing sets.
+- A Structure input with nothing connected to it.
 - [Break Structure](class/break-structure.md) for a field the value lacks: the field's own default.
 
 So a [Switch on Enum](class/switch-on-enum.md) after such a read runs the first member's output. Use the node's **Success** or **Found** to tell a missing value from a stored one.

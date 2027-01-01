@@ -100,13 +100,14 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
   return lit;
 }
 
-/** What an unwired data input of `node` reads: its stored, catalog or type default. */
+/** What an unwired data input of `node` reads: its stored, catalog or type default, a new value for a Structure. */
 function pinLiteral(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
+  const { type } = dataPin;
   return disconnectedPinLiteral(
     node,
     dataPin,
     s.options.registry,
-    undefined,
+    type.kind === "structRef" && type.guid !== "engine:TagContainer" ? () => pooledTypeDefault(s, type) : undefined,
     (literal) => poolFrozenConstant(s, literal),
     () => emptyMapSentinel(s),
     !s.hasExecuteScript,

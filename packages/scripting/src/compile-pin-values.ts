@@ -238,7 +238,7 @@ export function disconnectedPinLiteral(
   node: GraphNode,
   dataPin: GraphPin,
   registry: NodeRegistry,
-  fallbackLiteral?: string,
+  fallbackLiteral?: string | (() => string),
   poolConstant?: (literal: string) => string,
   emptyMap?: () => string,
   allowMutableContainers = true,
@@ -267,7 +267,7 @@ export function disconnectedPinLiteral(
   }
   const catalog = catalogPinDefault(node, dataPin, registry);
   if (catalog !== undefined) return maybePool(JSON.stringify(catalog));
-  if (fallbackLiteral !== undefined) return fallbackLiteral;
+  if (fallbackLiteral !== undefined) return typeof fallbackLiteral === "function" ? fallbackLiteral() : fallbackLiteral;
   return poolConstant
     ? pooledDefaultValueLiteral(dataPin.type, poolConstant, emptyMap, allowMutableContainers)
     : defaultValueLiteral(dataPin.type);
