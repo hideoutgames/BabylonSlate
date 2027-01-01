@@ -12,7 +12,7 @@ import {
   useRegistryState,
 } from "../context/document-context";
 import { useEditorTools } from "../context/editor-tools-context";
-import { usePlayDiagnosticsActions } from "../context/play-context";
+import { usePlay, usePlayDiagnosticsActions } from "../context/play-context";
 import { toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "../lib/editor-tool-sources";
 import {
   createEditorUtilityDelays,
@@ -25,6 +25,7 @@ import {
   fireEditorUtilityEvent,
   shutdownEditorUtilityHost,
 } from "../lib/editor-utility-scripts";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { createEditorDataReader } from "../services/editor-data-reader";
 import { createEditorDataAuthoringApi } from "../services/editor-data-authoring";
 import { createRegistryCatalogSource } from "../services/asset-catalog";
@@ -114,6 +115,12 @@ export function EditorUtilityRuntime() {
   /** A look compiles one at a time; `looks` counts those done, so an edit made meanwhile is looked at after it. */
   const lookingRef = useRef(false);
   const [looks, setLooks] = useState(0);
+  /** Whether what the tools would run now differs from what they run. */
+  const [changed, setChanged] = useState(false);
+  // While a game runs or the project takes no edits, a tool started again could not do its work: it is offered after.
+  const { playing, preparing } = usePlay();
+  const authoringLocked = useAuthoringLock().readOnly;
+  const held = playing || preparing || authoringLocked;
   const registeredKey = useRegisteredEditorUtilities().join("|");
   // Workspace Trust: Editor Utility graphs run project code in the editor, so they start only in a trusted project.
   const { ready: trustReady, trusted } = useProjectTrust();
@@ -187,9 +194,15 @@ export function EditorUtilityRuntime() {
       objectsRef.current = new Map();
       startedRef.current = false;
       setRunning(null);
-      offerRestart(null);
+      setChanged(false);
     };
-  }, [projectName, projectGuid, registeredKey, trustReady, trusted, restarts, offerRestart]);
+  }, [projectName, projectGuid, registeredKey, trustReady, trusted, restarts]);
+
+  useEffect(() => {
+    if (!changed || held) return;
+    offerRestart(() => setRestarts((count) => count + 1));
+    return () => offerRestart(null);
+  }, [changed, held, offerRestart]);
 
   // Nothing restarts by itself: a tool may hold work its graph set up. Once editing pauses, tools whose code came out
   // different are offered a restart, and an edit taken back takes the offer back.
@@ -200,7 +213,7 @@ export function EditorUtilityRuntime() {
   });
   useEffect(() => {
     const lookedAt = lookedAtRef.current;
-    if (!running || !lookedAt || lookingRef.current || !toolSourcesChanged(lookedAt.snapshot, latestRef.current.snapshot(), lookedAt.sources)) return;
+    if (held || !running || !lookedAt || lookingRef.current || !toolSourcesChanged(lookedAt.snapshot, latestRef.current.snapshot(), lookedAt.sources)) return;
     const timer = setTimeout(() => {
       lookingRef.current = true;
       const snapshot = latestRef.current.snapshot();
@@ -209,13 +222,13 @@ export function EditorUtilityRuntime() {
         if (runningRef.current !== running) return;
         lookedAtRef.current = { snapshot, sources };
         // A source that cannot be read now is looked at again after the next change.
-        if (scripts !== undefined) offerRestart(scripts === running.scripts ? null : () => setRestarts((count) => count + 1));
+        if (scripts !== undefined) setChanged(scripts !== running.scripts);
         setLooks((count) => count + 1);
       };
       void latestRef.current.compileScripts().then(({ scripts, sources }) => look(sources, editorUtilityScriptsKey(scripts)), () => look(lookedAt.sources));
     }, CHANGE_CHECK_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [running, editRevision, looks, offerRestart]);
+  }, [running, editRevision, looks, held]);
 
   useEffect(() => {
     const onLifecycle = (event: Event) => {
