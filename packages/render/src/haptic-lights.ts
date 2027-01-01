@@ -48,7 +48,7 @@ const SUN_SHADOW_VIEWS = 4;
  * for receiver-plane bias) and Contact Hardening's terms: a perspective view's (near, far, 0, light size), a cascade's
  * (width correction, height correction, depth correction, light size), the light size a share of the tile, and the filter's
  * texel ratio (`shadowViewTexelRatios`), its atlas page, and for a cascade the width its filter widens to by its far end
- * and the view depth it starts to widen at (`shadowCascadeSoftening`).
+ * and the view depth it starts to widen at, negative where the next one is read for every pixel (`shadowCascadeSoftening`).
  */
 export const HAPTIC_SHADOW_VIEW_VEC4S = 8;
 

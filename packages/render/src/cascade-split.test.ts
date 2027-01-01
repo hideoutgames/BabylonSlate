@@ -247,6 +247,18 @@ describe("the sun's drawn cascades", () => {
     expect(shadowViewFetches(generator).map(({ bands }) => bands.map(({ from, edge, clear }) => `${(from / UNITS_PER_METRE).toFixed(1)} m: ${edge}/${clear}`))).toEqual(expected);
   });
 
+  it("are both read for every pixel of a strip whose filter cannot widen as far as the next one is soft, and only there, with `shadowdebug cappedskip` off", () => {
+    const { scene, generator } = sunScene("medium", Camera.PERSPECTIVE_CAMERA, 1, true);
+    const strips = () => shadowViewFetches(generator).slice(0, -1).map(({ bands, widensAt }) => [`${bands.at(-1)!.edge}/${bands.at(-1)!.clear}`, Math.round(widensAt!)]);
+    const before = strips();
+    expect(before).toEqual([["13/5", 723], ["20/8", 1472], ["20/8", 4333]]);
+    expect(sceneShadowController(scene).setDebug("cappedskip", false)).toBe(true);
+    // The third cascade, at half size, is six times as coarse as the second, whose filter would have to widen to 18 texels.
+    expect(strips()).toEqual([["13/5", 723], ["20/12", 1472], ["20/8", 4333]]);
+    sceneShadowController(scene).setDebug("cappedskip", true);
+    expect(strips()).toEqual(before);
+  });
+
   it("are reported per cascade in the Lights debug text and the shadow capture", () => {
     const { scene, generator } = sunScene("medium");
     const [first] = generator.cascadeDensity;

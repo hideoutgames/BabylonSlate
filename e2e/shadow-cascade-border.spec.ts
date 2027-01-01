@@ -55,22 +55,26 @@ const reads = {
   ultra: [[[21, 5], [9, 5], [13, 5], [20, 8]], [[4, 4], [9, 5], [16, 8], [20, 8]], [[4, 4], [9, 5], [13, 5], [20, 8]], [[4, 4]]],
 } as const;
 
-for (const level of ["low", "medium", "high", "ultra"] as const)
-  test(`at ${level} shadow quality a pixel reads the sun's shadow map as often as the lights readout says`, async ({ page }) => {
+for (const [level, cappedSkip] of [["low", true], ["medium", true], ["high", true], ["ultra", true], ["medium", false]] as const)
+  test(`at ${level} shadow quality a pixel reads the sun's shadow map as often as the lights readout says${cappedSkip ? "" : ", with the next cascade read too where the filter is capped"}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.goto("/?test=1&cascadeBorderProof=1");
     await page.waitForFunction(() => typeof (window as unknown as { __cascadeReadsProof?: unknown }).__cascadeReadsProof === "function");
-    const result = await page.evaluate((quality) =>
-      (window as unknown as { __cascadeReadsProof: typeof runCascadeReadsProof }).__cascadeReadsProof(quality), level);
-    expect(result.reads.map((bands) => bands.map(({ edge, clear }) => [edge, clear]))).toEqual(reads[level]);
+    const result = await page.evaluate(([quality, skip]) =>
+      (window as unknown as { __cascadeReadsProof: typeof runCascadeReadsProof }).__cascadeReadsProof(quality, skip), [level, cappedSkip] as const);
+    // Medium's second cascade alone is capped there, and its last band is the strip: the next cascade's four come on top for every pixel.
+    const expected = reads[level].map((bands, cascade) => bands.map(([edge, clear], index) => [edge, !cappedSkip && cascade === 1 && index === 3 ? clear + 4 : clear] as const));
+    expect(result.reads.map((bands) => bands.map(({ edge, clear }) => [edge, clear]))).toEqual(expected);
     result.counted.slice(0, -1).forEach((bands, cascade) => bands.forEach((band, index) => {
-      const [edge, clear] = reads[level][cascade]![index]!, where = `cascade ${cascade}, band ${index}`;
+      const [edge, clear] = expected[cascade]![index]!, where = `cascade ${cascade}, band ${index}`;
       // A band a few centimetres deep holds no pixel away from its ends.
       const deep = (result.reads[cascade]![index + 1]?.from ?? result.ends[cascade]!) - result.reads[cascade]![index]!.from;
       if (deep < 20) return;
-      expect(Object.keys(band.between).map(Number), `${where}, at an edge`).toEqual([edge]);
+      // Where both are read for every pixel, one this cascade finds whole may still be partly lit by the next: the rim it would lack.
+      const readsBoth = !cappedSkip && cascade === 1 && index === 3;
+      expect(Object.keys(band.between).map(Number), `${where}, at an edge`).toEqual(readsBoth ? [clear, edge] : [edge]);
       // The first taps may disagree over a texel the box does not cover: then the cascade's own others are read too, never the next one's.
-      const own = edge === 13 || edge === 20 ? edge - 4 : edge;
+      const own = (edge === 13 || edge === 20) && !readsBoth ? edge - 4 : edge;
       for (const [kind, tally] of [["lit", band.lit], ["shadowed", band.shadowed]] as const) {
         const pixels = Object.values(tally).reduce((sum, count) => sum + count, 0);
         expect(tally[clear]! / pixels, `${where}, wholly ${kind}`).toBeGreaterThan(0.9);

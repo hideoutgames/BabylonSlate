@@ -263,7 +263,8 @@ ${surface ? `  vec2 gradient = shading.w > 0.5 ? hapticReceiverGradient(view, nd
   vec2 softening = hapticShadowViews[base + 7].zw;
   float box = 0.0;
   if (softening.x > 0.0) {
-    float along = (dot(hapticSunShadow[1], vec4(P, 1.0)) - softening.y) / (hapticSunShadow[2][int(index)] - softening.y);
+    float start = abs(softening.y);
+    float along = (dot(hapticSunShadow[1], vec4(P, 1.0)) - start) / (hapticSunShadow[2][int(index)] - start);
     float own = texelsWide < 4.0 ? ${SHADOW_KERNEL_BOX_TEXELS[3].toFixed(2)} : texelsWide < 6.0 ? ${SHADOW_KERNEL_BOX_TEXELS[5].toFixed(2)} : ${SHADOW_KERNEL_BOX_TEXELS[7].toFixed(2)};
     if (along > 0.0) box = mix(own, softening.x, min(along, 1.0));
   }
@@ -419,9 +420,9 @@ struct hapticSunLookup {
   bool fades;
   float fade;
   float first;
-  // Whether the cascade's filter widens toward the next one's softness (\`shadowCascadeSoftening\`): where it finds a
-  // position wholly lit or wholly shadowed, that is taken for the next cascade too, which is then not read.
-  bool widens;
+  // Whether the cascade speaks for the next one too where its filter, widening toward the next one's softness, finds a
+  // position wholly lit or wholly shadowed (\`shadowCascadeSoftening\`, a positive start): the next is then not read.
+  bool skips;
 };
 hapticSunLookup hapticSunCascade(vec3 P) {
   hapticSunLookup sun = hapticSunLookup(-1, false, 0.0, false, 0.0, 0.0, false);
@@ -444,7 +445,7 @@ hapticSunLookup hapticSunCascade(vec3 P) {
   sun.blend = clamp(ahead / hapticSunShadow[3][sun.index], 0.0, 1.0) * cascades.y;
   sun.blends = sun.index < count - 1 && sun.blend < 1.0;
 #ifndef HAPTIC_SHADOW_NARROW
-  sun.widens = hapticShadowViews[int(cascades.w + float(sun.index)) * ${HAPTIC_SHADOW_VIEW_VEC4S} + 7].z > 0.0;
+  sun.skips = hapticShadowViews[int(cascades.w + float(sun.index)) * ${HAPTIC_SHADOW_VIEW_VEC4S} + 7].w > 0.0;
 #endif
   float end = ends[count - 1];
   sun.fades = cascades.z > 0.0;
@@ -840,7 +841,7 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
     float lit = hapticShadow(view, from, viewDx, viewDy);
     if (slot == 0) {
       sunShadow = lit;
-      if (sun.widens && (lit <= 0.0 || lit >= 1.0)) sun.blends = false;
+      if (sun.skips && (lit <= 0.0 || lit >= 1.0)) sun.blends = false;
       continue;
     }
     if (slot == 1) {

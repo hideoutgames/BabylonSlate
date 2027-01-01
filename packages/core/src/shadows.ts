@@ -335,7 +335,9 @@ export function componentCastsShadows(classId: string, castShadows: unknown): bo
  * sun alone (`sunpasses`) or of the spot and point lights alone (`localpasses`), each as `passes` is for its maps, and
  * the pages of the atlas a tile-based GPU draws whole, from a clear, where only parts of them changed (`wholepages`: off,
  * it draws the parts, as other GPUs do, and loads the pages for it; the shadows are the same), and every tile at its full size (`fulltiles`: off, every map is drawn again at half its edge, a quarter of its texels,
- * with the same cascades, lights and casters, into the same atlas: the level's edge and pages do not change).
+ * with the same cascades, lights and casters, into the same atlas: the level's edge and pages do not change), and the next
+ * cascade left out where a cascade whose filter cannot widen as far as the next one is soft finds a pixel wholly lit or
+ * wholly shadowed (`cappedskip`: off, the next cascade is read there too, so its wider edge is mixed in whole).
  */
-export const SHADOW_DEBUG_PARTS = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages"] as const;
+export const SHADOW_DEBUG_PARTS = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages", "cappedskip"] as const;
 export type ShadowDebugPart = (typeof SHADOW_DEBUG_PARTS)[number];

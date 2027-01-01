@@ -1,4 +1,5 @@
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import type { Scene } from "@babylonjs/core/scene";
 import { describe, expect, it } from "vitest";
 import type { AtlasCascadedShadowGenerator } from "./shadow-atlas";
 import { SHADOW_KERNEL_BOX_TEXELS, shadowCascadeSoftening, shadowFilterFetches, shadowKernelRatio, shadowKernelTexels } from "./shadow-filter";
@@ -28,9 +29,10 @@ describe("shadow filter kernel", () => {
     ].map(({ clear, edge }) => [clear, edge])).toEqual([[4, 4], [5, 9], [5, 21], [5, 9], [4, 4]]);
   });
 
+  const scene = {} as Scene;
   it("widens a cascade's filter toward its end to the softness of the next one's, but not the last's, Low's or Contact Hardening's", () => {
     const map = (filteringQuality: number, useContactHardeningShadow = false) =>
-      ({ tiles: [{}, {}, {}], cascadeEnds: [850, 1732, 5097], filteringQuality, useContactHardeningShadow }) as unknown as AtlasCascadedShadowGenerator;
+      ({ tiles: [{}, {}, {}], cascadeEnds: [850, 1732, 5097], filteringQuality, useContactHardeningShadow, getLight: () => ({ getScene: () => scene }) }) as unknown as AtlasCascadedShadowGenerator;
     const ratios = [1, 0.5, 0.1], { 3: narrow } = SHADOW_KERNEL_BOX_TEXELS;
     const [first, firstFrom, second, secondFrom, last, lastFrom, ...rest] = shadowCascadeSoftening(map(ShadowGenerator.QUALITY_MEDIUM), ratios, []);
     // The next cascade's 3 × 3 kernel in this one's texels, half as wide: twice as many of them.

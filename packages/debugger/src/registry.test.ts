@@ -181,7 +181,7 @@ describe("createCommandRegistry", () => {
     host.setShadowDebug = (part, enabled) => host.calls.push(`${part}:${enabled}`);
     const debug = createCommandRegistry({ includeDebug: true });
     const release = createCommandRegistry({ includeDebug: false });
-    const parts = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages"];
+    const parts = ["casters", "passes", "sunpasses", "localpasses", "atlasfit", "fulltiles", "depthclamp", "farcascades", "wholepages", "cappedskip"];
     for (const part of parts) {
       expect(debug.execute(`shadowdebug ${part} off`, host)).toEqual({ success: true, output: `shadowdebug ${part} off` });
       expect(debug.execute(`shadowdebug ${part} on`, host)).toEqual({ success: true, output: `shadowdebug ${part} on` });
