@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, type GraphClassMember } from "@haptic/core";
 import { encodeInputEvents } from "@haptic/input";
-import { beginPlay, callFn, compileDocs, customEvent, fnGraph, fnMember, getVar, link, node, setVar, wire, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
+import { beginPlay, callEvent, callFn, compileDocs, customEvent, fnGraph, fnMember, getVar, link, node, setVar, wire, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
 import { COMPILE_MODES, flowGraph, ticks } from "../testing/flow-graph-kit";
 
 const main = (made: { nodes: KitNode[]; edges: KitEdge[] }, members: GraphClassMember[] = [], functionGraphs?: ClassDoc["graph"]["functionGraphs"]): ClassDoc =>
@@ -100,10 +100,60 @@ describe("Sequence", () => {
       expect(run.held).toBe(0);
     });
 
-    it("runs a loop on when two outputs set the material of one mesh, where the later one wins", async () => {
+    describe("with one Retriggerable Delay (three ticks) that", () => {
+      const again = () => node("again", "timers.retriggerableDelay", { "default:duration": 0.25 });
+      /** Another actor, whose own Delay started last of all: no Retriggerable Delay may touch it. */
+      const other: ClassDoc = { name: "Other", parent: "Actor", graph: { ...flowGraph(["begin d5 OTHER"], [beginPlay()]), members: [] } };
+      const both = { actors: ["Main", "Other"].map((id) => createActor(id, id, { classId: id })) };
+      const pulse = () => customEvent("pulse", "Pulse");
+      const calls = (...ids: string[]) => ids.map((id) => callEvent(id, "pulse", "Pulse", "Main"));
+
+      it.each([
+        ["in a loop", ["pulse loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A again X", "seq:1 B"], ["0 A B", "1 A B", "4 X A B", "5 OTHER", "7 X DONE"]],
+        ["in a loop that starts over by a wire", ["pulse P seq", "seq:0 A again X P", "seq:1 B"], ["0 P A B", "1 P A B", "4 X P A B", "5 OTHER", "7 X P A B"]],
+        ["in a Sequence in an output", ["pulse seqo", "seqo:0 loop2", "seqo:1 O", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A again X", "seq:1 B"], ["0 A B O", "1 A B O", "4 X A B", "5 OTHER", "7 X DONE"]],
+      ] as const)("a second call of the event replaces, %s: the first run ends, and nobody else's Delay does", async (_where, lines, expected) => {
+        const made = flowGraph(["begin call1 d1 call2", ...lines], [beginPlay(), pulse(), again(), ...calls("call1", "call2")]);
+        const run = await ticks([main(made), other], 9, compile, undefined, both);
+        expect(run.problems).toEqual([]);
+        expect(run.lines).toEqual(expected);
+      });
+
+      it("a second call of the function replaces: the first call's graph ends, as without a Sequence", async () => {
+        const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
+        for (const body of [["fn-in seq", "seq:0 A again X", "seq:1 B"], ["fn-in A B again X"]]) {
+          const made = flowGraph(["begin one d1 call", "first work1 ONE", "pulse work2 TWO"], [beginPlay(), customEvent("first", "First"), callEvent("one", "first", "First", "Main"), pulse(), ...calls("call"), callFn("work1", WORK, "Main"), callFn("work2", WORK, "Main")]);
+          const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(body, [fn.input, again()]) }), other], 7, compile, undefined, both);
+          expect(run.problems).toEqual([]);
+          expect(run.lines).toEqual(["0 A B", "1 A B", "4 X TWO", "5 OTHER"]);
+        }
+      });
+
+      it("a loop beside it replaces: the loop that waited ends, and the two do not replace each other in turn", async () => {
+        const lines = ["begin seqo", "seqo:0 loop2a", "seqo:1 loop2b", "loop2a:loopBody seqa", "seqa:0 A again X", "seqa:1 B", "loop2b:loopBody seqb", "loop2b:completed DONE", "seqb:0 C again", "seqb:1 D"];
+        const run = await ticks([main(flowGraph(lines, [beginPlay(), again()])), other], 9, compile, undefined, both);
+        expect([run.lines, run.problems]).toEqual([["0 A B C D", "3 X C D", "5 OTHER", "6 X DONE"], []]);
+      });
+
+      it("the same run replaces, through a function or after it left the loop: only the output that waited ends", async () => {
+        const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), work = (id: string) => callFn(id, WORK, "Main");
+        const twice = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A work1 X", "seq:1 B d1 work2 Y"], [beginPlay(), work("work1"), work("work2")]);
+        const run = await ticks([main(twice, [WORK], { [WORK.id]: flowGraph(["fn-in again"], [fn.input, again()]) }), other], 9, compile, undefined, both);
+        expect([run.lines, run.problems]).toEqual([["0 A B", "4 Y A B", "5 OTHER", "8 Y DONE"], []]);
+        const left = flowGraph(["begin seqo", "seqo:0 loop2", "seqo:1 d6 E", "loop2:loopBody seq", "loop2:completed d1 again", "seq:0 A again X", "seq:1 B break"], [beginPlay(), again()]);
+        const after = await ticks([main(left), other], 7, compile, undefined, both);
+        expect([after.lines, after.problems]).toEqual([["0 A B", "4 X", "5 OTHER", "6 E"], []]);
+      });
+    });
+
+    it.each([
+      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE"],
+      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE"],
+    ])("%s", async (_title, lines, expected) => {
       const set = (id: string, guid: string): [KitNode, KitNode] => [node(id, "material.setMaterialInstance", { "default:instance": guid }), node(`${id}-mesh`, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
       const [first, firstMesh] = set("first", "red"), [second, secondMesh] = set("second", "blue");
-      const made = flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], [beginPlay(), first, firstMesh, second, secondMesh],
+      const events = [customEvent("one", "One"), customEvent("two", "Two")], calls = [callEvent("callOne", "one", "One", "Main"), callEvent("callTwo", "two", "Two", "Main")];
+      const made = flowGraph(lines, [beginPlay(), first, firstMesh, second, secondMesh, ...(lines[0]!.startsWith("begin call") ? [...events, ...calls] : [])],
         [wire(firstMesh.id, "out", first.id, "target"), wire(secondMesh.id, "out", second.id, "target")]);
       const actors = [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })];
       // Materials load between ticks, as they do from a project.
@@ -117,7 +167,7 @@ describe("Sequence", () => {
         await new Promise((resolve) => setTimeout(resolve, 0));
       }, { actors, options: { classAssetGuids: {}, onCommand: (command) => { if (command.type === "assetPreload") asked.push(command); } } });
       expect(run.problems).toEqual([]);
-      expect(run.lines.join(" ").replace(/\d /g, "")).toBe("A B BLUE A B BLUE DONE");
+      expect(run.lines.join(" ").replace(/\d /g, "")).toBe(expected);
     });
 
     it.each([["is stopped", false], ["destroys its object", true]])("runs nothing more after a function whose loop was left while an output still waits, when the game %s", async (_how, destroys) => {

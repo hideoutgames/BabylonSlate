@@ -96,7 +96,7 @@ import type { ScriptMaterialOwnership } from "./script-material-ownership";
 import type { ScriptAssetLoads } from "./script-asset-loads";
 import { callOnceSpawned } from "./spawn-calls";
 import type { ParticleEffectRequest } from "./runtime-particle-effects";
-import { LatentCallAborted, RuntimeContinuationCancelled } from "./simulation-waits";
+import { LatentCallAborted, RuntimeContinuationCancelled, scriptRuns, startedWithin } from "./simulation-waits";
 import { isThenable, TickWait } from "./tick-wait";
 import { tweenOwnerAlive } from "./tween-runtime";
 import { isReadOnlyTweenProperty, propertyTweenReference, tweenStorageValue, unsupportedTweenTargetMessage } from "./tween-targets";
@@ -864,11 +864,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return store instanceof EngineObject && !store.variables.has(name)
             ? readVariableFrom(store, name) : store?.getVariable(name);
         },
+        $runs: scriptRuns,
+        $chainEndsAlone(error, run) {
+          if (!(error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered"))) return false;
+          return (error.replacedBy === undefined || startedWithin(error.replacedBy, run)) && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false;
+        },
         $chainFailed(error) {
           host.reportLatentError(error, this.self);
-          // A wait that another call replaced ends its own output alone; one whose owner or session is gone ends the rest as it is.
-          const replaced = error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered");
-          if (replaced && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false) return null;
           return error instanceof Error && error.name === "AbortError" ? error : new RuntimeContinuationCancelled("chainFailed");
         },
         $keepVariable(name) {
@@ -934,13 +936,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const target = asActorComponent(component);
           if (!target || (target.classId !== "MeshComponent" && target.classId !== "DynamicRuntimeMeshComponent") ||
             (!host.canInvokeOwner(target) && !(await begunPlay(target)))) return null;
-          const version = host.materials.beginMaterialReplacement(target, "material");
+          const replacement = host.materials.beginMaterialReplacement(target, "material");
           const guid = typeof materialGuid === "string" ? materialGuid.trim() : "";
           let preload = "";
           try {
             if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, target);
-            if (self?.destroyed || !host.canInvokeOwner(target) || !host.materials.isMaterialReplacementCurrent(target, "material", version)) {
-              throw new LatentCallAborted("The material replacement was cancelled or superseded");
+            if (self?.destroyed || !host.canInvokeOwner(target) || replacement.by !== undefined) {
+              throw new LatentCallAborted("The material replacement was cancelled or superseded", replacement.by);
             }
             const material = this.setMeshMaterial(target, guid);
             host.materials.retainMaterialPreload(target, "material", { id: preload, guid });
@@ -955,13 +957,13 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           if (material instanceof MaterialObject && !host.canInvokeOwner(material)) await begunPlay(material);
           if (!host.materials.materialAvailable(material) || typeof name !== "string" || !name.trim()) return;
           const key = `texture:${name.trim()}`;
-          const version = host.materials.beginMaterialReplacement(material, key);
+          const replacement = host.materials.beginMaterialReplacement(material, key);
           const guid = typeof value === "string" ? value.trim() : "";
           let preload = "";
           try {
             if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, material instanceof MaterialObject ? material.component : self);
-            if (self?.destroyed || !host.materials.materialAvailable(material) || !host.materials.isMaterialReplacementCurrent(material, key, version)) {
-              throw new LatentCallAborted("The texture replacement was cancelled or superseded");
+            if (self?.destroyed || !host.materials.materialAvailable(material) || replacement.by !== undefined) {
+              throw new LatentCallAborted("The texture replacement was cancelled or superseded", replacement.by);
             }
             this.setMaterialTextureParameter(material, name, guid || null);
             host.materials.retainMaterialPreload(material, key, { id: preload, guid });

@@ -3,6 +3,18 @@ import type { SceneStreams } from "./scene-streams";
 import type { SessionBoundaries } from "./session-boundaries";
 import type { SimulationBlocks } from "./simulation-blocks";
 
+/** A run of a graph that waits, or of one output of a Sequence in it; `parent` is the run whose step started it. */
+export type ScriptRun = { readonly parent: ScriptRun | null };
+
+/** The run whose graph executes now: the compiled driver (`LATENT_DRIVER`) sets it around each of a run's steps. */
+export const scriptRuns: { current: ScriptRun | null } = { current: null };
+
+/** Whether `run` is `ancestor` or was started, at any depth, by one of its steps. */
+export function startedWithin(run: ScriptRun | null, ancestor: ScriptRun | null): boolean {
+  for (let at = run; at; at = at.parent) if (at === ancestor) return true;
+  return false;
+}
+
 /** Why a latent continuation cannot resume. */
 type RuntimeContinuationCancelReason = "sessionStopped" | "ownerDestroyed" | "streamNotLoaded" | "retriggered" | "callFailed" | "chainFailed";
 
@@ -22,10 +34,13 @@ const CONTINUATION_CANCELLED: Record<RuntimeContinuationCancelReason, string> = 
  */
 export class RuntimeContinuationCancelled extends Error {
   readonly reason: RuntimeContinuationCancelReason;
+  /** The run that called the Retriggerable Delay again, null when no waiting graph did; undefined for every other reason. */
+  readonly replacedBy: ScriptRun | null | undefined;
   constructor(reason: RuntimeContinuationCancelReason) {
     super(CONTINUATION_CANCELLED[reason]);
     this.name = "AbortError";
     this.reason = reason;
+    if (reason === "retriggered") this.replacedBy = scriptRuns.current;
   }
 }
 
@@ -35,9 +50,12 @@ export class RuntimeContinuationCancelled extends Error {
  * graph like `RuntimeContinuationCancelled` does and is never reported as a script error.
  */
 export class LatentCallAborted extends Error {
-  constructor(message: string) {
+  /** The run whose later call replaced it, null when no waiting graph did; undefined when nothing replaced it. */
+  readonly replacedBy: ScriptRun | null | undefined;
+  constructor(message: string, replacedBy?: ScriptRun | null) {
     super(message);
     this.name = "AbortError";
+    this.replacedBy = replacedBy;
   }
 }
 

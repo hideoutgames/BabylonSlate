@@ -381,7 +381,7 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
       // Of its block alone: a chain that runs at the same time can reach this node too, and waits for its own.
       const name = `__fork_${jsIdent(node.id)}_${jsIdent(pinId)}`;
       const frame: ForkFrame = { jumps: new Map(), returns: false };
-      emitBody(s, `  const ${name} = __latent((function* () {`, anchor);
+      emitBody(s, `  const ${name} = __latent(ctx, (function* () {`, anchor);
       s.forks.push(frame);
       run(expression, pinId);
       s.forks.pop();

@@ -44,20 +44,22 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
  * wait is thrown into the generator, which ends the entry through its `finally`. The result is a
  * minimal thenable: `then` calls back at once when the entry has finished, else when it does. `entry` is given an `end`
  * before the first step, which finishes the entry with a value while its generator goes on: a function whose Return a
- * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains.
+ * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains. Around each step it
+ * notes the run in `ctx.$runs`, whose `parent` is the run that started it, so a wait knows which run replaced it.
  * One line, declared with `var`, so concatenated modules may repeat it.
  */
-const LATENT_DRIVER = "var __latent = (it, entry) => { let state = 0, value, waiting = []; " +
+const LATENT_DRIVER = "var __latent = (ctx, it, entry, parent) => { let state = 0, value, waiting = []; " +
+  "const runs = ctx.$runs ?? {}, run = { parent: parent ?? runs.current ?? null }; " +
   "const settle = (s, v) => { if (state !== 0) return; state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
-  "const step = (input, thrown) => { for (;;) { let r; " +
-  "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { settle(2, error); return; } " +
-  "if (r.done) { settle(1, r.value); return; } " +
+  "const step = (input, thrown) => { const before = runs.current; let over = 0, result; runs.current = run; try { for (;;) { let r; " +
+  "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { over = 2; result = error; break; } " +
+  "if (r.done) { over = 1; result = r.value; break; } " +
   "const wait = r.value; " +
   "if (wait == null || typeof wait.then !== \"function\") { input = wait; thrown = false; continue; } " +
   "let inline = true, resumed = false; " +
   "wait.then((v) => { if (inline) { resumed = true; input = v; thrown = false; } else step(v, false); }, " +
   "(e) => { if (inline) { resumed = true; input = e; thrown = true; } else step(e, true); }); " +
-  "inline = false; if (!resumed) return; } }; " +
+  "inline = false; if (!resumed) break; } } finally { runs.current = before; } if (over) settle(over, result); }; " +
   "if (entry) entry.end = (v) => settle(1, v); step(undefined, false); " +
   "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; };";
 
@@ -180,7 +182,7 @@ export function assembleModule(
     // A latent function is a generator that yields each wait; `__latent` runs it.
     const answered = chains && runs.size === 0;
     const openLatent = (before: string) => {
-      finalLines.push(`  ${before}__latent((function* () {`, ...locals);
+      finalLines.push(`  ${before}__latent(ctx, (function* () {`, ...locals);
       if (held.length > 0) finalLines.push(`  const __haptic_frame = ctx.holdFrame?.(() => [${held.join(", ")}]);`, `  try {`);
     };
     const closeLatent = (after: string, entry = "") => {
