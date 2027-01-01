@@ -1169,6 +1169,17 @@ describe("runtime Save Game", () => {
             ...["chest", "chests"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
         });
 
+        it("empties such a reference too when the game has loaded no actor of the variable's Class any more", async () => {
+          const keeper = { ...guard, classId: "Keeper", assetGuid: "keeper-asset", variables: [{ id: "m-ally", name: "ally", type: "object", typeClassId: "Guard" }, { id: "m-any", name: "any", type: "object", typeClassId: "Actor" }] } as CompiledScript;
+          const holder = placed("keeper", 100, { classId: "Keeper", components: [saver({ ...pick, actorVariables: ["m-ally", "m-any"], componentVariables: {} })] });
+          const { result, find, warnings } = await load([holder, placed("chest", 200, { classId: "Crate" })], ({ find }) => {
+            for (const name of ["$ally", "$any"]) find("keeper").setVariable(name, find("chest"));
+          }, { was: [holder, placed("chest", 200)], first: [guard, keeper], next: [keeper, crate] });
+          expect(result).toMatchObject({ ok: true });
+          expect([find("keeper")!.getVariable("$ally"), find("keeper")!.getVariable("$any")]).toEqual([null, find("chest")]);
+          expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored.", "Keeper's ally named an actor or component the Scene no longer has; it is empty there."));
+        });
+
         it("empties such a reference in the values of a Map and in the fields of a Structure too, at any depth, and nothing beside it", async () => {
           const field = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, typeId: "object", typeClassId: "Guard", ...extra });
           const dataAssets: DataAssetCatalogEntry[] = [
