@@ -4,6 +4,7 @@ import { enableHeadlessCascades, enableHeadlessCubeTargets } from "./shadow-test
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { SNAPSHOT_FLAG_VISIBLE, snapshotFloatCount, writeActorSlot, writeSnapshotHeader } from "@haptic/bridge";
 import {
@@ -114,15 +115,15 @@ describe("Play quality changes", () => {
     ["plain", createDefaultMaterialDocument("Plain")],
   ]);
   const BOXES = ["a", "b", "plain"];
-  /** A box for each of `BOXES`, drawing its Material. */
-  function spawnBoxes(play: ReturnType<typeof createEngine>) {
-    BOXES.forEach((materialAssetGuid, index) => {
+  /** A box for each of `guids`, drawing its Material. */
+  function spawnBoxes(play: ReturnType<typeof createEngine>, guids = BOXES) {
+    guids.forEach((materialAssetGuid, index) => {
       const slotId = index + 4;
       play.applyCommand({ type: "spawn", slotId, actorGuid: `box ${materialAssetGuid}`, classId: "Actor" });
       play.applyCommand({ type: "assignMesh", slotId, actorGuid: `box ${materialAssetGuid}`, meshAssetGuid: null, meshKind: "box" });
       play.applyCommand({ type: "assignMaterial", slotId, materialAssetGuid });
     });
-    return BOXES.map((guid) => play.scene.meshes.find((mesh) => mesh.material?.name === `material:${guid}`)!);
+    return guids.map((guid) => play.scene.meshes.find((mesh) => mesh.material?.name === `material:${guid}`)!);
   }
 
   /** A Play session at High: a lit crate under a shadowed sun, its view prepared and drawing. */
@@ -321,6 +322,29 @@ describe("Play quality changes", () => {
     // Nothing is left to change once the game shows.
     await frames(10);
     expect(meshes.map((mesh) => mesh.material)).toEqual(ended);
+  }, 30_000);
+
+  it("compiles a load's only Material at the level in force as it ends, and not at the one before", async () => {
+    const engine = sharedEngine(), compiled: unknown[] = [];
+    let built: NodeMaterial | null = null, ended: NodeMaterial | null = null, high = -1;
+    const documents = SWITCHED(), doc = documents.get("b")!;
+    // High in a program of its own, and not only with other numbers.
+    doc.nodes.push({ id: "time", type: "input.time", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges = [...doc.edges.filter((edge) => edge.targetNodeId !== "switch"), { id: "e-time", sourceNodeId: "time", sourcePinId: "time", targetNodeId: "switch", targetPinId: "high" }];
+    await startPlay(engine, true, documents, async (play) => {
+      const [box] = spawnBoxes(play, ["b"]);
+      built = box!.material as NodeMaterial;
+      await vi.waitFor(() => expect(built!.buildIsInProgress).toBe(false));
+      high = built.buildId;
+      play.setLocalQualityOverrides(qualityPresetPatch("low", "textures"));
+      const create = engine.createEffect.bind(engine);
+      engine.createEffect = ((...args: Parameters<typeof create>) => { compiled.push((args[0] as { vertex?: unknown }).vertex); return create(...args); }) as typeof create;
+      await play.prewarmSceneMaterials();
+      ended = box!.material as NodeMaterial;
+    });
+    expect(ended).not.toBe(built);
+    expect(compiled).toContain(`nodeMaterial${ended!.buildId}`);
+    expect(compiled).not.toContain(`nodeMaterial${high}`);
   }, 30_000);
 
   it("applies a change that changes no drawn setting with no texture, no graph build and no held frame", async () => {

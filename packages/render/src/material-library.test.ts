@@ -1637,6 +1637,25 @@ describe("a Material with a Quality Switch", () => {
     expect(isMaterialFallback(mesh.material)).toBe(true);
   });
 
+  it("follows a level for a load only once what a frame had started for it is done too, and the level that holds by then", async () => {
+    const { library, level, box } = world();
+    const mesh = await box("a", switched()), high = mesh.material;
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    expect(mesh.material).toBe(high);
+    await library.followQuality();
+    const low = mesh.material;
+    expect(low).not.toBe(high);
+    // It changes once more while the load waits for the one before.
+    level("high");
+    library.refreshQuality();
+    const followed = library.followQuality();
+    level("low");
+    await followed;
+    expect(library.refreshQuality()).toBe(false);
+    expect(mesh.material).toBe(library.materialFor(mesh.getScene(), "a"));
+  });
+
   it("waits for what draws a Material without a mesh to compile the next level too", async () => {
     let warmed!: () => void;
     const warming: NodeMaterial[] = [];

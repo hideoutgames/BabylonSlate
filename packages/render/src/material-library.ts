@@ -284,6 +284,8 @@ export class MaterialLibrary {
    * program, so it is tried again there (`refreshQuality`). Ends with the key's next good build or its release.
    */
   private readonly failedLevels = new WeakMap<Scene, Map<string, FailedLevel>>();
+  /** What `refreshQuality` started and is not ready yet. */
+  private readonly qualityBuilds = new Set<Promise<unknown>>();
   /**
    * The checkerboards that draw instead of failed Materials, by `fallbackKey`: one for each asset and shading variant,
    * kept until the Scene goes, and one for each private copy of it, which goes with the copy.
@@ -1125,23 +1127,33 @@ export class MaterialLibrary {
    * stay.
    */
   refreshQuality(): boolean {
-    return this.nextAtQuality() !== null;
+    return this.nextAtQuality();
   }
 
-  /** As `refreshQuality`, all of them at once and for a load, which no frame waits for: settles once each is ready or has failed. */
+  /**
+   * As `refreshQuality`, all of them at once and for a load, which no frame waits for: settles once each is ready or has
+   * failed, also those started before, so that what follows compiles the level in force alone.
+   */
   async followQuality(): Promise<void> {
-    const builds: Promise<unknown>[] = [];
-    for (let build = this.nextAtQuality(); build; build = this.nextAtQuality()) builds.push(build);
-    await Promise.all(builds);
+    for (;;) {
+      while (this.nextAtQuality());
+      if (!this.qualityBuilds.size) return;
+      // The level can change meanwhile.
+      await Promise.all(this.qualityBuilds);
+    }
   }
 
-  /** Builds the next one for `refreshQuality`, and gives when it is ready; null when there is none. */
-  private nextAtQuality(): Promise<unknown> | null {
+  /** Builds the next one for `refreshQuality`; false when there is none. */
+  private nextAtQuality(): boolean {
     for (const scene of this.tracked) {
       const build = scene.isDisposed ? null : this.refreshQualityIn(scene);
-      if (build) return build;
+      if (!build) continue;
+      this.qualityBuilds.add(build);
+      const done = () => { this.qualityBuilds.delete(build); };
+      void build.then(done, done);
+      return true;
     }
-    return null;
+    return false;
   }
 
   private refreshQualityIn(scene: Scene): Promise<unknown> | null {

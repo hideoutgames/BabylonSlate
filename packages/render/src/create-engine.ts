@@ -2929,8 +2929,9 @@ function initializeEngine(
     // A previous load's starting-state draw stops first (its Effects go after the warm-ups below, which may share them).
     if (!owner) startingDraw?.cancel();
     applyRenderingQuality();
-    // What the load built before its level changed is built again now, all at once: no frame waits for it here.
-    if (!owner && materialQualityStale) {
+    // What the load built before its level changed is built again now, all at once: no frame waits for it here. What the
+    // line above or an earlier change started is waited for too, or the warm-up would compile the level before.
+    if (!owner) {
       await materialLibrary.followQuality();
       scope.assert();
     }
