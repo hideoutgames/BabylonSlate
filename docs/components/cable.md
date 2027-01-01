@@ -24,7 +24,7 @@ Select an actor, then choose **Add Component > Physics > Cable**. You can also p
 | Attach Start | Pins the start to this component. Default on. |
 | Attach End | Pins the end to End Position. Default on. |
 | Target Actor | The actor the end attaches to. **Self** uses the cable's own frame. |
-| Target Component | A component on the target actor to attach to. |
+| Target Component | A component on the target actor to attach to. When the actor has no such component, for example after a script removed it, the end is measured from the actor itself, also with **Self**. |
 | End Position | Offset of the end in the target's space. Default 300, 0, 0. |
 | Gravity Scale, Cable Force | Gravity multiplier, -100 to 100, and an extra world-space push, in units per second squared. Defaults 1 and 0, 0, 0. |
 | Damping | Velocity lost over time, 0 to 1. Default 0.03. |
