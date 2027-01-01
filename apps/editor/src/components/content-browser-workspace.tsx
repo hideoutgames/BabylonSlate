@@ -850,6 +850,7 @@ function ContentBrowserWorkspaceBody({
     openFolderMenu,
     openTreeRowMenu,
     runSelectionAction,
+    selectionReadOnly,
   } = useContentBrowserContextMenus({
     menuTargetGuidsRef,
     menuTargetFoldersRef,
@@ -1127,6 +1128,7 @@ function ContentBrowserWorkspaceBody({
           setSelectedFolderPaths(new Set());
         }}
         onRequestDelete={requestDeleteSelection}
+        selectionReadOnly={selectionReadOnly}
         selecting={selecting}
         onToggleSelecting={() => (selecting ? endSelectMode() : setSelecting(true))}
         selectAll={selectAll}
@@ -1245,6 +1247,7 @@ function ContentBrowserWorkspaceBody({
               setSelectedFolderPaths(new Set());
             }}
             onRequestDelete={() => requestDeleteSelection()}
+            readOnly={selectionReadOnly}
             selectAll={selecting ? selectAll : undefined}
           />
         </div>

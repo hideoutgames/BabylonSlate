@@ -2278,6 +2278,9 @@ describe("ContentBrowserWorkspace grid window", () => {
     // The keys do the same work, and a key that did nothing would look broken.
     const tile = screen.getByTestId("content-item-plugins/starter/assets/Crate.hasset");
     fireEvent.click(tile);
+    // The toolbar's Delete is off as the menu's is.
+    expect(screen.getByTestId<HTMLButtonElement>("content-browser-delete-selected").disabled).toBe(true);
+    expect(screen.getByTestId<HTMLButtonElement>("content-browser-deselect-all").disabled).toBe(false);
     for (const [key, modifiers] of [["F2", {}], ["Delete", {}], ["d", { ctrlKey: true }]] as const) {
       tile.focus();
       fireEvent.keyDown(tile, { key, code: key === "d" ? "KeyD" : key, ...modifiers });
