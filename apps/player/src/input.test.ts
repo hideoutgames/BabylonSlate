@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { InputRingBuffer } from "@haptic/input";
 import { attachInputCapture } from "@haptic/input/dom";
 
@@ -29,6 +29,24 @@ class FakeCanvas {
 }
 
 describe("attachInputCapture", () => {
+  it("sends a pad again as a trigger is pulled further, however lightly", () => {
+    const buttons = Array.from({ length: 17 }, () => ({ value: 0 }));
+    vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
+    vi.stubGlobal("navigator", { getGamepads: () => [{ index: 0, axes: [0, 0, 0, 0], buttons }] });
+    const handle = attachInputCapture(new FakeCanvas() as unknown as HTMLCanvasElement, { ring: new InputRingBuffer(32) });
+    try {
+      const sent = [0, 0.1, 0.1, 0.3, 0.7].map((value) => {
+        buttons[7]!.value = value;
+        handle.pollGamepads();
+        return handle.ring.drain().flatMap((event) => event.kind === "gamepad" ? [event.buttons[7]] : []);
+      });
+      expect(sent).toEqual([[0], [0.1], [], [0.3], [0.7]]);
+    } finally {
+      handle.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("skips pointer and keyboard while free cam is on, but still forwards gamepads", () => {
     const canvas = new FakeCanvas();
     const windowListeners = new Map<string, Set<EventListener>>();

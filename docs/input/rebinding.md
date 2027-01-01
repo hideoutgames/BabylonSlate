@@ -33,6 +33,8 @@ Engine.Input.addInputActionBinding("assets/Jump.inputaction.hasset#4b1e…", "Ke
 
 Replacing W in a WASD binding keeps it on the Y direction with a positive value, so only the key changes.
 
+A player who pulls a trigger there binds its button, which an Input Axis reads as 0 or 1. To keep how far it is pulled, offer **Left Trigger Axis** and **Right Trigger Axis** as rows of your own, whose **Key** you choose on the node.
+
 ::: warning
 Rebinding does not pause gameplay input. While Waiting is true, your game should ignore the input it is about to rebind.
 :::
