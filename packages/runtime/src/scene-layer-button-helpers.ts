@@ -118,13 +118,16 @@ export class SceneLayerButtonHelpers {
       const parent = world.findActor(guid);
       if (parent) near.add(parent);
     }
+    // The button that an off one leaves its tap to may be a parent's helper, which is beside it and no longer is one, or is now.
+    const holders = new Set(near);
     for (const actor of near) {
+      const before = this.helpers.get(actor);
       this.read(actor, affected);
+      for (const parent of [before, this.helpers.get(actor)]) if (parent) holders.add(parent);
       if (this.off.has(actor)) affected.add(actor);
       this.readOff(actor);
       if (this.off.has(actor)) affected.add(actor);
     }
-    // The button that holds one may be a parent's helper, which is beside it.
-    for (const actor of this.off) if (!near.has(actor) && this.stands(actor, near)) affected.add(actor);
+    for (const actor of this.off) if (!near.has(actor) && this.stands(actor, holders)) affected.add(actor);
   }
 }
