@@ -1128,12 +1128,12 @@ export type CommandMessage =
         destHeight?: number;
       };
     }
-  /** View through this slot's camera; null returns the view to the main Scene's Layer Camera. */
   /**
-   * View through `slotId`'s camera (null: the Layer Camera). With `blend`, Possess Camera With Blend: the view eases
-   * from where it was to the new camera over `seconds`, shaped by an Easing Curve member (`curve`).
+   * View through `slotId`'s camera (null: the main Scene's Layer Camera): its actor's first Camera component, or the one
+   * `componentId` names. With `blend`, Possess Camera With Blend: the view eases from where it was to the new camera
+   * over `seconds`, shaped by an Easing Curve member (`curve`).
    */
-  | { type: "possessCamera"; slotId: number | null; blend?: { seconds: number; curve: string } }
+  | { type: "possessCamera"; slotId: number | null; componentId?: string; blend?: { seconds: number; curve: string } }
   /**
    * Replaces the renderer realm's custom easing curves (`setCustomEasingCurves` in core): each Class deriving from
    * Custom Easing Curve, by Class id, as `CUSTOM_EASING_CURVE_SAMPLES` values baked when scripts loaded. Sent on every

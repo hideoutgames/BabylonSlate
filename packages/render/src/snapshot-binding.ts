@@ -127,6 +127,8 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   /** Move external render users to a prepared successor before retiring its predecessor. */
   slotVisualReady?: (slotId: number, successor: Mesh) => void;
   possessedCameraSlotId: number | null;
+  /** The possessed slot's Camera component the view looks through; absent looks through its first. */
+  possessedCameraComponentId?: string;
   /** Play: the main Scene's Layer Camera, in view while no camera slot is possessed. */
   layerCamera?: Camera | null;
   /** Material asset guid per slot (whole actor), keyed by slotId. */
