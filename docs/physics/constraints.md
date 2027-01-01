@@ -28,7 +28,7 @@ At least one of the two bodies must be dynamic, or nothing moves. Leave **Target
 | Local Frame Rotation, Target Frame Rotation | Fixed only. The locked relative orientation, in degrees. |
 | Local Hinge Axis, Target Hinge Axis | Hinge only. The rotation axis in each body's local space. |
 | Local Reference Axis, Target Reference Axis | Hinge only. The direction that counts as zero degrees. It must not be parallel to the hinge axis. |
-| Angle Limits | Hinge only. Restricts rotation to **Minimum Angle** and **Maximum Angle**, from -180 to 180 degrees (default -45 and 45). |
+| Angle Limits | Hinge only. Restricts rotation to **Minimum Angle** and **Maximum Angle**, from -180 to 180 degrees (default -45 and 45). They count the target's turn, seen from this actor: [which way a hinge turns](../components/physics-constraint.md#notes). |
 | Distance | Distance only. The separation between the anchors, in world units. Default 100 (1 m). |
 
 Chain several actors with constraints to build bridges, pendulums or machines.
