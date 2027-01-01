@@ -38,18 +38,15 @@ const SPACING_TRIES = 24;
  */
 const MIN_FULL_RAYS = 384;
 /**
- * Rays a paint stroke casts at most, and places it considers, in one pointer event or frame of a drag: what its dabs are
- * still owed beyond that is planted in the frames that follow (`fill`), so a wide brush neither stalls nor plants thinly.
+ * How long a paint stroke plants at most, in milliseconds, in one pointer event or frame: what its dabs are still owed
+ * beyond that is planted in the frames that follow (`fill`), so a wide brush neither stalls nor plants thinly. A time and
+ * no number of rays: one over an imported Model, whose triangles it tests, costs many times one over a Landscape.
  */
-const TURN_RAYS = 512;
-const TURN_PLACES = 16_384;
+const TURN_MS = 8;
 /** How long the release of a stroke plants at most, in milliseconds: nearly every stroke is whole with it. */
 const RELEASE_MS = 40;
 /** The same for an input that ends a stroke still planting, which waits for it: what it is owed beyond that stays out. */
 const SETTLE_MS = 10;
-/** Rays and places between two looks at the clock. */
-const STEP_RAYS = 128;
-const STEP_PLACES = 4_096;
 /** Instances expected around a place on ground at the brush's Density, which tell how much stands there already. */
 const STANDING_SAMPLE = 16;
 const RING_COLOR = new Color4(0.95, 0.65, 0.2, 1);
@@ -133,7 +130,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     // Every ray tests each mesh: index the actors once, on first use. The first
     // actor of an id wins, as `find` would.
     let actorsById: Map<string, SerializedActor> | undefined;
-    // A footprint ring casts ~100 rays and planting up to `TURN_RAYS`, each asking about every mesh in the
+    // A footprint ring casts ~100 rays and planting hundreds, each asking about every mesh in the
     // scene; nothing a verdict reads changes while one gesture event runs, so each mesh is judged once.
     const verdicts = new Map<AbstractMesh, boolean>();
     const judge = (mesh: AbstractMesh) => {
@@ -240,21 +237,19 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     current.owed.push({ dab: current.dabs.length, places: current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)), refusals: 0, fullAfter: Math.max(MIN_FULL_RAYS, room) });
     current.dabs.push(point.clone());
   };
-  /** Plants what the stroke's dabs are owed, as far as `rays` and `places` go and until the clock passes `until`. */
-  const fill = (current: Stroke, { rays = Infinity, places = Infinity, until = Infinity } = {}) => {
-    const surface = predicate(current.state);
-    while (current.owed.length && rays > 0 && places > 0 && performance.now() < until) {
-      const next = current.owed[0]!, step = { rays: Math.min(rays, STEP_RAYS), places: Math.min(places, STEP_PLACES) };
-      rays -= step.rays; places -= step.places;
-      plant(current, current.state.group!, next, surface, step);
-      rays += step.rays; places += step.places;
+  /** Plants what the stroke's dabs are owed, for `milliseconds` at most. */
+  const fill = (current: Stroke, milliseconds: number) => {
+    const surface = predicate(current.state), until = performance.now() + milliseconds;
+    while (current.owed.length && performance.now() < until) {
+      const next = current.owed[0]!;
+      plant(current, current.state.group!, next, surface, until);
       if (current.plantedCount >= MAX_FOLIAGE_INSTANCES) current.owed.length = 0;
       else if (next.places <= 0) current.owed.shift();
     }
   };
   /** One event's or frame's turn of planting, and a frame for the rest. */
   const takeTurn = (current: Stroke) => {
-    fill(current, { rays: TURN_RAYS, places: TURN_PLACES });
+    fill(current, TURN_MS);
     if (current.owed.length) frame ??= requestAnimationFrame(nextTurn);
     else if (current.released) finish(false);
   };
@@ -270,10 +265,10 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
    */
   const settle = () => {
     if (!stroke?.released) return;
-    fill(stroke, { until: performance.now() + SETTLE_MS });
+    fill(stroke, SETTLE_MS);
     finish(false);
   };
-  const plant = (current: Stroke, group: FoliageGroup, owed: Stroke["owed"][number], surface: (mesh: AbstractMesh) => boolean, turn: { rays: number; places: number }) => {
+  const plant = (current: Stroke, group: FoliageGroup, owed: Stroke["owed"][number], surface: (mesh: AbstractMesh) => boolean, until: number) => {
     const { foliageBrush: brush } = current.state, point = current.dabs[owed.dab]!;
     const place = () => {
       const angle = random() * Math.PI * 2, radius = Math.sqrt(random()) * brush.radius;
@@ -288,16 +283,17 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     };
     // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
     const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
-    while (owed.places > 0 && turn.rays > 0 && turn.places > 0 && current.plantedCount < MAX_FOLIAGE_INSTANCES) {
-      owed.places--; turn.places--;
+    while (owed.places > 0 && current.plantedCount < MAX_FOLIAGE_INSTANCES && performance.now() < until) {
+      owed.places--;
       let at = place();
       if (covered(at)) continue;
       for (let attempt = 0; attempt < SPACING_TRIES; attempt++) {
         if (attempt) {
+          // Out of time, the place is left for the next turn.
+          if (performance.now() >= until) { owed.places++; break; }
           at = place();
           if (covered(at)) continue;
         }
-        turn.rays--;
         const hit = handle.scene.pickWithRay(new Ray(new Vector3(at.x, point.y + height, at.z), Vector3.Down(), height * 2), surface);
         const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
         if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180)) break;
@@ -490,7 +486,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     if (!stop) return false;
     stop(); pointers.delete(pointerId);
     if (stroke?.pointerId === pointerId && !stroke.released) {
-      if (!cancel && enabled(options.getState())) fill(stroke, { until: performance.now() + RELEASE_MS });
+      if (!cancel && enabled(options.getState())) fill(stroke, RELEASE_MS);
       // What only the widest strokes are still owed then comes in the next frames, or with the next input (`settle`).
       if (cancel || !stroke.owed.length) finish(cancel);
       else { stroke.released = true; frame ??= requestAnimationFrame(nextTurn); }

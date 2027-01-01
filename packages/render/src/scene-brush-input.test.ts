@@ -48,11 +48,15 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
     group: { id: "trees", name: "Trees", models: ["oak", "pine"].map((modelGuid) => ({ modelGuid, materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120 * M, fadeRange: 15 * M, shadowDistance: 45 * M })) },
   };
   const committed: SerializedScene[] = [];
+  // Time stands still unless a test moves it, so no pause of the machine cuts a stroke's planting short.
+  vi.spyOn(performance, "now").mockReturnValue(0);
   const turns: FrameRequestCallback[] = [];
   vi.stubGlobal("requestAnimationFrame", (turn: FrameRequestCallback) => turns.push(turn));
   vi.stubGlobal("cancelAnimationFrame", () => { turns.length = 0; });
-  /** Runs the frames a wide stroke still plants in; returns how many there were. */
-  const frames = () => { let ran = 0; for (let turn = turns.shift(); turn; turn = turns.shift()) { turn(0); ran++; } return ran; };
+  /** Runs the next frame a wide stroke still plants in, if there is one. */
+  const frame = () => { const turn = turns.shift(); turn?.(0); return turn !== undefined; };
+  /** Runs all of them; returns how many there were. */
+  const frames = () => { let ran = 0; while (frame()) ran++; return ran; };
   let seed = 1;
   const detach = attachSceneBrushInput({ scene, editor: { sync }, scheduler: new RenderScheduler() } as unknown as EngineHandle, canvas as unknown as HTMLCanvasElement, {
     getState: () => state,
@@ -65,7 +69,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
     canvas.pointer(type, p.x, p.y, pointerType, id);
   };
   const centerHeight = () => sync.meshForComponent("land", "surface")!.getChildMeshes()[0]!.getVerticesData(VertexBuffer.PositionKind)![(16 * 33 + 16) * 3 + 1];
-  return { scene, initial, state, committed, sync, canvas, windowTarget, pointer, frames, detach, centerHeight };
+  return { scene, initial, state, committed, sync, canvas, windowTarget, pointer, frame, frames, detach, centerHeight };
 }
 
 it.each(["mouse", "touch", "pen"])("commits one undoable landscape stroke for %s, preserving the document until release", async (pointerType) => {
@@ -291,8 +295,8 @@ it("stores a stroke on release, a wide one planted to its Density with it", () =
 
 it.each([["a desktop CPU", 0.0135], ["one three times slower", 0.04]])("plants the rest of a very wide click in the frames after a release that stays short, on %s", (_cpu, cost) => {
   const f = wideBrush(50, { cost });
-  expect(f.rays(() => f.pointer("pointerdown"))).toBeLessThanOrEqual(600);
-  expect(f.rays(() => f.pointer("pointerup")) * cost).toBeLessThan(50);
+  expect(f.rays(() => f.pointer("pointerdown")) * cost).toBeLessThan(10);
+  expect(f.rays(() => f.pointer("pointerup")) * cost).toBeLessThan(42);
   expect(f.committed).toHaveLength(0);
   expect(f.frames()).toBeGreaterThan(5);
   expect(f.committed).toHaveLength(1);
@@ -303,7 +307,20 @@ it.each([20, 50, 128])("keeps an event of a fast drag short at a radius of %s m"
   const f = wideBrush(radius);
   f.pointer("pointerdown", -100, 0);
   // The pointer's own ray, the footprint ring's and one turn of planting.
-  expect(f.rays(() => f.pointer("pointermove", 100, 0))).toBeLessThanOrEqual(600);
+  expect(f.rays(() => f.pointer("pointermove", 100, 0)) * 0.0135).toBeLessThan(10);
+});
+
+// A ray tests each triangle of an imported Model under it, where a Landscape looks its own grid up.
+it.each([0.5, 3])("plants no longer than its time at once where each ray takes a millisecond, with a Minimum Spacing of %s m", (spacing) => {
+  const f = wideBrush(50, { spacing, cost: 1 });
+  expect(f.rays(() => f.pointer("pointerdown")), "the press").toBeLessThanOrEqual(10);
+  expect(f.rays(() => f.pointer("pointerup")), "the release").toBeLessThanOrEqual(41);
+  for (let turn = 0; turn < 50; turn++) expect(f.rays(() => expect(f.frame()).toBe(true)), "a frame").toBeLessThanOrEqual(9);
+  expect(f.committed).toHaveLength(0);
+  expect(f.rays(() => f.windowTarget.dispatchEvent(input("keydown", { key: "Shift" }))), "a key").toBeLessThanOrEqual(11);
+  expect(f.committed).toHaveLength(1);
+  // Of some 460 rays, most on ground that is still free.
+  expect(plantsOf(f.state.scene!).length).toBeGreaterThan(150);
 });
 
 it.each([["beside", 60, 1], ["over", -60, 0]])("starts the next stroke at once %s one that is still planting, which is stored first as it is", async (_where, x, beside) => {
