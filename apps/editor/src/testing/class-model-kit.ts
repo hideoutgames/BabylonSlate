@@ -14,7 +14,6 @@ import {
 } from "@haptic/core";
 import type { Diagnostic } from "@haptic/scripting";
 import { compileGraphDocuments } from "../services/script-compiler";
-import { engineParentOf } from "@haptic/editor-kit";
 import { defaultNodeRegistry, validateSerializedGraph } from "../services/graph-validation";
 import { classMemberSymbolsFromGraphs, classHierarchyFromParentOf, knownClassIdSet } from "../services/graph-class-symbols";
 import { dispatcherNodeData } from "../lib/class-members";
@@ -122,7 +121,7 @@ export function compileDocs(docs: readonly ClassDoc[], extra: Parameters<typeof 
 
 export const parentLookup = (docs: readonly ClassDoc[]) => {
   const parents = new Map(docs.map((doc) => [doc.name, doc.parent]));
-  return (id: string) => parents.get(id) ?? engineParentOf(id) ?? null;
+  return (id: string) => parents.get(id) ?? null;
 };
 
 /** Validate `doc` as Play and the project compile do: overrides and interface implementations checked from the Classes and `extra.scriptInterfaces`. */

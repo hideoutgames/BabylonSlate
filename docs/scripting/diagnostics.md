@@ -68,7 +68,6 @@
 | `member.read_only_variable` | A **Set** node writes a variable that can only be read. Use its Get node. |
 | `member.local_name_conflict` | Two local variables of a function, or a local and a Class variable, share a name. Rename one of them. |
 | `member.name_shadows_parent` | A member has the name of one its parent Class has. Rename it, or override the parent's. |
-| `member.name_used_by_engine` | A variable has a name the engine keeps a value of its own under for every object of that kind, such as `visible` or `name` on an actor, so each would overwrite the other. Rename it; `Visible` and `Name` are free. |
 | `member.duplicate_id` | Two members share one identity, usually after a hand-edited file. Delete one and add it again. |
 | `member.unknown_class` | A variable or node uses a Class that is not in the project. Choose another Class. |
 | `member.unknown_type` | A variable has a type this editor does not know. Choose another type. |

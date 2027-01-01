@@ -1,5 +1,5 @@
 import { isPureNode } from "./node-registry";
-import { ENGINE_VARIABLE_NAMES, EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
+import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, formatEventTitle, humanizePropertyLabel } from "@haptic/core";
 import type { GraphEdge, GraphNode, GraphPin, LogicGraph } from "./ir";
 import { findNode, findPin } from "./ir";
 import { compiledNodeIdsByEntry, entryNodes, type CompiledEntryNodes } from "./compiled-nodes";
@@ -1191,19 +1191,11 @@ function referencedMember(
     (!bound || member.classId === bound));
 }
 
-/** The engine class at or above `classId` whose objects keep a value of the engine's in their variables as `name` (`ENGINE_VARIABLE_NAMES`, and its script API's). */
-function engineClassKeeping(name: string, classId: string, ctx: TypeContext): string | undefined {
-  const keeps = (engineClass: string) => ctx.hierarchy?.isSubclassOf(classId, engineClass) === true;
-  return Object.keys(ENGINE_VARIABLE_NAMES).find((engineClass) => ENGINE_VARIABLE_NAMES[engineClass]!.includes(name) && keeps(engineClass)) ??
-    ctx.members?.find((member) => member.nameKeyed === true && member.kind === "variable" && member.propertyKey === name && keeps(member.classId))?.classId;
-}
-
 /**
  * Once per `validateGraphs` call: this Class's own variables, functions and custom events against its ancestors'.
  * The running game finds members by name, so one that would get an ancestor's runtime name (a variable's exact name,
  * a function's or custom event's identifier) is `member.name_shadows_parent`; overrides and interface implementations
- * have no name of their own. A variable named as a value the engine keeps beside them is `member.name_used_by_engine`.
- * Two members sharing one id (a bad merge) are `member.duplicate_id`.
+ * have no name of their own. Two members sharing one id (a bad merge) are `member.duplicate_id`.
  */
 function validateMemberDeclarations(
   graphs: readonly LogicGraph[],
@@ -1240,15 +1232,6 @@ function validateMemberDeclarations(
     }
     seenIds.set(member.id, member);
     if (!named(member)) continue;
-    const engineClass = member.kind === "variable" ? engineClassKeeping(member.name, classId, ctx) : undefined;
-    if (engineClass) {
-      out.push(diagnostic({
-        code: "member.name_used_by_engine",
-        message: `${member.name} is a name the engine keeps a value of its own under for every ${label(engineClass)}, so each would overwrite the other. Rename it`,
-        ...at(member),
-      }));
-      continue;
-    }
     const parent = ancestors.find((entry) => named(entry) && entry.kind === member.kind && runtimeName(entry) === runtimeName(member));
     if (!parent) continue;
     const parentName = label(parent.classId);

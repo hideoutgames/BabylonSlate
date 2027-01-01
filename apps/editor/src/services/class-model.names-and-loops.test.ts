@@ -59,22 +59,6 @@ describe("function and event names", () => {
     expect(await runLogs([doc], ["Hero"])).toEqual(["opened"]);
   });
 
-  it.each([
-    ["Actor", "Actor", "visible"], ["Actor", "Actor", "name"], ["Actor", "Actor", "parentId"], ["SceneLayerActor", "Actor", "name"],
-    ["SceneLayerActor", "Scene Layer Actor", "enabled"], ["SceneLayerActor", "Scene Layer Actor", "itemIndex"], ["Scene", "Scene", "gravity"],
-  ])("refuses a variable of a Class below %s named as a value the engine keeps for every %s: %s", (parent, label, name) => {
-    const own = (variable: string, extra: Partial<GraphClassMember> = {}): ClassDoc =>
-      ({ name: "Hero", parent, graph: { nodes: [], edges: [], members: [{ id: "v", kind: "variable", name: variable, typeId: "bool", ...extra }] } });
-    expect(errors(validateDoc(own(name), [own(name)]))).toEqual([
-      `member.name_used_by_engine: ${name} is a name the engine keeps a value of its own under for every ${label}, so each would overwrite the other. Rename it`,
-    ]);
-    // Written as names are, in a function, and on a Class that is no actor, it is the Class's own.
-    const free = `${name[0]!.toUpperCase()}${name.slice(1)}`, object = { ...own("visible"), parent: "Object" };
-    expect(errors(validateDoc(own(free), [own(free)]))).toEqual([]);
-    expect(errors(validateDoc(own(name, { functionId: "fn" }), [own(name, { functionId: "fn" })]))).toEqual([]);
-    expect(errors(validateDoc(object, [object]))).toEqual([]);
-  });
-
   it("refuses two functions whose names give one identifier", () => {
     const doc = hero("Do Thing");
     const twin = fnMember("twin", "Do_Thing");
