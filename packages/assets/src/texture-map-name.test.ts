@@ -22,7 +22,7 @@ it.each([
   expect(await usageOf(name)).toBe("orm");
   expect(await usageOf(name, true)).toBe("orm");
   // The engine's own value for Mask: its smaller sizes average amounts, not colors.
-  expect(textureHoldsColor(await usageOf(name))).toBe(false);
+  expect(textureHoldsColor(String(await usageOf(name)))).toBe(false);
 });
 
 it.each([
