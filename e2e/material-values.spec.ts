@@ -139,6 +139,8 @@ const OBJECTS: Row[] = [
   ["Object Bounds of an instance", object("Bounds", "extent", [0, 200], { mesh: stands, instance: true }), [135, 90, 0]],
   ["Object Bounds of a Model", object("Bounds", "extent", [0, 8000], { mesh: stands, model: true }), [6750, 2250, 0]],
   ["Object Bounds of a mirrored mesh, turned by 30 degrees", object("Bounds", "extent", [0, 200], { mesh: { scale: [-2, 2, 2], rotation: [0, 0, turned] } }), [90 * (across + down), 90 * (across + down), 0]],
+  // Leaning back by 30 degrees, it reaches into the third axis.
+  ["Object Bounds of a mesh that leans", object("Bounds", "extent", [0, 200], { mesh: { scale: [2, 2, 2], rotation: [turned, 0, 0] } }), [90, 90 * across, 90 * down]],
   ["Object Radius", object("Radius", "radius", [0, 200], { mesh: { scale: [2, 2, 2], rotation: [0, 0, turned] } }), [2 * diagonal, 2 * diagonal, 2 * diagonal]],
   // Three times the plane's own would be 191: no sphere is larger than its box's.
   ["Object Radius of a stretched mesh", object("Radius", "radius", [0, 200], { mesh: stands }), [1, 1, 1].map(() => Math.hypot(135, 90))],
