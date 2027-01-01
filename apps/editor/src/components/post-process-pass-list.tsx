@@ -8,10 +8,10 @@ import {
   assetRowIdentity,
   selectedPickerIdentity,
   type AssetPickerEntry,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { newGuid, type ScenePostProcessEntry } from "@haptic/core";
 import { HashIcon } from "lucide-react";
-import { Button } from "@haptic/ui/components/button";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +23,7 @@ import {
 import { Switch } from "@haptic/ui/components/switch";
 import { Field, FieldLabel } from "@haptic/ui/components/field";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 
 /** One pass of a post-process stack: a Scene's, or the Scene Layer post-processing every layer shares. */
 export type PostProcessPass = ScenePostProcessEntry & { id: string };
@@ -102,6 +103,7 @@ export function PostProcessPassList({
   pick: controlledPick,
   onPickChange,
 }: PostProcessPassListProps) {
+  const readOnly = useEditorReadOnly();
   const listId = useId();
   const [ownPick, setOwnPick] = useState<PostProcessPassPick>(null);
   const pick = controlledPick === undefined ? ownPick : controlledPick;
@@ -132,7 +134,7 @@ export function PostProcessPassList({
                     Pass {index + 1} Material
                   </FieldLabel>
                   <AssetPickerControl value={item.materialGuid}>
-                    <Button
+                    <EditButton
                       type="button"
                       id={id}
                       variant="outline"
@@ -143,7 +145,7 @@ export function PostProcessPassList({
                       onClick={() => setPick({ id: item.id })}
                     >
                       {selectedPickerIdentity({ ...assetRowIdentity(asset), displayType: undefined }, "Missing Asset")}
-                    </Button>
+                    </EditButton>
                   </AssetPickerControl>
                 </Field>
                 <PostProcessEntryId idPrefix={idPrefix} id={item.id} index={index} />
@@ -161,6 +163,7 @@ export function PostProcessPassList({
                   data-testid={`${idPrefix}-${index}-enabled`}
                   aria-label={`Pass ${index + 1} Enabled`}
                   checked={item.enabled !== false}
+                  disabled={readOnly}
                   onCheckedChange={(enabled) => change({ ...item, enabled })}
                 />
               </Field>
@@ -175,6 +178,7 @@ export function PostProcessPassList({
                     id={`${listId}-${index}-scalable`}
                     aria-label={`Pass ${index + 1} Scalable Resolution`}
                     checked={item.scalable === true}
+                    disabled={readOnly}
                     onCheckedChange={(next) => change({ ...item, scalable: next })}
                   />
                 </Field>

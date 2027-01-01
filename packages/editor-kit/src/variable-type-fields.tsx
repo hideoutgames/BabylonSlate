@@ -6,6 +6,7 @@ import {
   ToggleGroup,
   ToggleGroupItem,
 } from "@haptic/ui/components/toggle-group";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ValueButton } from "./value-button";
 import { PinTypePicker } from "./pin-type-picker";
 import { PinShapeGlyph } from "./pin-shape-glyph";
@@ -72,6 +73,7 @@ export function VariableTypeFields({
   delegateSignatures = [],
   "data-testid": testId = "variable-type-fields",
 }: VariableTypeFieldsProps) {
+  const readOnly = useEditorReadOnly();
   const [keyClassOpen, setKeyClassOpen] = useState(false);
   const structLabel = structAssetType === "DataDefinition" ? "Data Definition" : structAssetType ?? "Structure / Data Definition";
   const [keyAssetOpen, setKeyAssetOpen] = useState(false);
@@ -157,6 +159,7 @@ export function VariableTypeFields({
             className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
             aria-label="Key Class Type"
             data-testid="inspector-member-key-class-type"
+            disabled={readOnly}
             onClick={() => setKeyClassOpen(true)}
           >
             {selectedPickerIdentity(
@@ -180,6 +183,7 @@ export function VariableTypeFields({
               className="h-auto min-h-[var(--chrome-row,28px)] w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
               aria-label={keyTypeId === "enum" ? "Key Enum Type" : `Key ${structLabel} Type`}
               data-testid="inspector-member-key-type-asset"
+              disabled={readOnly}
               onClick={() => setKeyAssetOpen(true)}
             >
               {selectedPickerIdentity(
@@ -208,6 +212,7 @@ export function VariableTypeFields({
               keyTypeClassId: picked === "map" ? value.keyTypeClassId : undefined,
             });
           }}
+          disabled={readOnly}
           aria-label="Container"
           data-testid="inspector-member-container"
         >

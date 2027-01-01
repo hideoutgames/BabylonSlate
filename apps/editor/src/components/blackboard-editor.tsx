@@ -153,6 +153,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
       toolbar={
         <>
           <IconActionButton
+            edits
             label="Add Key"
             data-testid="blackboard-add-key"
             onClick={() => {
@@ -165,6 +166,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
             <PlusIcon />
           </IconActionButton>
           <IconActionButton
+            edits
             label="Duplicate Key"
             disabled={current === null}
             data-testid="blackboard-duplicate-key"
@@ -178,6 +180,7 @@ export function BlackboardKeys({ payload, documentPath, onChange, selected, onSe
             <CopyPlusIcon />
           </IconActionButton>
           <IconActionButton
+            edits
             label="Delete Key"
             disabled={current === null}
             data-testid="blackboard-delete-key"

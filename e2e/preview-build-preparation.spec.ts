@@ -21,6 +21,7 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await page.getByTestId("play-preview").click();
 
   const failure = page.getByRole("dialog", { name: "Preview Build Failed" });
+  await expect(failure).toContainText("Packaging stopped at Writing Pack.");
   await expect(failure).toContainText(/Export file count \d+ exceeds the limit of 1/);
   await expect(page.getByTestId("preview-build-iframe")).toHaveCount(0);
   await expect(failure.getByRole("progressbar")).toHaveCount(0);
@@ -36,6 +37,16 @@ test("Preview Build keeps export failures visible and can launch after correctio
   await waitForPreviewBuildBoot(page);
   // The player declares no colour scheme, so a frame that took the editor's dark one would start on a white backdrop.
   await expect(page.getByTestId("preview-build-iframe")).toHaveCSS("color-scheme", "normal");
+  // The game has the keyboard without a press in it, and gets it back from the console.
+  const frame = page.getByTestId("preview-build-iframe");
+  const canvas = frame.contentFrame().getByTestId("player-canvas");
+  await expect(frame).toBeFocused();
+  await expect(canvas).toBeFocused();
+  await page.getByTestId("preview-build-tools-open").click();
+  await expect(page.getByTestId("debug-console-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(frame).toBeFocused();
+  await expect(canvas).toBeFocused();
   await page.getByTestId("preview-build-close").click();
   await expect(page.getByTestId("play-preview")).toBeEnabled();
 });

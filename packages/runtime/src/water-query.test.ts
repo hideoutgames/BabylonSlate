@@ -31,18 +31,21 @@ describe("Water graph queries", () => {
         ["begin", "flow.event.beginPlay", {}],
         ["sample", "water.sampleSurface", { "default:position": { x: 0, y: M, z: 0 } }],
         ["log", "debug.log", {}],
+        ["log-body", "debug.log", {}],
       ].map(([id, typeId, properties]) => ({ id: id as string, typeId: typeId as string, properties: properties as Record<string, unknown>, position: { x: 0, y: 0 }, pins: registry.get(typeId as string)!.pins(properties as Record<string, unknown>) })),
       edges: [
         { id: "begin", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "sample", targetPinId: "execIn" },
         { id: "then", sourceNodeId: "sample", sourcePinId: "execOut", targetNodeId: "log", targetPinId: "execIn" },
         { id: "depth", sourceNodeId: "sample", sourcePinId: "depth", targetNodeId: "log", targetPinId: "message" },
+        { id: "next", sourceNodeId: "log", sourcePinId: "execOut", targetNodeId: "log-body", targetPinId: "execIn" },
+        { id: "body-depth", sourceNodeId: "sample", sourcePinId: "waterDepth", targetNodeId: "log-body", targetPinId: "message" },
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "logic", registry });
     const run = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn onBeginPlay;`)();
     run(ctx);
-    // 3 m deep.
-    expect(logs).toEqual(["300"]);
+    // 3 m under the surface of a lake 5 m deep.
+    expect(logs).toEqual(["300", "500"]);
     expect(ctx.sampleWater({ x: 0, y: M, z: 0 }).actor).toBe(lake);
     expect(ctx.sampleWater({ x: 30 * M, y: M, z: 0 })).toMatchObject({ found: false, actor: null });
     expect(ctx.sampleWater({ x: 0, y: M, z: 0 }, new Actor({ guid: "other", classId: "Actor" })).found).toBe(false);
@@ -101,6 +104,9 @@ describe("Water graph queries", () => {
     expect(water.sample({ x: 40 * M, y: -M, z: 0 }).found).toBe(false);
     expect(water.sample({ x: 48 * M, y: -M, z: 0 }).found).toBe(true);
     expect(water.sample({ x: -20 * M, y: -0.5 * M, z: 2.5 * M }).found).toBe(false);
+    // Under the hull there is water, and over the hole in the surface none.
+    expect(water.sample({ x: -20 * M, y: -3 * M, z: 2.5 * M })).toMatchObject({ found: true, depth: 3 * M });
+    expect(water.sample({ x: -20 * M, y: 5 * M, z: 2.5 * M }).found).toBe(false);
     // Moving the boat carries its hole with it.
     boat.transform.position.x = -60 * M;
     water.update([ocean, island, boat], 0);
@@ -108,6 +114,19 @@ describe("Water graph queries", () => {
     hull.setVariable("enabled", false);
     water.update([ocean, island, boat], 0);
     expect(water.sample({ x: -60 * M, y: -0.5 * M, z: 0 }).found).toBe(true);
+  });
+
+  it("keeps a room wholly under water dry, with water above it and below", () => {
+    const ocean = new Actor({ guid: "ocean", classId: "Actor" });
+    ocean.attachComponent(new ActorComponent({ classId: "GlobalWaterVolumeComponent", variables: { assetGuid: "calm" } }));
+    const station = new Actor({ guid: "station", classId: "Actor" });
+    station.transform.position.y = -20 * M;
+    station.attachComponent(new ActorComponent({ classId: "WaterRemovalVolumeComponent", variables: { shape: "box", width: 8 * M, height: 4 * M, length: 8 * M } }));
+    const water = new WaterWorld();
+    water.setContent({ calm: { ...createDefaultWaterDefinition(), waveHeight: 0, swellHeight: 0 } });
+    water.update([ocean, station], 0);
+    const wet = (y: number) => water.sample({ x: 0, y: y * M, z: 0 }).found;
+    expect([-1, -17.9, -18.1, -20, -21.9, -22.1].map(wet)).toEqual([true, true, false, false, false, true]);
   });
 });
 

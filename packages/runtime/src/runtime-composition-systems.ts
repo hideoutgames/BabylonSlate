@@ -706,7 +706,7 @@ export function createParticleEffects(rt: RuntimeComposition, options: RuntimeDr
       const slotId = rt.renderSlots.actorSlot(actor);
       const targetSlotId = target ? rt.renderSlots.actorSlot(target) : null;
       if (slotId === undefined || targetSlotId === undefined) return;
-      rt.emit({ type: "attachToBone", slotId, targetSlotId, boneName: bone });
+      rt.emit({ type: "attachToBone", slotId, targetSlotId, boneName: bone, ...(target ? {} : { keepPlace: true }) });
     },
     emit: (command) => rt.emit(command),
     reportLog: (message, severity, category) => rt.reportLog(message, severity, category),

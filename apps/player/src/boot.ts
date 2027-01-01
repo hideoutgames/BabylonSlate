@@ -47,7 +47,8 @@ import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { pageFileUrl } from "./build-id";
-import { loadFailureReason, requestedAssetNames } from "./asset-names";
+import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
+import { browserConsoleWriter } from "./browser-log";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
@@ -214,15 +215,26 @@ export function startPlayer(options: PlayerBootOptions): PlayerBootHandle {
 }
 
 function initializePlayer(
-  options: PlayerBootOptions,
+  { onConsoleEvent: tellHost, ...given }: PlayerBootOptions,
   own: (cleanup: () => void) => () => void,
   releaseAll: () => unknown[],
   onViewReleased: (released: Promise<void>) => void,
   onGameEnding: (ended: Promise<void>) => void,
 ): PlayerBootHandle {
-  const { canvas, game } = options;
+  const { canvas, game } = given;
   own(() => game.dispose?.());
   const manifest: GameManifest = game.manifest;
+  /** What the renderer calls the actor in a slot: set once the view exists. */
+  let actorName: NonNullable<PlayerNames["actorName"]> = () => undefined;
+  const toBrowserConsole = manifest.bundleDebugger && !given.previewDiagnostics
+    ? browserConsoleWriter({ assets: manifest.assets, actorName: (slotId) => actorName(slotId) }) : null;
+  const options: PlayerBootOptions = {
+    ...given,
+    onConsoleEvent: (command) => {
+      tellHost?.(command);
+      toBrowserConsole?.(command);
+    },
+  };
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
   /**
    * The light parts a load's Classes may spawn, and the generic kinds when it may spawn a Class it does not hold (a
@@ -441,12 +453,13 @@ function initializePlayer(
     onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
+  actorName = (slotId) => handle.actorName(slotId);
   handle.applySceneEnvironment(scene);
   const releaseConsoleCapture = captureConsoleLogs(
     console,
     (message, severity) => {
       if (runtime) runtime.reportLog(message, severity);
-      else options.onConsoleEvent?.({ type: "log", message, severity });
+      else options.onConsoleEvent?.({ type: "log", message, severity, native: true });
     },
   );
   const onWindowError = (event: ErrorEvent) =>
@@ -454,6 +467,7 @@ function initializePlayer(
       type: "log",
       message: event.error?.stack ?? event.message,
       severity: "error",
+      native: true,
     });
   const onRejection = (event: PromiseRejectionEvent) =>
     options.onConsoleEvent?.({
@@ -463,6 +477,7 @@ function initializePlayer(
           ? (event.reason.stack ?? event.reason.message)
           : String(event.reason),
       severity: "error",
+      native: true,
     });
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
@@ -729,7 +744,7 @@ function initializePlayer(
   /** Stops for good and shows why, over the stopped game; the screen reads the Engine before it goes. */
   const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer" | "restarted">) => {
     try {
-      showPlayerFatalError({ ...failure, manifest, actorName: (slotId) => handle.actorName(slotId), webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
+      showPlayerFatalError({ ...failure, manifest, actorName, webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
       options.startupRestart?.end();
     } finally { haltPlayback(); }
   };
@@ -791,7 +806,7 @@ function initializePlayer(
       recordDiagnostic({ ...sceneLoadFailure(scene, error), severity: "error" });
       const sceneLoadPhase = loadingRoot.dataset.sceneLoadPhase;
       try { options.onDiagnostic?.(diagnostics); }
-      finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase }); }
+      finally { haltWithError({ kind: "sceneLoad", error, sceneGuid: scene.sceneAssetGuid, sceneLoadPhase, workerReport: lastWorkerError }); }
     },
   });
   own(() => sceneReadiness.dispose());
@@ -1281,6 +1296,11 @@ function initializePlayer(
     ownsPointer: (pointerId) => handle.ownsGamePointer(pointerId),
     locksMouse: () => handle.locksMouse(),
   });
+  // A page around this one that takes the keyboard (Preview Build's console) takes the focus off the canvas too, and
+  // gives it back to this page alone: nothing but a field in use keeps it from the game.
+  const focusGame = () => { if (document.activeElement === document.body) canvas.focus({ preventScroll: true }); };
+  window.addEventListener("focus", focusGame);
+  own(() => window.removeEventListener("focus", focusGame));
   if (deviceMotionRequested) input.enableMotion();
   if (options.previewDiagnostics) applyInputOwnership();
   own(() => input?.dispose());

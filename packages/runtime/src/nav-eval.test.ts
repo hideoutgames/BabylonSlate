@@ -821,6 +821,97 @@ describe("runtime navmesh import and crowd", () => {
       ]);
     });
 
+    it("warns once per actor beyond the 128 Nav Agents that can walk at once", async () => {
+      const walkers = Array.from({ length: 129 }, (_, i) => hero(`Walker ${i}`, true));
+      const { commands } = await play(walkers, bytes, undefined, 2);
+
+      expect(navigationReport(commands)).toEqual([
+        'warning nav.too_many_agents [nav-scene] Move to: "Walker 128" does not move because the scene already has 128 Nav Agents, the most that can walk at once.',
+      ]);
+    });
+
+    it.each(["graph", "Behaviour Tree"] as const)("fails a %s's Move to of a 129th agent with a Dynamic Rigid Body, which walks by its body", async (who) => {
+      const commands: CommandMessage[] = [];
+      const fell = { results: [] as unknown[] };
+      (globalThis as { __fell?: unknown }).__fell = fell;
+      const last = createActor("last", "Last", { classId: "Last", components: [
+        { id: "nav", classId: "NavAgentComponent", properties: {} },
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0 } }, { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 20 } } },
+        ...(who === "graph" ? [] : [{ id: "bt", classId: "BehaviourTreeComponent", properties: { treeGuid: "tree-1" } }]),
+      ] });
+      const task = (id: string, classId: string, properties: Record<string, unknown> = {}) => ({ id, kind: "task" as const, classId, children: [], decorators: [], services: [], properties });
+      const runtime = createInProcessRuntime({
+        seed: 1, physicsWorld: "3d", onCommand: (command) => commands.push(command), playSceneGuid: "nav-scene",
+        // The task that a failed Move to leads to.
+        behaviourTrees: { "tree-1": { name: "Patrol", rootId: "root", blackboardGuid: null, nodes: [
+          { ...task("root", "bt.composite.selector"), kind: "selector" as const, children: ["move", "told"] }, task("move", "BTTask_MoveTo", { destination: { x: 4 * M, y: 0, z: 0 } }), task("told", "Told"),
+        ] } },
+        playScene: { name: "Nav", viewportMode: "3d", settings: { ...createDefaultSceneSettings(), physicsWorld: "3d" }, folders: [], actors: [...Array.from({ length: 128 }, (_, i) => hero(`Walker ${i}`, true)), last] },
+      });
+      await runtime.loadScripts([
+        { assetGuid: "last-script", classId: "Last", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "go", event: "go", isAsync: true }],
+          source: `export async function go(ctx) { globalThis.__fell.results.push(await ctx.waitMoveTo(ctx.moveTo(ctx.self, { x: ${4 * M}, y: 0, z: 0 }, true))); }` },
+        { assetGuid: "told-script", classId: "Told", parentClassId: "BTTask", anchors: [], entryPoints: [{ name: "act", event: "onActivate", isAsync: false }],
+          source: `export function act() { globalThis.__fell.results.push("Failed"); }` },
+      ]);
+      await runtime.loadNavMesh(bytes);
+      await runtime.loadPhysics();
+      await runtime.realizePlayWorld();
+      runtime.start();
+      try {
+        // Every other agent has its place by the first tick.
+        runtime.tick();
+        if (who === "graph") runtime.invokeScriptEvent("Last", "go", runtime.getWorld().findActor("last")!, {});
+        for (let i = 0; i < 4; i += 1) { runtime.tick(); await Promise.resolve(); }
+        expect(fell.results[0]).toBe("Failed");
+        expect(navigationReport(commands)).toEqual([
+          'warning nav.too_many_agents [nav-scene] Move to: "Last" does not move because the scene already has 128 Nav Agents, the most that can walk at once.',
+        ]);
+      } finally { runtime.stop(); }
+    });
+
+    it("leaves an actor with a Dynamic Rigid Body where it is once its move failed for want of a place, also when one frees later", async () => {
+      const results: unknown[] = [];
+      (globalThis as { __fell?: unknown }).__fell = { results };
+      const jumper = createActor("jumper", "Jumper", { classId: "Jumper", components: [
+        { id: "nav", classId: "NavAgentComponent", properties: {} },
+        { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", gravityScale: 0 } }, { id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 20 } } },
+      ] });
+      // The one that takes its place while it is off the mesh, and gives it up again.
+      const late = hero("Late", true);
+      late.transform.position = [0, 50 * M, 0];
+      const runtime = createInProcessRuntime({
+        seed: 1, physicsWorld: "3d", playSceneGuid: "nav-scene",
+        playScene: { name: "Nav", viewportMode: "3d", settings: { ...createDefaultSceneSettings(), physicsWorld: "3d" }, folders: [], actors: [jumper, ...Array.from({ length: 127 }, (_, i) => hero(`Walker ${i}`, true, -4 * M)), late] },
+      });
+      await runtime.loadScripts([{ assetGuid: "jumper-script", classId: "Jumper", parentClassId: "Actor", anchors: [], entryPoints: ["a", "b"].map((name) => ({ name, event: name, isAsync: true })),
+        source: ["a", "b"].map((name) => `export async function ${name}(ctx) { globalThis.__fell.results.push(await ctx.waitMoveTo(ctx.moveTo(ctx.self, { x: ${name === "a" ? 4 * M : -4 * M}, y: 0, z: 0 }, true))); }`).join("\n") }]);
+      await runtime.loadNavMesh(bytes);
+      await runtime.loadPhysics();
+      await runtime.realizePlayWorld();
+      runtime.start();
+      try {
+        const world = runtime.getWorld(), actor = world.findActor("jumper")!, physics = runtime.getPhysicsSync()!;
+        const ticks = async (count: number) => { for (let i = 0; i < count; i += 1) { runtime.tick(); await Promise.resolve(); } };
+        const put = (who: typeof actor, x: number, y: number) => { who.transform.position.x = x; who.transform.position.y = y; who.transform.position.z = 0; physics.teleportActor(who, world, { velocity: "reset" }); };
+        await ticks(1);
+        runtime.invokeScriptEvent("Jumper", "a", actor, {});
+        await ticks(3);
+        put(actor, 0, 50 * M);
+        await ticks(2);
+        // Its place is free: another takes it.
+        put(world.findActor("Late")!, 0, 0);
+        await ticks(2);
+        runtime.invokeScriptEvent("Jumper", "b", actor, {});
+        await ticks(2);
+        expect(results).toEqual(["Aborted", "Failed"]);
+        put(actor, 0, 0);
+        world.destroyActor("Late");
+        await ticks(60);
+        expect(Math.hypot(actor.transform.position.x, actor.transform.position.z)).toBeLessThan(0.3 * M);
+      } finally { runtime.stop(); }
+    });
+
     it("warns once when no route connects the actor's part of the NavMesh to the destination", async () => {
       const { commands } = await play([hero("Walker", true, -6 * M)], islands, { x: 6 * M, z: 0 });
 

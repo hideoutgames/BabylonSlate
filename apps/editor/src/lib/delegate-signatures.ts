@@ -5,6 +5,7 @@ import type {
 } from "@haptic/core";
 import type { DelegateSignatureEntry } from "@haptic/editor-kit";
 import { delegateSignatureSource } from "@haptic/scripting";
+import { classLabel } from "./code-members";
 
 /** The input types of a signature: its data rows, without names, units or exec rows. */
 export function signatureOfPins(
@@ -42,7 +43,7 @@ export function delegateSignatureEntries(
       entries.push({
         id: delegateSignatureSource(classId, dispatcher.name),
         label: dispatcher.name,
-        description: classId,
+        description: classLabel(classId),
         signature: signatureOfPins(dispatcher.pins),
         parameterNames: (dispatcher.pins ?? []).filter((pin) => pin.typeId !== "exec").map((pin) => pin.name),
       });

@@ -102,6 +102,13 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   /** Extra component parts from assignMesh, keyed by slotId. */
   meshParts: Map<number, NonNullable<AssignMeshCommand["parts"]>>;
   meshSorting: Map<number, Pick<AssignMeshCommand, "actorGuid" | "sortingLayer" | "orderInLayer" | "castShadows" | "receiveShadows" | "occluder" | "shadingMode">>;
+  /** Play: the Scene's static actors, by guid (`setStaticActors`). Absent in the editor. */
+  staticActors?: ReadonlySet<string>;
+  /**
+   * Per posed slot, the pose of its first row (position, rotation, scale) where a static actor has not left it yet;
+   * null for one that did and for an actor that is not static (`noteStaticPose`).
+   */
+  staticPoses?: Map<number, Float64Array | null>;
   /** Second sprite mesh used for two-layer clip crossfades. */
   spriteOverlays?: Map<number, Mesh>;
   /** Per-slot 3D clips, bound from the slot's own model instance once it loads (never another actor's). */

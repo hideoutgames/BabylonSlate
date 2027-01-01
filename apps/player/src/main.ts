@@ -4,7 +4,7 @@ import {
   type HostMemoryStats,
 } from "@haptic/vfs/device-memory";
 import { audioStats, installDirectViewReadSync, particleStats, setHostedFileVersion } from "@haptic/render";
-import { loadGameFromFiles, loadGameFromHttp } from "./artifact";
+import { loadGameFromFiles, loadGameFromHttp, onSecurePage } from "./artifact";
 import { withNames } from "./asset-names";
 import { pageBuildId, pageIsOutdated } from "./build-id";
 import { createDecoderPrefetch } from "./decoder-prefetch";
@@ -15,7 +15,7 @@ import type { PlayerDiagnostic, PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
-import { createGameStop } from "./game-stop";
+import { createGameStop, hearPreviewHost } from "./game-stop";
 import { endGameOnQuit } from "./quit";
 import { createStartupRestart } from "./startup-restart";
 import {
@@ -169,7 +169,7 @@ async function launchFromPreview(files: Map<string, Uint8Array>, traceByteBudget
 }
 
 async function launchFromHttp(): Promise<void> {
-  const launch = startLaunch();
+  const launch = onSecurePage(startLaunch);
   try {
     const game = await loadGameFromHttp(document.baseURI, fetch, startupAbort.signal, launch.loading);
     try { await launchLoaded(game, launch.worker); } catch (error) { game.dispose?.(); throw error; }
@@ -242,7 +242,6 @@ async function launchLoaded(
     const errors: unknown[] = [];
     for (const release of [
       () => gameStop.ending(ended, releaseSaves),
-      () => window.removeEventListener("message", onSessionMessage),
       () => window.clearInterval(memoryInterval),
       () => layoutObserver?.disconnect(),
       () => { void previewDiagnostics?.close(); },
@@ -391,10 +390,7 @@ async function launchLoaded(
     }
   };
   gameStop.started(stop);
-  function onSessionMessage(event: MessageEvent) {
-    if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin))
-      return;
-    if (stopped) return;
+  const receiveFromHost = (event: MessageEvent) => {
     if (previewMode && session.previewDiagnostics && event.data?.type === "haptic-preview-diagnostic-control") {
       if (previewDiagnostics) { previewDiagnostics.receive(event); return; }
       if (event.data?.action !== "open" || preparingDiagnostics) return;
@@ -431,8 +427,12 @@ async function launchLoaded(
       });
       return;
     }
-  }
-  window.addEventListener("message", onSessionMessage);
+  };
+  hearPreviewHost(window, {
+    isHost: (event) => isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin),
+    ended: () => stopped,
+    receive: receiveFromHost,
+  });
 }
 
 function bootFailure(error: unknown): void {

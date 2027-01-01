@@ -1,3 +1,4 @@
+import { playSlotOrder } from "./play-slot-order";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -145,6 +146,8 @@ export function applyAssignMesh(
   binding: SnapshotSceneBinding,
   command: AssignMeshCommand,
 ): void {
+  // Taken now, not when its visual is built, which may wait for a model: the first sun and fill in order light the Scene.
+  playSlotOrder(binding, command.slotId);
   const standing = standingAssignment(scene, binding, command.slotId);
   if (standing) moveComponentsInPlace(binding, standing, command);
   if (standing && sameJson(standing, command)) return;

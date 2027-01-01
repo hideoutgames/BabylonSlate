@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Field, FieldDescription, FieldLabel } from "@haptic/ui/components/field";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
+import { useEditorReadOnly } from "./editor-read-only";
 import { EntryListEditor } from "./entry-list-editor";
 import { ResetButton } from "./reset-button";
 import { inheritedEditorProps, inheritedLabelProps } from "./value-inheritance";
@@ -41,8 +42,10 @@ export function ArrayProperty<T>({
   label, value, options, onChange, isEqual = Object.is, unique = false,
   isOptionAllowed, minItems = 0, maxItems = Number.POSITIVE_INFINITY,
   defaultValue, inherits = false, description, emptyLabel = "None", itemLabel = "Item",
-  addLabel = "Add Item", disabled = false, "data-testid": testId = "array-property",
+  addLabel = "Add Item", disabled: disabledByHost = false, "data-testid": testId = "array-property",
 }: ArrayPropertyProps<T>) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const id = useId();
   const [rowIdentity, setRowIdentity] = useState(() => ({
     value, keys: value.map((_, index) => index), nextKey: value.length,

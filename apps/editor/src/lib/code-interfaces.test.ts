@@ -16,9 +16,11 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeGraphCompileClasses, compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { codeInterfaceValueSource } from "./code-interfaces";
+import { headerCodeMethods } from "./code-parent-members";
 import { compileGraphDocument, compileGraphDocuments } from "../services/script-compiler";
 import { docsCodeBlock } from "../testing/code-docs-examples";
 
@@ -283,7 +285,7 @@ describe("a Code class implementing a Script Interface", () => {
 
   it("lists the interface in its saved header and its implementing functions with the interface's pins, and depends on it", async () => {
     const assets = [INTERFACE_ASSET];
-    const saved = await codeHeaderForSave({ source: CODE_CRATE.source }, "Actor", assets, "CodeCrate");
+    const saved = await savedCodeHeader({ source: CODE_CRATE.source }, "Actor", assets, "CodeCrate");
     expect(saved.meta.interfaces.map(({ name, assetGuid }) => ({ name, assetGuid }))).toEqual([{ name: "Interactable", assetGuid: GUID }]);
     expect(saved.meta.functions.map((fn) => [fn.name, fn.implementsInterface?.methodId, fn.pins.map((pin) => pin.name)])).toEqual([
       ["Interact", "Interact", ["By"]],
@@ -293,6 +295,18 @@ describe("a Code class implementing a Script Interface", () => {
     ]);
     const dependencies = assetHeaderDependencyMetadata("Code", { source: CODE_CRATE.source }, assets, "Actor").dependencies;
     expect(dependencies).toContain(GUID);
+  });
+
+  it("knows an async implementation from the saved header by its method, whatever the interface calls its function", async () => {
+    const named = { ...INTERFACE_ASSET, header: { ...INTERFACE_ASSET.header, payload: { ...INTERACTABLE, methods: [{ id: "open", name: "Open the door", pins: [] }] } } };
+    const { meta } = await savedCodeHeader({ source: `export default class Gate extends Actor implements Interactable {
+  async openTheDoor(): Promise<void> {}
+  shut() {}
+}
+` }, "Actor", [named], "Gate");
+    expect(meta.functions.map((fn) => [fn.id, fn.name])).toEqual([["code:openTheDoor", "Open the door"], ["code:shut", "Shut"]]);
+    const asset = { path: "assets/Gate.code.hasset", header: { type: "Code", name: "Gate", parentClass: "Actor", payload: meta as unknown as Record<string, unknown> } };
+    expect(headerCodeMethods(asset).map((method) => [method.name, method.isAsync === true])).toEqual([["openTheDoor", true], ["shut", false]]);
   });
 
   it("reports an unknown or ambiguous interface, a missing function and extra required parameters", async () => {

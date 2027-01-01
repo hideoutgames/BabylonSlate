@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { GlobalParameterNodePicker } from "../components/global-parameter-node-picker";
+import { EditButton } from "../components/edit-button";
 import { NodeDocumentation } from "../components/node-documentation";
 import { useGlobalParameterCatalog } from "../lib/global-parameter-catalog";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -19,6 +20,7 @@ import {
   type NestedMenuItem,
   type PropertyRow,
   humanizePropertyLabel,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { GraphEditor, type GraphDiagnostic } from "@haptic/graph-ui";
 import { particleLibraryEmitterKey, type ParticleLibrary } from "@haptic/assets";
@@ -82,7 +84,6 @@ import {
   type ParticleNumericType,
 } from "@haptic/particle-graph";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
-import { Button } from "@haptic/ui/components/button";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { useRegistryState } from "../context/document-context";
 import {
@@ -823,11 +824,11 @@ function ParticleNodeDetails({
           <div className="flex flex-wrap items-center gap-1 px-2 py-1" data-testid="particle-spawn-presets">
             <span className="text-xs text-muted-foreground">Condition</span>
             {PARTICLE_SPAWN_PRESETS.map((preset) => (
-              <Button key={preset.id} type="button" variant="outline" size="xs" title={preset.description}
+              <EditButton key={preset.id} type="button" variant="outline" size="xs" title={preset.description}
                 data-testid={`particle-spawn-preset-${preset.id}`}
                 onClick={() => onChange(withParticleSpawnPreset(document, node.id, preset.id))}>
                 {preset.label}
-              </Button>
+              </EditButton>
             ))}
           </div>
         ) : null}
@@ -1286,6 +1287,7 @@ function renamedParameterOf(document: ParticleGraphDocument, nodeId: string) {
 }
 
 function ParticleGraphCanvas() {
+  const readOnly = useEditorReadOnly();
   const editing = useParticleGraphEditing();
   const { document, commit, documentId, setSelectedNodeIds } = editing;
   const clipboard = useEditorSessionState().graphClipboard("particle");
@@ -1338,6 +1340,7 @@ function ParticleGraphCanvas() {
       if (node && particleConstantValueType(node.type)) {
         return [{
           id: "convert-to-parameter",
+          disabled: readOnly,
           label: "Convert to Parameter",
           testId: "particle-graph-convert-to-parameter",
           onSelect: () => {
@@ -1349,11 +1352,13 @@ function ParticleGraphCanvas() {
       if (node?.type === PARTICLE_PARAMETER_NODE_TYPE) {
         return [...(renamedParameter(nodeId) ? [{
           id: "rename",
+          disabled: readOnly,
           label: "Rename",
           testId: "particle-graph-rename",
           onSelect: () => startRename(nodeId),
         }] : []), {
           id: "convert-to-constant",
+          disabled: readOnly,
           label: "Convert to Constant",
           testId: "particle-graph-convert-to-constant",
           onSelect: () => {
@@ -1364,7 +1369,7 @@ function ParticleGraphCanvas() {
       }
       return [];
     },
-    [commit, renamedParameter, startRename],
+    [commit, readOnly, renamedParameter, startRename],
   );
   // Pin ids stay on the rows so the canvas rings the offending pin.
   const diagnostics = useMemo<GraphDiagnostic[]>(

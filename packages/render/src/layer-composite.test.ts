@@ -3,42 +3,11 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Scene } from "@babylonjs/core/scene";
-import { AlphaState } from "@babylonjs/core/States/alphaCullingState";
 import {
-  beginPremultipliedLayerContent, endPremultipliedLayerContent, followLayerMultiplyAlphaMode, isTargetedLayerScene,
+  beginPremultipliedLayerContent, drawIntoLayerTarget, endPremultipliedLayerContent, followLayerMultiplyAlphaMode, isTargetedLayerScene,
   layerMultiplyAlphaMode, setTargetedLayerScene,
 } from "./layer-composite";
-
-type Rgba = [number, number, number, number];
-
-/** One blended write into an RGBA8 target, by the factors Babylon sets for `mode` (its own table). */
-function blend(mode: number, source: Rgba, destination: Rgba): Rgba {
-  const state = new AlphaState(false) as unknown as { setAlphaMode(mode: number, target: number): void; _blendFunctionParameters: number[]; _blendEquationParameters: number[] };
-  state.setAlphaMode(mode, 0);
-  const [srcRgb, dstRgb, srcAlpha, dstAlpha] = state._blendFunctionParameters.slice(0, 4) as [number, number, number, number];
-  // Every mode here adds its two terms (FUNC_ADD).
-  expect(state._blendEquationParameters[0] ?? 32774).toBe(32774);
-  const factor = (name: number, channel: number): number => {
-    switch (name) {
-      case 0: return 0;
-      case 1: return 1;
-      case 768: return source[channel]!;
-      case 769: return 1 - source[channel]!;
-      case 770: return source[3];
-      case 771: return 1 - source[3];
-      case 772: return destination[3];
-      case 773: return 1 - destination[3];
-      case 774: return destination[channel]!;
-      case 775: return 1 - destination[channel]!;
-      default: throw new Error(`Unexpected blend factor ${name}`);
-    }
-  };
-  const clamp = (value: number) => Math.min(1, Math.max(0, value));
-  return source.map((value, channel) => {
-    const [src, dst] = channel < 3 ? [srcRgb, dstRgb] : [srcAlpha, dstAlpha];
-    return clamp(value * factor(src, channel) + destination[channel]! * factor(dst, channel));
-  }) as Rgba;
-}
+import { blend, type Rgba } from "./test-support/blended-write";
 
 function close(actual: readonly number[], expected: readonly number[]): void {
   expect(actual.length).toBe(expected.length);
@@ -104,6 +73,20 @@ describe("Scene Layer composite", () => {
     engine.setAlphaMode(Constants.ALPHA_COMBINE);
     expect(engine.getAlphaMode()).toBe(Constants.ALPHA_LAYER_ACCUMULATE);
     endPremultipliedLayerContent(engine);
+  });
+
+  it.each([false, true])("draws a panel's content as a targeted layer does, on a layer that is direct or targeted (%s), and leaves the layer as it was", (targeted) => {
+    const host = scene(), engine = host.getEngine();
+    const ordinary = () => { engine.setAlphaMode(Constants.ALPHA_DISABLE); engine.setAlphaMode(Constants.ALPHA_COMBINE); return [engine.getAlphaMode(), isTargetedLayerScene(host)]; };
+    setTargetedLayerScene(host, targeted);
+    if (targeted) beginPremultipliedLayerContent(engine);
+    const before = ordinary();
+    expect(before).toEqual([targeted ? Constants.ALPHA_LAYER_ACCUMULATE : Constants.ALPHA_COMBINE, targeted]);
+    // A panel in a panel ends first, and the outer one goes on into its own target.
+    expect(drawIntoLayerTarget(host, () => [ordinary(), drawIntoLayerTarget(host, ordinary), ordinary()])).toEqual(Array(3).fill([Constants.ALPHA_LAYER_ACCUMULATE, true]));
+    expect(ordinary()).toEqual(before);
+    expect(() => drawIntoLayerTarget(host, () => { throw new Error("no draw"); })).toThrow("no draw");
+    expect(ordinary()).toEqual(before);
   });
 
   it("blends a Multiply Material by its Scene's layer kind at every draw and ignores writes", () => {

@@ -21,6 +21,7 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { tapAtlasTile } from "@haptic/editor-kit/test-support/atlas-tile-grid";
 import { TilesetEditingProvider } from "../context/tileset-editing-context";
 import { TilesetAutotiles } from "./tileset-autotiles-window";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 vi.mock("../context/document-context", async () =>
   (await import("../testing/document-context-mock")).documentContextMock(() => ({})));
@@ -561,3 +562,15 @@ it("names its Layout choice while another Tileset's Autotiles are open", () => {
   expect(shown.querySelector("[aria-labelledby]")).toBeTruthy();
   expect(strayReferences(shown)).toEqual([]);
 });
+
+it("takes no edit of a read-only Tileset's autotiles, whose pieces can still be selected", async () => {
+  const onChange = vi.fn();
+  render(<ReadOnlyEditor><Harness initial={sheet(4, 4, [GROUND_SIDES, WATER])} onChange={onChange} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  for (const slot of screen.getAllByTestId(/^tileset-autotiles-slot-\d+$/)) fireEvent.keyDown(slot, { key: "Delete" });
+  expect(onChange).not.toHaveBeenCalled();
+  cleanup();
+  render(<ReadOnlyEditor><Harness initial={sheet(4, 4, [])} onChange={onChange} /></ReadOnlyEditor>);
+  await tryEveryCommand();
+  expect(onChange).not.toHaveBeenCalled();
+}, 15_000);

@@ -70,6 +70,16 @@ describe("Content Browser Create actions", () => {
     ]);
   });
 
+  it("reads a capitalized last word as a map too, and a name that only mentions one as a picture", () => {
+    expect(materialTextureGroups([
+      { guid: "c", name: "DoorBaseColor" }, { guid: "n", name: "DoorNormal" }, { guid: "r", name: "DoorRough" }, { guid: "m", name: "metal_plate" }, { guid: "only", name: "roughness" },
+    ])).toEqual([
+      { name: "Door", maps: { baseColor: "c", normal: "n", roughness: "r" }, firstGuid: "c" },
+      { name: "metal_plate", maps: { baseColor: "m" }, firstGuid: "m" },
+      { name: "roughness", maps: { roughness: "only" }, firstGuid: "only" },
+    ]);
+  });
+
   it("wires each map into a valid Material, and keeps the default Base Color without a color map", () => {
     const rock = textureMaterialDocument({
       name: "Rock",
@@ -84,6 +94,10 @@ describe("Content Browser Create actions", () => {
       "normal ← shading.normalMap",
       "roughness ← texture.sample",
     ]);
+    // Directions and amounts are read as they are stored; only colors convert from sRGB.
+    expect(Object.fromEntries(rock.nodes.filter((node) => node.type === "texture.sample").map((node) => [node.id, node.properties.colorSpace ?? "color"]))).toEqual({
+      "baseColor-sample": "color", "normal-sample": "data", "roughness-sample": "data", "metallic-sample": "data", "emissive-sample": "color",
+    });
     // Materials have no occlusion input: the AO Texture is not sampled.
     expect(rock.nodes.filter((node) => node.type === "param.texture").map((node) => node.properties.textureGuid).sort())
       .toEqual(["ra", "re", "rm", "rn", "rr"]);

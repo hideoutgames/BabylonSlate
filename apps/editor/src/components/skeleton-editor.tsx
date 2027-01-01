@@ -27,7 +27,7 @@ import {
   type SkeletonSocket,
 } from "@haptic/assets";
 import { rotationField } from "../lib/rotation-angles";
-import { Button } from "@haptic/ui/components/button";
+import { EditButton } from "./edit-button";
 import {
   Empty,
   EmptyDescription,
@@ -475,7 +475,7 @@ function SkeletonEditor({
         <div className="border-t border-border" data-testid="skeleton-bone-details">
           <PropertyGrid rows={boneRows} />
           <div className="flex px-2 py-1.5">
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -485,7 +485,7 @@ function SkeletonEditor({
             >
               <PlusIcon data-icon="inline-start" aria-hidden />
               Add Socket
-            </Button>
+            </EditButton>
           </div>
         </div>
       ) : null}
@@ -493,7 +493,7 @@ function SkeletonEditor({
         <div className="border-t border-border" data-testid="skeleton-socket-details">
           <PropertyGrid rows={socketRows} />
           <div className="flex flex-wrap gap-2 px-2 py-1.5">
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -508,8 +508,8 @@ function SkeletonEditor({
             >
               <CopyPlusIcon data-icon="inline-start" aria-hidden />
               Duplicate Socket
-            </Button>
-            <Button
+            </EditButton>
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -522,7 +522,7 @@ function SkeletonEditor({
             >
               <Trash2Icon data-icon="inline-start" aria-hidden />
               Remove Socket
-            </Button>
+            </EditButton>
           </div>
         </div>
       ) : null}

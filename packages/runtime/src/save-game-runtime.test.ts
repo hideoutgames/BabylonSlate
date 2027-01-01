@@ -923,17 +923,17 @@ describe("runtime Save Game", () => {
   describe("around actors a save cannot store as selected", () => {
     const actorSaving = (selection: Record<string, unknown>, extra: SerializedComponent[] = []) =>
       ({ components: [{ id: "save", classId: "SaveGameComponent", properties: selection }, ...extra] });
-    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage()) {
+    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage(), definitionOf = definition) {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors },
         playSceneGuid: "level", onCommand: (command) => commands.push(command) });
-      const service = runtime.configureSaveGame({ projectId: "project", definition, storage });
+      const service = runtime.configureSaveGame({ projectId: "project", definition: definitionOf, storage });
       await runtime.loadScripts(scripts);
       await runtime.realizePlayWorld();
       runtime.start();
       runtime.tick();
       const reports = () => commands.flatMap((command) => command.type === "diagnostic" ? [`${command.severity}: ${command.message}`] : []);
-      return { runtime, service, reports };
+      return { runtime, service, reports, commands };
     }
     /** An actor Class whose Begin Play runs `body`. */
     const beginning = (classId: string, body: string): CompiledScript => ({ assetGuid: `${classId}-asset`, classId, parentClassId: "Actor", anchors: [],
@@ -1009,6 +1009,203 @@ describe("runtime Save Game", () => {
         expect(actor.getVariable("target")).toBeNull();
         expect(actor.getVariable("weapon")).toBeNull();
         expect(actor.getVariable("seen")).toEqual([null, actor]);
+      } finally { runtime.stop(); }
+    });
+
+    it("saves a spawned actor without a Save Game component, or a component of one, that a variable names as empty", async () => {
+      const storage = new MemoryStorage();
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" },
+        { id: "m-weapon", name: "weapon", type: "ActorComponent" }, { id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const enemy: CompiledScript = { ...beginning("Enemy", ""), components: [{ id: "gun", classId: "ActorComponent", properties: {} }] };
+      const guard: CompiledScript = { ...beginning("Guard", ""), ...actorSaving({}) };
+      const saver: CompiledScript = { ...beginning("Saver", `const turret = ctx.getAllActorsOfClass("Turret")[0]; const enemy = ctx.spawnActor("Enemy"), guard = ctx.spawnActor("Guard");
+        ctx.registerSaveActor(guard, "guard"); turret.setVariable("target", enemy); turret.setVariable("weapon", enemy.components[0]); turret.setVariable("seen", [enemy, guard, turret]);`) };
+      const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target", "m-weapon", "m-seen"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), [turret, enemy, guard, saver], storage);
+      try {
+        const actor = first.runtime.getWorld().findActor("turret")!, target = actor.getVariable("target");
+        expect(target).toMatchObject({ classId: "Enemy", destroyed: false });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        // Saving empties nothing in the running game.
+        expect(actor.getVariable("target")).toBe(target);
+        // Each variable is reported once, however often the game saves.
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        const enemy = "A save cannot name this Enemy, so no load finds it again: it was spawned during play and has no Save Game component.";
+        expect(first.reports()).toEqual(["target", "weapon", "seen"].map((name) => `warning: The save holds the ${name} of Turret as empty. ${enemy}`));
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [turret, enemy, guard, saver], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const world = next.runtime.getWorld(), actor = world.findActor("turret")!;
+        expect(actor.getVariable("target")).toBeNull();
+        expect(actor.getVariable("weapon")).toBeNull();
+        expect(actor.getVariable("seen")).toEqual([null, world.getActors().find((entry) => entry.classId === "Guard"), actor]);
+        expect(next.reports()).toEqual([]);
+      } finally { next.runtime.stop(); }
+    });
+
+    it.each([
+      ["the effect of Spawn Particles at Location", `ctx.spawnParticlesAtLocation("spark", { x: 0, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, { x: 1, y: 1, z: 1 }, false)`],
+      ["the effect of Spawn Particles Attached", `ctx.spawnParticlesAttached("spark", ctx.self, "", { x: 0, y: 0, z: 0 }, { pitch: 0, yaw: 0, roll: 0 }, false)`],
+      ["a spawned actor that lost its Save Game component", `(() => { const guard = ctx.spawnActor("Guard"); ctx.registerSaveActor(guard, "guard"); ctx.removeComponent(guard.components.find((entry) => entry.classId === "SaveGameComponent")); return guard; })()`],
+    ])("saves %s, which no load finds again, as empty in a variable that names it", async (_what, target) => {
+      const storage = new MemoryStorage();
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-target", name: "target", type: "Actor" }] };
+      const scripts = [turret, { ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `ctx.getAllActorsOfClass("Turret")[0].setVariable("target", ${target});`)];
+      const actors = () => [createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-target"] }) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), scripts, storage);
+      try {
+        expect(first.runtime.getWorld().findActor("turret")!.getVariable("target")).toMatchObject({ destroyed: false });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [turret, scripts[1]!, beginning("Saver", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        expect(next.runtime.getWorld().findActor("turret")!.getVariable("target")).toBeNull();
+      } finally { next.runtime.stop(); }
+    });
+
+    it("says at Set Save why an Actor Reference field cannot name a spawned actor, and runs the rest of the event", async () => {
+      const commands: CommandMessage[] = [];
+      const area = createActor("area", "Area", { classId: "SceneStreamingActor", components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "child", sceneName: "Child" } }] });
+      const scene = { ...createDefaultScene(), actors: [createActor("saver", "Saver", { classId: "Saver" }), area] };
+      scene.settings.sceneLayers = [{ assetGuid: "hud", zOrder: 0, enabled: true }];
+      const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: scene, playSceneGuid: "level",
+        sceneLibrary: { child: { ...createDefaultScene(), actors: [createActor("door", "Door", { classId: "Door" })] } },
+        sceneLayerLibrary: { hud: { ...createDefaultSceneLayer(), actors: [createActor("menu", "Menu", { classId: "Menu" })] } }, onCommand: (command) => commands.push(command) });
+      const service = runtime.configureSaveGame({ projectId: "project", storage: new MemoryStorage(),
+        definition: { id: "progress", schemaVersion: 1, fields: [{ id: "boss", name: "Boss", type: "actor", defaultValue: null }] } });
+      const set = (spawn: string) => `const spawned = ${spawn}; ctx.setSaveField("boss", spawned, "actor", "single"); ctx.log("log", "After", ctx.self.classId);`;
+      const label: CompiledScript = { ...beginning("Label", ""), parentClassId: "SceneLayerActor", ...actorSaving({}) };
+      const menu: CompiledScript = { ...beginning("Menu", set(`ctx.spawnActor("Label")`)), parentClassId: "SceneLayerActor" };
+      try {
+        await runtime.loadScripts([beginning("Enemy", ""), { ...beginning("Guard", ""), ...actorSaving({}) }, label, menu,
+          beginning("Saver", `${set(`ctx.spawnActor("Enemy")`)} { ${set(`ctx.beginDeferredSpawnActorAsync("Guard")`)} } { ${set(`ctx.spawnActor("Guard")`)} }`), beginning("Door", set(`ctx.spawnActor("Guard")`))]);
+        await runtime.realizePlayWorld();
+        runtime.start();
+        runtime.tick();
+        await runtime.loadSceneStream(runtime.getWorld().findActor("area")!);
+        runtime.tick();
+        const why = (classId: string, reason: string) => `A save cannot name this ${classId}, so no load finds it again: ${reason} The field keeps its value.`;
+        expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []).sort()).toEqual([
+          why("Enemy", "it was spawned during play and has no Save Game component."),
+          why("Guard", "it was spawned in a streamed Scene, whose actors are not saved."),
+          why("Guard", "its spawn is not finished (Finish Deferred Spawn Actor)."),
+          why("Label", "it was spawned in a Scene Layer, whose actors are not saved."),
+        ].sort());
+        expect(commands.flatMap((command) => command.type === "log" && command.category === "After" ? [command.message] : []).sort()).toEqual(["Door", "Menu", "Saver", "Saver", "Saver"]);
+        // The Guard that the Saver spawned in the main Scene, in the same event.
+        const { Boss } = service.getSaveData() as { Boss: string };
+        expect(runtime.getWorld().getActors().find((actor) => actor.classId === "Guard" && Boss.startsWith("spawn:"))).toBeDefined();
+      } finally { runtime.stop(); }
+    });
+
+    const bossField: SaveGameDefinition = { ...definition, fields: [...definition.fields, { id: "boss", name: "Boss", type: "actor", defaultValue: null }] };
+
+    it("saves an Actor Reference field as empty whose actor lost its Save Game component since, and warns once", async () => {
+      const storage = new MemoryStorage();
+      const scripts = [{ ...beginning("Guard", ""), ...actorSaving({}) }, beginning("Saver", `globalThis.__guard = ctx.spawnActor("Guard"); ctx.setSaveField("boss", globalThis.__guard, "actor", "single");`),
+        { ...beginning("Saver", ""), assetGuid: "lose-asset", entryPoints: [{ name: "lose", event: "lose", isAsync: false }], source: `export function lose(ctx) { ctx.removeComponent(globalThis.__guard.components.find((entry) => entry.classId === "SaveGameComponent")); }` }];
+      const first = await level([createActor("saver", "Saver", { classId: "Saver" })], scripts, storage, bossField);
+      try {
+        expect(first.service.getSaveData().Boss).toMatch(/^spawn:/);
+        first.runtime.invokeScriptEvent("Saver", "lose", first.runtime.getWorld().findActor("saver")!, {});
+        for (let save = 0; save < 2; save++) expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        expect(first.reports()).toEqual(["warning: The save holds the field Boss as empty. A save cannot name this Guard, so no load finds it again: it was spawned during play and has no Save Game component."]);
+      } finally { first.runtime.stop(); }
+      const next = await level([createActor("saver", "Saver", { classId: "Saver" })], [scripts[0]!, beginning("Saver", "")], storage, bossField);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        expect(next.service.getSaveData().Boss).toBeNull();
+      } finally { next.runtime.stop(); }
+    });
+
+    it("names an actor in Set Save that got its Save Game component by Add Component in the same event", async () => {
+      const { runtime, service, reports } = await level([createActor("saver", "Saver", { classId: "Saver" })], [beginning("Enemy", ""),
+        beginning("Saver", `const enemy = ctx.spawnActor("Enemy"); ctx.addComponent(enemy, "SaveGameComponent"); ctx.setSaveField("boss", enemy, "actor", "single");`)], new MemoryStorage(), bossField);
+      try {
+        expect(reports()).toEqual([]);
+        expect(service.getSaveData().Boss).toMatch(/^spawn:/);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        const enemy = runtime.getWorld().getActors().find((actor) => actor.classId === "Enemy")!;
+        enemy.transform.position.x = 50;
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(reports()).toEqual([]);
+      } finally { runtime.stop(); }
+    });
+
+    it("warns of nothing for a variable it saves whole after a save that failed beside an actor it leaves out", async () => {
+      const turret: CompiledScript = { ...beginning("Turret", ""), variables: [{ id: "m-seen", name: "seen", type: "Actor", container: "array" }] };
+      const { runtime, service, reports } = await level([createActor("turret", "Turret", { classId: "Turret", ...actorSaving({ actorVariables: ["m-seen"] }) })], [beginning("Enemy", ""), turret]);
+      try {
+        const actor = runtime.getWorld().findActor("turret")!;
+        actor.setVariable("seen", [runtime.spawnScriptedActor({ classId: "Enemy" }), Number.NaN]);
+        expect(await service.saveGame()).toMatchObject({ ok: false });
+        actor.setVariable("seen", [actor]);
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(reports().filter((line) => line.startsWith("warning: The save holds"))).toEqual([]);
+      } finally { runtime.stop(); }
+    });
+
+    it("saves a child of a spawned actor without a Save Game component where it stands, without a parent", async () => {
+      const storage = new MemoryStorage();
+      const scripts = [beginning("Player", ""), beginning("Saver", `const player = ctx.spawnActor("Player"); ctx.attachActor(ctx.getAllActorsOfClass("Sword")[0], player);`)];
+      const actors = () => [createActor("sword", "Sword", { classId: "Sword", transform: { position: [5, 1, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, ...actorSaving({}) }), createActor("saver", "Saver", { classId: "Saver" })];
+      const first = await level(actors(), [beginning("Sword", ""), ...scripts], storage);
+      try {
+        const sword = first.runtime.getWorld().findActor("sword")!;
+        expect(sword.getVariable("parentId")).toEqual(expect.any(String));
+        const player = first.runtime.getWorld().findActor(sword.getVariable("parentId") as string)!;
+        Object.assign(player.transform.position, { x: 100 });
+        Object.assign(player.transform.scale, { x: 2 });
+        Object.assign(sword.transform.position, { x: 5, y: 1 });
+        expect(await first.service.saveGame()).toMatchObject({ ok: true });
+        expect(sword.getVariable("parentId")).toEqual(expect.any(String));
+        expect(first.reports()).toEqual(["warning: The save holds Sword without its parent. A save cannot name this Player, so no load finds it again: it was spawned during play and has no Save Game component."]);
+      } finally { first.runtime.stop(); }
+      const next = await level(actors(), [beginning("Sword", ""), beginning("Saver", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const sword = next.runtime.getWorld().findActor("sword")!;
+        expect(sword.getVariable("parentId")).toBeNull();
+        expect(sword.transform.position).toMatchObject({ x: 110, y: 1, z: 0 });
+        expect(sword.transform.scale.x).toBe(2);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("loads an actor that was on a bone of an actor the save holds at that actor's origin in a new session, off the bone", async () => {
+      const storage = new MemoryStorage(), save = actorSaving({ transform: true });
+      const actors = () => [createActor("rack", "Rack", { classId: "Rack", ...save }), createActor("shield", "Shield", { classId: "Shield", transform: { position: [70, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, ...save })];
+      const first = await level(actors(), [beginning("Rack", ""), beginning("Shield", `ctx.attachToBone(ctx.self, ctx.getAllActorsOfClass("Rack")[0], "hook");`)], storage);
+      try { expect(await first.service.saveGame()).toMatchObject({ ok: true }); } finally { first.runtime.stop(); }
+      const next = await level(actors(), [beginning("Rack", ""), beginning("Shield", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const shield = next.runtime.getWorld().findActor("shield")!;
+        expect([shield.getVariable("parentId"), { ...shield.transform.position }]).toEqual(["rack", { x: 0, y: 0, z: 0 }]);
+        expect(next.commands.filter((command) => command.type === "attachToBone" && command.targetSlotId !== null)).toEqual([]);
+      } finally { next.runtime.stop(); }
+    });
+
+    it("lets go of the bone that a loaded actor was attached to when the save holds it without that parent", async () => {
+      const mesh = [{ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }] as SerializedComponent[];
+      const { runtime, service, commands } = await level(
+        [createActor("sword", "Sword", { classId: "Sword", ...actorSaving({}, mesh) }), createActor("shield", "Shield", { classId: "Sword", ...actorSaving({}, mesh) }), createActor("rack", "Rack", { components: mesh }), createActor("saver", "Saver", { classId: "Saver" })],
+        [beginning("Sword", ""), { ...beginning("Player", ""), components: mesh }, beginning("Saver", `const [sword, shield] = ctx.getAllActorsOfClass("Sword");
+          ctx.attachToBone(sword, ctx.spawnActor("Player"), "hand"); ctx.attachToBone(shield, ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "rack"), "hook");`)]);
+      try {
+        const world = runtime.getWorld(), sword = world.findActor("sword")!, shield = world.findActor("shield")!;
+        const attached = () => commands.flatMap((command) => command.type === "attachToBone" ? [[command.slotId, command.targetSlotId]] : []);
+        const [[swordSlot, playerSlot], [shieldSlot]] = attached() as [[number, number], [number, number]];
+        expect(playerSlot).toEqual(expect.any(Number));
+        expect(await service.saveGame()).toMatchObject({ ok: true });
+        expect(attached()).toHaveLength(2);
+        expect(await service.loadGame()).toMatchObject({ ok: true });
+        expect(sword.getVariable("parentId")).toBeNull();
+        expect(attached().slice(2)).toEqual([[swordSlot, null]]);
+        // One whose parent the save names keeps its place on the bone.
+        expect(shield.getVariable("parentId")).toBe("rack");
+        expect(shieldSlot).not.toBe(swordSlot);
       } finally { runtime.stop(); }
     });
 
