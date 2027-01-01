@@ -66,6 +66,35 @@ function copyOf(value: object, around: Copying | null): object {
   return copy;
 }
 
+/** How deep `scriptValue` looks; plain data is never this deep, and a value a script made contain itself ends here. */
+const SCRIPT_VALUE_DEPTH = 32;
+
+/**
+ * `value` for a body of Execute Script, which may change what it receives: each default that every use of an unconnected
+ * input shares (`poolFrozenConstant` in packages/scripting freezes those), the value itself or one in it, gives way to a
+ * copy of its own. Everything else is the value the graph holds.
+ */
+export function scriptValue(value: unknown, depth = 0): unknown {
+  if (!isCopied(value)) return value;
+  if (Object.isFrozen(value)) return copyOf(value, null);
+  if (depth >= SCRIPT_VALUE_DEPTH) return value;
+  if (value instanceof Map) {
+    for (const [key, entry] of value) {
+      const own = scriptValue(entry, depth + 1);
+      if (own !== entry) value.set(key, own);
+    }
+    return value;
+  }
+  const record = value as Record<string, unknown>;
+  for (const key in record) {
+    const entry = record[key];
+    if (entry === null || typeof entry !== "object") continue;
+    const own = scriptValue(entry, depth + 1);
+    if (own !== entry) record[key] = own;
+  }
+  return value;
+}
+
 function hold(object: EngineObject, value: object): void {
   held.add(value);
   object.heldByCode = true;
@@ -121,4 +150,4 @@ export function noteStored(object: EngineObject, value: unknown): void {
 }
 
 /** What compiled modules reach through the symbol (`COW_HELPERS`), whichever loads first. */
-Object.assign((globals[Symbol.for("haptic.cow.code")] ??= {}) as object, { share: shareValue, holds: isHeld, copy: copyValue, copyFlat });
+Object.assign((globals[Symbol.for("haptic.cow.code")] ??= {}) as object, { share: shareValue, script: scriptValue, holds: isHeld, copy: copyValue, copyFlat });

@@ -52,7 +52,7 @@ import { animExitTimeReached } from "@haptic/anim-graph";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import { createUnavailableEditorDataApi, TICK_EVENTS } from "@haptic/scripting";
 import { actorChainWorldTransform, actorLocalPoseForWorld, actorParentGuid } from "./actor-world-transform";
-import { shareValue } from "./code-values";
+import { scriptValue, shareValue } from "./code-values";
 import { RuntimeDataCatalog } from "./data-catalog";
 import { JOYSTICK_2D_VECTOR_KEY } from "./joystick2d-runtime";
 import { copyPlainData } from "./plain-data";
@@ -813,7 +813,11 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         getVariable(name) {
           const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
-          return key === null ? undefined : this.$getVariable(key);
+          if (key === null) return undefined;
+          const held = this.$getVariable(key), own = scriptValue(held);
+          // The variable holds the copy from now on, so what the script changes in it is the variable's.
+          if (own !== held) this.$setVariable(key, own);
+          return own;
         },
         setVariable(name, value) {
           const key = this.#store ? host.variableKeyNamed(this.#store, name) : null;
@@ -821,7 +825,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         getVariableFrom(object, name) {
           const key = object ? host.variableKeyNamed(object, name) : null;
-          return key === null ? undefined : this.$getVariableFrom(object, key);
+          if (!object || key === null) return undefined;
+          const held = this.$getVariableFrom(object, key), own = scriptValue(held);
+          if (own !== held) object.setVariable(key, own);
+          return own;
         },
         setVariableOn(object, name, value) {
           const key = object ? host.variableKeyNamed(object, name) : null;

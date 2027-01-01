@@ -1,6 +1,7 @@
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody } from "@haptic/core";
 import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
+  isCopiedByValue,
   anyInputText,
   ASSERT_EQUAL_NODE_TYPE,
   tagTextFunction,
@@ -300,21 +301,23 @@ export const debugNodes: NodeDefinition[] = [
       // Row names can equal the exec pins' names, so look up the prefixed ids.
       // Any container or wildcard value handed to user JS may escape and be aliased,
       // so mark it shared for COW mutators before invoking the user body.
-      let needsCowShare = false;
       const inputArgs = inputs.map((i) => {
-        const expr = ctx.input(`in_${i.name}`);
+        let expr = ctx.input(`in_${i.name}`);
+        // A default every use shares (an unconnected input's, here or where the value was made) gives way to a copy.
+        if (isCopiedByValue(i.type)) {
+          hoistCowHelpers(ctx);
+          expr = `__cowScript(${expr})`;
+        }
         if (
           i.type.kind === "array" ||
           i.type.kind === "map" ||
           i.type.kind === "resolvingWildcard" ||
           i.type.kind === "boxedWildcard"
         ) {
-          needsCowShare = true;
           return `__cowShare(${expr})`;
         }
         return expr;
       });
-      if (needsCowShare) hoistCowHelpers(ctx);
       const args = ["ctx", ...inputArgs].join(", ");
       if (isAsync) ctx.requestAsync();
       const call = isAsync ? `(yield ${fnName}(${args}))` : `${fnName}(${args})`;
