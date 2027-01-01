@@ -304,6 +304,42 @@ describe("TimelineRuntime", () => {
     expect([clip.playback.time, step(0.5)]).toEqual([2, 3]);
   });
 
+  it.each(["loop", "pingPong"] as const)("starts a %s clip that plays backwards at its end, by Auto Play, Play, Reverse and Play From Start, and after a Stop", (loopMode) => {
+    const keys = { eventTracks: [["Start", 0], ["Early", 0.5], ["End", 2]].map(([name, time]) => ({ id: String(name), name: String(name), inputs: [], keys: [{ id: `${name}-key`, time: Number(time), values: {} }] })) };
+    const auto = setup({ playRate: -1, autoPlay: true, loopMode, ...keys });
+    const begin = ({ runtime, owner, clip, fired }: typeof auto) => {
+      fired.length = 0;
+      runtime.advance(0.25, [owner], () => true);
+      const first = [clip.playback.time, ...fired.map(([name]) => name)];
+      runtime.advance(1.5, [owner], () => true);
+      return [...first, clip.playback.time, ...fired.slice(first.length - 1).map(([name]) => name)];
+    };
+    const backwards = [1.75, "End", 0.25, "Early"];
+    expect(begin(auto)).toEqual(backwards);
+    // Paused, it goes on from where it is. Stopped, it starts over, also when it was paused or plays the other way now.
+    auto.runtime.pause(auto.clip);
+    auto.runtime.play(auto.clip);
+    expect(auto.clip.playback.time).toBe(0.25);
+    auto.runtime.pause(auto.clip);
+    auto.runtime.stop(auto.clip);
+    auto.runtime.play(auto.clip);
+    expect(begin(auto)).toEqual(backwards);
+    auto.runtime.playFromStart(auto.clip);
+    expect(begin(auto)).toEqual(backwards);
+    auto.runtime.stop(auto.clip);
+    auto.runtime.setPlayRate(auto.clip, 1);
+    auto.runtime.play(auto.clip);
+    expect(begin(auto)).toEqual([0.25, "Start", 1.75, "Early"]);
+    const reversed = setup({ loopMode, ...keys });
+    reversed.runtime.play(reversed.clip, true);
+    expect(begin(reversed)).toEqual(backwards);
+    // Where Set Position put it is where it starts.
+    const placed = setup({ playRate: -1, loopMode, ...keys });
+    placed.runtime.setPosition(placed.clip, 1);
+    placed.runtime.play(placed.clip);
+    expect(placed.clip.playback.time).toBe(1);
+  });
+
   it("plays in reverse from the clip's end with Reverse From End, wherever the clip is and while it plays", () => {
     const { runtime, owner, clip, door } = setup();
     timelineClipControl(runtime, clip, "play", {});

@@ -21,6 +21,5 @@ Plays a Timeline Clip forwards from its start.
 
 ## Notes
 
-- Same as moving the clip to 0 seconds, then **Play Timeline Clip**.
-- With a **Play Rate** below 0 a **Once** clip plays backwards from its end.
+- With a **Play Rate** below 0 it plays backwards, from the clip's end.
 - See [Play clips in the game](../../scenes/timeline.md#play-clips-in-the-game).

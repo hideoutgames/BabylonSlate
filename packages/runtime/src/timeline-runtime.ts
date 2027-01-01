@@ -358,7 +358,10 @@ export class TimelineRuntime {
     this.fireStep(clip, result.sweeps, result.cycles, result.finished);
   }
 
-  /** Plays forwards, or in reverse, from where the clip is; a Once clip at the end it moves towards starts over. */
+  /**
+   * Plays forwards, or in reverse, from where the clip is; a Once clip at the end it moves towards starts over. One that
+   * has not played since it was made, or stopped, starts at the end it comes from.
+   */
   play(clip: TimelineClipObject, reverse = false): void {
     if (clip.destroyed) return;
     clip.generation += 1;
@@ -370,21 +373,22 @@ export class TimelineRuntime {
     const length = clip.clip.length;
     const backwards = timelineTravel({ direction, rate: playback.rate }) < 0;
     const atEnd = backwards ? playback.time <= 0 : playback.time >= length;
-    const time = playback.loopMode === "once" && atEnd ? (backwards ? length : 0) : playback.time;
-    clip.playback = { ...(time === playback.time ? playback : at(playback, time)), direction, playing: true };
+    const startsOver = clip.rewound || (playback.loopMode === "once" && atEnd);
+    clip.rewound = false;
+    clip.playback = { ...(startsOver ? at(playback, backwards ? length : 0) : playback), direction, playing: true };
     this.apply(clip);
   }
 
   playFromStart(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
-    clip.playback = at(clip.playback, 0);
+    clip.rewound = true;
     this.play(clip);
   }
 
   /** Plays in reverse from the clip's end. */
   reverseFromEnd(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
-    clip.playback = at(clip.playback, clip.clip.length);
+    clip.rewound = true;
     this.play(clip, true);
   }
 
@@ -405,6 +409,7 @@ export class TimelineRuntime {
     const time = clip.playback.playing && timelineTravel(clip.playback) < 0 ? clip.clip.length : 0;
     clip.playback = { ...at(clip.playback, time), playing: false };
     clip.resting = true;
+    clip.rewound = true;
     this.apply(clip);
     this.leaveRestore(clip);
   }
@@ -418,6 +423,7 @@ export class TimelineRuntime {
     if (clip.destroyed || !Number.isFinite(time)) return;
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
+    clip.rewound = false;
     const { time: from, keysFired } = clip.playback;
     const to = Math.min(clip.clip.length, Math.max(0, time));
     const fired = fireEvents || (to === from && keysFired);
