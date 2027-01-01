@@ -164,8 +164,8 @@ test.describe("Scene modes", () => {
     await expect.poll(async () => (await foliage()).length).toBe(0);
     await page.getByTestId("redo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(1);
-    // A brush 50 m wide still plants when the pointer is up: Undo pressed in that instant takes back that stroke, whole,
-    // and not the one before it.
+    // A brush 50 m wide still plants when the pointer is up: Undo pressed in that instant ends that stroke and takes it
+    // back, and not the one before it.
     const radius = page.getByTestId("foliage-settings").getByTestId("property-radius");
     await radius.fill("5000"); await radius.press("Enter");
     const canvas = (await page.getByTestId("viewport-canvas").boundingBox())!;
@@ -180,8 +180,8 @@ test.describe("Scene modes", () => {
     await page.getByTestId("redo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(2);
     const wide = Uint8Array.from(atob((await foliage())[1]!.properties.data as string), (character) => character.charCodeAt(0));
-    // The brush covers nearly all of the landscape, 64 m wide.
-    expect(new DataView(wide.buffer).getUint32(8, true)).toBeGreaterThan(3_000);
+    // The press alone plants a few hundred, however slow the machine.
+    expect(new DataView(wide.buffer).getUint32(8, true)).toBeGreaterThan(300);
     await page.getByTestId("undo-document").click();
     await expect.poll(async () => (await foliage()).length).toBe(1);
     await selectMode(page, "Design");

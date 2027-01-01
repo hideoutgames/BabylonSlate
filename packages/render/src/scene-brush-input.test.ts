@@ -265,12 +265,12 @@ it("plants a click at its Density, keeping Minimum Spacing, and one instance at 
  * A 256 m landscape seen from above, the rays the brush casts in each thing it is given to do, and a clock that only they
  * move: `cost` milliseconds a ray, here what one takes on a desktop CPU.
  */
-function wideBrush(radius: number, { cost = 0.0135, lag = false } = {}) {
+function wideBrush(radius: number, { cost = 0.0135, lag = false, spacing = 0.5 } = {}) {
   const f = fixture("foliage", { subdivisions: 256, lag });
   const camera = f.scene.activeCamera as ArcRotateCamera;
   camera.beta = 0.01; camera.radius = 300 * M; camera.maxZ = 1_000 * M;
   f.scene.render();
-  f.state.foliageBrush = { ...f.state.foliageBrush, radius: radius * M };
+  f.state.foliageBrush = { ...f.state.foliageBrush, radius: radius * M, spacing: spacing * M };
   let cast = 0;
   const pick = f.scene.pickWithRay.bind(f.scene);
   vi.spyOn(f.scene, "pickWithRay").mockImplementation((...args) => { cast += 1; return pick(...args); });
@@ -306,19 +306,33 @@ it.each([20, 50, 128])("keeps an event of a fast drag short at a radius of %s m"
   expect(f.rays(() => f.pointer("pointermove", 100, 0))).toBeLessThanOrEqual(600);
 });
 
-it.each([["beside", 60, 15_708], ["over", -60, 7_854]])("starts the next stroke at once %s one that is still planting, which is stored first", async (_where, x, expected) => {
+it.each([["beside", 60, 1], ["over", -60, 0]])("starts the next stroke at once %s one that is still planting, which is stored first as it is", async (_where, x, beside) => {
   // The host shows the first stroke in the viewport later: the second still finds its plants.
   const f = wideBrush(50, { lag: true });
   f.click(-60);
   expect(f.strokes()).toHaveLength(0);
   f.pointer("pointerdown", x);
-  expect(f.strokes()).toHaveLength(1);
+  // One step of Undo, cut short.
+  expect(f.committed).toHaveLength(1);
+  const first = plantsOf(f.committed[0]!).length;
+  expect(first).toBeGreaterThan(3_000);
+  expect(first).toBeLessThan(7_000);
   f.pointer("pointerup", x); f.frames();
-  const plants = plantsOf(f.state.scene!).length;
+  expect(f.committed).toHaveLength(2);
+  // The second is whole: all of its ground, or what the first left open of it.
+  const plants = plantsOf(f.state.scene!).length, expected = beside ? first + 7_854 : 7_854;
   expect(plants).toBeGreaterThan(expected * 0.97);
-  expect(plants).toBeLessThan(expected * 1.3);
-  expect(f.strokes().length).toBe(f.committed.length);
+  expect(plants).toBeLessThan(expected * (beside ? 1.03 : 1.3));
   await Promise.resolve();
+});
+
+it("ends a dab where Minimum Spacing leaves no more room", () => {
+  const f = wideBrush(50, { spacing: 3 });
+  const rays = f.rays(() => { f.click(); f.frames(); });
+  const plants = plantsOf(f.state.scene!);
+  // Scattered at random, circles 3 m across leave no room for another at about 600 in 7,854 square metres.
+  expect(plants.length).toBeGreaterThan(510);
+  expect(rays).toBeLessThan(plants.length * 40);
 });
 
 const input = (type: string, values = {}) => Object.assign(new Event(type, { cancelable: true }), values);
@@ -330,13 +344,23 @@ it.each<[string, (f: ReturnType<typeof wideBrush>) => void]>([
   ["another window", (f) => f.windowTarget.dispatchEvent(input("blur"))],
   ["a hidden page, to which no frame comes", () => { Object.assign(document, { hidden: true }); document.dispatchEvent(input("visibilitychange")); }],
   ["the brush going away", (f) => f.detach()],
-])("has a wide stroke that is still planting in the document before %s is heard", (_input, hear) => {
+])("has a wide stroke that is still planting in the document before %s is heard, as far as it is", (_input, hear) => {
   const f = wideBrush(50);
   f.click();
   expect(f.committed).toHaveLength(0);
   hear(f);
   expect(f.committed).toHaveLength(1);
-  expect(plantsOf(f.state.scene!).length).toBeGreaterThan(7_700);
+  expect(plantsOf(f.state.scene!).length).toBeGreaterThan(3_000);
+  expect(f.frames()).toBe(0);
+});
+
+// Trees that stand 3 m apart fill the ground long before their Density: nearly every place is then asked in vain.
+it.each([[0.5, 0.0135], [0.5, 0.04], [3, 0.0135], [3, 0.04]])("ends a wide stroke at a key within 30 ms, with a Minimum Spacing of %s m at %s ms a ray", (spacing, cost) => {
+  const f = wideBrush(128, { spacing, cost });
+  f.click();
+  expect(f.committed).toHaveLength(0);
+  expect(f.rays(() => f.windowTarget.dispatchEvent(input("keydown", { key: "Shift" }))) * cost).toBeLessThan(30);
+  expect(f.committed).toHaveLength(1);
   expect(f.frames()).toBe(0);
 });
 

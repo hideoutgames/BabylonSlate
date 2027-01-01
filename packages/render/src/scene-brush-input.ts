@@ -33,6 +33,11 @@ const MIN_DAB_STEP = 0.05 * UNITS_PER_METRE;
 /** Places a paint dab tries before it leaves an instance out that Minimum Spacing keeps from every one of them. */
 const SPACING_TRIES = 24;
 /**
+ * A dab counts its ground as full, and ends, when as many rays in a row as instances fit there find one within Minimum
+ * Spacing: this many for a small one, whose last gaps a few rays miss.
+ */
+const MIN_FULL_RAYS = 384;
+/**
  * Rays a paint stroke casts at most, and places it considers, in one pointer event or frame of a drag: what its dabs are
  * still owed beyond that is planted in the frames that follow (`fill`), so a wide brush neither stalls nor plants thinly.
  */
@@ -40,6 +45,8 @@ const TURN_RAYS = 512;
 const TURN_PLACES = 16_384;
 /** How long the release of a stroke plants at most, in milliseconds: nearly every stroke is whole with it. */
 const RELEASE_MS = 40;
+/** The same for an input that ends a stroke still planting, which waits for it: what it is owed beyond that stays out. */
+const SETTLE_MS = 10;
 /** Rays and places between two looks at the clock. */
 const STEP_RAYS = 128;
 const STEP_PLACES = 4_096;
@@ -63,8 +70,11 @@ type Stroke = { pointerId: number; before: SerializedScene; next: SerializedScen
   occupied: Map<string, Vector3[]> | null;
   /** Where the stroke's paint dabs fell: ground one of them covered is that dab's to plant. */
   dabs: Vector3[];
-  /** The dabs not planted to the end, oldest first, by their place in `dabs` and the places each has still to try. */
-  owed: Array<{ dab: number; places: number }>;
+  /**
+   * The dabs not planted to the end, oldest first, by their place in `dabs`, the places each has still to try, and the
+   * rays in a row that Minimum Spacing turned away, with how many of them tell that its ground is full.
+   */
+  owed: Array<{ dab: number; places: number; refusals: number; fullAfter: number }>;
   /** The instances planted so far, by the group's Model; the stroke's component takes them when it ends. */
   planted: Map<FoliageModel, SerializedTransform[]>;
   plantedCount: number;
@@ -217,12 +227,17 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
    * Plants the brush's Density under a paint dab, as a number of instances the ground under it is to hold: the ground an
    * earlier dab of the stroke covered has its share, and where the group stood before the stroke only what is missing
    * comes. So a drag, a click and a second stroke over the same ground all end at Density. An instance Minimum Spacing
-   * keeps from one place takes another; one on ground too steep, or on none, is left out.
+   * keeps from one place takes another; one on ground too steep, or on none, is left out. Ground that Minimum Spacing
+   * fills before its Density is asked for no more places than circles of that width fit in it.
    */
   const owe = (current: Stroke, point: Vector3) => {
-    const { foliageBrush: brush } = current.state, share = Math.PI * brush.radius ** 2 * brush.density;
+    const { foliageBrush: brush } = current.state;
+    // As many as circles of Minimum Spacing fit side by side.
+    const room = 2 * Math.PI / Math.sqrt(3) * ((brush.radius + brush.spacing / 2) / brush.spacing) ** 2;
+    // A slope has more ground than the circle under it.
+    const share = Math.min(Math.PI * brush.radius ** 2 * brush.density, room / Math.max(0, Math.cos(brush.maxSlope * Math.PI / 180)));
     // A click plants one at least; the dabs of a drag round to their share in the mean.
-    current.owed.push({ dab: current.dabs.length, places: current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)) });
+    current.owed.push({ dab: current.dabs.length, places: current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)), refusals: 0, fullAfter: Math.max(MIN_FULL_RAYS, room) });
     current.dabs.push(point.clone());
   };
   /** Plants what the stroke's dabs are owed, as far as `rays` and `places` go and until the clock passes `until`. */
@@ -250,12 +265,12 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     if (stroke?.owed.length) takeTurn(stroke);
   };
   /**
-   * Ends a released stroke at once, all of it planted: before the next input does anything, so that an Undo, another
-   * edit, Play or closing the Scene finds it in the document.
+   * Ends a released stroke at once, as far as a moment more plants it: before the next input does anything, so that an
+   * Undo, another edit, Play or closing the Scene finds it in the document.
    */
   const settle = () => {
     if (!stroke?.released) return;
-    fill(stroke);
+    fill(stroke, { until: performance.now() + SETTLE_MS });
     finish(false);
   };
   const plant = (current: Stroke, group: FoliageGroup, owed: Stroke["owed"][number], surface: (mesh: AbstractMesh) => boolean, turn: { rays: number; places: number }) => {
@@ -286,7 +301,11 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
         const hit = handle.scene.pickWithRay(new Ray(new Vector3(at.x, point.y + height, at.z), Vector3.Down(), height * 2), surface);
         const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
         if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180)) break;
-        if (hasNeighbour(current, position)) continue;
+        if (hasNeighbour(current, position)) {
+          if (++owed.refusals < owed.fullAfter) continue;
+          owed.places = 0;
+          break;
+        }
         const { cells, reach } = current.standing!;
         if (cells.size && random() * STANDING_SAMPLE < within(cells, reach, position, STANDING_SAMPLE)) break;
         const model = chooseFoliageModel(group, random()); if (!model) break;
@@ -295,7 +314,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
         const rotation = brush.alignToNormal ? alignment(normal).multiply(yaw) : yaw;
         let of = current.planted.get(model);
         if (!of) current.planted.set(model, of = []);
-        current.plantedCount++;
+        current.plantedCount++; owed.refusals = 0;
         of.push({ position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
         occupy(occupancy(current), brush.spacing, position);
         break;
@@ -479,7 +498,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     return true;
   };
   const key = (event: KeyboardEvent) => {
-    // In the document before a shortcut acts on it: Undo takes the whole stroke back, Play draws it.
+    // In the document before a shortcut acts on it: Undo takes the stroke back, Play draws it.
     if (stroke?.released) settle();
     else if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z")) finish(true);
   };
