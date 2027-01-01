@@ -213,9 +213,9 @@ describe("Sequence", () => {
     });
 
     it.each([
-      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE", null],
-      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE", null],
-      ["ends what called a function when another event sets the material the function waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody work CALLED", "loop2:completed DONE", "two second BLUE"], "A BLUE", ["fn-in A first RED fn-out"]],
+      ["runs both outputs that set the material of one mesh on, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE RED A B BLUE RED DONE", null],
+      ["runs a loop on when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE RED A B RED DONE", null],
+      ["runs what called a function on when another event sets the material the function waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody work CALLED", "loop2:completed DONE", "two second BLUE"], "A BLUE RED CALLED A RED CALLED DONE", ["fn-in A first RED fn-out"]],
     ] as ReadonlyArray<readonly [string, readonly string[], string, readonly string[] | null]>)("%s", async (_title, lines, expected, inFunction) => {
       const set = (id: string, guid: string): [KitNode, KitNode] => [node(id, "material.setMaterialInstance", { "default:instance": guid }), node(`${id}-mesh`, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
       const [first, firstMesh] = set("first", "red"), [second, secondMesh] = set("second", "blue");

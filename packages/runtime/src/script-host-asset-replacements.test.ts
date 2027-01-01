@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Actor, ActorComponent, MaterialObject, Scene, getPostProcessMaterialObject } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "./script-host";
 import type { MaterialParameterValue } from "@haptic/bridge";
@@ -35,13 +35,98 @@ it("preserves the previous material on cold failure and publishes only the lates
   await rejection;
   expect(mesh.getVariable("materialGuid")).toBe("previous");
   const stale = ctx.setMeshMaterialAsync(mesh, "first");
-  const cancelled = expect(stale).rejects.toMatchObject({ name: "AbortError" });
   const current = ctx.setMeshMaterialAsync(mesh, "second");
+  // The replaced set does not wait for its own asset.
+  expect(await stale).toBeNull();
   loading.pending.get("second")!.resolve();
   await current;
   loading.pending.get("first")!.resolve();
-  await cancelled;
+  await Promise.resolve();
   expect(mesh.getVariable("materialGuid")).toBe("second");
+});
+
+describe("a set that comes to nothing while its asset loads", () => {
+  /** A mesh of `hero` and the graph of another actor that sets its material or its material's texture; loads end as the test says, ticks as well. */
+  function setup() {
+    const [hero, other] = ["hero", "other"].map((guid) => new Actor({ classId: "Hero", guid })) as [Actor, Actor];
+    const mesh = new ActorComponent({ classId: "MeshComponent", guid: "mesh" });
+    hero.attachComponent(mesh);
+    mesh.setVariable("materialGuid", "authored");
+    const loads = new Map<string, (result: { success: boolean; errorMessage?: string }) => void>(), ticks: Array<() => void> = [], released: string[] = [], errors: string[] = [], bound: string[] = [];
+    const ctx = new ScriptHost(services({
+      prepareAssets: async () => {}, getAssetLoadState: () => "ready",
+      acquireAssets: ([guid]) => new Promise((resolve) => loads.set(guid!, (result) => resolve({ progress: 1, preloadId: `preload:${guid}`, errorMessage: "", ...result }))),
+      releaseAcquiredAssets: (id) => { released.push(id); },
+      delayOneTick: () => ({ then: (resolve: () => void) => { ticks.push(resolve); } }) as PromiseLike<void>,
+      reportError: (error) => { errors.push(error instanceof Error ? error.message : String(error)); },
+      setMaterialParameter: (_material, name) => { bound.push(name); },
+    })).createContext(other, 0, 0);
+    const set = { material: (guid: string) => ctx.setMeshMaterialAsync(mesh, guid), texture: (guid: string) => ctx.setMaterialTextureParameterAsync(mesh.getVariable("materialObject"), "Diffuse", guid) };
+    const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
+    const tick = async () => { for (const resume of ticks.splice(0)) resume(); await settle(); };
+    return { hero, other, mesh, loads, released, errors, bound, set, settle, tick };
+  }
+
+  it.each(["material", "texture"] as const)("lets its graph go on in the next tick when a later %s replaces it, and releases what it loaded for nothing", async (what) => {
+    const { loads, released, bound, mesh, set, settle, tick, errors } = setup();
+    const order: string[] = [];
+    void set[what]("first").then((result) => order.push(`first ${String(result)}`));
+    void set[what]("second").then(() => order.push("second"));
+    await settle();
+    expect(order).toEqual([]);
+    await tick();
+    expect(order).toEqual([what === "material" ? "first null" : "first undefined"]);
+    loads.get("first")!({ success: true });
+    await settle();
+    expect([released, bound, mesh.getVariable("materialGuid")]).toEqual([["preload:first"], [], "authored"]);
+    loads.get("second")!({ success: true });
+    await settle();
+    expect([order.at(-1), released, errors]).toEqual(["second", ["preload:first"], []]);
+  });
+
+  it.each(["material", "texture"] as const)("lets another object's graph go on in the next tick when the mesh is destroyed while the %s loads", async (what) => {
+    for (const success of [true, false]) {
+      const { hero, mesh, loads, released, errors, set, settle, tick } = setup();
+      const order: string[] = [];
+      void set[what]("first").then(() => order.push("on"), () => order.push("ended"));
+      await settle();
+      hero.destroyed = true;
+      mesh.destroyed = true;
+      // Its actor's loads end with it: cancelled, or done already.
+      loads.get("first")!({ success, errorMessage: "cancelled" });
+      await settle();
+      expect(order).toEqual([]);
+      await tick();
+      expect([order, released, errors]).toEqual([["on"], success ? ["preload:first"] : [], []]);
+    }
+  });
+
+  it("still ends the graph of a caller that was destroyed, and still tells of an asset that fails though a later one replaced it", async () => {
+    const { other, loads, errors, released, set, settle } = setup();
+    const order: string[] = [];
+    void set.material("missing").then(() => order.push("on"), (error: Error) => order.push(error.name));
+    void set.material("second").then(() => order.push("on"), (error: Error) => order.push(error.name));
+    loads.get("missing")!({ success: false, errorMessage: "Missing material" });
+    await settle();
+    expect(errors).toEqual([expect.stringContaining("Missing material")]);
+    other.destroyed = true;
+    loads.get("second")!({ success: true });
+    await settle();
+    expect([order.at(-1), released]).toEqual(["AbortError", ["preload:second"]]);
+  });
+
+  it("goes on tick by tick when two graphs keep replacing each other's material", async () => {
+    const { set, settle, tick } = setup();
+    let passes = 0;
+    const again = (guid: string): void => { void set.material(guid).then(() => { passes++; if (passes < 50) again(guid); }); };
+    again("first");
+    again("second");
+    await settle();
+    for (let count = 1; count <= 4; count++) {
+      await tick();
+      expect(passes).toBe(count);
+    }
+  });
 });
 
 it("keeps texture parameters unchanged until ready and rejects completion after caller destruction", async () => {

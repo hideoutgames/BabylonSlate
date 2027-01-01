@@ -2,10 +2,9 @@ import { MaterialObject, PostProcessMaterialObject, type EngineObject, type Mate
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { ScriptHostServices } from "./script-host-services";
 import { assetLoadError } from "./asset-preloads";
-import { scriptRuns, type ScriptRun } from "./simulation-waits";
 
-/** One set of a scope's material or texture; `by` is the run whose later set replaced it, undefined while none has. */
-export type MaterialReplacement = { by?: ScriptRun | null };
+/** One set of a scope's material or texture, and whether a later one replaced it. */
+export type MaterialReplacement = { replaced: boolean; onReplaced?: () => void };
 
 /** What `ScriptMaterialOwnership` reads from its `ScriptHost`. */
 export interface MaterialOwnershipHost {
@@ -15,7 +14,7 @@ export interface MaterialOwnershipHost {
 
 /**
  * Script material and texture replacements for one `ScriptHost`: the latest replacement per owner
- * and scope (`material`, `texture:<name>`), so a superseded asynchronous set cancels, and the preload
+ * and scope (`material`, `texture:<name>`), so an asynchronous set that is replaced applies nothing, and the preload
  * each scope holds for the asset it applied.
  */
 export class ScriptMaterialOwnership {
@@ -32,10 +31,33 @@ export class ScriptMaterialOwnership {
   beginMaterialReplacement(owner: EngineObject, key: string): MaterialReplacement {
     let latest = this.materialReplacements.get(owner);
     if (!latest) { latest = new Map(); this.materialReplacements.set(owner, latest); }
-    const previous = latest.get(key), replacement: MaterialReplacement = {};
-    if (previous) previous.by = scriptRuns.current;
+    const previous = latest.get(key), replacement: MaterialReplacement = { replaced: false };
     latest.set(key, replacement);
+    if (previous) { previous.replaced = true; previous.onReplaced?.(); }
     return replacement;
+  }
+
+  /**
+   * Loads `guid` for `owner` and returns the preload that holds it. Null for a set that came to nothing: as soon as a
+   * later one replaces it, or once its target is no longer `current`. What loads for nothing releases itself, and the
+   * target hears of its failure all the same (`failed`).
+   */
+  async prepareReplacement(
+    replacement: MaterialReplacement, guid: string, owner: EngineObject | null, current: () => boolean, failed: (error: unknown) => void,
+  ): Promise<string | null> {
+    const loading = this.prepareMaterialAsset(guid, owner);
+    const replaced = new Promise<null>((resolve) => { replacement.onReplaced = () => resolve(null); });
+    let forNothing = false;
+    try {
+      const preload = await Promise.race([loading, replaced]);
+      forNothing = replacement.replaced || !current();
+      return forNothing ? null : preload;
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    } finally {
+      if (forNothing) void loading.then((id) => { if (id) this.host.services.releaseAcquiredAssets?.(id); }, (error: unknown) => { if (current()) failed(error); });
+    }
   }
 
   async prepareMaterialAsset(guid: string, owner: EngineObject | null): Promise<string> {

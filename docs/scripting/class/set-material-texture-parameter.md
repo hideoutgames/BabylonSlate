@@ -24,6 +24,7 @@ Sets a named Texture parameter on a Material Object, loading the Texture first.
 ## Notes
 
 - Waits until the Texture is ready before applying it. An empty **Value** clears the parameter.
-- Setting the same parameter of the same Material Object again while it waits replaces it: the new Texture counts. The graph that waited ends there, with the loop around it and, when it waited in a function, what called that.
+- Setting the same parameter of the same Material Object again while it waits replaces it: the new Texture counts. **Then** still runs, in the next frame and without waiting for the Texture.
+- **Then** also runs in the next frame when the Material Object goes away while it waits, for example because the mesh gets another Material or is destroyed, and the graph belongs to another object.
 - Only this Material Object changes; the Material asset and other meshes that use it keep their values.
 - Latent: the node finishes later without pausing the rest of the game.
