@@ -102,6 +102,22 @@ const SCENES = {
   [CAVE]: ["Cave", () => scene(createActor("leaver", "Leaver", { classId: "Leaver" }))],
 } as const;
 
+type Hook = { rendering(): { presentation: { drawn: number; held: number } } | null };
+/** Waits until the view loads no Scene and has presented four frames in a row without holding its picture for what is still on its way. */
+async function settled(canvas: Locator) {
+  const view = () => canvas.evaluate((node) => {
+    const { __hapticPlayTest, __hapticPlayerTest } = window as unknown as { __hapticPlayTest?: Hook; __hapticPlayerTest?: Hook };
+    const { drawn, held } = (__hapticPlayTest ?? __hapticPlayerTest)!.rendering()!.presentation;
+    return { drawn, held, loading: node.closest<HTMLElement>("[data-scene-loading]")?.dataset.sceneLoading };
+  });
+  let from = await view();
+  await expect.poll(async () => {
+    const now = await view();
+    if (now.held !== from.held || now.loading !== "false") from = now;
+    return now.drawn - from.drawn;
+  }, { message: "the view presents frames and holds none", timeout: 60_000 }).toBeGreaterThan(3);
+}
+
 /** One build of the game: what it answers, and that each step shows. */
 async function play(page: Page, root: Page | FrameLocator, { debug, logged, ended }: { debug: boolean; logged: (text: string) => Promise<void>; ended: () => Promise<void> }) {
   const prints = root.getByTestId("print-overlay"), canvas: Locator = root.locator('[data-testid="play-canvas"], [data-testid="player-canvas"]').first();
@@ -131,6 +147,7 @@ async function play(page: Page, root: Page | FrameLocator, { debug, logged, ende
   for (const overlay of overlays) await expect(overlay).toBeHidden();
   await step("nudge");
   await logged("collections nudge:");
+  await settled(canvas);
   let before = await picture();
   for (const [on, off] of [["wireframe", "solid"], ["bounds", "noBounds"], ["collision", "noCollision"], ["empty", "full"]] as const) {
     await step(on);
