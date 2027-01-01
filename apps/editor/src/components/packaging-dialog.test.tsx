@@ -234,12 +234,13 @@ it("groups platforms into Available and Unavailable and explains an unavailable 
 });
 
 it.each([
-  [null, "Not Set"],
-  ["scene-deleted", "Missing"],
-])("keeps Package unavailable while the Startup Scene is %s and links to Game settings", async (guid, shown) => {
+  [null, "Not Set", "Set a Startup Scene"],
+  ["scene-deleted", "Missing", "The Startup Scene is missing or in a disabled plugin."],
+])("keeps Package unavailable while the Startup Scene is %s and links to Game settings", async (guid, shown, advice) => {
   project.startupSceneGuid = guid;
   const { onOpenProjectSettings } = await renderDialog();
   expect(within(summary().getByText("Startup Scene").parentElement!).getByText(shown)).toBeTruthy();
+  expect(screen.getByTestId("packaging-startup-scene").textContent).toContain(advice);
   expect(screen.getByTestId("packaging-package").hasAttribute("disabled")).toBe(true);
   fireEvent.click(within(screen.getByTestId("packaging-startup-scene")).getByRole("button", { name: "Game Settings" }));
   expect(onOpenProjectSettings).toHaveBeenCalledWith("game");
