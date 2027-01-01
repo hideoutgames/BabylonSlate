@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
+import { unitTestTimeout } from "./vitest.environments.ts";
 import { docsIndexVitePlugin } from "./packages/build-config/src/vite-docs-index.ts";
 
 export default defineConfig({
@@ -16,5 +17,6 @@ export default defineConfig({
     clearMocks: false,
     fileParallelism: true,
     maxWorkers: Number(process.env.VITEST_MAX_WORKERS ?? 1),
+    testTimeout: unitTestTimeout(),
   },
 });

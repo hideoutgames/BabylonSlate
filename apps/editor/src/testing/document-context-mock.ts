@@ -130,6 +130,7 @@ function inertDocuments(current: () => DocumentsValue | undefined): DocumentsVal
     lockAuthoring: unsubscribe,
     beginSimulationDocument: () => { throw new Error("No Simulation document in this fixture"); },
     getAuthoringLock: () => UNLOCKED_AUTHORING,
+    getSaveRefusal: () => null,
     subscribeAuthoringLock: unsubscribe,
     lockAuthoringWrites: () => ({ ready: Promise.resolve(true), release: noop }),
     registerBeforeTransition: () => noop,

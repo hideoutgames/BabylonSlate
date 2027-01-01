@@ -191,7 +191,7 @@ test.describe("a Preview Build that loses its graphics context as its Startup Sc
     await preview(page, 1);
     await expect.poll(() => playerPages(page), { timeout: 60_000 }).toBe(2);
     await page.getByTestId("preview-build-close").click();
-    await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0, { timeout: 2_000 });
+    await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0);
   });
 
   test("shows the error screen when the restart loses it too", async ({ page }) => {

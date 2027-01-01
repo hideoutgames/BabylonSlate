@@ -16,7 +16,10 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 /** The overlay over a player page that answers the tools as a game's page does; `restart` replaces it by a new one. */
 function preview() {
   const iframeRef = createRef<HTMLIFrameElement>();
-  render(<PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef} onClose={() => {}} />);
+  const overlay = (error: string | null) => <PreviewBuildOverlay src="/player/index.html?preview=1" iframeRef={iframeRef} onClose={() => {}} error={error} />;
+  const view = render(overlay(null));
+  /** The page says that its game did not start. */
+  const fails = (error: string) => act(async () => { view.rerender(overlay(error)); });
   const frame = iframeRef.current!.contentWindow!;
   const from = (data: unknown) => act(async () => { window.dispatchEvent(new MessageEvent("message", { data, source: frame, origin: window.location.origin })); });
   /** What each page was asked, by the page that received it; a page that is gone or still loading receives nothing. */
@@ -32,7 +35,7 @@ function preview() {
   const loaded = async (name: "first" | "second") => { page = name; await from({ type: PREVIEW_CONSOLE_CATALOG_MESSAGE, commands: [], scenes: [], actors: [] }); };
   const restart = async () => { page = "nobody"; await from({ type: PREVIEW_RESTARTING_MESSAGE }); };
   const inputOf = (name: "first" | "second") => received[name]!.filter((message) => message.operation === "input").map((message) => message.inputSuppressed);
-  return { from, received, loaded, restart, inputOf };
+  return { from, received, loaded, restart, inputOf, fails };
 }
 const openConsole = () => act(async () => { fireEvent.click(screen.getByTestId("preview-build-tools-open")); });
 const PROFILE = { durationMs: 10_000, byteBudget: 4 << 20 };
@@ -85,4 +88,70 @@ it("shows Stats off after the restart, as the new page starts", async () => {
   expect(stats()).toBe("true");
   await restart();
   expect(stats()).toBe("false");
+});
+
+it("holds what is typed, pressed and traced while the restarted page loads, and gives it to that page", async () => {
+  const { received, loaded, restart } = preview();
+  await loaded("first");
+  await openConsole();
+  await restart();
+  fireEvent.change(screen.getByRole("combobox", { name: /Console Command/i }), { target: { value: "showpathfinding on" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run" })); });
+  await act(async () => { fireEvent.click(screen.getByTestId("preview-build-stats-toggle")); });
+  await act(async () => { void diagnostics.store!.startTrace(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(screen.queryByText("Player did not respond to the command")).toBeNull();
+  const lines = (page: "nobody" | "second") => received[page]!.filter((message) => message.type === PREVIEW_CONSOLE_REQUEST_MESSAGE).map((message) => message.line);
+  expect(lines("nobody")).toEqual([]);
+  await loaded("second");
+  expect(lines("second")).toEqual(["showpathfinding on", "showfps on", "snapshot start"]);
+  expect(screen.getByTestId("preview-build-stats-toggle").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("says that a recording, a frame capture or a trace that the restart cut is lost", async () => {
+  const { loaded, restart, from } = preview();
+  const store = diagnostics.store!;
+  await loaded("first");
+  await openConsole();
+  await act(async () => { await store.startProfile(PROFILE); });
+  await restart();
+  const lost = "The game started again, so the recording was lost. Record again once it runs.";
+  expect(store.getSnapshot()).toMatchObject({ active: null, error: lost });
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByText(lost)).toBeTruthy();
+  await loaded("second");
+  await from({ type: PREVIEW_CONSOLE_EVENT_MESSAGE, command: { type: "traceStarted" } });
+  await restart();
+  expect(store.getSnapshot()).toMatchObject({ tracing: null, error: "The game started again, so the trace was lost. Record again once it runs." });
+});
+
+it("says nothing of a recording when none ran", async () => {
+  const { loaded, restart } = preview();
+  await loaded("first");
+  await restart();
+  expect(diagnostics.store!.getSnapshot().error).toBeNull();
+});
+
+it("answers what it holds with the error when the restarted page does not start, and takes the next line", async () => {
+  const { loaded, restart, fails } = preview();
+  const store = diagnostics.store!;
+  await loaded("first");
+  await openConsole();
+  await restart();
+  const run = async (line: string) => {
+    fireEvent.change(screen.getByRole("combobox", { name: /Console Command/i }), { target: { value: line } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run" })); });
+  };
+  await run("showpathfinding on");
+  await act(async () => { fireEvent.click(screen.getByTestId("preview-build-stats-toggle")); });
+  await act(async () => { void store.startTrace(); });
+  await fails("WebGL is not available");
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  const answer = "The game did not start again: WebGL is not available";
+  expect(screen.getByText(answer)).toBeTruthy();
+  expect(store.getSnapshot()).toMatchObject({ tracing: null, error: answer });
+  expect(screen.getByTestId("preview-build-stats-toggle").getAttribute("aria-pressed")).toBe("false");
+  await run("help");
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.queryByText(/A command is still running/)).toBeNull();
 });
