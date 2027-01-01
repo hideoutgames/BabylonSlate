@@ -127,6 +127,8 @@ The [Tilemap](../components/tilemap.md) component's **Sorting Layer** and **Orde
 
 Each layer with **Collision** on becomes solid ground from its tiles' shapes that block physics, with no Rigid Body or Collider needed. Neighbouring solid tiles (a box over the whole tile) merge into one outline, so characters slide along a floor without catching on tile edges. Turn **Collision** off for background and decoration layers; their Light Only shapes still cast 2D shadows unless you also turn **Blocks Light** off. Solid tiles merge only with tiles that block the same way: a Physics Only tile next to a Light Only one shares no outline for either. Use a scene whose **Physics World** is **2D (Rapier)**.
 
+Solid ground is its outline. What starts wholly inside it, such as a body you place there or a trace, meets nothing until it reaches the edge, and **Sphere Overlap Actors** does not find the Tilemap there. To ask whether a place is solid, use [World to Tile](../scripting/class/world-to-tile.md) and [Get Tile](../scripting/class/get-tile.md).
+
 ## Things to know
 
 - **Bucket** stops at the edge of the map. On an empty layer it fills the whole map. On an unbounded map it stops 16 cells past the layer's painted tiles and the cell you tap.
