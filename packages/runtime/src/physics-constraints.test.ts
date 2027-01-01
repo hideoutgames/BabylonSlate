@@ -347,7 +347,7 @@ describe.each(WORLDS)("Physics Constraints whose values make no joint (%s)", (ki
   /** How many degrees the arm hangs below the post. */
   const below = (lab: Awaited<ReturnType<typeof physicsLab>>) => Math.atan2(-lab.at("arm").y, lab.at("arm").x) * 180 / Math.PI;
 
-  it.each([["the lower one first", [["minAngle", 60], ["maxAngle", 80]]], ["the upper one first", [["maxAngle", 80], ["minAngle", 60]]]] as [string, [string, number][]][])(
+  it.each([["the lower one first", [["minAngle", -80], ["maxAngle", -60]]], ["the upper one first", [["maxAngle", -60], ["minAngle", -80]]]] as [string, [string, number][]][])(
     "move both limits of a hinge past the old ones, %s", async (_order, limits) => {
       const lab = await physicsLab(kind, arm());
       try {
@@ -381,6 +381,24 @@ describe.each(WORLDS)("Physics Constraints whose values make no joint (%s)", (ki
       expect(lab.at("crate").y).toBeLessThan(-1000);
       expect(lab.diagnostics).toEqual(['The Physics Constraint on "arm" keeps the joint it had: its Minimum Angle is above its Maximum Angle.']);
     } finally { lab.stop(); }
+  });
+
+  /** What a script can write into each place of a constraint, whatever the type uses of it. */
+  const ODD: ReadonlyArray<readonly [string, unknown]> = [
+    ["zeros", { x: 0, y: 0, z: 0, w: 0 }], ["not numbers", { x: NaN, y: NaN, z: NaN, w: NaN }], ["endless numbers", { x: Infinity, y: 0, z: -Infinity, w: 1 }],
+    ["numbers too large for the engine", { x: 1e300, y: 1e300, z: 1e300, w: 1e300 }], ["a place light years away", { x: 1e30, y: 1e30, z: 0, w: 1 }], ["nothing", null], ["text", "up"], ["a list", [1, 2, 3]],
+  ];
+  it.each(["fixed", "ballSocket", "hinge", ...(kind === "3d" ? ["distance"] : [])])("never stop the game, whatever a script writes into a %s constraint", async (type) => {
+    for (const name of ["anchorA", "anchorB", "axisA", "axisB", "referenceAxisA", "referenceAxisB", "frameA", "frameB", "distance", "minAngle", "maxAngle"]) for (const [what, value] of ODD) {
+      const lab = await physicsLab(kind, arm({ kind: type, distance: 50 }));
+      try {
+        lab.run(0.1);
+        // A number's place takes the first of them.
+        write(lab, [name, /distance|Angle/.test(name) && value && typeof value === "object" && "x" in value ? value.x : value]);
+        lab.run(0.5);
+        expect([name, what, lab.at("crate").y < -100, Number.isFinite(lab.at("arm").y), lab.diagnostics.length <= 1]).toEqual([name, what, true, true, true]);
+      } finally { lab.stop(); }
+    }
   });
 
   it("join nothing when they are placed like that, and the game starts", async () => {

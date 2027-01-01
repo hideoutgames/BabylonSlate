@@ -469,7 +469,7 @@ export class PhysicsWorldSync {
        * Told once per collision component that its parent components skew (turned parents on an actor whose scale is
        * not uniform), so that its shapes take the nearest pose (`PhysicsColliderSets.bakePlaced`).
        */
-      onColliderSkewed?: (owner: Actor, component: ActorComponent) => void;
+      onColliderFault?: (owner: Actor, component: ActorComponent, otherWorld?: string) => void;
       /**
        * Display interpolation (`PhysicsInterpolation`): told just before a step writes the pose of a dynamic body or
        * a Movement character to its actor. Omitted: poses show as each step leaves them.
@@ -485,7 +485,7 @@ export class PhysicsWorldSync {
     this.eligibilityRevision = options?.eligibilityRevision;
     this.contactReportingRevision = options?.contactReportingRevision;
     this.observedLayerId = options?.sceneLayerId;
-    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderSkewed);
+    this.colliders = new PhysicsColliderSets(backend, options?.collisionPresets, options?.onCollidersPublished, this.collisionOff, options?.onColliderFault);
     this.collidersPublished = options?.onCollidersPublished;
     this.interpolation = options?.interpolation;
     this.classifier = new PhysicsBodyClassifier(backend.kind, this.colliders.meshes);

@@ -245,6 +245,14 @@ describe("editor Drop", () => {
     ).toEqual([0, 475, 0]);
   });
 
+  it("stands on nothing of a Collider whose shape only the other Physics World has, and still drops", () => {
+    const flat = createActor("flat", "Flat", {
+      transform: { ...identitySerializedTransform(), position: [0, 500, 0] },
+      components: [{ id: "shape", classId: "ColliderComponent", properties: { shape: { kind: "circle", radius: 200 } } }],
+    });
+    expect(setup([box("selected", [0, 1000, 0]), flat, box("floor", [0, 0, 0])]).drop(["selected"])[0]?.position).toEqual([0, 150, 0]);
+  });
+
   it("keeps a selected child at its original world position when only its parent finds a surface", () => {
     const parent = createActor("parent", "Parent", {
       transform: { ...identitySerializedTransform(), position: [0, 1000, 0] },

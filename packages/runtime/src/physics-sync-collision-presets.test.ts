@@ -43,14 +43,14 @@ describe("Collision Presets", () => {
     const part = (id: string, collisionPreset: string) => ({ id, classId, properties: { ...(classId === "ColliderComponent" ? { shape: box } : {}), ...stored, collisionPreset } });
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", physicsWorld: "3d", onCommand: () => {},
-      collisionPresets: [{ id: "ghost-pass", name: "Ghost Pass", layer: 2, mask: 0x9, overlapMask: 0x10 }],
-      playScene: { ...createDefaultScene(), actors: [createActor("reader", "Reader", { classId: "Reader", components: [part("on-preset", "ghost-pass"), part("own", "custom"), part("lost", "removed")] })] },
+      collisionPresets: [{ id: "ghost-pass", name: "Ghost Pass", layer: 2, mask: 0x9, overlapMask: 0x10 }, { id: "last", name: "Last", layer: 0x80000000, mask: 0xffffffff, overlapMask: 0 }],
+      playScene: { ...createDefaultScene(), actors: [createActor("reader", "Reader", { classId: "Reader", components: [part("on-preset", "ghost-pass"), part("own", "custom"), part("lost", "removed"), part("last", "last"), { id: "bare", classId, properties: {} }] })] },
     });
     await runtime.loadScripts([{
       classId: "Reader", parentClassId: "Actor", assetGuid: "reader-script", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
       source: `export function begin(ctx) {
         const read = (id) => ["layer", "mask", "overlapMask"].map((name) => ctx.$getVariableFrom(ctx.getComponentById(ctx.self, id), name));
-        const before = ["on-preset", "own", "lost"].map(read);
+        const before = ["on-preset", "own", "lost", "last", "bare"].map(read);
         ctx.$setVariableOn(ctx.getComponentById(ctx.self, "on-preset"), "mask", 4);
         ctx.$setVariable("read", [...before, read("on-preset")]);
       }`,
@@ -59,7 +59,8 @@ describe("Collision Presets", () => {
     runtime.start();
     try {
       runtime.tick();
-      expect(runtime.getWorld().findActor("reader")!.getVariable("read")).toEqual([[2, 0x9, 0x10], [1, 0xffffffff, 0], [1, 0xffffffff, 0], [2, 4, 0x10]]);
+      // Every layer is -1 and the 32nd one -2147483648, as the bitwise nodes give them.
+      expect(runtime.getWorld().findActor("reader")!.getVariable("read")).toEqual([[2, 0x9, 0x10], [1, -1, 0], [1, -1, 0], [-2147483648, -1, 0], [1, -1, 0], [2, 4, 0x10]]);
     } finally { runtime.stop(); }
   });
 });

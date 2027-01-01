@@ -56,6 +56,7 @@ export {
   parseRigidBodyProperties,
   parseAxisLocks,
   parseColliderProperties,
+  otherWorldShape,
   parseConstraintProperties,
   type ConstraintProperties,
   type RigidBodyProperties,

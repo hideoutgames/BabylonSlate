@@ -13,7 +13,7 @@ import {
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
-import { bodiesJoinedTo } from "./joined-bodies";
+import { bodiesCarriedBy } from "./carried-bodies";
 import {
   characterLimits,
   CharacterSolver,
@@ -114,8 +114,9 @@ export class HavokCharacters implements CharacterQueries {
   private readonly proximityCollector: HP_CollectorId;
   private readonly castCollector: HP_CollectorId;
   private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
-  /** The bodies joined to the character being moved (`bodiesJoinedTo`). */
-  private readonly joined = new Set<string>();
+  /** What hangs on the character being moved (`bodiesCarriedBy`). */
+  private readonly carried = new Set<string>();
+  private readonly isDynamic = (bodyId: string): boolean => this.host.bodies.get(bodyId)?.desc.motionType === "dynamic";
   private readonly touched: CharacterContact[] = [];
   /** The contact points behind `surfaces`. */
   private readonly points: ContactPoint[] = [];
@@ -288,8 +289,8 @@ export class HavokCharacters implements CharacterQueries {
       character.filterMask = mask;
     }
 
-    // Mask the actor's own shapes, hosted ones included, and those of a dynamic body that a joint hangs on it: it would
-    // be pushed out of what it drags along. A static or kinematic one is not held by the joint, and may be its ground.
+    // Mask the actor's own shapes, hosted ones included, and those of what joints hang on it: it would be pushed out of
+    // what it drags along.
     const memberships = this.memberships;
     memberships.clear();
     const touched = this.touched;
@@ -307,11 +308,8 @@ export class HavokCharacters implements CharacterQueries {
 
     try {
       this.hideShapes(body);
-      bodiesJoinedTo(character.desc.bodyId, this.host.constraints, this.joined);
-      for (const id of this.joined) {
-        const other = this.host.bodies.get(id);
-        if (other?.desc.motionType === "dynamic") this.hideShapes(other);
-      }
+      bodiesCarriedBy(character.desc.bodyId, this.host.constraints, this.isDynamic, this.carried);
+      for (const id of this.carried) this.hideShapes(this.host.bodies.get(id)!);
 
       solver.move(this, character.limits, character.footing, origin, translation);
 

@@ -127,7 +127,7 @@ export function physicsConstraintPropertyRows(
     rows.push({
       kind: "boolean", id: id("limitsEnabled"), label: "Angle Limits",
       value: parsed.limitsEnabled, defaultValue: false,
-      description: twoD ? "Restricts relative rotation around Z, in degrees." : "Restricts relative rotation from the reference axes, in degrees.",
+      description: twoD ? "Limits how far this actor turns around Z against the target, in degrees." : "Limits how far this actor turns against the target, from the reference axes, in degrees.",
       onChange: (value) => update("limitsEnabled", value),
     });
     if (parsed.limitsEnabled) rows.push(
