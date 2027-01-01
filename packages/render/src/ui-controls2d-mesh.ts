@@ -31,6 +31,8 @@ export interface UIControl2DMesh {
   focused: boolean;
   /** False while its Visibility, or that of something holding it, is Not Hit-Testable: pointers pass it. */
   hitTestable: boolean;
+  /** Whether it is on: no Enabled turns it off, neither its own nor that of a 2D Button that holds it. One that is off shows its disabled look. */
+  readonly enabled: boolean;
   update(source: UIControl2DSource): void;
   /** Opens the list where `room` says, all options below the control without it, at the selected one. */
   setExpanded(expanded: boolean, room?: Pick<UIControl2DList, "count" | "up">): void;
@@ -39,8 +41,10 @@ export interface UIControl2DMesh {
   /** The option an open list shows at `y` from the control's middle; null beside it. */
   optionAt(y: number): number | null;
   setFocused(focused: boolean): void;
-  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a disabled control in one. */
+  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a control in one that is off. */
   setHitTestable(hitTestable: boolean, button?: SceneLayerHitTest): void;
+  /** Whether a 2D Button that holds it is off, which turns it off too. */
+  setTurnedOff(turnedOff: boolean): void;
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
@@ -63,7 +67,7 @@ export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContex
     const visual = controls.get(mesh);
     if (!visual) continue;
     for (const surface of visual.surfaces) {
-      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role);
+      const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
       const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
       // Only a User Interface Material; any other leaves the part as a missing one does.
       const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
@@ -189,6 +193,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
      * a 2D Button gives them to that button, as Unreal cuts a disabled widget from the path and goes on with its parents.
      */
     let button: SceneLayerHitTest | undefined;
+    let turnedOff = false;
     const stampPick = () => {
       const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
@@ -200,7 +205,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
-      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background");
+      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled);
       const discBackground = radio && !backgroundMaterial && !backgroundTexture;
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
@@ -332,6 +337,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const visual: UIControl2DMesh = {
       mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
       expanded: false, list, focused: false, hitTestable: true,
+      get enabled() { return visual.properties.enabled && !turnedOff; },
       update(next) {
         const { selectedIndex } = visual.properties;
         visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties);
@@ -356,6 +362,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
       setHitTestable(hitTestable, inButton) { visual.hitTestable = hitTestable; button = inButton; stampPick(); },
+      setTurnedOff(off) { if (turnedOff !== off) { turnedOff = off; render(); } },
       setEditing(text, start = 0, end = start) {
         if (editingText === text && selectionStart === start && selectionEnd === end) return;
         editingText = text; selectionStart = start; selectionEnd = end; render();

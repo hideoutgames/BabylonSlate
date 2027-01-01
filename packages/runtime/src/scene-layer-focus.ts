@@ -7,6 +7,7 @@ import { Actor, ActorComponent, type SceneLayer, type World } from "@haptic/obje
 import { InputResolver, type AxisBinding, type RawInputEvent } from "@haptic/input";
 import { actorParentGuid, actorWorldTransform, composeParentChildTransform } from "./actor-world-transform";
 import { isInWorld, SceneLayerStructureChanges } from "./scene-layer-structure-changes";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerParentHoldsInput, layerVisibilityOf } from "./scene-layer-visibility";
 import { sceneLayerActors } from "./world-layer-index";
 
@@ -275,7 +276,7 @@ export class SceneLayerFocusNavigation {
     const actorTransform = actorWorldTransform(actor, byGuid);
     if (!actorTransform) return;
     for (const component of components) {
-      if (!available(component) || !takesFocus(component)) continue;
+      if (!available(component) || !takesFocus(component) || layerElementTurnedOff(component)) continue;
       const properties = this.focusProperties(component);
       if (!properties.focusEnabled) continue;
       if (component.getVariable("focused") === undefined) component.setVariable("focused", false);

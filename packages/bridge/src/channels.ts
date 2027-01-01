@@ -513,9 +513,9 @@ export type ControlMessage =
    * The editor's graph debugger watches `target` (null stops) and follows `instanceId` (null follows
    * nothing). The runtime publishes `debugRoster` for the target and, only for the followed instance,
    * a per-tick `executionTrace` (and, for a Behaviour Tree, its `btState`). Each message replaces the
-   * previous request.
+   * previous request. `tagPaths` names the project's tags by their ids, for the text of variables that hold some.
    */
-  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null }
+  | { type: "debugObserve"; target: DebugObserveTarget | null; instanceId: string | null; tagPaths?: ReadonlyArray<readonly [id: number, path: string]> }
   /** Replaces the session's node breakpoints. */
   | { type: "setBreakpoints"; breakpoints: Breakpoint[] }
   /**
@@ -925,11 +925,12 @@ export type CommandMessage =
       }>;
     }
   | {
-      /** Render the actor's local TRS relative to a target bone; null clears it. */
+      /** Render the actor's local TRS relative to a target bone; null clears it, or with `keepPlace` leaves the actor where it was last drawn. */
       type: "attachToBone";
       slotId: number;
       targetSlotId: number | null;
       boneName: string;
+      keepPlace?: true;
     }
   | {
       type: "assignMesh";
@@ -955,8 +956,10 @@ export type CommandMessage =
       buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
-      /** It is a form control or joystick in a 2D Button, with Enabled off or in another button that is off: the button takes the pointer in its place. */
+      /** It is a form control or joystick in a 2D Button, off by its own Enabled or by a button's that holds it: the button takes the pointer in its place. */
       disabledInButton?: true;
+      /** It is a form control or joystick that a 2D Button holds which is off: it is off with it, whatever its own Enabled says. */
+      turnedOff?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -1015,7 +1018,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true; turnedOff?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
@@ -1135,12 +1138,12 @@ export type CommandMessage =
         destHeight?: number;
       };
     }
-  /** View through this slot's camera; null returns the view to the main Scene's Layer Camera. */
   /**
-   * View through `slotId`'s camera (null: the Layer Camera). With `blend`, Possess Camera With Blend: the view eases
-   * from where it was to the new camera over `seconds`, shaped by an Easing Curve member (`curve`).
+   * View through `slotId`'s camera (null: the main Scene's Layer Camera): its actor's first Camera component, or the one
+   * `componentId` names. With `blend`, Possess Camera With Blend: the view eases from where it was to the new camera
+   * over `seconds`, shaped by an Easing Curve member (`curve`).
    */
-  | { type: "possessCamera"; slotId: number | null; blend?: { seconds: number; curve: string } }
+  | { type: "possessCamera"; slotId: number | null; componentId?: string; blend?: { seconds: number; curve: string } }
   /**
    * Replaces the renderer realm's custom easing curves (`setCustomEasingCurves` in core): each Class deriving from
    * Custom Easing Curve, by Class id, as `CUSTOM_EASING_CURVE_SAMPLES` values baked when scripts loaded. Sent on every

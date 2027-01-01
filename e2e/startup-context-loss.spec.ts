@@ -5,6 +5,9 @@ import { createDefaultNodeRegistry } from "../packages/scripting-nodes/src/index
 import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
 import { exportGame } from "../packages/exporter/src/index";
 import { serveExportFiles } from "./export-static-server";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
+import { waitForPreviewBuildBoot } from "./play";
 
 /** Says it runs once its first Scene has loaded, and then changes to `next` when there is one. */
 const nodes = (next?: string) => [
@@ -38,9 +41,11 @@ async function serveGame(baseURL: string | undefined, next?: string) {
   return serveExportFiles(artifact.value.files, { honorRange: true });
 }
 
-/** Loses every WebGL2 context when the page's Scene load `load` reaches `phase`, in the first `pages` pages of the tab. */
+/** Loses every WebGL2 context when the player's Scene load `load` reaches `phase`, in the first `pages` player pages of the tab. */
 async function loseContext(page: Page, options: { phase: string; load: string; pages: number }) {
   await page.addInitScript(({ phase, load, pages }) => {
+    // A Preview Build's player is a frame of the editor, which shares its storage.
+    if (window.parent === window && sessionStorage.getItem("preview-build")) return;
     const count = (key: string) => { const next = Number(sessionStorage.getItem(key) ?? 0) + 1; sessionStorage.setItem(key, String(next)); return next; };
     const loses = count("pages") <= pages;
     const contexts = new Set<WebGL2RenderingContext>();
@@ -135,4 +140,65 @@ test("a running game shows its picture again after its graphics context is lost 
     await expect.poll(async () => (await picture()).equals(before), { timeout: 60_000 }).toBe(true);
     await expect(page.getByTestId("player-error")).toBeHidden();
   } finally { await server.close(); }
+});
+
+async function enablePreviewBuild(page: Page) {
+  await page.getByTestId("debug-menu").click();
+  await page.getByTestId("preview-build-toggle").click();
+}
+
+test.describe("a Preview Build that loses its graphics context as its Startup Scene loads", () => {
+  /** Starts a Preview Build of the minimal project whose first `pages` player pages lose their context. */
+  async function preview(page: Page, pages: number) {
+    await openMinimalTestProject(page);
+    await openMainScene(page);
+    await enablePreviewBuild(page);
+    // From here on only the frames count: the editor's own page is already loaded.
+    await page.evaluate(() => sessionStorage.setItem("preview-build", "1"));
+    await loseContext(page, { phase: "Loading Textures", load: "1", pages });
+    await page.getByTestId("play-preview").click();
+  }
+  const playerPages = (page: Page) => page.evaluate(() => Number(sessionStorage.getItem("pages")));
+  const game = (page: Page) => page.frameLocator('[data-testid="preview-build-iframe"]');
+
+  test("restarts once, runs, and says so in the Preview Session Report", async ({ page }) => {
+    test.setTimeout(120_000);
+    await preview(page, 1);
+    // The first page stops before the second one loads.
+    await expect.poll(() => playerPages(page), { timeout: 60_000 }).toBe(2);
+    await waitForPreviewBuildBoot(page);
+    expect(await playerPages(page)).toBe(2);
+    await expect(game(page).getByTestId("player-error")).toBeHidden();
+    // The console talks to the new page, whose input it takes.
+    await page.getByTestId("preview-build-tools-open").click();
+    await page.getByTestId("debug-console-input").fill("showfps on");
+    await page.getByTestId("debug-console-submit").click();
+    await expect(page.getByRole("button", { name: /Stats/ })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("preview-build-close").click();
+    const report = page.getByTestId("preview-session-report");
+    await expect(report.getByTestId("session-report-group-counts")).toHaveText("1 Warning");
+    await report.getByTestId("session-report-group-toggle").click();
+    await expect(report.getByTestId("session-report-row")).toContainText("The graphics were lost while the Startup Scene loaded, so the game started again.");
+  });
+
+  test("closes at once when it is stopped before the restarted page listens", async ({ page }) => {
+    test.setTimeout(120_000);
+    // The second page stops loading before its game's code runs, as on a slow device.
+    await page.addInitScript(() => {
+      if (window.parent !== window && location.search.includes("haptic-restarted")) window.stop();
+    });
+    await preview(page, 1);
+    await expect.poll(() => playerPages(page), { timeout: 60_000 }).toBe(2);
+    await page.getByTestId("preview-build-close").click();
+    await expect(page.getByTestId("preview-build-overlay")).toHaveCount(0);
+  });
+
+  test("shows the error screen when the restart loses it too", async ({ page }) => {
+    test.setTimeout(120_000);
+    await preview(page, 9);
+    await expect(game(page).getByTestId("player-error-summary")).toContainText("Rendering context was lost during scene loading", { timeout: 60_000 });
+    await expect(game(page).getByTestId("player-error-details")).toContainText("Restarted once before: the graphics context was lost");
+    expect(await playerPages(page)).toBe(2);
+  });
 });

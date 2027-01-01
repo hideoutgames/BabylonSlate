@@ -16,7 +16,7 @@ describe("2D Background Blur in Play", () => {
       entryPoints: [{ name: "Sharpen", event: "Sharpen", isAsync: false }, { name: "Fade", event: "Fade", isAsync: true }],
       source: `export function Sharpen(ctx) {
         const blur = ctx.getComponentById(ctx.self, "blur");
-        ctx.setVariableOn(blur, "blurStrength", 250);
+        ctx.$setVariableOn(blur, "blurStrength", 250);
       }
       export async function Fade(ctx) {
         await ctx.tweenProperty(ctx.getComponentById(ctx.self, "blur"), "overlay.opacity", "float", 1, 0, 2, "linear");

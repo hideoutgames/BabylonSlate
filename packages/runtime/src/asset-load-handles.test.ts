@@ -33,7 +33,7 @@ describe("script load handles in a running session", () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const handle = ctx.requestAssetLoad(["cold"], { priority: "High" });
       const result = await ctx.waitForAssetLoad(handle, { blocking: true });
-      ctx.setVariable("settled", result.success ? "loaded" : result.errorMessage);
+      ctx.$setVariable("settled", result.success ? "loaded" : result.errorMessage);
     }`);
     try {
       const [request] = requests(commands);
@@ -54,7 +54,7 @@ describe("script load handles in a running session", () => {
     const { runtime, commands, actor } = await start(`export async function begin(ctx) {
       const empty = await ctx.waitForAssetLoad(ctx.requestAssetLoad([]), { blocking: true });
       const unknown = await ctx.waitForAssetLoad("never-requested", { blocking: true });
-      ctx.setVariable("settled", [empty.success, unknown.success]);
+      ctx.$setVariable("settled", [empty.success, unknown.success]);
     }`);
     try {
       await vi.waitFor(() => expect(actor.getVariable("settled")).toEqual([true, false]));
@@ -66,7 +66,7 @@ describe("script load handles in a running session", () => {
   it("a missing Assets array loads nothing, as an empty one does", async () => {
     const { runtime, commands, actor } = await start(`export async function begin(ctx) {
       const results = [await ctx.waitForAssetLoad(ctx.requestAssetLoad(null)), await ctx.waitForAssetLoad(ctx.requestAssetLoad(undefined))];
-      ctx.setVariable("settled", results.map((result) => result.success));
+      ctx.$setVariable("settled", results.map((result) => result.success));
     }`);
     try {
       await vi.waitFor(() => expect(actor.getVariable("settled")).toEqual([true, true]));
@@ -77,7 +77,7 @@ describe("script load handles in a running session", () => {
   it("an asynchronous wait leaves gameplay running and never holds the simulation", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const result = await ctx.waitForAssetLoad(ctx.requestAssetLoad(["cold"]));
-      ctx.setVariable("settled", result.success);
+      ctx.$setVariable("settled", result.success);
     }`);
     try {
       const [request] = requests(commands);
@@ -93,10 +93,10 @@ describe("script load handles in a running session", () => {
 
   it("releases a destroyed owner's handles and abandons its wait, while session-wide handles last until Stop", async () => {
     const { runtime, commands, actor } = await start(`export async function begin(ctx) {
-      ctx.setVariable("owned", ctx.requestAssetLoad(["tree"]));
-      ctx.setVariable("session", ctx.requestAssetLoad(["font"], { sessionWide: true }));
-      await ctx.waitForAssetLoad(ctx.getVariable("owned"));
-      ctx.setVariable("continued", true);
+      ctx.$setVariable("owned", ctx.requestAssetLoad(["tree"]));
+      ctx.$setVariable("session", ctx.requestAssetLoad(["font"], { sessionWide: true }));
+      await ctx.waitForAssetLoad(ctx.$getVariable("owned"));
+      ctx.$setVariable("continued", true);
     }`);
     try {
       const [tree, font] = requests(commands);
@@ -142,7 +142,7 @@ describe("script load handles in a running session", () => {
       const extra = ctx.requestAssetLoad(["bush"]);
       ctx.unloadAsset("tree");
       ctx.releaseAssetLoad(extra);
-      ctx.setVariable("states", [both, rock, extra].map(handle => ctx.getAssetLoadHandleState(handle)));
+      ctx.$setVariable("states", [both, rock, extra].map(handle => ctx.getAssetLoadHandleState(handle)));
     }`);
     try {
       const [both, , extra] = requests(commands);
@@ -154,7 +154,7 @@ describe("script load handles in a running session", () => {
   it("a spawn prepares a cold Class at High priority, holding gameplay ticks until it is prepared, then spawns it", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const boss = await ctx.spawnActorAsync("Boss");
-      ctx.setVariable("spawned", boss ? boss.classId : "none");
+      ctx.$setVariable("spawned", boss ? boss.classId : "none");
     }`, { Boss: "boss-class" });
     try {
       const [request] = requests(commands);
@@ -174,7 +174,7 @@ describe("script load handles in a running session", () => {
     const { runtime, commands, world } = await start(`export function begin(ctx) {
       if (ctx.self.guid === "actor") return;
       const boss = ctx.spawnActorAsync("Boss");
-      ctx.setVariable("spawned", boss && typeof boss.then !== "function" ? boss.guid : "waiting");
+      ctx.$setVariable("spawned", boss && typeof boss.then !== "function" ? boss.guid : "waiting");
     }`, { Boss: "boss-class" });
     try {
       await runtime.loadScripts([{ classId: "Boss", parentClassId: "Actor", assetGuid: "boss-class", anchors: [], source: "", entryPoints: [] }]);
@@ -200,7 +200,7 @@ describe("script load handles in a running session", () => {
         rounds.push(loaded.success && item && typeof item.then !== "function" ? "spawned" : "waited");
         ctx.destroyActor(item);
       }
-      ctx.setVariable("rounds", rounds);
+      ctx.$setVariable("rounds", rounds);
     }`, { Item: "item-class" });
     try {
       const [request] = requests(commands);
@@ -223,12 +223,12 @@ describe("script load handles in a running session", () => {
   it("loads a Class through its asset so the synchronous spawn accepts it, and fails an unknown Class at once", async () => {
     const { runtime, commands, world, actor } = await start(`export async function begin(ctx) {
       const handle = ctx.requestClassLoad("Boss");
-      try { ctx.spawnActor("Boss"); } catch (error) { ctx.setVariable("early", error.message); }
-      ctx.setVariable("result", (await ctx.waitForAssetLoad(handle)).success);
-      ctx.setVariable("late", ctx.spawnActor("Boss") ? "spawned" : "none");
+      try { ctx.spawnActor("Boss"); } catch (error) { ctx.$setVariable("early", error.message); }
+      ctx.$setVariable("result", (await ctx.waitForAssetLoad(handle)).success);
+      ctx.$setVariable("late", ctx.spawnActor("Boss") ? "spawned" : "none");
       const missing = ctx.requestClassLoad("Nowhere");
-      ctx.setVariable("missing", [ctx.getAssetLoadHandleState(missing), (await ctx.waitForAssetLoad(missing)).errorMessage]);
-      ctx.setVariable("engine", ctx.getAssetLoadHandleState(ctx.requestClassLoad("Actor")));
+      ctx.$setVariable("missing", [ctx.getAssetLoadHandleState(missing), (await ctx.waitForAssetLoad(missing)).errorMessage]);
+      ctx.$setVariable("engine", ctx.getAssetLoadHandleState(ctx.requestClassLoad("Actor")));
     }`, { Boss: "boss-class" });
     try {
       const [request] = requests(commands);
@@ -274,7 +274,7 @@ describe("a load that fails in the project", () => {
 
   it("reports a Class that cannot be spawned at its cause, and as the runtime knows it when the host names nothing", async () => {
     const { runtime, commands } = await start(`export async function begin(ctx) {
-      try { await ctx.spawnActorAsync("Boss"); } catch (error) { ctx.setVariable("first", error.message); }
+      try { await ctx.spawnActorAsync("Boss"); } catch (error) { ctx.$setVariable("first", error.message); }
       await ctx.spawnActorAsync("Boss");
     }`, { Boss: "boss-class" });
     try {

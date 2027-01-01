@@ -28,6 +28,6 @@ Resizes a 2D layout component from size A to size B over Duration seconds.
 - Writes A when it starts, interpolates to B, and runs **Completed** once B is written.
 - When **A** or **B** holds a value that is not a finite number, the tween is cancelled, with a warning.
 - Only dimensions set to Fixed change, in pixels, the unit the box's Width and Height use. If neither width nor height is Fixed, the tween is cancelled.
-- A new tween on the same property cancels the running one, which then never runs **Completed**.
+- A new tween on the same property cancels the running one, which then never runs **Completed**. The graph that waited for it ends there, with the loop around it and, when it waited in a function, what called that.
 - An object this tween cannot change, such as one of another kind, cancels it too, with a warning in the **Output Log** naming the object.
 - Latent: the node finishes later without pausing the rest of the game.

@@ -120,10 +120,10 @@ describe("H14 compiled Map class-variable writeback", () => {
     const { runtime } = await load(graph);
     try {
       const actor = runtime.spawnScriptedActor({ classId: "Probe" })!;
-      expect(actor.getVariable("Has")).toBe(true);
-      expect(actor.getVariable("Value")).toBe("v");
-      expect(actor.getVariable("Size")).toBe(1);
-      expect(actor.getVariable("Keys")).toEqual(["a"]);
+      expect(actor.getVariable("$Has")).toBe(true);
+      expect(actor.getVariable("$Value")).toBe("v");
+      expect(actor.getVariable("$Size")).toBe(1);
+      expect(actor.getVariable("$Keys")).toEqual(["a"]);
     } finally {
       runtime.stop();
     }
@@ -161,13 +161,13 @@ it("H4: Stop cancels a Delay pending from paused simulation", async () => {
     runtime.pause();
     for (let i = 0; i < 10; i++) runtime.tick();
     await Promise.resolve();
-    expect(actor.getVariable("Done")).not.toBe(true);
+    expect(actor.getVariable("$Done")).not.toBe(true);
     runtime.stop();
     for (let i = 0; i < 10; i++) {
       runtime.tick();
       await Promise.resolve();
     }
-    expect(actor.getVariable("Done")).not.toBe(true);
+    expect(actor.getVariable("$Done")).not.toBe(true);
     expect(commands.filter((command) => command.type === "print")).toHaveLength(0);
   } finally {
     runtime.stop();

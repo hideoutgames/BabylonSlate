@@ -95,7 +95,7 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
     expect(scenario.logs("Index")).toEqual(["3"]);
     expect(scenario.logs("Removed")).toEqual(["true"]);
     expect(scenario.logs("Unique")).toEqual(["1"]);
-    expect(actor("hero").getVariable("Items")).toEqual(["a", "d", "z", "", "q"]);
+    expect(actor("hero").getVariable("$Items")).toEqual(["a", "d", "z", "", "q"]);
     expect(scenario.diagnostics()).toEqual([]);
   });
 
@@ -129,7 +129,7 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
     expect(scenario.logs("Size")).toEqual(["2", "0"]);
     expect(scenario.logs("Removed")).toEqual(["true", "false"]);
     expect(scenario.logs("A")).toEqual(["5"]);
-    expect(actor("hero").getVariable("Lookup")).toEqual(new Map());
+    expect(actor("hero").getVariable("$Lookup")).toEqual(new Map());
     expect(scenario.diagnostics()).toEqual([]);
   });
 
@@ -143,7 +143,7 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
       scripts: [compileClassScript({ registry, classId: "Hero", graph: g })], actors: [createActor("hero", "hero", { classId: "Hero" })],
     });
     const hero = scenario.runtime.getWorld().getActors().find((entry) => entry.guid === "hero")!;
-    const own = ownValue(hero, new Map(), (value) => hero.setVariable("Lookup", value)) as Map<unknown, unknown>;
+    const own = ownValue(hero, new Map(), (value) => hero.setVariable("$Lookup", value)) as Map<unknown, unknown>;
     await scenario.tick();
     expect([...own]).toEqual([[{ x: 2, y: 0, z: 0 }, 9]]);
 
@@ -174,8 +174,8 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
       { classId: "Hero", parentClassId: "Base", graph: hero },
       { classId: "Chest", variables: [stringArray("Loot", ["coin"])] },
     ], [{ id: "hero", classId: "Hero" }, { id: "chest", classId: "Chest" }]);
-    expect(actor("hero").getVariable("Items")).toEqual(["base", "inherited"]);
-    expect(actor("chest").getVariable("Loot")).toEqual(["coin", "gem"]);
+    expect(actor("hero").getVariable("$Items")).toEqual(["base", "inherited"]);
+    expect(actor("chest").getVariable("$Loot")).toEqual(["coin", "gem"]);
     expect(scenario.diagnostics()).toEqual([]);
   });
 
@@ -218,7 +218,7 @@ describe("Array, Map and Tag nodes change the variable wired to their Target", (
     const heroActor = scenario.runtime.getWorld().getActors()[0]!;
     scenario.stop();
     // Get First Array Item read the local variable after Append Array Item changed it.
-    expect(heroActor.getVariable("Items")).toEqual(["start", "local", "again"]);
+    expect(heroActor.getVariable("$Items")).toEqual(["start", "local", "again"]);
     expect(scenario.diagnostics()).toEqual([]);
   });
 });
@@ -240,8 +240,8 @@ describe("Arrays and Maps are copied by value between variables", () => {
       [{ classId: "Hero", graph: g, variables: [stringArray("Items", ["a", "b"]), stringArray("Backup", [])] }],
       [{ id: "hero", classId: "Hero" }],
     );
-    expect(actor("hero").getVariable("Items")).toEqual(["a", "b", "new"]);
-    expect(actor("hero").getVariable("Backup")).toEqual(["b"]);
+    expect(actor("hero").getVariable("$Items")).toEqual(["a", "b", "new"]);
+    expect(actor("hero").getVariable("$Backup")).toEqual(["b"]);
   });
 
   /** Hero's events and functions in Play, over the String Array variables `Items` and `Kept` it starts with empty. */
@@ -319,11 +319,11 @@ describe("Arrays and Maps are copied by value between variables", () => {
       wire("set", "out", "keep", "value"), wire("add_t", "value", "add", "target"), ...show.edges,
     ]), []);
     expect(byReference.scenario.logs("Kept")).toEqual(["a"]);
-    expect(byReference.hero.getVariable("Items")).toEqual(["a", "added"]);
+    expect(byReference.hero.getVariable("$Items")).toEqual(["a", "added"]);
 
     const script = await playHero(graph([
       n("begin", "flow.event.beginPlay"), add("first"), getItems("first_t"),
-      n("read", "debug.executeScript", { inputs: [], outputs: [{ name: "found", type: { kind: "array", element: { kind: "string" } } }], body: 'found = ctx.getVariable("Items");' }),
+      n("read", "debug.executeScript", { inputs: [], outputs: [{ name: "found", type: { kind: "array", element: { kind: "string" } } }], body: 'found = ctx.$getVariable("$Items");' }),
       store("keep"), add("second"), getItems("second_t"), ...show.nodes,
     ], [
       ...chain("begin", "first", "read", "keep", "second", "show"), wire("first_t", "value", "first", "target"),
@@ -357,9 +357,9 @@ describe("Arrays and Maps are copied by value between variables", () => {
       [{ classId: "Hero", graph: g, variables: [stringArray("Items", ["shared"])] }],
       [{ id: "one", classId: "Hero" }, { id: "two", classId: "Hero" }],
     );
-    expect(actor("one").getVariable("Items")).toEqual(["shared", "mine"]);
-    expect(actor("two").getVariable("Items")).toEqual(["shared", "mine"]);
-    expect(actor("one").getVariable("Items")).not.toBe(actor("two").getVariable("Items"));
+    expect(actor("one").getVariable("$Items")).toEqual(["shared", "mine"]);
+    expect(actor("two").getVariable("$Items")).toEqual(["shared", "mine"]);
+    expect(actor("one").getVariable("$Items")).not.toBe(actor("two").getVariable("$Items"));
   });
 });
 
@@ -383,7 +383,7 @@ describe("For Each over a variable that its body changes", () => {
       [{ id: "hero", classId: "Hero" }],
     );
     expect(scenario.logs("Visit")).toEqual(["a", "b", "c"]);
-    expect(actor("hero").getVariable("Items")).toEqual(["added", "added", "added"]);
+    expect(actor("hero").getVariable("$Items")).toEqual(["added", "added", "added"]);
   });
 
   it.each([
@@ -417,7 +417,7 @@ describe("For Each over a variable that its body changes", () => {
     scenario.runtime.invokeScriptEvent("Host", "Run", host);
     expect(scenario.logs("Visit")).toEqual(["1", "2", "3", "4", "5"]);
     // The event ran for each of them.
-    expect(host.getVariable("Items")).toEqual([]);
+    expect(host.getVariable("$Items")).toEqual([]);
     expect(scenario.diagnostics()).toEqual([]);
     scenario.stop();
   });
@@ -446,7 +446,7 @@ describe("Add Tag, Remove Tag and Clear TagContainer", () => {
     ]);
     const { scenario, actor } = await play([{ classId: "Hero", graph: g }], [{ id: "hero", classId: "Hero" }]);
     expect(scenario.logs("Count")).toEqual(["2", "1", "0"]);
-    expect(actor("hero").getVariable("Tags")).toEqual({ Tags: [] });
+    expect(actor("hero").getVariable("$Tags")).toEqual({ Tags: [] });
   });
 });
 
@@ -470,11 +470,11 @@ describe("Shuffle Array and Seeded Shuffle Array", () => {
     }], [{ id: "hero", classId: "Hero" }]);
     const first = (await run()).actor("hero");
     const second = (await run()).actor("hero");
-    expect([...(first.getVariable("Items") as string[])].sort()).toEqual(["a", "b", "c", "d"]);
-    expect([...(first.getVariable("Seeded") as string[])].sort()).toEqual(["a", "b", "c", "d"]);
-    expect(first.getVariable("Seed")).toEqual({ Seed: "loot", Step: 3 });
+    expect([...(first.getVariable("$Items") as string[])].sort()).toEqual(["a", "b", "c", "d"]);
+    expect([...(first.getVariable("$Seeded") as string[])].sort()).toEqual(["a", "b", "c", "d"]);
+    expect(first.getVariable("$Seed")).toEqual({ Seed: "loot", Step: 3 });
     // The same Seed gives the same order.
-    expect(second.getVariable("Seeded")).toEqual(first.getVariable("Seeded"));
+    expect(second.getVariable("$Seeded")).toEqual(first.getVariable("$Seeded"));
   });
 });
 

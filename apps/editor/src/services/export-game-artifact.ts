@@ -43,6 +43,7 @@ import {
   exportRootSettings,
   leftOutReferenceProblems,
   missingBuiltInAssetError,
+  unsavedSettingProblems,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -103,7 +104,11 @@ export async function exportProjectGameArtifact(
     };
   }
   const pluginEnabledGuids = new Set(pluginGraph.order.map((plugin) => plugin.pluginGuid));
-  const list = await projectService.listExportAssets(pluginEnabledGuids);
+  const available = await projectService.listExportAssets(pluginEnabledGuids);
+  // A new asset no save has written yet is in the editor's registry and can be read from memory, but it is not in the
+  // saved project, which is what an export packages.
+  const unsavedPaths = new Set(projectService.unsavedAssetPaths);
+  const list = available.filter((asset) => !unsavedPaths.has(asset.path));
   let indexedAssets = assetsFromIndexed(list);
   /** `asset` with what `payload`, its document as the game takes it, depends on beside what its header lists. */
   const withDocumentDependencies = (asset: ExportIndexedAsset, payload: unknown): ExportIndexedAsset => {
@@ -114,12 +119,19 @@ export async function exportProjectGameArtifact(
       ...(asset.requiredDependencies ? { requiredDependencies: [...new Set([...asset.requiredDependencies, ...metadata.requiredDependencies])] } : {}),
     };
   };
-  const parentOf = classParentLookup(list);
+  // An unsaved parent still says what a saved Class is, so the walk finds it (a subsystem ships without being named) and
+  // reports that its parent is missing.
+  const parentOf = classParentLookup(available);
   const startupSceneGuid =
     typeof options?.startupSceneGuid === "string" &&
     options.startupSceneGuid.trim() !== ""
       ? options.startupSceneGuid.trim()
       : (exportDocument?.settings.startupSceneGuid ?? null);
+  // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
+  const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
+  const unsavedSettings = unsavedSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
+    assetsFromIndexed(available.filter((asset) => unsavedPaths.has(asset.path))));
+  if (unsavedSettings.length > 0) return { ok: false as const, error: unsavedSettings.join("\n") };
   const renderSettings = resolveRenderSettings(
     exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
     packagedScalability(exportDocument?.settings.exportScalability, options.scalability),
@@ -221,11 +233,12 @@ export async function exportProjectGameArtifact(
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
   const everyPlugin = namesOutside && leftOutRoots.size > 0
-    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : list;
+    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : available;
   const references = leftOutReferenceProblems({
     reachability,
     assets: indexedAssets,
-    leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId))),
+    leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId) || unsavedPaths.has(asset.path))),
+    unsavedPaths,
     plugins,
     parentOf: classParentLookup(everyPlugin),
     setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
@@ -250,8 +263,6 @@ export async function exportProjectGameArtifact(
   });
   const reverbUnsaved = await flushAudioReverbForSave(reverbScenes.scenes);
 
-  // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
-  const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
   let appIcon: AppIconImages | undefined;
   if (iconGuid) {
     try {

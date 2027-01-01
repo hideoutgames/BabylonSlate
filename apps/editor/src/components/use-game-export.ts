@@ -5,6 +5,7 @@ import { ANDROID_ICON_SIZES, type AndroidPackageFormat } from "@haptic/exporter/
 import type { IosPackageFormat } from "@haptic/exporter/native-ios";
 import { opaqueAppIconPng } from "../lib/app-icon";
 import { useDocumentActions } from "../context/document-context";
+import { readOnlyRefusal } from "../context/play-context-hooks";
 import { saveExportFile, saveZipArchive, savedFileNotice } from "../lib/file-export";
 import { exportGameFailureMessage } from "../lib/export-game-failure";
 import { loadDesktopShell, loadGameShellManifest, packageableDesktopTargets, type GameShellManifest, type GameShellTarget } from "../lib/game-shells";
@@ -23,11 +24,15 @@ export interface GameExport {
   /** The last run's export warnings: set once the game is collected, kept if a later packaging step fails. */
   warnings: string[];
   packageTarget: (target: PackagingTarget, options?: PackageOptions) => Promise<void>;
+  /** Whether nothing can be saved now (a Simulation runs), so unsaved work cannot be packaged; the error then says why. */
+  refuseLocked: () => boolean;
   /** Forgets the last run's error, notice and warnings. */
   clearResult: () => void;
 }
 
 export interface PackageOptions {
+  /** Save everything first; what cannot be saved stops the package, and Save Failed says why. */
+  saveFirst?: boolean;
   linuxFormat?: LinuxPackageFormat;
   /** macOS: this computer's signing settings (Engine Settings > Packaging). */
   macSigning?: EngineSettings["macSigning"];
@@ -62,7 +67,7 @@ const COLLECTING = "Collecting the assets the game reaches.";
 
 /** Packages the project for a platform and saves the ZIP. */
 export function useGameExport(
-  projectDocument: ProjectDocument | null,
+  openProject: ProjectDocument | null,
   options: {
     manifest: GameShellManifest | null;
     projectGuid: string | null;
@@ -70,7 +75,7 @@ export function useGameExport(
     log: (line: string) => void;
   },
 ): GameExport {
-  const { exportGameArtifact, zipExportedGame, updateProjectSettings } = useDocumentActions();
+  const { exportGameArtifact, getSaveRefusal, saveAll, zipExportedGame, updateProjectSettings } = useDocumentActions();
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,9 +86,9 @@ export function useGameExport(
   const { projectGuid } = options;
   const latestProjectRef = useRef<{ projectDocument: ProjectDocument | null; projectGuid: string | null } | null>(null);
   useEffect(() => {
-    latestProjectRef.current = { projectDocument, projectGuid };
+    latestProjectRef.current = { projectDocument: openProject, projectGuid };
     return () => { latestProjectRef.current = null; };
-  }, [projectDocument, projectGuid]);
+  }, [openProject, projectGuid]);
 
   const clearResult = useCallback(() => {
     setError(null);
@@ -91,11 +96,39 @@ export function useGameExport(
     setWarnings([]);
   }, []);
 
-  const packageTarget = async (target: PackagingTarget, packageOptions: PackageOptions = {}) => {
-    if (!projectDocument || busy || !target.available) return;
-    setBusy(true);
-    setStage(COLLECTING);
+  const refuseLocked = () => {
+    const reason = getSaveRefusal();
+    if (reason === null) return false;
     clearResult();
+    options.log(`Packaging did not start: ${reason}.`);
+    setError(readOnlyRefusal(reason));
+    return true;
+  };
+
+  const packageTarget = async (target: PackagingTarget, packageOptions: PackageOptions = {}) => {
+    if (!openProject || busy || !target.available) return;
+    let projectDocument = openProject;
+    setBusy(true);
+    clearResult();
+    if (packageOptions.saveFirst) {
+      setStage("Saving your changes.");
+      const outcome = await saveAll("packaging").catch((cause: unknown) => {
+        setError(`Your changes could not be saved, so nothing was packaged. ${exportGameFailureMessage(cause)}`);
+        return null;
+      });
+      // These have no dialog of their own; the others say what was not saved.
+      if (outcome === "recovery-pending" || (outcome === "authoring-locked" && !refuseLocked())) setError("Your changes cannot be saved right now, so nothing was packaged.");
+      if (outcome === "folder-missing") setError("The project's folder cannot be found, so your changes were not saved and nothing was packaged.");
+      const latest = latestProjectRef.current;
+      // A project closed meanwhile has nothing left to package.
+      if (outcome !== "saved" || latest?.projectGuid !== projectGuid || !latest.projectDocument) {
+        setBusy(false);
+        setStage(null);
+        return;
+      }
+      projectDocument = latest.projectDocument;
+    }
+    setStage(COLLECTING);
     const builtNumber = projectDocument.settings.appIdentity.buildNumber;
     /** Shows where the package went; a package that was kept (not a cancelled save) moves the Build Number on. */
     const delivered = (subject: string, result: SaveFileResult) => {
@@ -218,5 +251,5 @@ export function useGameExport(
     }
   };
 
-  return { busy, stage, error, notice, warnings, packageTarget, clearResult };
+  return { busy, stage, error, notice, warnings, packageTarget, refuseLocked, clearResult };
 }

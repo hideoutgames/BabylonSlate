@@ -20,5 +20,5 @@ Scales a vector to a length of 1 without changing its direction.
 
 ## Notes
 
-- A zero-length vector gives an undefined result.
+- A zero-length vector stays (0, 0, 0).
 - A Float input returns -1, 0 or 1.

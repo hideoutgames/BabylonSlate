@@ -6,6 +6,7 @@ import type {
 import {
   PREVIEW_CONSOLE_REQUEST_MESSAGE,
   PREVIEW_CONSOLE_RESULT_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   PREVIEW_CONSOLE_EVENT_MESSAGE,
   PREVIEW_CONSOLE_CATALOG_MESSAGE,
   PREVIEW_CONSOLE_CONTEXT_MESSAGE,
@@ -109,6 +110,13 @@ export function PreviewBuildOverlay({
   const sequence = useRef(0);
   const lastTrace = useRef<TracePayload | null>(null);
   const ready = useRef(false);
+  /** Restarts of the game so far: each has a page of its own, which the tools below talk to. */
+  const [restarts, setRestarts] = useState(0);
+  /** The game restarts and its new page does not listen yet: what is sent to it now would be lost. */
+  const [restarting, setRestarting] = useState(false);
+  const restartingRef = useRef(false);
+  /** What a restart cut, for the Profiler to say once it has a session with the new page. */
+  const lostRef = useRef<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const stoppingRef = useRef(false);
   const diagnosticOwner = useRef<{
@@ -127,10 +135,23 @@ export function PreviewBuildOverlay({
       number,
       {
         resolve: (value: { success: boolean; output: string }) => void;
-        timer: ReturnType<typeof setTimeout>;
+        timer?: ReturnType<typeof setTimeout>;
       }
     >(),
   );
+  /** Commands given while the game restarts, sent once its new page listens. */
+  const held = useRef<Array<{ id: number; deliver: () => void }>>([]);
+  useEffect(() => {
+    if (!error || !restartingRef.current) return;
+    // No page comes that could take what is held.
+    restartingRef.current = false;
+    setRestarting(false);
+    setStatsOpen(false);
+    for (const { id } of held.current.splice(0)) {
+      pending.current.get(id)?.resolve({ success: false, output: `The game did not start again: ${error}` });
+      pending.current.delete(id);
+    }
+  }, [error]);
   const origin = previewTargetFromSrc(src, window.location.href).origin;
   const commands = useMemo(() => {
     const registry = createCommandRegistry({ includeDebug: true });
@@ -153,24 +174,33 @@ export function PreviewBuildOverlay({
   );
   const execute = (line: string, timeoutMs = 10000) =>
     new Promise<{ success: boolean; output: string }>((resolve) => {
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame) {
-        resolve({ success: false, output: "Player is unavailable" });
+      const requestId = ++sequence.current;
+      const deliver = () => {
+        const frame = iframeRef.current?.contentWindow;
+        if (!frame) {
+          pending.current.delete(requestId);
+          resolve({ success: false, output: "Player is unavailable" });
+          return;
+        }
+        const timer = setTimeout(() => {
+          pending.current.delete(requestId);
+          resolve({
+            success: false,
+            output: "Player did not respond to the command",
+          });
+        }, timeoutMs);
+        pending.current.set(requestId, { resolve, timer });
+        frame.postMessage(
+          { type: PREVIEW_CONSOLE_REQUEST_MESSAGE, requestId, line },
+          origin,
+        );
+      };
+      if (!restartingRef.current) {
+        deliver();
         return;
       }
-      const requestId = ++sequence.current;
-      const timer = setTimeout(() => {
-        pending.current.delete(requestId);
-        resolve({
-          success: false,
-          output: "Player did not respond to the command",
-        });
-      }, timeoutMs);
-      pending.current.set(requestId, { resolve, timer });
-      frame.postMessage(
-        { type: PREVIEW_CONSOLE_REQUEST_MESSAGE, requestId, line },
-        origin,
-      );
+      pending.current.set(requestId, { resolve });
+      held.current.push({ id: requestId, deliver });
     });
   const recorderCommandRef = useRef<(line: string) => Promise<void>>(async () => undefined);
   recorderCommandRef.current = async (line) => {
@@ -186,6 +216,7 @@ export function PreviewBuildOverlay({
     if (finalization.current) return finalization.current;
     stoppingRef.current = true;
     setStopping(true);
+    held.current = [];
     finalization.current = (async () => {
       const owner = diagnosticOwner.current;
       if (owner) {
@@ -223,6 +254,7 @@ export function PreviewBuildOverlay({
       mode: "preview",
       async startProfile(settings) {
         if (stoppingRef.current) throw new Error("Preview Build is stopping.");
+        if (restartingRef.current) throw new Error("The game is starting again. Record once it runs.");
         const result = await adapter.startProfile(settings);
         if (!result.success) throw new Error(result.reason ?? "Preview recording could not start.");
       },
@@ -233,6 +265,7 @@ export function PreviewBuildOverlay({
       },
       captureFrame() {
         if (stoppingRef.current) return Promise.reject(new Error("Preview Build is stopping."));
+        if (restartingRef.current) return Promise.reject(new Error("The game is starting again. Capture once it runs."));
         return adapter.captureFrame();
       },
       startTrace: () => recorderCommandRef.current("snapshot start"),
@@ -243,21 +276,24 @@ export function PreviewBuildOverlay({
       publishTraceStarted: lease.publishTraceStarted, publishTraceEnded: lease.publishTraceEnded,
     };
     diagnosticOwner.current = owner;
+    if (lostRef.current) lease.publishError(lostRef.current);
+    lostRef.current = null;
     return () => {
       if (diagnosticOwner.current === owner) diagnosticOwner.current = null;
       adapter.dispose();
       lease.release();
     };
-  }, [diagnosticResults, iframeRef, origin, src, pushLog]);
+  }, [diagnosticResults, iframeRef, origin, src, restarts, pushLog]);
   // The console and the tree debugger take the player's input; the Profiler floats over the game and leaves it.
   useEffect(() => {
-    if (stoppingRef.current) return;
+    // A page whose game did not start has no input to take.
+    if (stoppingRef.current || restarting || (error && restarts > 0)) return;
     const owner = diagnosticOwner.current;
     if (!owner) return;
     void owner.adapter.setInputSuppressed(consoleOpen || treeOpen).then(result => {
       if (!result.success && !stoppingRef.current) owner.reportError(result.reason ?? "Preview input ownership failed.");
     });
-  }, [consoleOpen, treeOpen, src]);
+  }, [consoleOpen, treeOpen, src, restarts, restarting, error]);
   useEffect(() => {
     const requests = pending.current;
     const receive = (event: MessageEvent) => {
@@ -270,6 +306,27 @@ export function PreviewBuildOverlay({
       )
         return;
       const data = event.data;
+      if (data?.type === PREVIEW_RESTARTING_MESSAGE) {
+        for (const request of requests.values()) {
+          clearTimeout(request.timer);
+          request.resolve({ success: false, output: "The game started again before it answered." });
+        }
+        requests.clear();
+        // What was recorded is in the page that is gone.
+        const { active, tracing } = diagnosticResults?.getSnapshot() ?? { active: null, tracing: null };
+        const cut = active === "frame" ? "frame capture" : active ? "recording" : tracing ? "trace" : null;
+        lostRef.current = cut && `The game started again, so the ${cut} was lost. Record again once it runs.`;
+        if (lostRef.current) pushLog("warning", lostRef.current);
+        // As a new page starts: nothing recorded, Stats hidden, no tree shown.
+        ready.current = false;
+        restartingRef.current = true;
+        setRestarting(true);
+        setRestarts((count) => count + 1);
+        setStatsOpen(false);
+        setTreeOpen(false);
+        setTrees([]);
+        return;
+      }
       if (data?.type === PREVIEW_CONSOLE_RESULT_MESSAGE) {
         const request = requests.get(data.requestId);
         if (!request) return;
@@ -283,6 +340,9 @@ export function PreviewBuildOverlay({
       if (data?.type === PREVIEW_CONSOLE_CATALOG_MESSAGE) {
         if (data.commands !== undefined) {
           ready.current = true;
+          restartingRef.current = false;
+          setRestarting(false);
+          for (const { deliver } of held.current.splice(0)) deliver();
           setUserCommands(data.commands);
         }
         // The open console polls this catalog; an unchanged list keeps the previous state.
@@ -339,7 +399,7 @@ export function PreviewBuildOverlay({
       }
       requests.clear();
     };
-  }, [closeTool, iframeRef, origin, pushLog]);
+  }, [closeTool, diagnosticResults, iframeRef, origin, pushLog]);
   useEffect(() => {
     if (!consoleOpen) return;
     const refresh = () =>
@@ -362,6 +422,8 @@ export function PreviewBuildOverlay({
         src={src}
         sandbox={previewFrameSandbox(origin !== window.location.origin)}
         allow={PREVIEW_FRAME_ALLOW}
+        // The game asks for the keyboard as it starts, which a browser refuses to a frame nobody has pressed in or handed it to.
+        onLoad={() => { if (tool === null) iframeRef.current?.focus({ preventScroll: true }); }}
         // The game declares no colour scheme: in a dark editor a frame that inherited one would start on a white backdrop.
         className="scheme-normal absolute inset-0 h-full w-full border-0 bg-black outline-none focus-visible:outline-none"
         data-testid="preview-build-iframe"

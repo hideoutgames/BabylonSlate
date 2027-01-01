@@ -365,7 +365,7 @@ function createUnboundActorMesh(
       return createMeshForComponent(scene, name, actor, text2dComponent, assets);
     }
     if (overlayPlane) {
-      return createMeshForComponent(scene, name, actor, overlayPlane, assets);
+      return createMeshForComponent(scene, name, actor, overlayPlane, assets, allActors);
     }
     if (
       actor.components.some((component) => component.classId === "2DButtonComponent") &&

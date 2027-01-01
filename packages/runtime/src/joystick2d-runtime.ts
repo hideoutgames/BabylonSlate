@@ -1,6 +1,7 @@
 import { parseJoystick2DProperties } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { hasLayerVisibility, layerVisibilityDrawn } from "./scene-layer-visibility";
+import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import type { OwnerAdmission } from "./owner-admission";
 
 /** The read-only `Movement Vector 2D` variable of a 2D Joystick. */
@@ -35,7 +36,7 @@ function shown(object: Actor | ActorComponent): boolean {
  * The stick's value is the pair of its Horizontal and Vertical Axis touch
  * controls: the renderer already clamped the travel to the base and remapped
  * the Dead Zone (`joystick2DValue`), and a release, cancel or lost capture
- * sends them back to zero. A disabled, hidden or unloaded joystick reads zero.
+ * sends them back to zero. A disabled (also by a 2D Button that holds it), hidden or unloaded joystick reads zero.
  * Script-visible vectors are immutable values (readers may keep the object),
  * so a changed value is a new object and an unchanged one allocates nothing.
  */
@@ -53,7 +54,7 @@ export class Joystick2DVectors {
   tick(input: Joystick2DAxisSource): void {
     for (const { actor, component } of this.joysticks()) {
       let x = 0, y = 0;
-      if (shown(component) && component.getVariable("enabled") !== false && shown(actor) &&
+      if (shown(component) && component.getVariable("enabled") !== false && !layerElementTurnedOff(component) && shown(actor) &&
         this.admission.canTickActor(actor, true)) {
         x = input.touchAxis(control(component.getVariable("horizontalControl"), "horizontalControl"));
         y = input.touchAxis(control(component.getVariable("verticalControl"), "verticalControl"));

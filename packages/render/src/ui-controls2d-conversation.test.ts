@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
-import { layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
+import { endLayerGamesAfterEach, layerGame, layerPart, type LayerGameHandler } from "./test-support/layer-game";
+
+endLayerGamesAfterEach();
 
 /** One more component of the Class: its id, class, height above the middle and properties. */
 type More = [id: string, classId: string, y: number, properties: Record<string, unknown>];
@@ -24,7 +26,7 @@ const SCRIPT = `
 /** A text beside the controls. Another size has the actor's whole visual made again, its controls included. */
 const LABEL: More = ["label", "2DTextComponent", 100, { text: "ok", size: 12, wrapWidth: 40, wrapHeight: 12 }];
 const LABEL_SCRIPT = `${SCRIPT}
-  export function Rebuild(ctx) { const label = find(ctx, "label"); ctx.setVariableOn(label, "size", ctx.getVariableFrom(label, "size") + 1); }
+  export function Rebuild(ctx) { const label = find(ctx, "label"); ctx.$setVariableOn(label, "size", ctx.$getVariableFrom(label, "size") + 1); }
   export function FocusList(ctx) { call(ctx, "list", "setFocusTarget"); }
 `;
 /** A picture beside them: the actor's next visual is prepared first and takes its place from a promise. */
@@ -123,6 +125,29 @@ describe.each(HOSTS)("a game %s that answers what the view tells it", (_host, at
       game.run("Clear"); game.tick();
       held();
       expect([heard, ...game.focus("number")]).toEqual([[], false, false]);
+    } finally { window.removeEventListener("keydown", listen); }
+  });
+
+  it("gives the repeats of a Tab pressed in an open field to the layer whose focus it moved, until it is let go", async () => {
+    const game = await conversation(`${SCRIPT}\nexport function Clear(ctx) { call(ctx, "slider", "clearFocusTarget"); }`, [], [], atOnce);
+    const heard: string[] = [], listen = (event: KeyboardEvent) => { heard.push(event.key); };
+    const settle = () => { game.deliver(); game.tick(); };
+    window.addEventListener("keydown", listen);
+    try {
+      game.tap(60); settle();
+      game.key("Tab"); settle();
+      expect([game.editor(), ...game.focus("slider")]).toEqual([null, true, true]);
+      game.run("Clear"); game.tick();
+      for (let repeat = 0; repeat < 3; repeat++) { game.key("Tab", true); settle(); }
+      expect([heard, ...game.focus("slider")]).toEqual([[], false, false]);
+      // Let go in a field that opened meanwhile: once that is closed, repeats are those of a Tab that brought the page's focus, which is no one's here.
+      game.run("FocusSlider"); game.tick();
+      game.key("Tab"); settle();
+      game.run("Edit"); game.tick();
+      game.editor()!.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", code: "Tab", bubbles: true }));
+      game.editor()!.blur(); settle();
+      game.key("Tab", true);
+      expect([heard, ...game.focus("field")]).toEqual([["Tab"], true, true]);
     } finally { window.removeEventListener("keydown", listen); }
   });
 
@@ -323,7 +348,7 @@ describe("controls and a game that hear each other late", () => {
 });
 
 it("ends the edit of a field the game makes Read Only, which shows the game's text again and keeps the focus", async () => {
-  const game = await conversation(`${SCRIPT}\nexport function ReadOnly(ctx) { ctx.setVariableOn(find(ctx, "field"), "readOnly", true); }`);
+  const game = await conversation(`${SCRIPT}\nexport function ReadOnly(ctx) { ctx.$setVariableOn(find(ctx, "field"), "readOnly", true); }`);
   game.tap(60); game.deliver(); game.type("typed"); game.deliver(); game.type("typed on");
   game.run("ReadOnly"); game.tick();
   expect(game.editor()).toBeNull();
@@ -444,7 +469,7 @@ describe("a control whose actor is drawn anew", () => {
 
   it("hears the answers that come after a visual prepared first has taken its place and before the next frame", async () => {
     const game = await conversation(`${LABEL_SCRIPT}
-      export function Say(ctx) { ctx.setVariableOn(find(ctx, "field"), "text", "said"); }`, [], [LABEL, PICTURE]);
+      export function Say(ctx) { ctx.$setVariableOn(find(ctx, "field"), "text", "said"); }`, [], [LABEL, PICTURE]);
     const slider = () => [game.component("slider").getVariable("value"), game.visual("slider").properties.value];
     const rebuilt = async () => {
       const before = game.visual("slider");

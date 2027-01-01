@@ -20,7 +20,7 @@ describe("Timeline Clips", () => {
       { name: "No Id" },
     ]);
     expect(clips?.map((clip) => [clip.id, clip.name])).toEqual([["a", "Intro"], ["b", "Intro 2"]]);
-    expect(clips?.[1]).toMatchObject({ length: 0.1, frameRate: 30, playRate: 0, loopMode: "once" });
+    expect(clips?.[1]).toMatchObject({ length: 0.1, frameRate: 30, playRate: -1, loopMode: "once" });
     expect(normalizeTimelineClips([])).toBeUndefined();
     expect(normalizeTimelineClips("bad")).toBeUndefined();
   });

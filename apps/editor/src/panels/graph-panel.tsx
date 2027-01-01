@@ -1108,6 +1108,7 @@ export function GraphPanel(
     storedEdges: (activeFunctionId ? graphContent?.functionGraphs?.[activeFunctionId] : graphContent)?.edges,
     commit: commitCanvasGraph,
     hierarchy,
+    enums: typeAssets.enums,
     refreshNodes,
   });
   // A wire of another type onto a Make Array or Make Map holding values asks before retyping it.

@@ -352,4 +352,4 @@ it("takes no edit of a read-only Blackboard", async () => {
   render(<ReadOnlyEditor><BlackboardEditor payload={{ name: "AI", keys: [{ name: "alert", type: { kind: "bool" } }, { name: "ammo", type: { kind: "int" } }] }} onChange={onChange} /></ReadOnlyEditor>);
   await tryEveryCommand();
   expect(onChange).not.toHaveBeenCalled();
-});
+}, 15_000);

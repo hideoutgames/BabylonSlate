@@ -1,8 +1,8 @@
 import { createSeededRng, type CameraShakeCurves, type CameraShakePayload } from "@haptic/core";
-import { actorChainWorldTransform } from "./actor-world-transform";
 import { CameraShakes, type WorldCameraShake } from "./camera-shakes";
 import type { RuntimeComposition } from "./runtime-composition";
 import type { ScriptHostServices } from "./script-host-services";
+import { componentWorldTransform } from "./tween-transforms";
 
 /** Separates the shakes' noise seeds from the World, script and voice streams that share the session seed. */
 const SHAKE_STREAM_SALT = 0x5348414b;
@@ -25,8 +25,8 @@ export function createCameraShakes(rt: RuntimeComposition): CameraShakes {
         const state = rt.world.findSceneLayer(target)?.camera.state;
         return state ? { x: state.x, y: state.y, z: 0 } : null;
       }
-      const actor = rt.camera.cameraActor();
-      if (actor) return actorChainWorldTransform(actor, (guid) => rt.world.findActor(guid))?.position ?? null;
+      const camera = rt.camera.cameraComponent();
+      if (camera) return componentWorldTransform(camera, (guid) => rt.world.findActor(guid))?.position ?? null;
       const state = rt.world.currentScene?.camera.state;
       return state ? { x: state.x, y: state.y, z: 0 } : null;
     },

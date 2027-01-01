@@ -57,7 +57,7 @@ function bindCalls(graph: LogicGraph, registry: NodeRegistry, ctx: Record<string
   run({
     self: "bar",
     nullAccess: () => {},
-    getVariable: () => null,
+    $getVariable: () => null,
     eventDelegate: (...args: unknown[]) => ({ delegate: args }),
     bindDispatcher: (...args: unknown[]) => calls.push(args),
     ...ctx,

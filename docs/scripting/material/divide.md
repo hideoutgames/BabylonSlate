@@ -22,4 +22,4 @@ Divides one value by another, component by component.
 ## Notes
 
 - Accepts any number. Inputs of different types are fitted to the widest one first: a Float fills every component, and a Vector2 beside a Vector3 gets a Z of 0 ([pin types](../../assets/material.md#pin-types)).
-- Dividing by 0 gives an invalid result.
+- A divisor nearer to 0 than 0.00001 counts as 0.00001, or as -0.00001 when it is negative. So dividing by 0 gives a very large value, and 0 / 0 gives 0.

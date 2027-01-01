@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { createActor, type SerializedActor } from "@haptic/core";
-import { layerGame, layerPart } from "./test-support/layer-game";
+import { endLayerGamesAfterEach, layerGame, layerPart } from "./test-support/layer-game";
+
+endLayerGamesAfterEach();
 
 /** Notes which button was clicked. */
 const CLICKED = `
@@ -95,7 +97,7 @@ describe("what a tap or click on a Scene Layer reaches", () => {
 
 it.each([{}, undefined])("gives a tap on something disabled in a button to that button, and lets nothing through to what is behind it (mouse: %o)", async (mouse) => {
   const switching = `${CLICKED}
-    const enable = (ctx, id, on) => ctx.setVariableOn(ctx.getComponentById(ctx.self, id), "enabled", on);
+    const enable = (ctx, id, on) => ctx.$setVariableOn(ctx.getComponentById(ctx.self, id), "enabled", on);
     export function On(ctx) { enable(ctx, "check", true); enable(ctx, "second", true); }
     export function Off(ctx) { enable(ctx, "check", false); enable(ctx, "second", false); }`;
   const inFirst = (part: ReturnType<typeof layerPart>) => ({ ...part, parentId: "first" });
@@ -114,10 +116,66 @@ it.each([{}, undefined])("gives a tap on something disabled in a button to that 
   at(-40); at(30); expect(said()).toEqual([["first", "first"], true]);
 });
 
+it.each(["block", "passThrough"])("runs each event of a %s button once for a tap on a control in it that is off", async (hitTest) => {
+  const events = ["onMouseEnter", "onPressStart", "onPressEnd", "onClick"];
+  const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest, layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }],
+    events.map((event) => `export function ${event}(ctx) { ctx.self.setVariable("ran", [...(ctx.self.getVariable("ran") || []), "${event}"]); }`).join("\n"),
+    { handlers: events.map((event) => ({ event, name: event, componentId: "first" })) });
+  game.tap(0); game.deliver();
+  expect(game.actor.getVariable("ran")).toEqual(events);
+});
+
+describe("a joystick in a 2D Button", () => {
+  const sized = { hitTest: "block", layoutSize: { minWidth: 200, maxWidth: 200, minHeight: 200, maxHeight: 200 } };
+  const stick = (parentId: string) => layerPart("stick", "2DJoystickComponent", { radius: 40, joystickRadius: 10, deadZone: 0 }, { parentId });
+
+  it("moves as a finger drags it, and leaves the tap to the button that is on where a disabled one holds it", async () => {
+    for (const enabled of [true, false]) {
+      const game = await layerGame([layerPart("first", "2DButtonComponent", sized), { ...layerPart("second", "2DButtonComponent", { ...sized, enabled }), parentId: "first" }, stick("second")], CLICKED, { handlers: clicks });
+      game.press(15); game.deliver();
+      expect(game.stick()).toEqual(enabled ? [0, 0.5] : [0, 0]);
+      game.lift(15); game.deliver();
+      expect([game.stick(), game.actor.getVariable("clicked")]).toEqual([[0, 0], enabled ? undefined : ["first"]]);
+    }
+  });
+
+  it("lets go of the finger as a script turns the button off that holds it", async () => {
+    const game = await layerGame([layerPart("first", "2DButtonComponent", sized), stick("first")], `export function Off(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }`);
+    game.press(15);
+    expect(game.stick()).toEqual([0, 0.5]);
+    game.run("Off"); game.tick();
+    expect(game.stick()).toEqual([0, 0]);
+  });
+});
+
+it("shows what a 2D Button holds as off while that is off, as the game takes no input there, and lets go of a slider that is dragged", async () => {
+  const held = (part: ReturnType<typeof layerPart>) => ({ ...part, parentId: "box" });
+  const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block" }), layerPart("box", "2DVerticalBoxComponent", {}, { parentId: "first" }),
+    held(layerPart("volume", "2DSliderComponent", { width: 200, height: 40, min: 0, max: 10, step: 1 })), held(layerPart("bar", "2DProgressBarComponent", { width: 200, height: 20 })), layerPart("beside", "2DCheckboxComponent", { width: 20, height: 20 }, { y: 100 })],
+  ["On", "Off"].map((name) => `export function ${name}(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", ${name === "On"}); }`).join("\n"));
+  const on = () => ["volume", "bar", "beside"].map((id) => game.visual(id).enabled);
+  const value = () => [game.component("volume").getVariable("value"), game.visual("volume").properties.value];
+  const drag = (x: number) => { game.pointer("pointermove", x, 10); game.deliver(); game.tick(); };
+  expect(on()).toEqual([true, true, true]);
+  game.pointer("pointerdown", 0, 10); drag(40);
+  const before = value();
+  expect(before[0]).toBeGreaterThan(5);
+  game.run("Off"); game.tick();
+  expect(on()).toEqual([false, false, true]);
+  // Not on screen either, before the game could say so.
+  game.pointer("pointermove", -60, 10);
+  expect(value()).toEqual(before);
+  game.deliver(); game.tick();
+  expect(value()).toEqual(before);
+  game.pointer("pointerup", -60, 10); game.deliver();
+  game.run("On"); game.tick();
+  expect([on(), value()]).toEqual([[true, true, true], before]);
+});
+
 it("gives a tap on a control in a button to the one that takes it as a script turns the control on and off", async () => {
   const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }], `${CLICKED}
-    export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }
-    export function Off(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", false); }`, { handlers: clicks.slice(0, 1) });
+    export function On(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }
+    export function Off(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", false); }`, { handlers: clicks.slice(0, 1) });
   const tap = () => { game.tap(0); game.deliver(); game.tick(); return [(game.actor.getVariable("clicked") as string[] | undefined)?.length ?? 0, game.component("check").getVariable("checked") === true]; };
   expect(tap()).toEqual([1, false]);
   game.run("On"); game.tick();
@@ -134,10 +192,10 @@ describe("what a tap on something disabled on a child actor in a button reaches"
   const hold = async (button: ReturnType<typeof layerPart>[], others: SerializedActor[]) => {
     const source = `${CLICKED}
       const card = (ctx) => ctx.getAllActorsOfClass("SceneLayerActor").find((actor) => actor.guid.endsWith(":card"));
-      export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", true); }
-      export function Off(ctx) { ctx.setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", false); }
-      export function ButtonOn(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", true); }
-      export function ButtonOff(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }
+      export function On(ctx) { ctx.$setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", true); }
+      export function Off(ctx) { ctx.$setVariableOn(ctx.getComponentById(card(ctx), "check"), "enabled", false); }
+      export function ButtonOn(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", true); }
+      export function ButtonOff(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }
       export function Leave(ctx) { ctx.detachActor(card(ctx)); }
       export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }
       export function JoinAndWrite(ctx) { Join(ctx); ButtonOff(ctx); ButtonOn(ctx); }`;
@@ -243,7 +301,7 @@ describe("what the wheel scrolls on a Scene Layer", () => {
     layerPart("page", "2DScrollBoxComponent", { width: 200, height: 200 }), layerPart("column", "2DVerticalBoxComponent", {}, { parentId: "page" }),
     layerPart("drop", "2DDropdownComponent", { width: 200, height: 20, options: Array.from({ length: options }, (_, index) => `${index}`), selectedIndex: 0 }, { parentId: "column" }),
     layerPart("rest", "2DPanelComponent", { hitTest: "block", layoutSize: { minWidth: 200, minHeight: 600 } }, { parentId: "column" }), ...over];
-  const SCROLL = `export function Scroll(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "page"), "scrollY", 30); }`;
+  const SCROLL = `export function Scroll(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "page"), "scrollY", 30); }`;
   const opened = async (options: number, ...over: ReturnType<typeof layerPart>[]) => {
     const game = await layerGame(page(options, ...over), SCROLL);
     game.tap(90); game.deliver(); game.tick();

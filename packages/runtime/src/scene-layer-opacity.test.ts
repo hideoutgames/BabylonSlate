@@ -23,7 +23,7 @@ describe("Scene Layer inherited Opacity", () => {
     try {
       await runtime.loadScripts([{ assetGuid: "card", classId: "CardActor", parentClassId: "SceneLayerActor", anchors: [],
         source: ['export function toFooter(ctx) { ctx.setLayoutBlock(ctx.self, "slot", { slotName: "Footer" }); }',
-          'export function rename(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "footer"), "slotName", "Other"); }'].join("\n"),
+          'export function rename(ctx) { ctx.$setVariableOn(ctx.getComponentById(ctx.self, "footer"), "slotName", "Other"); }'].join("\n"),
         entryPoints: [{ name: "toFooter", event: "ToFooter", isAsync: false }, { name: "rename", event: "Rename", isAsync: false }] }]);
       runtime.realizePlayWorld();
       const guid = runtime.createSceneLayer("hud")!.guid;

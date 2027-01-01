@@ -854,7 +854,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
     previewIframeRef,
     previewError,
     previewPhase,
-    previewPreparationError,
+    previewFailure,
     previewCanCancel,
     closePreview,
     registerPreviewBeforeStop,
@@ -1479,6 +1479,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
             colorPalettes={projectDocument?.settings.colorPalettes}
+            tags={projectDocument?.settings.tags}
             pixelPerfect={projectDocument?.settings.twoD.pixelPerfect === true}
             pixelMatchedCameras={projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false}
             touchMinTargetPx={
@@ -1524,11 +1525,11 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             onRetry={() => { void retryRendering(); }}
             onDismiss={() => setRenderingFailureDismissed(true)} />
         ) : null}
-        {previewPhase || previewPreparationError ? (
+        {previewPhase || previewFailure ? (
           <PreparingPreviewDialog
             open
-            phase={previewPhase}
-            error={previewPreparationError}
+            phase={previewFailure ? previewFailure.phase : previewPhase}
+            error={previewFailure?.reason}
             canCancel={previewCanCancel}
             // After a release that failed no session starts until the editor reloads, as the error says.
             onRetry={sessionState.quarantined ? undefined : () => { void requestPreviewBuild(); }}
@@ -1556,7 +1557,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayUnsavedDialog
           open={unsavedPrompt !== null}
           dirtyNames={unsavedPrompt?.dirtyNames ?? []}
-          previewBuild={unsavedPrompt?.previewBuild ?? false}
+          purpose={unsavedPrompt?.previewBuild ? "preview" : "play"}
           onCancel={() => setUnsavedPrompt(null)}
           onChoose={(saveChoice) => {
             const prompt = unsavedPrompt;

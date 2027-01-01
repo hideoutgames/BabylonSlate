@@ -47,7 +47,8 @@ export function createPreviewDiagnostics(options: {
     if (disposed) return;
     disposed = true;
     window.removeEventListener("message", receive);
-    client.dispose();
+    // A page that is gone needs no goodbye; its results are dropped either way.
+    try { client.dispose(); } catch { /* The player is unavailable. */ }
   };
   return {
     get lastProfile(): PerformanceProfile | null { return retained; },

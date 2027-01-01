@@ -12,6 +12,8 @@ import type { PinType } from "./types";
  *   future linear self-updates clone once before mutating. One a Code class holds
  *   too, which it changes in place at any time, gives a copy instead (`shareValue`
  *   in packages/runtime, which `__cowCode` reaches); `toCode` when Code receives it.
+ * - `__cowScript(c, stored)`: `c` for a body of Execute Script, a copy where it is or holds a default that every use shares
+ *   (`scriptValue` there); `stored` gives the reference of the variable `c` comes from, which then holds that copy.
  * - `__cowHeld(c)`: whether Code holds `c` too, so what a node puts in it must be a copy (`__cowCode.copy`).
  *
  * A container in the set is reachable from at most one variable or consumer.
@@ -21,6 +23,7 @@ export const COW_HELPERS =
   '__cowCode=(globalThis[Symbol.for("haptic.cow.code")]??={}),' +
   '__cowOwn=(c)=>{if(c!==null&&typeof c==="object")__cowUnique.add(c);return c;},' +
   '__cowShare=(c,toCode)=>{if(c===null||typeof c!=="object")return c;if(__cowCode.share)return __cowCode.share(c,toCode);__cowUnique.delete(c);return c;},' +
+  "__cowScript=(c,stored)=>__cowCode.script?__cowCode.script(c,stored):c," +
   "__cowHeld=(c)=>__cowCode.holds?.(c)===true;";
 
 /**

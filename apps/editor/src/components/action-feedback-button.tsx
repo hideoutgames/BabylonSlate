@@ -22,6 +22,7 @@ const IDLE: ActionFeedback = { status: "idle" };
 /** Key by document/project owner so a late result cannot update another tab's action. */
 export function ActionFeedbackButton({
   label,
+  hint,
   icon: Icon,
   onAction,
   feedback: controlledFeedback,
@@ -37,6 +38,8 @@ export function ActionFeedbackButton({
   ...props
 }: Omit<ComponentProps<typeof Button>, "onClick"> & {
   label: string;
+  /** What its tooltip says under the label: an effect the label does not tell. */
+  hint?: string;
   icon: LucideIcon;
   onAction: () => ActionResult | Promise<ActionResult>;
   feedback?: ActionFeedback;
@@ -62,6 +65,7 @@ export function ActionFeedbackButton({
   const mounted = useRef(true);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statusId = useId();
+  const hintId = useId();
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -149,7 +153,7 @@ export function ActionFeedbackButton({
               className={cn("chrome-action-feedback", className)}
               aria-label={label}
               aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
-              aria-describedby={message ? statusId : undefined}
+              aria-describedby={message ? statusId : hint ? hintId : undefined}
               aria-busy={busy}
               data-action-state={feedback.status}
               disabled={disabled || busy}
@@ -163,11 +167,13 @@ export function ActionFeedbackButton({
           />
           {children}
         </TooltipTrigger>
-        <TooltipContent>
-          {message || label}
-          {message ? null : <ShortcutKeys chord={chord} decorative />}
+        <TooltipContent className={hint && !message ? "flex-col items-start gap-1" : undefined}>
+          {hint && !message ? <span className="flex items-center gap-2.5">{label}<ShortcutKeys chord={chord} decorative /></span> : message || label}
+          {hint || message ? null : <ShortcutKeys chord={chord} decorative />}
+          {hint && !message ? <span className="text-muted-foreground">{hint}</span> : null}
         </TooltipContent>
       </Tooltip>
+      {hint ? <span id={hintId} className="sr-only">{hint}</span> : null}
       <span id={statusId} className="sr-only" role="status" aria-live="polite">
         {message}
       </span>

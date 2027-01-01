@@ -1,4 +1,4 @@
-import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError, stripRepositoryUrlCredentials } from "@haptic/core";
+import { isExtensionDocumentKind, isProjectOpenElsewhere, isStorageNotFound, isStorageWriteConflict, SourceRevisionChangedError, stripRepositoryUrlCredentials, normalizeEmbeddedScript } from "@haptic/core";
 import { CODE_ASSET_TYPE, classIdForAssetPath, codeAssetSettings, codeSourceFileName, codeSourcePathFor, isCodeAssetPath, foldNameCase, newGuid, normalizeCodeAsset, normalizeDataDefinitionAsset, normalizeDataTreeAsset, type CodeAssetPayload } from "@haptic/core";
 import { CodeSourceChangedError } from "./code-source-conflict";
 import { normalizeImportedProject, readProjectArchive, PROJECT_IMPORT_LIMIT } from "./project-import";
@@ -12,6 +12,8 @@ import { guardProjectAssetRegistry } from "./project-authoring-ports";
 import { CODE_REFERENCES_META, codeAssetReferences, newProjectDefaultFontGuid, isExtensionGeneratedRootId, isExtensionPackagePath, isAssetSourceRevisionChanged, mountExtensionContentRoots, decodeCodeSource, encodeCodeSource, readCodeSource, writeCodeAsset, type AssetDocument, type ExtensionDescriptor } from "@haptic/assets";
 import { generateExtensionAssets } from "../lib/extension-generated-assets";
 import { classHeaderContextForSave } from "./class-header-latency";
+import type { ClassHeaderContext } from "./class-function-facts";
+import { embeddedScriptHost } from "../lib/embedded-script";
 import type {
   AssetDocumentKind,
   PluginEnableOverride,
@@ -2407,6 +2409,15 @@ export class ProjectService {
     });
   }
 
+  /** What the header of the script in `content` needs to know of the project: a Class's graph, or the one a Scene or Scene Layer embeds. */
+  private headerContext(type: string, path: string, guid: string, content: unknown, parentClass: string | null | undefined): ClassHeaderContext | undefined {
+    const assets = this.assetRegistry?.list();
+    if (type === "Class") return classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, assets);
+    const host = embeddedScriptHost(type === "Scene" ? "scene" : type === "SceneLayer" ? "scene-layer" : undefined, { header: { guid, name: "" } });
+    const script = host && normalizeEmbeddedScript((content as { script?: unknown } | null)?.script);
+    return script ? classHeaderContextForSave(host.classId, script, host.parentClass, assets) : undefined;
+  }
+
   private async saveDocumentUnlocked(
     kind: AssetDocumentKind,
     path: string,
@@ -2548,9 +2559,7 @@ export class ProjectService {
         headerMeta: codeSave && code
           ? { ...codeSave.meta, [CODE_REFERENCES_META]: codeAssetReferences(code.source) }
           : {
-            ...headerMetaForSave(type, content, type === "Class"
-              ? classHeaderContextForSave(classIdForAssetPath(path), content as SerializedGraph, parentClass, this.assetRegistry?.list())
-              : undefined),
+            ...headerMetaForSave(type, content, this.headerContext(type, path, guid, content, parentClass)),
             // The file a Model follows is no part of its document.
             ...(type === "Model" ? keptModelSource(existing?.payload) : {}),
           },
@@ -2728,8 +2737,8 @@ export class ProjectService {
         blobs: this.blobsForPath(path),
         extraChunks: chunks,
         parentClass: existing?.parentClass ?? null,
-        // The header's index of the scene's Timeline Clips survives a bake.
-        headerMeta: headerMetaForSave(type, payload),
+        // The header's index of the scene's Timeline Clips and its script's members survive a bake.
+        headerMeta: headerMetaForSave(type, payload, this.headerContext(type, path, guid, payload, null)),
         dependencyMetadata: assetHeaderDependencyMetadata(type, payloadToSave, this.assetRegistry?.list()),
       },
     );

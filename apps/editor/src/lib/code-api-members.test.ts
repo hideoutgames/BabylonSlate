@@ -130,8 +130,8 @@ ${pair("this.getDisplayName()", "Engine.Object.getDisplayName(this.self)")}
     const { bundles, diagnostics } = await compile([{ name: "Switcher", parent: "SceneLayerActorSwitcher", source: `export default class Switcher extends SceneLayerActorSwitcher {
   override beginPlay() {
     this.initialIndex = 2;
-    this.log(JSON.stringify([this.initialIndex, this.ctx.getVariableFrom(this.self, "initialIndex")]));
-    this.log(JSON.stringify([this.currentIndex, this.ctx.getVariableFrom(this.self, "currentIndex")]));
+    this.log(JSON.stringify([this.initialIndex, this.ctx.$getVariableFrom(this.self, "initialIndex")]));
+    this.log(JSON.stringify([this.currentIndex, this.ctx.$getVariableFrom(this.self, "currentIndex")]));
     try { this.currentIndex = 5; } catch (error) { this.log(String(error)); }
   }
 }` }]);
@@ -425,7 +425,7 @@ describe("this. completion", () => {
     expect(location).toMatchObject({ type: "method", detail: "() => Vector3" });
     const setLocation = (await source(new CompletionContext(EditorState.create({ doc: "this.setActorL" }), 14, false)))
       ?.options.find((option) => option.label === "setActorLocation");
-    expect(setLocation?.detail).toBe("(location: Vector3) => void");
+    expect(setLocation?.detail).toBe("(location: Vector3, teleport?: Bool) => void");
     expect(typeof location?.info).toBe("function");
     // After the class's own members (boost 10) and the base API.
     expect(location?.boost).toBe(-1);

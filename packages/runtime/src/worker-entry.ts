@@ -489,7 +489,7 @@ function handleControl(msg: ControlMessage): void {
       } else pauseGate.setPaused(msg.paused);
       return;
     case "debugObserve":
-      runtime?.applyDebugObserve(msg.target, msg.instanceId);
+      runtime?.applyDebugObserve(msg.target, msg.instanceId, msg.tagPaths);
       return;
     case "setGlobalParameterCatalog":
       runtime?.applyGlobalParameterCatalog(msg.catalog);

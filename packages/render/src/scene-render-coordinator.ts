@@ -12,6 +12,7 @@ import { onContextLost, onContextRestored } from "./context-restore";
 import { cullSceneByWhatShows } from "./cull-accuracy";
 import { DriverCompileWatch, pendingDriverEffects } from "./driver-compile";
 import { whenPresentationFenceClear } from "./presented-frame";
+import { findSceneReflectionProbes } from "./reflection-probes";
 import { flushDynamicRuntimeMeshes } from "./dynamic-runtime-mesh";
 import type { SeamlessView } from "./seamless-view";
 import { flushSceneLatticeDeformers } from "./lattice-deformer";
@@ -488,6 +489,7 @@ export class SceneRenderCoordinator {
     if (this.disposed || this.scene.isDisposed || !camera)
       return { path: "frameGraph", reason: "Scene is not ready to render.", rendered: false, readyForPresentation: false };
     flushSceneLatticeDeformers(this.scene);
+    findSceneReflectionProbes(this.scene)?.group();
     // A validated frame of a view that draws steady frames (a frame report's) refuses a pending swap, yet only a
     // tolerant round admits the new variant, and such frames repeat until one draws. It first probes as a steady frame
     // does, so the swap completes and the strict probe below sees the new variant.

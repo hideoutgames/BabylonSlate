@@ -1,10 +1,10 @@
-import type { GraphNode } from "./ir";
+import type { GraphNode, GraphPin } from "./ir";
 import type { CompileAnchor } from "./compile-types";
 import type { CodegenContext, NodeDefinition } from "./node-registry";
 import { jsIdent } from "./compile-events";
 import { deadReference, reportDeadReference, subjectPinsOf } from "./compile-pin-values";
 import { accessLocation, cowShared, emitBody, pooledTypeDefault, traceProbe, type CodegenState } from "./compile-codegen-state";
-import { emptySubjectOutput, inputExpression, makeCtx, tracedRead, type NodeOutputs } from "./compile-expressions";
+import { emptySubjectOutput, inputExpression, makeCtx, tracedRead, type NodeOutputs, tracedText } from "./compile-expressions";
 
 /** An exec node runs: the followed instance records it, and a breakpoint on it stops the session. */
 export function emitExecProbes(s: CodegenState, nodeId: string): void {
@@ -55,7 +55,7 @@ export function emitStatementNode(
   } : flow?.outputs;
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
-    s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) s.isAsync = true;
+    s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) ctx.requestAsync();
   if (subjects.length === 0) {
     def.codegen(ctx);
     shareFannedOutContainers(s, node, ctx, anchor);
@@ -123,10 +123,14 @@ export function emitOutputProbe(s: CodegenState, node: GraphNode, ctx: CodegenCo
   if (!s.traceExecution && !s.checkBreakpoints) return;
   const outs = node.pins.filter((p) => p.kind === "data" && p.direction === "out");
   if (outs.length === 0) return;
-  const writes = (target: string) => outs.map((p) =>
-    `${target}.write(${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${ctx.output(p.id)});`).join(" ");
-  if (s.traceExecution) emitBody(s, `  if (__dbg !== null) { ${writes("__dbg")} }`);
-  if (s.checkBreakpoints) emitBody(s, `  if (__bp !== null && __bp.has(${JSON.stringify(node.id)})) { ${writes("__bp")} }`);
+  const writes = (target: string, value: (p: GraphPin) => string) => outs.map((p) =>
+    `${target}.write(${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${value(p)});`).join(" ");
+  const shown = (p: GraphPin) => {
+    const text = tracedText(s, p);
+    return text ? `${text}(${ctx.output(p.id)})` : ctx.output(p.id);
+  };
+  if (s.traceExecution) emitBody(s, `  if (__dbg !== null) { ${writes("__dbg", shown)} }`);
+  if (s.checkBreakpoints) emitBody(s, `  if (__bp !== null && __bp.has(${JSON.stringify(node.id)})) { ${writes("__bp", (p) => ctx.output(p.id))} }`);
 }
 
 export function declareDataOuts(

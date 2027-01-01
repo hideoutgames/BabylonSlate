@@ -45,6 +45,7 @@ import type {
   MaterialGraphNode,
 } from "./document";
 import { callDefinition, createTypeResolver, type TypeResolver } from "./resolve";
+import { APPEND_VECTOR_TYPE, appendedChannels } from "./append-vector";
 import { customGlslDefinition, customGlslFunctionBodyError, customGlslInterfaceError } from "./custom-glsl";
 import { swizzleDefinition, swizzleError, vectorMaskDefinition, vectorMaskError } from "./vector-mask";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition, validateMaterialGlobalParameter } from "./global-parameter";
@@ -426,6 +427,19 @@ function validateGraph(
         }" requires numeric inputs. Connect numbers or vectors to it.`,
         severity: "error",
         nodeId,
+      });
+    }
+
+    for (const node of graph.nodes) {
+      if (node.type !== APPEND_VECTOR_TYPE) continue;
+      const channels = appendedChannels(resolver.inputType(node.id, "a") ?? "float", resolver.inputType(node.id, "b") ?? "float");
+      if (channels <= 4) continue;
+      diagnostics.push({
+        code: "material.appendVector",
+        message: `Append Vector joins ${channels} channels, and a value has 4 at most. Take fewer with Component Mask or Swizzle first.`,
+        severity: "error",
+        nodeId: node.id,
+        pinId: "b",
       });
     }
 

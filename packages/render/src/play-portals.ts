@@ -10,6 +10,7 @@ import {
 import { PortalTravelerCopies } from "./portal-traveler-copies";
 import { scenePortalOpenings, setPortalLinks } from "./portals";
 import type { SnapshotSceneBinding } from "./snapshot-binding";
+import { possessedCameraOf } from "./snapshot-illumination";
 import { carrySpringArmLag } from "./snapshot-spring-arms";
 import type { SnapshotSampler } from "./snapshot-sync";
 
@@ -92,8 +93,7 @@ export class PlayPortals {
   }
 
   private moveCamera(): void {
-    const { binding, scene } = this, slot = binding.possessedCameraSlotId;
-    const camera = slot === null ? null : binding.cameras.get(slot);
+    const { binding, scene } = this, camera = possessedCameraOf(binding);
     if (this.saved || this.view === null || !(camera instanceof TargetCamera) || camera.mode !== Camera.PERSPECTIVE_CAMERA) return;
     if ((scene.frameGraph?.findMainCamera() ?? scene.activeCamera) !== camera) return;
     const root = binding.meshes.get(this.view), portals = root ? scenePortalOpenings(scene) : null;

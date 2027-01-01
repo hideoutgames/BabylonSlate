@@ -4,7 +4,7 @@ node: flow.sequence
 
 # Sequence
 
-Runs its outputs one after another, from the first to the last.
+Starts its outputs in order, from the first to the last, without waiting for a Delay on any of them.
 
 ## Inputs
 
@@ -29,5 +29,9 @@ Runs its outputs one after another, from the first to the last.
 
 - Select **+ Add Pin** below the outputs to add one, or change **Outputs** in the **Inspector** to add or remove several. Lowering it removes the last outputs and the wires leaving them.
 - Right-click any pin of the node for **Add Pin**, or an output for **Remove Pin** while there are at least two: it removes that output, and the outputs after it move up one, keeping their wires.
-- Each output finishes before the next one starts, including any latent node such as [**Delay**](delay.md) on that path.
+- Each output runs its nodes in order up to the first one that waits, such as [**Delay**](delay.md). The next output then starts at once, and the nodes after the wait run when it is over. With **Print** A, **Delay** and **Print** B on **Then 0** and **Print** C on **Then 1**, A and C print at once and B after the Delay.
+- To run a node after a wait, connect it behind the node that waits, on the same output.
+- What comes after the whole Sequence waits for all its outputs: a loop around it starts its next pass, and a function without an **Output** node on any of them returns, once every output is over.
+- An output can leave the Sequence through [**Break**](break.md), a function's **Output** node or a wire back to an earlier node. Outputs that have not started yet then do not start, and those that wait go on.
+- A later call can end an earlier wait: a [**Retriggerable Delay**](retriggerable-delay.md) called again, or a new tween of the same value. When another output of the same Sequence does that, only the output that waited ends. When another run of the graph does, such as a second call of its event, the run that waited ends there, with the loop around it and, when it waited in a function, what called that.
 - Outputs are numbered from 0, so **Then 0** runs first.

@@ -85,8 +85,12 @@ describe("Desktop game packages", () => {
     expect(executables.map((entry) => entry.externalAttributes >>> 16)).toEqual([EXECUTABLE_MODE]);
   });
 
-  it("refuse a runtime without its executable and a game path that leaves the game folder", () => {
+  it("refuse a runtime without its executable or with a damaged one, and a game path that leaves the game folder", () => {
     expect(() => packageDesktopGame(input({ target: "windows-x64" }))).toThrow("The Windows player is damaged: electron.exe is missing.");
+    const damaged = runtime("electron.exe");
+    damaged[readZipEntries(damaged)[0]!.localOffset + 30 + "electron.exe".length] = 0xff;
+    expect(() => packageDesktopGame(input({ target: "windows-x64", runtime: damaged }), (executable) => executable))
+      .toThrow("The Windows player is damaged: electron.exe cannot be unpacked.");
     expect(() => packageDesktopGame(input({ game: new Map([["../escape.js", strToU8("x")]]) }))).toThrow("Invalid game file path: ../escape.js");
   });
 

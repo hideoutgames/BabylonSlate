@@ -1,7 +1,9 @@
 import {
   BY_REFERENCE_ARGS_KEY,
+  ENTERED_INPUT_KEY,
   jsIdent,
   pin,
+  type CodegenContext,
   type NodeDefinition,
   EXEC,
 } from "@haptic/scripting";
@@ -19,6 +21,7 @@ import {
   type MemberPinRow,
   pinTypeForVariable,
 } from "./member-pins";
+import { ownMember } from "./hoisted-helper";
 import { shareIfContainerType } from "./cow-helpers";
 import { missingValue } from "./type-default";
 
@@ -34,6 +37,26 @@ export const CALL_PARENT_FUNCTION_NODE_ID = "functions.callParent";
 export function callParentFunctionTitle(functionName: string): string {
   const name = functionName.trim();
   return name ? `Call ${name} Parent` : "Call Parent Function";
+}
+
+/** The argument that tells a function with several execution inputs which one this Call was entered by; the first needs no telling. */
+function enteredInput(ctx: CodegenContext): string[] {
+  const entries = ctx.node.pins.filter((pinDef) => pinDef.direction === "in" && pinDef.kind === "exec");
+  const entered = entries.findIndex((pinDef) => pinDef.id === ctx.enteredBy);
+  return entered > 0 ? [`${ENTERED_INPUT_KEY}: ${JSON.stringify(entries[entered]!.name)}`] : [];
+}
+
+/** Runs `call`, reads the function's outputs off its result and goes on from the execution output the run reached. */
+function emitFunctionCall(ctx: CodegenContext, call: string): void {
+  const leaving = ctx.node.pins.filter((pinDef) => pinDef.direction === "out");
+  const values = leaving.filter((pinDef) => pinDef.kind === "data"), [first, ...others] = leaving.filter((pinDef) => pinDef.kind === "exec");
+  const reached = first && others.length > 0 && ctx.selectOutput ? ctx.allocTemp?.() : undefined;
+  if (values.length === 0 && !reached) {
+    ctx.emit(`${call};`);
+    return;
+  }
+  ctx.emit(assignResultFields(ctx, values.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })), call, reached));
+  if (reached) ctx.selectOutput!(reached, others.map((pinDef) => ({ literal: JSON.stringify(pinDef.name), pinId: pinDef.id })), first!.id);
 }
 
 export const functionCallNodes: NodeDefinition[] = [
@@ -113,7 +136,7 @@ export const functionCallNodes: NodeDefinition[] = [
             // A default actor's wrapper calls its component's function.
             ? forwardedTargetExpr(ctx.input("target"), forward, raw)
             : ctx.input("target");
-      const args: string[] = [];
+      const args = enteredInput(ctx);
       const references: string[] = [];
       const byReference = new Set(
         memberPinRows(ctx.node.properties).filter(isByReferenceRow).map((row) => row.name),
@@ -146,22 +169,13 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
+          `${ownMember(ctx, result, pinDef.name)} ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       const latent =
         !runtime && ctx.isLatentFunction?.(classId, functionName) === true;
       if (latent) ctx.requestAsync();
-      const call = latent ? `(yield ${invoked})` : invoked;
-      if (outPins.length === 0) {
-        ctx.emit(`${call};`);
-        return;
-      }
-      ctx.emit(assignResultFields(
-        ctx,
-        outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
-        call,
-      ));
+      emitFunctionCall(ctx, latent ? `(yield ${invoked})` : invoked);
     },
   },
   {
@@ -181,7 +195,7 @@ export const functionCallNodes: NodeDefinition[] = [
       const parentClassId = typeof ctx.node.properties.parentClassId === "string" && ctx.node.properties.parentClassId.trim()
         ? ctx.node.properties.parentClassId.trim()
         : "";
-      const args: string[] = [];
+      const args = enteredInput(ctx);
       const references: string[] = [];
       const byReference = new Set(memberPinRows(ctx.node.properties).filter(isByReferenceRow).map((row) => row.name));
       for (const pinDef of ctx.node.pins) {
@@ -200,22 +214,13 @@ export const functionCallNodes: NodeDefinition[] = [
         const result = ctx.shared?.(invoked) ?? invoked;
         return Object.fromEntries(outPins.map((pinDef) => [
           pinDef.id,
-          `((${result}) ?? {})[${JSON.stringify(pinDef.name)}] ?? ${missingValue(ctx, pinDef.type)}`,
+          `${ownMember(ctx, result, pinDef.name)} ?? ${missingValue(ctx, pinDef.type)}`,
         ]));
       }
       // The parent's implementation waits when the function is latent anywhere in the lineage.
       const latent = parentClassId !== "" && ctx.isLatentFunction?.(parentClassId, functionName) === true;
       if (latent) ctx.requestAsync();
-      const call = latent ? `(yield ${invoked})` : invoked;
-      if (outPins.length === 0) {
-        ctx.emit(`${call};`);
-        return;
-      }
-      ctx.emit(assignResultFields(
-        ctx,
-        outPins.map((pinDef) => ({ key: pinDef.name, slot: ctx.output(pinDef.id), type: pinDef.type })),
-        call,
-      ));
+      emitFunctionCall(ctx, latent ? `(yield ${invoked})` : invoked);
     },
   },
 ];

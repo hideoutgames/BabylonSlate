@@ -80,6 +80,8 @@ describe("SceneLayer controls", () => {
     expect(drawn(slider)).toEqual([back, track]);
     expect(drawn({ ...slider, enabled: false })).toEqual([{ materialGuid: "gray", textureGuid: null }, track]);
     expect(drawn({ ...slider, enabled: false, disabledMaterialGuid: null })).toEqual([back, track]);
+    // On itself, in a 2D Button that is off.
+    expect(uiControl2DPartAssets(parseUIControl2DProperties("2DSliderComponent", slider), "background", false)).toEqual({ materialGuid: "gray", textureGuid: null });
   });
 
   it("retains every visual override", () => {

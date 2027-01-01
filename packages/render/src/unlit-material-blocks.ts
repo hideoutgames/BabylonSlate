@@ -16,6 +16,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
+import { emitSceneColorLimit } from "./scene-color-limit";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surface-output-block";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
@@ -481,6 +482,8 @@ RegisterClass("BABYLON.UnlitFinishBlock", UnlitFinishBlock);
  * front one, so the turn on a back face puts it right.
  */
 export class UnlitOutputBlock extends FragmentOutputBlock {
+  /** Lit by the Scene's lights, which can be brighter than a scene color holds. Set before the build. */
+  lit = false;
   constructor(name: string) {
     super(name);
     /** View-space position, transformed per vertex as Standard's `vViewPos` is. */
@@ -499,6 +502,7 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
+    if (this.lit) emitSceneColorLimit(state);
     state._emitUniformFromString(U.geometryCutout, Types.Float);
     const vec4 = state._getShaderType(Types.Vector4);
     const color = this.rgba.isConnected ? this.rgba.associatedVariableName : "";

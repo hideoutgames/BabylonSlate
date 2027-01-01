@@ -9,7 +9,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
-import { KeptRotation, KeptVector, multiplyQuats, UNITS_PER_METRE } from "@haptic/core";
+import { FrameSet, KeptRotation, KeptVector, multiplyQuats, UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -87,6 +87,10 @@ function needsOverlapProxy(desc: ColliderDesc): boolean {
 
 /** The longest native step: a longer `dt` (a hitch, or a large time dilation) simulates only this much, as Babylon's physics engine did. */
 const MAX_STEP_SECONDS = 0.1;
+/** Where a body waits while its stand-in is in the world (`standAhead`), in metres: out of reach of every query. */
+const AWAY: [HavokVec3, HavokQuat] = [[0, -1e6, 0], [0, 0, 0, 1]];
+/** The cosine of half a turn of 0.05 rad (2.9°), below which Havok falls short by less than 0.0003° (`turningBodies`). */
+const SMALL_TURN = Math.cos(0.025);
 /** The ideal step time a new world starts with. */
 /** The fixed step a world starts with when its options name none (the 60 Hz default Physics Rate). */
 const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
@@ -151,6 +155,13 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   private readonly overlapBodies = new Set<BodyRecord>();
   /** Bodies that entered the world, or left and re-entered it, since the last step (`holdMissedOverlaps`). */
   private readonly enteredBodies = new Set<BodyRecord>();
+  /**
+   * Kinematic bodies that the coming step turns by more than a little, and where to. Havok turns a body by 2 sin(θ/2)
+   * for an angle θ of up to about 40° a step: 0.8° short of 40°, and for good, as readback takes its pose for the actor's.
+   */
+  private readonly turningBodies = new FrameSet<BodyRecord>();
+  /** Kinematic bodies whose `standIn` is in the world instead of them. */
+  private readonly aheadBodies = new FrameSet<BodyRecord>();
   /** Colliders that block nothing (collide mask 0), opened to every query by `HavokQueries`. */
   private readonly queryHiddenColliders = new Set<ColliderRecord>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; jointId: HP_ConstraintId }>();
@@ -209,7 +220,6 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       worldId,
       bodies: this.bodies,
       bodyIdByHpId: this.bodyIdByHpId,
-      collidersByOwner: this.collidersByOwner,
     });
   }
 
@@ -272,6 +282,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.triggerColliders.clear();
     this.overlapBodies.clear();
     this.enteredBodies.clear();
+    this.turningBodies.clear();
+    this.aheadBodies.clear();
     this.queryHiddenColliders.clear();
     this.failedBodies.clear();
     this.bodyIdByHpId.clear();
@@ -327,6 +339,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         inWorld: true,
         attachedShape: null,
         reach: null,
+        turn: null,
+        standIn: null,
+        standsAhead: false,
         massProps: {
           mass: desc.motionType === "static" ? 0 : Math.max(desc.mass, 1e-6),
           lockRotation: desc.lockRotation === true && desc.motionType === "dynamic",
@@ -335,7 +350,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         reporting: desc.reportContacts !== false,
         colliders: new Map(),
         container: null,
-        hostsShapes: false,
+        sleepStep: -1,
+        sleeping: false,
+        hitPaths: new Map(),
         lastBufferMatrix: null,
         movedLastStep: desc.motionType !== "static",
         uncertainShapes: new Set(),
@@ -373,6 +390,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.disposeBodyRecord(record);
     this.bodies.delete(bodyId);
     this.enteredBodies.delete(record);
+    this.turningBodies.delete(record);
     this.overlapBodies.delete(record);
     this.activeMotionBodies.delete(record);
     const owned = this.bodiesByActor.get(record.desc.actorId);
@@ -521,7 +539,25 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.havok.HP_Body_SetTargetQTransform(record.hpBodyId, this.targetQTransform),
       "kinematic target transform",
     );
+    if (record.standsAhead) this.comeBack(record);
+    const from = record.pose.rotation;
+    if (Math.abs(rotation.x * from.x + rotation.y * from.y + rotation.z * from.z + rotation.w * from.w) < SMALL_TURN) {
+      normalizePhysicsPoseInto(this.targetPose, (record.turn ??= { position: new KeptVector(), rotation: new KeptRotation() }));
+      this.turningBodies.add(record);
+    } else this.turningBodies.delete(record);
     this.markBodyAwake(record);
+  }
+
+  /** After the step: what `turningBodies` names stands where it was sent, not a little short of it. */
+  private finishTurns(): void {
+    if (this.turningBodies.size === 0) return;
+    for (const record of this.turningBodies) {
+      const { pose: { position: p, rotation: r } } = record, { position, rotation } = record.turn!;
+      p.x = position.x; p.y = position.y; p.z = position.z;
+      r.x = rotation.x; r.y = rotation.y; r.z = rotation.z; r.w = rotation.w;
+      this.setBodyPoseBeforeStep(record);
+    }
+    this.turningBodies.clear();
   }
 
   /**
@@ -529,7 +565,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
    * its body (a child of an actor placed or turned at once) would stay behind for good.
    */
   private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position, rotation }: PhysicsTransform): boolean {
-    if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > HAVOK_MAX_LINEAR_SPEED * this.idealStepTime) return true;
+    // Not `Math.hypot`, which allocates: this runs for every moved body in every step.
+    if ((position.x - p.x) ** 2 + (position.y - p.y) ** 2 + (position.z - p.z) ** 2 > (HAVOK_MAX_LINEAR_SPEED * this.idealStepTime) ** 2) return true;
     const halfTurn = Math.min(HAVOK_MAX_ANGULAR_SPEED * this.idealStepTime, Math.PI) / 2;
     return Math.abs(rotation.x * r.x + rotation.y * r.y + rotation.z * r.z + rotation.w * r.w) < Math.cos(halfTurn);
   }
@@ -550,6 +587,11 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     out.rotation.z = record.pose.rotation.z;
     out.rotation.w = record.pose.rotation.w;
     return true;
+  }
+
+  bodyReach(bodyId: string): number {
+    const record = this.bodies.get(bodyId);
+    return record ? this.queries.reach(record) : 0;
   }
 
   didBodyMoveLastStep(bodyId: string): boolean {
@@ -722,6 +764,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     const locksChanged = tuning.axisLocks !== undefined && !sameAxisLocks(tuning.axisLocks, record.desc.axisLocks);
     if (tuning.axisLocks) record.desc.axisLocks = tuning.axisLocks;
+    if (motionTypeChanged) this.turningBodies.delete(record);
     // Havok drops the overlaps of a body whose type changes in the world, so it leaves for that and enters again.
     if (motionTypeChanged) this.removeWorldMembership(record);
     if (tuning.motionType) this.applyMotionType(record);
@@ -893,22 +936,28 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     const linear = checkedValue(this.havok, this.havok.HP_Body_GetLinearVelocity(record.hpBodyId), "read linear velocity");
     const angular = checkedValue(this.havok, this.havok.HP_Body_GetAngularVelocity(record.hpBodyId), "read angular velocity");
     const attachment = container ?? next.values().next().value?.shape ?? null;
-    const changedContactPolicy = upsert.some((desc) => {
+    /** The colliders whose overlaps end: those taken off, and those that answer other colliders differently now. */
+    const retired = new Set(remove.filter((id) => record.colliders.has(id)));
+    let changedContactPolicy = false;
+    for (const desc of upsert) {
       const previous = record.colliders.get(desc.id)?.desc;
-      return (
-        previous &&
-        (previous.isTrigger !== desc.isTrigger ||
-          previous.layer !== desc.layer ||
-          previous.mask !== desc.mask ||
-          (previous.overlapMask ?? 0) !== (desc.overlapMask ?? 0) ||
-          previous.actorId !== desc.actorId)
-      );
+      if (!previous || (previous.isTrigger === desc.isTrigger && previous.layer === desc.layer && previous.mask === desc.mask &&
+        (previous.overlapMask ?? 0) === (desc.overlapMask ?? 0) && previous.actorId === desc.actorId)) continue;
+      changedContactPolicy = true;
+      retired.add(desc.id);
+    }
+
+    // A body asleep on a slope must feel its new grip.
+    const changedFriction = upsert.some((desc) => {
+      const friction = record.colliders.get(desc.id)?.desc.friction;
+      return friction !== undefined && friction !== desc.friction;
     });
+    const reenters = changedContactPolicy || (changedFriction && record.desc.motionType !== "dynamic");
 
     try {
       // Havok never filters a pair it already holds again, so the body leaves the world under the old policy, which
       // also wakes what rests on it, and enters it under the new one.
-      if (changedContactPolicy) this.removeWorldMembership(record);
+      if (reenters) this.removeWorldMembership(record);
       if (topologyChanged) this.attachShape(record, attachment);
       for (const child of next.values()) this.applyColliderTuning(child);
       this.restoreWorldMembership(record);
@@ -916,6 +965,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         this.applyBodyTuning(record, next);
       checked(this.havok, this.havok.HP_Body_SetLinearVelocity(record.hpBodyId, linear), "restore linear velocity");
       checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, angular), "restore angular velocity");
+      if (changedFriction && !reenters) checked(this.havok, this.havok.HP_Body_SetActivationState(record.hpBodyId, this.havok.ActivationState.ACTIVE), "friction wake");
     } catch (error) {
       try {
         if (topologyChanged) this.attachShape(record, oldAttachment);
@@ -932,6 +982,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         );
       }
       if (topologyChanged || changedContactPolicy) this.contacts.retireTriggerPairs(record);
+      else if (reenters) this.contacts.refreshTriggerPairs([record]);
       if (container) releaseHavokShape(this.havok, container);
       for (const shape of provisional) if (shape !== container) releaseHavokShape(this.havok, shape);
       throw error;
@@ -942,12 +993,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     record.colliders = next;
     for (const [id, collider] of oldColliders) if (next.get(id) !== collider) this.unindexCollider(record, collider);
     for (const [id, collider] of next) if (oldColliders.get(id) !== collider) this.indexCollider(record, collider);
-    record.hostsShapes = false;
-    for (const child of next.values()) {
-      if (child.desc.actorId !== undefined && child.desc.actorId !== record.desc.actorId) {
-        record.hostsShapes = true;
-      }
-    }
+    record.hitPaths.clear();
     if (topologyChanged) record.container = container;
     if (canOverlap(record)) this.overlapBodies.add(record);
     else this.overlapBodies.delete(record);
@@ -957,13 +1003,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.colliders.set(id, collider);
     }
 
-    const sameColliderIds =
-      next.size === oldColliders.size && [...next.keys()].every((id) => oldColliders.has(id));
-    if (changedContactPolicy || (topologyChanged && !sameColliderIds)) {
-      this.contacts.retireTriggerPairs(record);
-    } else if (topologyChanged) {
-      this.contacts.refreshTriggerPairs([record]);
-    }
+    if (retired.size > 0) this.contacts.retireTriggerPairs(record, retired);
+    else if (topologyChanged || reenters) this.contacts.refreshTriggerPairs([record]);
     if (topologyChanged && oldContainer) {
       releaseHavokShape(this.havok, oldContainer);
     }
@@ -1046,16 +1087,18 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       checked(this.havok, this.havok.HP_World_SetIdealStepTime(this.worldId, stepTime), "world ideal step time");
       this.idealStepTime = stepTime;
     }
+    for (const record of this.aheadBodies) this.comeBack(record);
     // No caller code runs until `step` returns, so no mutation interleaves with the native step.
     try {
       if (this.turnLocks.size > 0) this.holdLockedTurns();
       checked(this.havok, this.havok.HP_World_Step(this.worldId, stepTime), "world step");
       this.syncSteppedBodyTransforms();
+      this.finishTurns();
       this.contacts.drainNativeEvents();
       const heard = this.contacts.touchesHeard();
       for (const record of this.activeMotionBodies) {
         if (record.desc.motionType !== "kinematic" || !(heard || record.reporting)) continue;
-        this.touchingHpBodyId = Number(record.hpBodyId[0]);
+        this.touchingBody = record;
         this.queries.kinematicTouches(record, this.recordTouch);
       }
       this.contacts.repeatRestingHits();
@@ -1112,13 +1155,13 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   /** The kinematic body `kinematicTouches` is reporting for, and its callback (one per backend, no allocation). */
-  private touchingHpBodyId = 0;
-  private readonly recordTouch = (other: number, point: Vec3, normal: Vec3): void =>
-    this.contacts.recordTouch(other, this.touchingHpBodyId, point, normal);
+  private touchingBody!: BodyRecord;
+  private readonly recordTouch = (other: BodyRecord, touched: ColliderRecord, own: ColliderRecord, point: Vec3, normal: Vec3): void =>
+    this.contacts.recordTouch(other, touched, this.touchingBody, own, point, normal);
 
   /** A held pair that did not move still overlaps: a body that re-enters the world is held anew. */
-  private readonly stillOverlap = (a: BodyRecord, b: BodyRecord, entry: boolean): boolean =>
-    (!entry && !a.movedLastStep && !b.movedLastStep) || this.queries.overlap(a, b, entry ? MISSED_OVERLAP_DEPTH : 0);
+  private readonly stillOverlap = (a: BodyRecord, colliderA: ColliderRecord, b: BodyRecord, colliderB: ColliderRecord): boolean =>
+    (!a.movedLastStep && !b.movedLastStep) || this.queries.overlap(a, colliderA, b, colliderB, 0);
 
   /**
    * Havok raises no trigger event for bodies that overlap from the moment one of them enters the world while the other
@@ -1141,9 +1184,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
             ? looseNear ??= this.placed(triggers.filter(({ desc }) => desc.motionType !== "static"))
             : near ??= this.placed(triggers));
         } else if (fixed) this.holdMissedNear(record, loose ??= this.placed([...this.activeMotionBodies]));
-        else this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (other) => {
-          if (!this.contacts.overlapOpen(record, other)) this.contacts.holdOverlap(record, other);
-        });
+        else this.holdMissed(record);
       }
     }
     entered.clear();
@@ -1159,13 +1200,23 @@ export class HavokPhysicsBackend implements PhysicsBackend {
 
   private holdMissedNear(record: BodyRecord, others: PlacedBodies<BodyRecord>): void {
     others.forEachNear(record.pose.position, this.queries.reach(record), (other) => {
-      if (!this.contacts.overlapOpen(record, other) && this.queries.overlap(record, other, MISSED_OVERLAP_DEPTH))
-        this.contacts.holdOverlap(record, other);
+      // The one with fewer shapes asks fewer times, and the smaller one meets fewer others.
+      const ownFirst = (record.colliders.size - other.colliders.size || this.queries.reach(record) - this.queries.reach(other)) <= 0;
+      this.holdMissed(ownFirst ? record : other, ownFirst ? other : record);
+    });
+  }
+
+  /** Holds the overlaps of `record`, with `other` alone when given, that no native entry opened. */
+  private holdMissed(record: BodyRecord, other?: BodyRecord): void {
+    if (other && this.contacts.allOverlapsOpen(record, other)) return;
+    this.queries.overlapping(record, MISSED_OVERLAP_DEPTH, (own, found, met) => {
+      if ((!other || found === other) && !this.contacts.overlapOpen(own, met)) this.contacts.holdOverlap(record, own, found, met);
     });
   }
 
   private markBodyAwake(record: BodyRecord): void {
-    record.lastBufferMatrix = null;
+    // Equal to nothing, so the next step reads the pose again into the same array.
+    if (record.lastBufferMatrix) record.lastBufferMatrix[0] = NaN;
     record.movedLastStep = record.desc.motionType !== "static";
   }
 
@@ -1190,6 +1241,62 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     this.contacts.refreshTriggerPairs(placed);
     if (failures.length > 0) throw failures.length === 1 ? failures[0] : new AggregateError(failures, `Havok could not place ${failures.length} bodies`);
+  }
+
+  /**
+   * Havok keeps where bodies are for its queries only as they enter the world or are stepped, and one that leaves it loses
+   * its contacts: what it carries slides off. So the body stays in the world, natively far away, and its stand-in enters
+   * at the new pose.
+   */
+  standAhead(placements: readonly BodyPlacement[]): void {
+    for (const placement of placements) {
+      const record = this.bodies.get(placement.bodyId);
+      if (!record) continue;
+      this.assertHealthy(record);
+      if (record.desc.motionType !== "kinematic" || !record.attachedShape || !record.inWorld) { this.placeBodies([placement]); continue; }
+      const standIn = (record.standIn ??= this.createStandIn(record.desc.id, record.attachedShape));
+      normalizePhysicsPoseInto(placement.transform, record.pose);
+      if (record.standsAhead) checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, standIn), "stand-in removal");
+      checked(this.havok, this.havok.HP_Body_SetQTransform(standIn, this.toNativePose(record.pose)), "stand-in pose");
+      checked(this.havok, this.havok.HP_World_AddBody(this.worldId, standIn, false), "stand-in insertion");
+      if (record.standsAhead) continue;
+      checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, AWAY), "stand-in exchange");
+      record.standsAhead = true;
+      this.aheadBodies.add(record);
+    }
+  }
+
+  standBack(placements: readonly BodyPlacement[]): void {
+    for (const placement of placements) {
+      const record = this.bodies.get(placement.bodyId);
+      if (!record?.standsAhead) { this.placeBodies([placement]); continue; }
+      normalizePhysicsPoseInto(placement.transform, record.pose);
+      this.comeBack(record);
+    }
+  }
+
+  /** The body itself is at its pose again, and its stand-in gone. */
+  private comeBack(record: BodyRecord): void {
+    record.standsAhead = false;
+    this.aheadBodies.delete(record);
+    checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, record.standIn!), "stand-in removal");
+    this.setBodyPoseBeforeStep(record);
+  }
+
+  private createStandIn(bodyId: string, shape: HP_ShapeId): HP_BodyId {
+    const standIn = checkedValue(this.havok, this.havok.HP_Body_Create(), "stand-in creation");
+    checked(this.havok, this.havok.HP_Body_SetMotionType(standIn, havokMotionType(this.havok, "static")), "stand-in motion type");
+    checked(this.havok, this.havok.HP_Body_SetShape(standIn, shape), "stand-in shape");
+    this.bodyIdByHpId.set(Number(standIn[0]), bodyId);
+    return standIn;
+  }
+
+  private releaseStandIn(record: BodyRecord): void {
+    if (!record.standIn) return;
+    if (record.standsAhead) this.comeBack(record);
+    this.bodyIdByHpId.delete(Number(record.standIn[0]));
+    this.havok.HP_Body_Release(record.standIn);
+    record.standIn = null;
   }
 
   /**
@@ -1289,6 +1396,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   private removeWorldMembership(record: BodyRecord): void {
+    if (record.standsAhead) this.comeBack(record);
     if (!record.inWorld) return;
     checked(this.havok, this.havok.HP_World_RemoveBody(this.worldId, record.hpBodyId), "query membership removal");
     record.inWorld = false;
@@ -1319,13 +1427,20 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     );
     record.attachedShape = shape;
     record.reach = null;
+    this.releaseStandIn(record);
     this.updateMassProperties(record);
     this.restoreWorldMembership(record);
   }
 
   /** Write `record.pose` into Havok without removing world membership (preserves active contacts). */
   private setBodyPoseBeforeStep(record: BodyRecord): void {
-    const { position, rotation } = record.pose, [at, turn] = this.nativePose;
+    checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, this.toNativePose(record.pose)), "native body teleport");
+    this.markBodyAwake(record);
+  }
+
+  /** `nativePose`, written over. */
+  private toNativePose({ position, rotation }: PhysicsTransform): [HavokVec3, HavokQuat] {
+    const [at, turn] = this.nativePose;
     at[0] = toHavokLength(position.x);
     at[1] = toHavokLength(position.y);
     at[2] = toHavokLength(position.z);
@@ -1333,12 +1448,12 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     turn[1] = rotation.y;
     turn[2] = rotation.z;
     turn[3] = rotation.w;
-    checked(this.havok, this.havok.HP_Body_SetQTransform(record.hpBodyId, this.nativePose), "native body teleport");
-    this.markBodyAwake(record);
+    return this.nativePose;
   }
 
   /** Update `record.pose` and refresh Havok's query broadphase immediately via remove/re-add. */
   private teleportNativeBody(record: BodyRecord): void {
+    this.turningBodies.delete(record);
     this.setBodyPoseBeforeStep(record);
     this.removeWorldMembership(record);
     this.restoreWorldMembership(record);
@@ -1403,6 +1518,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   }
 
   private disposeBodyRecord(record: BodyRecord): void {
+    this.releaseStandIn(record);
     this.bodyIdByHpId.delete(Number(record.hpBodyId[0]));
     if (record.inWorld) {
       this.havok.HP_World_RemoveBody(this.worldId, record.hpBodyId);

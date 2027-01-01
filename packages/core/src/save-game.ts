@@ -1,4 +1,5 @@
 import { newGuid, type Result } from "./guid-result";
+import { setOwnValue } from "./own-value";
 
 /** Save data deliberately contains gameplay values, never Babylon scene objects. */
 export type SaveGameValue = null | boolean | number | string | SaveGameValue[] | { [key: string]: SaveGameValue };
@@ -98,6 +99,8 @@ export interface SaveGameServiceOptions<TData extends object = Record<string, Sa
   preview?: boolean;
   defaultProfile?: string;
   defaultSlot?: string;
+  /** A save was written, before the next one begins. */
+  onSaved?: () => void;
   /** A Save Game failed. Its caller hears of it from the result, unless the game that asked has ended. */
   onSaveFailed?: (error: SaveGameFailure) => void;
   /** Run capture/apply while simulation is suspended at its next boundary. */
@@ -139,7 +142,7 @@ export function isSaveGameRecord(value: unknown): value is Record<string, unknow
   return prototype === Object.prototype || prototype === null;
 }
 
-/** Reject cycles, non-finite values, class instances and prototype pollution. */
+/** Reject cycles, non-finite values and class instances. A copy holds every key as its own, so none reaches a prototype. */
 function walkSaveGameValue(value: unknown, clone: boolean): SaveGameValue {
   const seen = new Set<object>();
   let nodes = 0;
@@ -163,9 +166,8 @@ function walkSaveGameValue(value: unknown, clone: boolean): SaveGameValue {
       if (!isSaveGameRecord(current)) throw new SaveGameError("invalid", "Save data cannot contain class instances.");
       const result: Record<string, SaveGameValue> = {};
       for (const [key, entry] of Object.entries(current)) {
-        if (forbiddenKeys.has(key)) throw new SaveGameError("invalid", "Save data contains a reserved property name.");
         const checked = copy(entry, depth + 1);
-        if (clone) result[key] = checked;
+        if (clone) setOwnValue(result, key, checked);
       }
       return clone ? result : current as Record<string, SaveGameValue>;
     } finally {
@@ -259,7 +261,7 @@ export function validateSaveGameDefinition(input: unknown): SaveGameDefinition {
   const ids = new Set<string>();
   const names = new Set<string>();
   const fields: SaveGameField[] = input.fields.map((entry: unknown) => {
-    if (!isSaveGameRecord(entry) || typeof entry.id !== "string" || !entry.id || entry.id.length > 256 || forbiddenKeys.has(entry.id) || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 128 || forbiddenKeys.has(entry.name) || typeof entry.type !== "string" || !fieldTypes.has(entry.type) || (entry.container !== undefined && entry.container !== "array" && entry.container !== "map")) {
+    if (!isSaveGameRecord(entry) || typeof entry.id !== "string" || !entry.id || entry.id.length > 256 || forbiddenKeys.has(entry.id) || typeof entry.name !== "string" || !entry.name.trim() || entry.name.length > 128 || typeof entry.type !== "string" || !fieldTypes.has(entry.type) || (entry.container !== undefined && entry.container !== "array" && entry.container !== "map")) {
       throw new SaveGameError("invalid", "Every Save Game field needs a stable ID, a name, a supported type and a matching default.");
     }
     if (entry.type === "struct" && !isTypeReference(entry.structId)) throw new SaveGameError("invalid", `Save field “${entry.name}” needs a Structure.`);

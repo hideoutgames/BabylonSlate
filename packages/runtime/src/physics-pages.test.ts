@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import type { ScriptContext } from "./script-context-types";
+import type { Actor } from "@haptic/object-model";
+import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
+
+// What the physics pages say, on both native engines.
+describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
+  const still = { gravityScale: 0 }, fixed = { motionType: "static" };
+  const floor = (collider = {}) => body("floor", [0, -10], box(kind, 2000, 10), fixed, collider);
+
+  it.each<[string, string, string]>([
+    ["block", "block", "hit"], ["block", "overlap", "overlap"], ["overlap", "block", "overlap"], ["overlap", "overlap", "overlap"],
+    ["ignore", "block", "nothing"], ["block", "ignore", "nothing"], ["overlap", "ignore", "nothing"],
+  ])("a collider that answers %s and one that answers %s take the weaker of the two", async (own, other, result) => {
+    const layers = (layer: number, answer: string) => ({ layer, mask: answer === "block" ? 3 : 0, overlapMask: answer === "overlap" ? 3 : 0, collisionPreset: "" });
+    const lab = await physicsLab(kind, [floor(layers(2, other)), body("crate", [0, 60], ball(kind, 20), {}, layers(1, own))]);
+    try {
+      lab.run(1);
+      const events = Object.keys(lab.events()).map((event) => event.split(" ")[0]);
+      expect(new Set(events)).toEqual(new Set(result === "hit" ? ["Hit"] : result === "overlap" ? ["Begin", "End"] : []));
+      if (result === "hit") expect(lab.at("crate").y).toBeCloseTo(20, 0);
+      else expect(lab.at("crate").y).toBeLessThan(-100);
+    } finally { lab.stop(); }
+  });
+
+  it("an overlap begins and ends once: of a body that starts inside, sleeps, is teleported, loses its collision, changes its Motion Type or is destroyed", async () => {
+    const lab = await physicsLab(kind, [body("zone", [0, 0], box(kind, 100), fixed, { isTrigger: true }), body("crate", [0, 0], ball(kind, 20), still)]);
+    const begun = { "Begin zone.collider0 crate": 1, "Begin crate.collider0 zone": 1 }, ended = { "End zone.collider0 crate": 1, "End crate.collider0 zone": 1 };
+    const after = (change: (ctx: ScriptContext, crate: Actor) => void) => {
+      lab.script((ctx) => change(ctx, lab.actor("crate")));
+      lab.run(0.1);
+      return lab.events();
+    };
+    try {
+      lab.run(0.1);
+      expect(lab.events()).toEqual(begun);
+      lab.run(3);
+      expect(lab.events()).toEqual({});
+      expect(after((ctx, crate) => ctx.setActorLocation(crate, { x: 1000, y: 0, z: 0 }, true))).toEqual(ended);
+      expect(after((ctx, crate) => ctx.setActorLocation(crate, { x: 0, y: 0, z: 0 }, true))).toEqual(begun);
+      expect(after((ctx, crate) => ctx.setActorCollisionEnabled(crate, false))).toEqual(ended);
+      expect(after((ctx, crate) => ctx.setActorCollisionEnabled(crate, true))).toEqual(begun);
+      // Two bodies that never move overlap nothing.
+      expect(after((ctx, crate) => ctx.setMotionType(crate, "Static"))).toEqual(ended);
+      expect(after((ctx, crate) => ctx.setMotionType(crate, "Dynamic"))).toEqual(begun);
+      expect(after((ctx, crate) => ctx.destroyActor(crate))).toEqual({ "End zone.collider0 crate": 1 });
+    } finally { lab.stop(); }
+  });
+
+  it("an impulse, a force and a torque do the same at 30, 60 and 144 frames a second", async () => {
+    const results: Record<string, number[]> = { impulse: [], force: [], torque: [], distance: [] };
+    for (const fps of [30, 60, 144]) {
+      const lab = await physicsLab(kind, [body("hit", [0, 0], ball(kind, 25), { ...still, mass: 2 }), body("pushed", [0, 200], ball(kind, 25), { ...still, mass: 2 }), body("turned", [0, 400], ball(kind, 25), still)], { fps });
+      try {
+        lab.script((ctx) => ctx.addImpulse(lab.actor("hit"), { x: 300, y: 0, z: 0 }, 1));
+        for (let frame = 0; frame < fps; frame++) lab.script((ctx) => {
+          ctx.addForce(lab.actor("pushed"), { x: 300, y: 0, z: 0 }, ctx.getDeltaSeconds());
+          ctx.addTorque(lab.actor("turned"), { x: 0, y: 0, z: 1000 }, ctx.getDeltaSeconds());
+        });
+        results.impulse!.push(lab.velocity("hit").linear.x);
+        results.force!.push(lab.velocity("pushed").linear.x);
+        results.torque!.push(lab.velocity("turned").angular.z);
+        results.distance!.push(lab.at("pushed").x);
+      } finally { lab.stop(); }
+    }
+    for (const velocity of results.impulse!) expect(velocity).toBeCloseTo(150, 3);
+    for (const velocity of results.force!) expect(Math.abs(velocity - 150)).toBeLessThan(3);
+    for (const spin of results.torque!) expect(spin / results.torque![1]!).toBeCloseTo(1, 1);
+    expect(results.torque![1]).toBeGreaterThan(0.5);
+    for (const distance of results.distance!) expect(Math.abs(distance - 75)).toBeLessThan(3);
+  });
+
+  it.each([[1, 0.25, 0.25], [0.25, 1, 0.25], [1, 0, 0]])("colliders of Friction %s and %s slide by the smaller", async (ground, own, friction) => {
+    const lab = await physicsLab(kind, [floor({ friction: ground }), body("crate", [0, 25], box(kind, 25), {}, { friction: own })]);
+    try {
+      lab.run(0.2);
+      lab.script((ctx) => ctx.setPhysicsVelocity(lab.actor("crate"), false, { x: 400, y: 0, z: 0 }, false));
+      const before = lab.velocity("crate").linear.x;
+      lab.run(0.5);
+      expect(Math.abs(before - lab.velocity("crate").linear.x - 981 * friction * 0.5)).toBeLessThan(12);
+    } finally { lab.stop(); }
+  });
+
+  it.each([[0.8, 0, 0.8], [0.3, 0.8, 0.8], [0, 0, 0]])("colliders of Restitution %s and %s bounce by the larger", async (ground, own, restitution) => {
+    const lab = await physicsLab(kind, [floor({ restitution: ground }), body("ball", [0, 225], ball(kind, 25), {}, { restitution: own })]);
+    try {
+      // 200 units down take 0.64 seconds.
+      lab.run(0.7);
+      let top = 0;
+      for (let frame = 0; frame < 45; frame++) { lab.run(1 / 60); top = Math.max(top, lab.at("ball").y - 25); }
+      expect(Math.abs(top - 200 * restitution ** 2)).toBeLessThan(8);
+    } finally { lab.stop(); }
+  });
+
+  it.each([30, 60, 144])("a small body stops at a thin wall at any speed, and meets a trigger before it once, at %s frames a second", async (fps) => {
+    // Its steps of 33, 117 and 317 units fall differently on the wall from each start.
+    for (const speed of [2000, 7000, 19_000]) for (const start of [0, 37, 151]) {
+      // A 3D body meets a thin trigger on its way; a 2D one only those it is in after a step.
+      const lab = await physicsLab(kind, [body("wall", [1000, 0], box(kind, 1, 200), fixed), body("gate", [500, 0], box(kind, kind === "3d" ? 1 : 170, 200), fixed, { isTrigger: true }), body("shot", [start, 0], ball(kind, 5), still)], { fps });
+      try {
+        lab.script((ctx) => ctx.setPhysicsVelocity(lab.actor("shot"), false, { x: speed, y: 0, z: 0 }, false));
+        let furthest = 0;
+        for (let frame = 0; frame < fps; frame++) { lab.run(1 / fps); furthest = Math.max(furthest, lab.at("shot").x); }
+        expect([speed, start, furthest < 1000, lab.at("shot").x > 900]).toEqual([speed, start, true, true]);
+        expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
+      } finally { lab.stop(); }
+    }
+  });
+});

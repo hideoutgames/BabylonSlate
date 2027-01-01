@@ -70,8 +70,8 @@ export type UnlitMaterialKey = {
   backFaceCulling: boolean;
   /** The scene's fog applies (editor helpers draw without it). */
   fog: boolean;
-  /** Who draws it: world content, an editor helper, or a preview; instances of different roles never share state. */
-  role: "world" | "helper" | "preview";
+  /** Who draws it: world content, an editor helper, a preview or a Post-Processing Panel's result; instances of different roles never share state. */
+  role: "world" | "helper" | "preview" | "panel";
   /** The Scene's image processing (the default), or a tilemap atlas's exact display colours (`atlasImageProcessing`). */
   imageProcessing?: "scene" | "atlas";
   /** Draws its triangles' edges (a debug overlay's). */
@@ -222,6 +222,7 @@ function buildSurface(material: NodeMaterial, { textured, msdf, premultiplied, l
   const finish = new UnlitFinishBlock(`${NAME}_finish`);
   imageProcessing.output.connectTo(finish.input);
   const output = new UnlitOutputBlock(`${NAME}_output`);
+  output.lit = lighting !== null;
   finish.output.connectTo(output.rgba);
   viewPosition.output.connectTo(output.geometryViewPosition);
   surface.faceNormal.connectTo(output.geometryNormal);

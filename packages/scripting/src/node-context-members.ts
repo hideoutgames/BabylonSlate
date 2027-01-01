@@ -1,7 +1,7 @@
 import type { CodegenContext, NodeDefinition, UnboxedVector } from "./node-registry";
 import type { GraphNode } from "./ir";
 
-const CONTEXT_MEMBER = /\bctx\??\.(\w+)/g;
+const CONTEXT_MEMBER = /\bctx\??\.(\$?\w+)/g;
 
 /** The script context members `code` uses. */
 export function contextMembersIn(code: string): Set<string> {
@@ -40,6 +40,8 @@ function probeContextMembers(def: NodeDefinition): Set<string> {
     forkOutputIf: (expression) => { scan(expression); return "_fork"; },
     joinOutput: () => undefined,
     returnValue: scan,
+    selectOutput: scan,
+    allocTemp: () => "_temp",
     isWired: () => true,
     isOutputWired: () => true,
     hasOutputConsumer: () => true,

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
+import {
+  createActor, createDefaultScene, createDefaultSceneLayer, createDefaultTimelineClipAsset, createTimelineClip, timelineClipAssetCatalogEntry,
+  type SerializedTimelineClip,
+} from "@haptic/core";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { setStateClip } from "./anim-graph-test-fixtures";
 import { createInProcessRuntime } from "./driver";
 import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
 
@@ -221,5 +226,72 @@ describe("Set Game Paused", () => {
       scenario.stop();
       expect(printed(scenario).slice(before), `tickOnPause ${String(tickOnPause)}`).toEqual(ticks);
     }
+  });
+
+  describe("for clips and animations", () => {
+    /** Moves `actorId` 10 units a second along X for 4 seconds. */
+    const slide = (id: string, actorId: string, autoPlay: boolean): SerializedTimelineClip => ({ ...createTimelineClip(id, id), length: 4, autoPlay, objects: [{ id: "o", actorId, tracks: [{
+      id: "t", target: { kind: "transform", property: "location" }, valueType: "vec3",
+      keys: [0, 4].map((Time) => ({ id: `k${Time}`, Time, Value: { x: Time * 10, y: 0, z: 0 }, Interpolation: "linear" as const, ArriveTangent: 0, LeaveTangent: 0 })),
+    }] }] });
+    const animated = (id: string, classId: string, graphGuid: string) => createActor(id, id, { classId, components: [{ id: `${id}-graph`, classId: "AnimationGraphComponent", properties: { graphGuid } }] });
+
+    async function play() {
+      const walk = createDefaultAnimGraph(), flip = createDefaultAnimGraph("Flip", { dimension: "2d" });
+      setStateClip(walk, walk.stateMachine.states[0]!.id, { assetGuid: "walk", durationMs: 4000 });
+      setStateClip(flip, flip.stateMachine.states[0]!.id, { assetGuid: "flip", durationMs: 4000 }, "2d");
+      const asset = { ...createDefaultTimelineClipAsset("story"), length: 4, proxies: [{ id: "who", name: "Who", represents: "actor" as const, classId: "Actor", tracks: slide("x", "who", false).objects[0]!.tracks }] };
+      // Each creates an instance of the clip that moves its own prop.
+      const mover = (classId: string, prop: string) => ({ assetGuid: `${classId}.class`, classId, parentClassId: "Actor", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+        source: `export function begin(ctx) { const prop = ctx.getAllActorsOfClass("Actor").find((actor) => actor.guid === "${prop}"); ctx.timelineClipControl(ctx.createTimelineClip(ctx.getTimeline("story"), "swing", { who: prop }), "play", {}); }` });
+      const layer = (tickOnPause: boolean) => {
+        const blank = createDefaultSceneLayer();
+        return { ...blank, settings: { ...blank.settings, tickOnPause }, actors: [animated("panel", "SceneLayerActor", "flip")], timelineClips: [slide("in", "panel", true)] };
+      };
+      const scenario = await startGraphScenario({
+        scripts: [mover("Hero", "crate"), { ...mover("Ghost", "lamp"), actorDefaults: { tickOnPause: true } }],
+        actors: [animated("hero", "Hero", "walk"), animated("ghost", "Ghost", "walk"), createActor("crate", "crate"), createActor("lamp", "lamp"), createActor("door", "door")],
+        runtime: {
+          animGraphs: { walk, flip }, sceneLayerLibrary: { menu: layer(true), hud: layer(false) },
+          timelineClipAssets: [timelineClipAssetCatalogEntry("swing", "TimelineClip3D", "Swing", asset)],
+        },
+        dt: 1 / 32,
+      });
+      const world = scenario.runtime.getWorld(), x = (guid: string) => world.findActor(guid)!.transform.position.x;
+      const slots = () => new Map(scenario.commands.flatMap((command) => command.type === "spawn" ? [[command.slotId, command.actorGuid] as const] : []));
+      /** The actors whose animation moved since command `from`. */
+      const moving = (from: number) => {
+        const seen = new Set<string>(), nameOf = (slot: number) => slots().get(slot)!;
+        for (const command of scenario.commands.slice(from)) {
+          if (command.type === "animState") seen.add(nameOf(command.slotId));
+          if (command.type !== "animClocks") continue;
+          for (let at = 0; at < command.data.length; at += 3 + command.data[at + 2]! * 2) seen.add(nameOf(command.data[at]!));
+        }
+        return [...seen].sort();
+      };
+      return { scenario, x, moving };
+    }
+
+    it("plays on the clips and the 2D and 3D animations of what ticks on pause, a Scene Layer that slides in meanwhile included, and holds the others", async () => {
+      const { scenario, x, moving } = await play();
+      await scenario.tick(8);
+      const held = scenario.commands.length, before = [x("crate"), x("lamp")];
+      expect(before).toEqual([2.5, 2.5]);
+      expect(moving(0)).toEqual(["ghost", "hero"]);
+      scenario.runtime.setGamePaused(true);
+      const menu = scenario.runtime.createSceneLayer("menu")!.guid, hud = scenario.runtime.createSceneLayer("hud")!.guid;
+      await scenario.tick(32);
+      // A second of the pause: the menu came 10 units in, and the instance that the Ghost made moved its lamp on.
+      expect([x(`${menu}:panel`), x("lamp"), x("crate"), x(`${hud}:panel`)]).toEqual([expect.closeTo(10, 0), 12.5, 2.5, 0]);
+      expect(moving(held)).toEqual(["ghost", `${menu}:panel`].sort());
+      scenario.runtime.setGamePaused(false);
+      const resumed = scenario.commands.length;
+      await scenario.tick(32);
+      scenario.stop();
+      // The others go on from where the pause held them.
+      expect([x("lamp"), x("crate")]).toEqual([22.5, 12.5]);
+      expect(moving(resumed)).toEqual(["ghost", "hero", `${hud}:panel`, `${menu}:panel`].sort());
+      expect(scenario.diagnostics()).toEqual([]);
+    });
   });
 });

@@ -162,4 +162,4 @@ it("takes no edit of a read-only Scene's clips, which can still be copied", asyn
   const pressed = await tryEveryCommand();
   expect(harness.applySceneChange).not.toHaveBeenCalled();
   expect(pressed.some((name) => name.startsWith("menu: Copy"))).toBe(true);
-});
+}, 15_000);

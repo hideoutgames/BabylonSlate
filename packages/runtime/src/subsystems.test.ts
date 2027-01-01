@@ -125,7 +125,7 @@ function gameSubsystem(classId: string, tag: string, end: string, extra: Record<
     "flow.event.end": end,
     ...extra,
   }, {
-    functions: { Describe: `export function Describe(ctx) { return { text: "${tag}#" + ctx.getVariable("slot") }; }` },
+    functions: { Describe: `export function Describe(ctx) { return { text: "${tag}#" + ctx.$getVariable("$slot") }; }` },
     variables: [{ name: "slot", type: "int", defaultValue: 3 }],
   });
 }
@@ -311,13 +311,13 @@ describe("Game Subsystems", () => {
         variables: [{ name: "score", type: "int", defaultValue: 10 }],
       }),
       classScript("Reader", "Actor", {
-        "flow.event.beginPlay": { gameInstance: "gi", body: 'log("read:" + (gi === ctx.getGameInstance()) + ":" + gi.classId + ":" + gi.getVariable("score"));' },
+        "flow.event.beginPlay": { gameInstance: "gi", body: 'log("read:" + (gi === ctx.getGameInstance()) + ":" + gi.classId + ":" + gi.getVariable("$score"));' },
       }),
     ]);
     try {
       runtime.realizePlayWorld();
       expect(take()).toEqual(["init:MatchGI", "read:true:MatchGI:10"]);
-      expect(runtime.getWorld().gameInstance?.getVariable("score")).toBe(10);
+      expect(runtime.getWorld().gameInstance?.getVariable("$score")).toBe(10);
       expect(scriptErrors(commands)).toEqual([]);
     } finally { runtime.stop(); }
   });

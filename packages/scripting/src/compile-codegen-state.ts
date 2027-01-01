@@ -9,6 +9,7 @@ import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
 import { copyExpression, COW_HELPERS, holdsRecord, isCopiedByValue } from "./cow-helpers";
 import { typeDefaultLiteral } from "./type-default-literal";
+import { storedVariableKey } from "./variable-references";
 import type { PinType } from "./types";
 import {
   execSuccessorEdges,
@@ -34,8 +35,8 @@ export type BodyLine = {
 };
 /** A line that starts an epoch inline: `fragment` becomes `plain` when the entry reads no memo. */
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
-/** `fork`: how many forks deep the scope opened (`ForkFrame`). */
-export type ExecScope = { label: string; opening: BodyLine; repeats: boolean; fork: number };
+/** `fork`: how many forks deep the scope opened (`ForkFrame`); `chains`: the group a chain that starts there joins. */
+export type ExecScope = { label: string; opening: BodyLine; repeats: boolean; fork: number; input: ExecInput; chains: ChainGroup };
 export type ExecPath = Map<string, ExecScope>;
 /** A loop a Break can leave; `label` is set by the first Break that uses it. */
 export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
@@ -43,7 +44,27 @@ export type LoopFrame = { label?: string; opening: BodyLine; fork: number };
  * A chain that waits on its own (`forkOutputIf`) is a function inside the entry's. What leaves it for the code around it
  * (a wire back to a node there, a Break, a function Output) is returned to where that code waits for it, and done there.
  */
-export type ForkFrame = { jumps: Map<string, { keyword: "continue" | "break"; label: string; fork: number }>; returns: boolean };
+export type ForkFrame = { jumps: Map<string, Jump>; returns: boolean };
+/** A jump to a scope opened `fork` forks deep; `to` is that scope when it is a node's. */
+export type Jump = { keyword: "continue" | "break"; label: string; fork: number; to?: ExecScope };
+
+/**
+ * The chains of Sequence outputs that wait while the outputs after them go on (`startChain`), in one place where code
+ * follows: an entry, one run of an input event, or one pass of a loop's body. That code waits for all of them.
+ */
+export type ChainGroup = {
+  /** The variable that holds the group at run time, once a chain starts in it. */
+  name?: string;
+  readonly opening: BodyLine;
+  /** The group of the code around it, which counts these chains too; the outermost has none. */
+  readonly around?: ChainGroup;
+  /** The nodes passed on the way here, which a chain can lead back to only by leaving the group's code. */
+  readonly visited: ExecPath;
+  /** How its chains leave the group's code after they waited: a Break, a wire back out of the loop, a function's Return. */
+  readonly left: ForkFrame;
+  /** The nodes its chains lead back to after they waited, by exec input: each a function that runs on from there. */
+  readonly restarts: Map<string, { name: string; input: ExecInput; jumps: string[] }>;
+};
 
 /** The empty lines around one run of an input event's chain, where a waiting entry puts the run's own function. */
 export type InputRun = { start: BodyLine; end: BodyLine };
@@ -114,6 +135,12 @@ export type CodegenState = {
   readonly loopStack: LoopFrame[];
   /** The forks open around what is being emitted, innermost last. */
   readonly forks: ForkFrame[];
+  /** The group a chain that starts here joins (`startChain`); each entry opens one (`withChains`). */
+  chains: ChainGroup | undefined;
+  /** The nodes of the entry that wait, as a first emission of it found them: which outputs of a Sequence wait depends on them. */
+  readonly waits: Set<string>;
+  /** Whether the entry has an output that runs before another of its node. */
+  hasOutputsInOrder: boolean;
   /** The code being emitted that ends where its chains end (`ownRegion`). */
   region: ExecRegion;
   /** Whether several wires lead to one exec input of the graph, so its chains may merge. */
@@ -137,6 +164,8 @@ export type CodegenState = {
   readonly checkBreakpoints: boolean;
   /** The event or function entry the exec chain being emitted starts from, for breakpoint hits. */
   entryNodeId: string;
+  /** By pure node, the variable its Target is bound to where its value is read (`guardPureExpression`). */
+  readonly boundTargets: Map<string, string>;
   readonly exprCache: Map<string, string>;
   /** Unboxed scalar outputs per `<nodeId>:<pinId>`, reset per entry. */
   readonly unboxedCache: Map<string, UnboxedVector | null>;
@@ -236,6 +265,9 @@ export function createCodegenState(
     inputRuns: [],
     loopStack: [],
     forks: [],
+    chains: undefined,
+    waits: new Set<string>(),
+    hasOutputsInOrder: false,
     region: { merges: [] },
     hasExecMerges: sharesExecInput(graph, index),
     nextLabel: 0,
@@ -247,6 +279,7 @@ export function createCodegenState(
     checkBreakpoints:
       options.instrumentExecutionTrace === true && options.stripDevelopmentOnly !== true,
     entryNodeId: "",
+    boundTargets: new Map<string, string>(),
     exprCache: new Map<string, string>(),
     unboxedCache: new Map<string, UnboxedVector | null>(),
     unboxedInProgress: new Set<string>(),
@@ -345,15 +378,6 @@ export const ENGINE_ONLY_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "sprite.setFlip", "sprite.setTint", "tilemap.setTile", "tilemap.clearTile",
 ]);
 
-function variableStoreKey(node: GraphNode): string {
-  const name = typeof node.properties.variableName === "string" && node.properties.variableName.trim()
-    ? node.properties.variableName.trim()
-    : "Value";
-  return typeof node.properties.propertyKey === "string" && node.properties.propertyKey.length > 0
-    ? node.properties.propertyKey
-    : name;
-}
-
 /**
  * Conservatively proves that `loopNode`'s body (`loopBodyPin`) cannot mutate
  * the container fed into `containerPinId`, so `For Each` / `For Each Map` can
@@ -419,9 +443,8 @@ export function isLoopBodyReadOnlyFor(
       // A non-implicitSelf `variables.set` could target `ctx.self` at runtime.
       if (
         selfKey !== undefined &&
-        node.properties.scope !== "local" &&
         node.properties.implicitSelf !== true &&
-        variableStoreKey(node) === selfKey
+        storedVariableKey(node.properties) === selfKey
       ) {
         return false;
       }
@@ -435,15 +458,9 @@ export function isLoopBodyReadOnlyFor(
 function variableIdentityKey(node: GraphNode): string | undefined {
   if (node.typeId !== "variables.get" && node.typeId !== "variables.set") return undefined;
   if (typeof node.properties.componentId === "string" && node.properties.componentId.length > 0) return undefined;
-  const name = typeof node.properties.variableName === "string" && node.properties.variableName.trim()
-    ? node.properties.variableName.trim()
-    : "Value";
-  if (node.properties.scope === "local") return `local:${name}`;
-  if (node.properties.implicitSelf !== true) return undefined;
-  const propertyKey = typeof node.properties.propertyKey === "string" && node.properties.propertyKey.length > 0
-    ? node.properties.propertyKey
-    : name;
-  return `self:${propertyKey}`;
+  const key = storedVariableKey(node.properties);
+  if (key === undefined) return `local:${String(node.properties.variableName ?? "").trim() || "Value"}`;
+  return node.properties.implicitSelf === true ? `self:${key}` : undefined;
 }
 
 /** A data dependency that can run script code when it is read: a Pure Call, of a parent's function too, or Execute Script. */
@@ -629,15 +646,35 @@ export function ownRegion(s: CodegenState, emit: () => void): void {
   s.region = around;
 }
 
-/** `continue label;` or `break label;`, to a scope opened `fork` forks deep: out of this chain's own forks, by their return. */
-export function emitJump(s: CodegenState, keyword: "continue" | "break", label: string, fork: number, anchor: Parameters<typeof emitBody>[2]): void {
-  const jump = `${keyword} ${label}`;
-  if (fork === s.forks.length) {
-    emitBody(s, `  ${jump};`, anchor);
+/** `continue label;` or `break label;`: out of this chain's own forks, by their return. */
+export function emitJump(s: CodegenState, jump: Jump, anchor: Parameters<typeof emitBody>[2]): void {
+  const text = `${jump.keyword} ${jump.label}`;
+  if (jump.fork === s.forks.length) {
+    emitBody(s, `  ${text};`, anchor);
     return;
   }
-  s.forks.at(-1)!.jumps.set(jump, { keyword, label, fork });
-  emitBody(s, `  return ${JSON.stringify(jump)};`, anchor);
+  s.forks.at(-1)!.jumps.set(text, jump);
+  emitBody(s, `  return ${JSON.stringify(text)};`, anchor);
+}
+
+/** Ends the function with this object of outputs, from inside a fork too. */
+export function emitReturnValue(s: CodegenState, expression: string, anchor: Parameters<typeof emitBody>[2]): void {
+  const frame = s.forks.at(-1);
+  if (frame) frame.returns = true;
+  emitBody(s, frame ? `  return { value: ${expression} };` : `  return ${expression};`, anchor);
+}
+
+/** Does here what a fork of `frame` left for, when it did not just end: a jump by name, or a function's outputs. */
+export function emitLeaving(s: CodegenState, left: string, frame: ForkFrame, anchor: Parameters<typeof emitBody>[2]): void {
+  for (const [text, jump] of frame.jumps) {
+    emitBody(s, `  if (${left} === ${JSON.stringify(text)}) {`, anchor);
+    emitJump(s, jump, anchor);
+    emitBody(s, "  }", anchor);
+  }
+  if (!frame.returns) return;
+  emitBody(s, `  if (typeof ${left} === "object") {`, anchor);
+  emitReturnValue(s, `${left}.value`, anchor);
+  emitBody(s, "  }", anchor);
 }
 
 /** Resets the per-entry fields before an entry point is emitted. */
@@ -645,8 +682,11 @@ export function beginEntry(s: CodegenState): void {
   s.body.length = 0;
   s.inputRuns.length = 0;
   s.forks.length = 0;
+  s.chains = undefined;
+  s.hasOutputsInOrder = false;
   s.region = { merges: [] };
   s.outputDecls.clear();
+  s.boundTargets.clear();
   s.exprCache.clear();
   s.unboxedCache.clear();
   s.unboxedInProgress.clear();
@@ -670,26 +710,30 @@ export function beginEntry(s: CodegenState): void {
 }
 
 /**
- * Deduplicates an immutable value literal at module scope (`Object.freeze(...)`),
- * returning the hoisted `var` identifier so entry points allocate nothing per call.
+ * Makes a value unchangeable all the way down: every object and array in it is frozen, and a Map, which cannot be, refuses
+ * its changes. Nodes copy a container before they change it and Code gets a copy, so only a script's own code meets this.
+ */
+const FIXED_HELPER =
+  'var __fixed=(v)=>{if(v===null||typeof v!=="object"||Object.isFrozen(v))return v;' +
+  'if(v instanceof Map){const no=()=>{throw new TypeError("This Map is a default value, which every use of it shares. Change a copy: new Map(map).");};' +
+  'for(const e of v)e.forEach((x)=>__fixed(x));for(const k of ["set","delete","clear"])Object.defineProperty(v,k,{value:no});}' +
+  'else for(const x of Object.values(v))__fixed(x);return Object.freeze(v);};';
+
+/** Whether a literal holds an object, array or Map inside another, so freezing the outer one is not enough. */
+const NESTED_LITERAL = /^.[^]*[[{(]/;
+
+/**
+ * A value the module makes once, whose uses share it and nobody can change, so entry points allocate nothing per call:
+ * the hoisted `var` that holds it.
  */
 export function poolFrozenConstant(s: CodegenState, literal: string): string {
   const existing = s.constPool.get(literal);
   if (existing) return existing;
   const name = `__c_${identifierSafe(s.graph.id)}_${s.constPool.size}`;
   s.constPool.set(literal, name);
-  s.hoisted.push({ nodeId: "", source: `var ${name} = Object.freeze(${literal});` });
-  return name;
-}
-
-/** Module-scope shared empty Map sentinel (used only in graphs without ExecuteScript). */
-export function emptyMapSentinel(s: CodegenState): string {
-  const key = "__EMPTY_MAP_SENTINEL__";
-  const existing = s.constPool.get(key);
-  if (existing) return existing;
-  const name = `__c_${identifierSafe(s.graph.id)}_${s.constPool.size}`;
-  s.constPool.set(key, name);
-  s.hoisted.push({ nodeId: "", source: `var ${name} = new Map();` });
+  const nested = NESTED_LITERAL.test(literal);
+  if (nested && !s.hoisted.some((chunk) => chunk.source === FIXED_HELPER)) s.hoisted.push({ nodeId: "", source: FIXED_HELPER });
+  s.hoisted.push({ nodeId: "", source: `var ${name} = ${nested ? "__fixed" : "Object.freeze"}(${literal});` });
   return name;
 }
 
@@ -706,15 +750,14 @@ export function typeDefault(s: CodegenState, type: PinType): string {
   return `${name}()`;
 }
 
-/** `typeDefault` as a value the module makes once, for an output slot: Execute Script could change a shared one, so its graph gets a new one. */
+/** `typeDefault` as a value the module makes once, for an unwired input or an output slot; a graph with Execute Script gets a new one each time, which its bodies may change. */
 export function pooledTypeDefault(s: CodegenState, type: PinType): string {
   if (type.kind === "enumRef") return typeDefault(s, type);
   if (type.kind === "structRef" && type.guid !== "engine:TagContainer") {
     if (s.hasExecuteScript) return typeDefault(s, type);
-    const frozen = typeDefaultLiteral(type, s.options.typeSchemas, true);
-    return poolFrozenConstant(s, /^Object\.freeze\((.*)\)$/s.exec(frozen)?.[1] ?? frozen);
+    return poolFrozenConstant(s, typeDefaultLiteral(type, s.options.typeSchemas));
   }
-  return pooledDefaultValueLiteral(type, (literal) => poolFrozenConstant(s, literal), () => emptyMapSentinel(s), !s.hasExecuteScript);
+  return pooledDefaultValueLiteral(type, (literal) => poolFrozenConstant(s, literal), !s.hasExecuteScript);
 }
 
 /** Allocates a per-entry scalar temporary name (`__u0`, …), declared only when referenced. */

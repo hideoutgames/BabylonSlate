@@ -158,6 +158,17 @@ function dataPaletteNodes(
   return rows;
 }
 
+/** To String (Enum) for one Enum, as Add Node lists it and a wire from that Enum to a String input adds it. */
+export function enumToStringPaletteNode(
+  entry: NonNullable<ScriptPaletteOptions["enums"]>[number],
+  def: NodeDefinition = defaultNodeRegistry().get("enum.toString")!,
+): PaletteNode {
+  const title = enumTypedNodeTitle(def.id, entry.name), defaultData: Record<string, unknown> = { enumGuid: entry.guid, members: entry.members, title };
+  return {
+    id: `${def.id}:${entry.guid}`, nodeType: def.id, title, category: def.category, pins: def.pins(defaultData), pure: def.pure, latent: def.latent, defaultData,
+  };
+}
+
 function enumPaletteNodes(
   nodeRegistry: NodeRegistry,
   options?: ScriptPaletteOptions,
@@ -217,16 +228,7 @@ function enumPaletteNodes(
       latent: notEqualDef.latent,
       defaultData: { ...defaultData, title: `Not Equal ${entry.name}` },
     });
-    rows.push({
-      id: `enum.toString:${entry.guid}`,
-      nodeType: "enum.toString",
-      title: `${entry.name} to String`,
-      category: toStringDef.category,
-      pins: toStringDef.pins(defaultData),
-      pure: toStringDef.pure,
-      latent: toStringDef.latent,
-      defaultData: { ...defaultData, title: `${entry.name} to String` },
-    });
+    rows.push(enumToStringPaletteNode(entry, toStringDef));
     rows.push({
       id: `enum.switch:${entry.guid}`,
       nodeType: "enum.switch",

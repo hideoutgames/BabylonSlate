@@ -180,7 +180,6 @@ import {
   bindResourceCacheToHandle,
   acquireMaterialTexture,
   assetTextureSampling, materialTextureSampling,
-  MATERIAL_TEXTURE_SAMPLING,
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
@@ -1492,7 +1491,7 @@ function initializeEngine(
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
     textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
-    acquireTexture: (guid, consumerScene, filter) => {
+    acquireTexture: (guid, consumerScene, read) => {
       if (binding.renderTargetTextures?.has(guid)) {
         return renderTargetCaptures.acquireTexture(guid, consumerScene);
       }
@@ -1500,12 +1499,12 @@ function initializeEngine(
       if (!bytes) return null;
       // A Scene Layer whose Materials sample textures draws them as without Pixel Art (`setPixelArtTextureFilter`).
       noteSceneMaterialTextures(consumerScene);
-      return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(filter));
+      return acquireMaterialTexture(resourceCache, guid, engine, bytes, materialTextureSampling(read));
     },
-    textureReady: (guid, filter) => {
+    textureReady: (guid, read) => {
       if (binding.renderTargetTextures?.has(guid)) return false;
       const bytes = binding.textureBytes?.get(guid);
-      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(filter)));
+      return bytes !== undefined && ResourceCache.hasReadyTexture(sharedCache, guid, engine, bytes, assetTextureSampling(engine, guid, materialTextureSampling(read)));
     },
     onTextureError: reportMaterialDiagnostic,
     onMaterialFailure: (assetGuid, diagnostics) => {
@@ -1937,10 +1936,11 @@ function initializeEngine(
     layerTakesInput,
   );
   onRollback(() => uiControls.reset());
-  /** Lets go of every stick and control the player can no longer use: each frame, and at once where frames wait or a layer goes. */
+  /** Lets go of every stick, control and scroll drag the player can no longer use: each frame, and at once where frames wait or a layer goes. */
   const refreshLayerInput = () => {
     joysticks.refresh();
     uiControls.refresh();
+    refreshScrollDrag();
   };
   const overlayLayouts = new OverlayLayoutRenderer(id => sceneLayerCompositor?.layers().find(layer => layer.layerId === id)?.scene);
   onRollback(() => overlayLayouts.dispose());
@@ -3771,6 +3771,7 @@ function initializeEngine(
 
   const {
     ownsGamePointer,
+    refreshScrollDrag,
     resetJoysticks,
     releaseMouse,
     setInputMode,
@@ -4596,7 +4597,7 @@ function initializeEngine(
           viewBlend.blend.dispose();
           viewBlend = null;
         }
-        applyPossessCamera(scene, binding, command.slotId);
+        applyPossessCamera(scene, binding, command.slotId, command.componentId);
         const target = scene.activeCamera;
         if (blendFrom && command.blend && target && target !== previousCamera && target.mode === blendFrom.mode) {
           const blend = new ViewBlend(scene, blendFrom, command.blend.seconds, parseEasingCurve(command.blend.curve));
@@ -5012,7 +5013,7 @@ function initializeEngine(
           preparation.signal?.throwIfAborted();
           const prepared = acquired.row;
           const check = () => { preparation.signal?.throwIfAborted(); if (disposed) throw new Error("The render Scene is disposed."); };
-          // The samplings the scope's Materials take each texture in (a Texture Sample's Filter picks one).
+          // The samplings the scope's Materials take each texture in (`MaterialTextureRead`).
           const materialSamplings = new Map<string, Map<string, TextureSamplingOptions>>();
           for (const [, document] of prepared.materialDocuments ?? []) {
             const lowered = materialLibrary.planFor(document);
@@ -5020,7 +5021,7 @@ function initializeEngine(
             for (const binding of lowered.plan.textures) {
               let samplings = materialSamplings.get(binding.textureGuid);
               if (!samplings) materialSamplings.set(binding.textureGuid, samplings = new Map());
-              samplings.set(binding.filter ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.filter)));
+              samplings.set(binding.read ?? "linear", assetTextureSampling(engine, binding.textureGuid, materialTextureSampling(binding.read)));
             }
           }
           // The textures the scope's Sprites, Sprite Animations and Tilesets draw, in the sampling their quads lease.
@@ -5040,7 +5041,7 @@ function initializeEngine(
             // takes its own sampling. One already on the GPU in any sampling is decoded and uploaded: preparing it in a
             // sampling nobody may take would upload it again. Otherwise warm the sampling Materials take.
             if (ResourceCache.hasAnyReadyTexture(sharedCache, guid, bytes)) return [];
-            return [{ guid, bytes, isCube, sampling: MATERIAL_TEXTURE_SAMPLING }];
+            return [{ guid, bytes, isCube, sampling: assetTextureSampling(engine, guid, materialTextureSampling("linearColor")) }];
           });
           let done = 0;
           const total = textures.length + (prepared.materialDocuments?.size ?? 0) + (prepared.assets?.modelSources?.size ?? 0);
@@ -5323,8 +5324,8 @@ function initializeEngine(
     whenWorldShown: (sceneLoadId) => !options.playMode || disposed || worldShownSettled || sceneLoadId !== worldLoadId
       ? Promise.resolve() : new Promise<void>((resolve) => { worldShownWaiters.push(resolve); }),
     unlockAudio: () => audioService?.unlockAsync() ?? Promise.resolve(),
-    resetAudioSession: () => {
-      audioService?.resetSession();
+    startAudioScene: () => {
+      audioService?.startScene();
     },
     setAudioReverbField: (bytes) => {
       audioService?.setReverbField(bytes);

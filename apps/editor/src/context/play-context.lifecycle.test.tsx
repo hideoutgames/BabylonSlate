@@ -317,6 +317,32 @@ it("opens the Session Report with the errors End Play raised after Play closed",
   expect(view.getByTestId("preview-session-report").textContent).toContain("The save slot is missing.");
 });
 
+it("names the step a Preview Build failed at, and Retry starts it again from the first step", async () => {
+  type ExportOptions = { onPhase?: (phase: "Compiling" | "Writing Pack") => void };
+  const retried = deferred<unknown>();
+  const exportGameArtifact = vi.fn(async (options: ExportOptions): Promise<unknown> => {
+    options.onPhase?.("Compiling");
+    options.onPhase?.("Writing Pack");
+    return { ok: false, error: "Export file count 9 exceeds the limit of 1." };
+  });
+  Object.assign(host.documents, { exportGameArtifact });
+  const { controls, view } = await renderPlay();
+  act(() => { controls.current.setPreviewBuild(true); });
+  await act(async () => { await controls.current.requestPlay(); });
+  const failed = await view.findByRole("dialog", { name: "Preview Build Failed" });
+  expect(failed.textContent).toContain("Packaging stopped at Writing Pack.");
+  expect(failed.textContent).toContain("Export file count 9 exceeds the limit of 1.");
+
+  exportGameArtifact.mockImplementation(() => retried.promise);
+  await act(async () => { view.getByRole("button", { name: "Retry" }).click(); });
+  const preparing = await view.findByRole("dialog", { name: "Preparing Preview" });
+  expect(preparing.textContent).toContain("Collecting Assets");
+  expect(preparing.textContent).not.toContain("Writing Pack");
+  await act(async () => { retried.resolve({ ok: false, error: "The player is missing." }); });
+  const again = await view.findByRole("dialog", { name: "Preview Build Failed" });
+  expect(again.textContent).toContain("Packaging stopped at Collecting Assets.");
+});
+
 it("shows why Preview Build failed when a Scene viewport does not release, instead of staying at Launching", async () => {
   const { controls, view, viewport } = await renderPlay();
   viewport.suspend.mockRejectedValue(new Error("The rendering device was lost."));
@@ -325,9 +351,9 @@ it("shows why Preview Build failed when a Scene viewport does not release, inste
   expect(viewport.suspend).toHaveBeenCalledOnce();
   expect(controls.current.sessionState.quarantined).toBe(true);
   expect(controls.current.preparing).toBe(false);
-  const dialog = await view.findByTestId("preparing-preview-dialog");
+  const dialog = await view.findByRole("dialog", { name: "Preview Build Failed" });
+  expect(dialog.textContent).toContain("Packaging stopped at Launching.");
   expect(dialog.textContent).toContain("The rendering device was lost.");
-  expect(dialog.textContent).not.toContain("Launching");
   // Nothing starts until the editor reloads, so there is no Retry; its Close button dismisses it.
   expect([...dialog.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Close"]);
   act(() => { view.getByTestId("preparing-preview-cancel").click(); });

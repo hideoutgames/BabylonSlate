@@ -6,6 +6,7 @@ import type { PhysicsWorldKind } from "@haptic/physics";
 import type { AnimClipCatalogEntry } from "@haptic/anim-graph";
 import {
   btEdgeId,
+  blackboardValues,
   initialBehaviourTreeState,
   isBetweenLoopRuns,
   stepBehaviourTree,
@@ -124,7 +125,7 @@ interface BehaviourTreeRuntimeHost {
   seed(): number;
   frameId(): number;
   tickIndex(): number;
-  scripts(): Pick<ScriptHost, "hasClass" | "invokeBtEvent" | "teleportActor"> &
+  scripts(): Pick<ScriptHost, "hasClass" | "btTaskCanFinish" | "invokeBtEvent" | "teleportActor"> &
     Partial<Pick<ScriptHost, "registerGlobalEventReceiver" | "forgetGlobalEventReceiver">>;
   setSpriteClip(actor: Actor, clip: SpriteClip | null): void;
   actorName(actor: Actor): string;
@@ -393,10 +394,9 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
   }
 
   private blackboardDefaults(guid: string | null): BlackboardValues {
-    if (!guid) return {};
-    const document = this.blackboards.get(guid);
-    if (!document) return {};
-    const values: BlackboardValues = {};
+    const values = blackboardValues();
+    const document = guid ? this.blackboards.get(guid) : undefined;
+    if (!document) return values;
     // Each evaluation owns its data: an object default is never shared with the document or another actor,
     // while a live actor or component default still refers to that object.
     for (const key of document.keys) {
@@ -436,6 +436,8 @@ export class BehaviourTreeRuntime implements RuntimeSubsystem {
     const liveMemory = memory as Record<string | symbol, unknown>;
     let activation = liveMemory[BT_TASK_ACTIVATION] as BtTaskActivation | undefined;
     if (!activation) {
+      // Nothing could ever finish it, so it fails at once, as Unreal's does without an Execute or a Tick event.
+      if (!scripts.btTaskCanFinish(node.classId)) return "failure";
       const created: BtTaskActivation = {
         active: true,
         blackboard,

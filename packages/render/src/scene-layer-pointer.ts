@@ -137,8 +137,9 @@ export function applyOverlayPointer(
   if (!track) return out;
   const released = [...track.pressed].filter(([key]) => !othersHold(state, pointerId, key, "pressed"));
   for (const [, hit] of released) out.push(dispatchOf(hit, "onPressEnd"));
-  for (const hit of buttons) {
-    if (released.some(([key]) => key === keyOf(hit))) out.push(dispatchOf(hit, "onClick"));
+  // Button by button: a tap may hit one twice, by itself and by something it holds that leaves its taps to it.
+  for (const [key, hit] of nextHovered) {
+    if (released.some(([pressed]) => pressed === key)) out.push(dispatchOf(hit, "onClick"));
   }
   track.pressed.clear();
   prune(state, pointerId);

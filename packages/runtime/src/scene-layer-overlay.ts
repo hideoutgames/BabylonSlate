@@ -31,7 +31,7 @@ import {
   Actor,
   ActorComponent,
   attachSerializedComponents,
-  hydrateClassVariableValue,
+  hydrateContainers,
   type SceneActorHooks,
   type SceneLayer,
   type World,
@@ -50,6 +50,7 @@ import { holdsLayoutDesign, moveBetweenPoses } from "./scene-layer-layout-inputs
 import { SceneLayerTextLayout, type SceneLayerTextReveals } from "./scene-layer-text-layout";
 import { SceneLayerStructureChanges } from "./scene-layer-structure-changes";
 import { SceneLayerWrites } from "./scene-layer-writes";
+import { sceneLayerTurnedOff } from "./scene-layer-turned-off";
 import { SceneLayerVirtualization } from "./scene-layer-virtualization";
 import { SceneLayerPostProcessPanels } from "./scene-layer-post-process-panels";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
@@ -401,9 +402,15 @@ export class SceneLayerOverlay {
     this.buttonHelpers.noteSlot(actor);
   }
 
-  /** A write changed the Opacity of a layer actor's component, or what holds the actor or its children (a Slot Name): the next publish sends what its subtree inherits. */
+  /** A write changed the Opacity of a layer actor's component: the next publish sends what its subtree inherits. */
   noteOpacity(actor: Actor): void {
     this.opacity.noteOpacity(actor);
+  }
+
+  /** A write changed what holds a layer actor or its children (a Slot Name): what its subtree inherits follows. */
+  noteSeat(actor: Actor): void {
+    this.noteOpacity(actor);
+    sceneLayerTurnedOff(this.deps.world).note(actor);
   }
 
   /**
@@ -501,6 +508,8 @@ export class SceneLayerOverlay {
       }
       this.deps.render.flushComponentTransforms(true);
       const structure = this.structure.take();
+      // What a 2D Button turned off or on with itself: whose tap it is, and how it looks.
+      for (const component of sceneLayerTurnedOff(world).take()) this.followTurnedOff(component);
       if (this.layout.takeVisibilityChange()) this.buttonHelpers.note();
       this.buttonHelpers.sync(structure);
       // After layout: virtualization may have spawned or retired panel content.
@@ -514,6 +523,14 @@ export class SceneLayerOverlay {
       this.structure.reset();
       throw error;
     } finally { this.applyingLayouts = false; }
+  }
+
+  /** A 2D Button that holds `component` turned it off or on. */
+  private followTurnedOff(component: ActorComponent): void {
+    const { owner } = component, slotId = owner && !owner.destroyed && !component.destroyed ? this.host.slot(owner) : undefined;
+    if (!owner || slotId === undefined) return;
+    this.buttonHelpers.noteSlot(owner);
+    if (component.classId === "2DButtonComponent") this.deps.render.emitOverlayButtonMaterial(component, slotId);
   }
 
   /**
@@ -542,6 +559,12 @@ export class SceneLayerOverlay {
     const deferred = this.layoutDeferred;
     this.layoutDeferred = false;
     return deferred;
+  }
+
+  /** The player's wheel or drag scrolls a box: not one that takes no input by now, which the view had not heard yet. */
+  applyPlayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
+    if (this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.interactive === false) return;
+    this.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
   }
 
   applyScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
@@ -722,10 +745,10 @@ export class SceneLayerOverlay {
    */
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
-    if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
+    if (component.classId === "2DButtonComponent") this.buttonHelpers.noteButton(owner);
     // Which button a tap on a disabled button or joystick goes to.
     if (propertyName === "enabled" && (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent")) this.buttonHelpers.noteSlot(owner);
-    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteOpacity(owner);
+    if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteSeat(owner);
     if (isOverlayScrollClass(component.classId) &&
       (propertyName === "scroll.offset" || propertyName === "scrollX" || propertyName === "scrollY")) {
       const laidOut = this.layout.entries(owner.sceneLayerId).get(overlayLayoutKey(owner.guid, component.guid))?.scroll;
@@ -873,10 +896,7 @@ export class SceneLayerOverlay {
     let actor: Actor | null = null;
     try {
       const variables = structuredClone(defaults);
-      for (const variable of world.classRegistry.inheritedVariables(classId)) {
-        if (!Object.hasOwn(variables, variable.name) || !variable.container) continue;
-        variables[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: variables[variable.name] });
-      }
+      hydrateContainers(variables, world.classRegistry.inheritedVariables(classId));
       actor = world.createActor({
         classId, sceneLayerId: parent.sceneLayerId,
         variables: { ...variables, parentId: parent.guid },
@@ -956,7 +976,7 @@ export function createSceneLayerOverlayHostBindings(deps: SceneLayerOverlayHostD
   const { overlay } = deps;
   return {
     requestSceneLayerLayout: (slotted) => {
-      if (slotted) overlay.noteOpacity(slotted);
+      if (slotted) overlay.noteSeat(slotted);
       overlay.requestLayouts();
     },
     sceneLayerLayoutRect: (target) => overlay.layoutRect(target),

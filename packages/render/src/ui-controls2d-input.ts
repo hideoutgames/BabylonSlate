@@ -66,6 +66,8 @@ export class UIControls2DInput {
   focusHeld = false;
   /** Whether the press of the Tab now held was the game's: its repeats go where it went. */
   private tabIsGames = false;
+  /** The keys held since a press that Scene Layers heard, on the canvas or in the native editor: no other key's repeats reach them. */
+  readonly heldKeys = new Set<string>();
   private readonly layers: () => readonly SceneLayerView[];
   private readonly size: () => { width: number; height: number };
   private readonly emit: (event: SceneLayerControlEvent) => void;
@@ -153,9 +155,9 @@ export class UIControls2DInput {
 
   /** Whether the control can have the focus, also while its layer is not in the picture yet. */
   private live(target: Target): boolean {
-    const { mesh, properties } = target.visual;
+    const { mesh, enabled } = target.visual;
     // A faded one still can, at Opacity 0 too, as a button or a control that its box fades: Visibility is what takes input away.
-    return properties.enabled && target.visual.hitTestable && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
+    return enabled && target.visual.hitTestable && !mesh.isDisposed() && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0
       && this.layers().includes(target.layer);
   }
 
@@ -620,7 +622,7 @@ export class UIControls2DInput {
     });
     input.addEventListener("input", () => { if (!this.composing) this.edit(target); this.updateEditing(target); });
     input.addEventListener("select", () => this.updateEditing(target));
-    input.addEventListener("keyup", () => this.updateEditing(target));
+    input.addEventListener("keyup", event => { this.heldKeys.delete(event.code || event.key); this.updateEditing(target); });
     const onSelection = () => { if (doc.activeElement === input) this.updateEditing(target); };
     doc.addEventListener("selectionchange", onSelection);
     this.removeSelectionListener = () => doc.removeEventListener("selectionchange", onSelection);
@@ -636,7 +638,8 @@ export class UIControls2DInput {
       else if (!pressed.has(key) && event.key !== "Tab") { event.preventDefault(); return; }
       if (event.key === "Enter") { event.preventDefault(); this.closeEditor("commit"); }
       else if (event.key === "Escape") { event.preventDefault(); this.closeEditor("restore"); }
-      else if (event.key === "Tab") this.keyDown(event);
+      // The editor closes, and the canvas hears its repeats and its release.
+      else if (event.key === "Tab") { this.heldKeys.add(key); this.keyDown(event); }
     });
     input.addEventListener("blur", (event) => {
       if (this.editor !== input) return;

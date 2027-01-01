@@ -7,7 +7,8 @@ import { Quaternion, Vector3, type Matrix } from "@babylonjs/core/Maths/math.vec
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { sceneShadowController } from "./shadow-controller";
-import { isAuthoredLightEnabled, setAuthoredLightEnabled, setLightHidden } from "./light-policy";
+import { isAuthoredLightEnabled, setAuthoredLightEnabled, setAuthoredLightOrder, setLightHidden } from "./light-policy";
+import { playSlotOrder } from "./play-slot-order";
 import {
   AUTHORED_CAMERA_PREFIX,
   AUTHORED_LIGHT_PREFIX,
@@ -57,6 +58,15 @@ export function setActorIllumination(root: Mesh, helpers: ComponentIllumination[
 
 export const PLAY_FREE_CAM_NAME = "playFreeCam";
 
+/** The possessed slot's camera: its chosen Camera component's while it has one, else its first. */
+export function possessedCameraOf(binding: SnapshotSceneBinding): Camera | undefined {
+  const slotId = binding.possessedCameraSlotId, componentId = binding.possessedCameraComponentId;
+  if (slotId === null) return undefined;
+  const root = componentId === undefined ? undefined : binding.meshes.get(slotId);
+  const chosen = root && actorIllumination.get(root)?.find((helper) => helper.camera && helper.componentId === componentId)?.camera;
+  return chosen ?? binding.cameras.get(slotId);
+}
+
 /**
  * The game listener/camera, independent of a viewport-owned free camera: the
  * possessed camera slot's camera, else the main Scene's Layer Camera
@@ -65,8 +75,7 @@ export const PLAY_FREE_CAM_NAME = "playFreeCam";
  */
 export function resolvePlayGameCamera(scene: Scene, binding: SnapshotSceneBinding): Camera | null {
   const own = (camera: Camera | null | undefined) => camera && !camera.isDisposed() && camera.getScene() === scene ? camera : null;
-  const possessed = binding.possessedCameraSlotId !== null ? binding.cameras.get(binding.possessedCameraSlotId) : undefined;
-  return own(possessed) ?? own(binding.layerCamera) ?? scene.getCameraByName("camera");
+  return own(possessedCameraOf(binding)) ?? own(binding.layerCamera) ?? scene.getCameraByName("camera");
 }
 
 export function refreshPlayActiveCamera(
@@ -105,13 +114,15 @@ export function applyPlayLightProperties(light: Light, properties: AuthoredLight
     shadows.requestSync();
 }
 
-/** View through `slotId`'s camera; null returns the view to the Layer Camera. */
+/** View through `slotId`'s camera, or its Camera component `componentId`; a null slot returns the view to the Layer Camera. */
 export function applyPossessCamera(
   scene: Scene,
   binding: SnapshotSceneBinding,
   slotId: number | null,
+  componentId?: string,
 ): void {
   binding.possessedCameraSlotId = slotId;
+  binding.possessedCameraComponentId = componentId;
   refreshPlayActiveCamera(scene, binding);
 }
 
@@ -137,6 +148,7 @@ export function createPlayHelperMesh(
     const lightName = `${AUTHORED_LIGHT_PREFIX}${slotId}${lights.has(slotId) ? `|${illuminationPart?.componentId ?? name}` : ""}`;
     const props = illuminationPart?.light ?? binding.lightProps.get(slotId);
     const light = createPlayLight(scene, lightName, kind, props);
+    setAuthoredLightOrder(light, playSlotOrder(binding, slotId));
     if (!lights.has(slotId)) lights.set(slotId, light);
     helper.light = light;
     helper.lightProperties = props;

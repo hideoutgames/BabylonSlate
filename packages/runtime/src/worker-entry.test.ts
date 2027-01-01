@@ -444,7 +444,7 @@ describe("worker entry snapshot transport", () => {
     const hero = posts.flatMap((post) => post.kind === "command" && post.command.type === "runtimeInspectorResult" &&
       post.command.payload?.kind === "identities" ? post.command.payload.rows : []).find((row) => row.kind === "actor")!.identity;
     deliver({ channel: "control", payload: { type: "runtimeInspector", sessionGeneration: 4, requestId: 2,
-      action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
+      action: { kind: "setProperty", target: hero, sequence: 1, property: "$health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
 
     // The reply is held for the next pose; a log emitted now is still queued when the buffer returns.
@@ -795,7 +795,7 @@ describe("worker entry snapshot transport", () => {
     const hero = identities.find((row) => row.kind === "actor")!.identity;
 
     deliver({ channel: "control", payload: { type: "runtimeInspector", sessionGeneration: 4, requestId: 2,
-      action: { kind: "setProperty", target: hero, sequence: 1, property: "health", value: 42 } } });
+      action: { kind: "setProperty", target: hero, sequence: 1, property: "$health", value: 42 } } });
     for (let i = 0; i < 12; i++) await Promise.resolve();
     // Both transfers are still outstanding, so the reply waits rather than
     // letting a paused host redraw an older pose.

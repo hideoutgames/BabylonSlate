@@ -100,3 +100,4 @@ export {
   type Occluder2DShape,
   type PlacedShape2D,
 } from "./occluder-2d";
+export { TELEPORT_EPS } from "./character-solver";

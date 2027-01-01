@@ -382,6 +382,28 @@ describe("Havok explicit native motion", () => {
     }
   });
 
+  it("keeps a static body's overlaps when a new friction cannot be applied, and ends each once as it is left", async () => {
+    const backend = await create();
+    try {
+      body(backend);
+      backend.createCollider({ ...box("zone"), bodyId: "body", isTrigger: true });
+      body(backend, "visitor", "dynamic");
+      backend.createCollider({ ...box("visitor-shape"), bodyId: "visitor" });
+      const overlaps = (steps: number) => {
+        for (let step = 0; step < steps; step++) backend.step(1 / 60);
+        return backend.pollContacts().flatMap((event) => event.kind === "hit" ? [] : [event.kind]);
+      };
+      expect(overlaps(1)).toEqual(["overlapBegin"]);
+      const failed = vi.spyOn(backend.havok, "HP_Shape_SetMaterial").mockImplementationOnce(() => { throw new Error("no material"); });
+      expect(() => backend.createCollider({ ...box("zone"), bodyId: "body", isTrigger: true, friction: 1 })).toThrow("no material");
+      failed.mockRestore();
+      expect(overlaps(3)).toEqual([]);
+      backend.updateBody("visitor", { gravityScale: 0 });
+      backend.setBodyLinearVelocity("visitor", { x: 600, y: 0, z: 0 });
+      expect(overlaps(10)).toEqual(["overlapEnd"]);
+    } finally { backend.dispose(); }
+  });
+
   it("ends retired trigger-pair generations without permanent or duplicate stale overlaps", async () => {
     const backend = await create();
     try {
@@ -399,15 +421,12 @@ describe("Havok explicit native motion", () => {
       backend.step(1 / 60);
       expect(
         backend.pollContacts().filter((event) => event.kind === "overlapBegin"),
-      ).toHaveLength(1);
+      ).toHaveLength(2);
+      // A collider taken off ends its own overlap; the other's goes on.
       backend.destroyCollider("left");
-      expect(
-        backend.pollContacts().filter((event) => event.kind === "overlapEnd"),
-      ).toHaveLength(1);
+      expect(backend.pollContacts().map((event) => [event.kind, event.colliderAId, event.colliderBId])).toEqual([["overlapEnd", "left", "visitor-shape"]]);
       backend.step(1 / 60);
-      expect(
-        backend.pollContacts().filter((event) => event.kind === "overlapBegin"),
-      ).toHaveLength(1);
+      expect(backend.pollContacts()).toEqual([]);
       backend.destroyCollider("right");
       expect(
         backend.pollContacts().filter((event) => event.kind === "overlapEnd"),
@@ -637,6 +656,50 @@ describe("Havok explicit native motion", () => {
     }
   });
 
+  it("lets a body fall that turned dynamic after it was sent to turn", async () => {
+    const backend = await create(-1000);
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      backend.setBodyTargetTransform("body", { position: { x: 20, y: 0, z: 0 }, rotation: { x: 0, y: Math.sin(0.35), z: 0, w: Math.cos(0.35) } });
+      backend.updateBody("body", { motionType: "dynamic" });
+      // Havok holds on to the target for this step, and from there on the body keeps the speed.
+      let height = 0;
+      for (const x of [20, 40, 60]) {
+        backend.step(1 / 60);
+        const { position } = backend.getBodyTransform("body")!;
+        expect(position.x).toBeCloseTo(x, 1);
+        expect(position.y).toBeLessThan(height - 0.1);
+        height = position.y;
+      }
+    } finally {
+      backend.dispose();
+    }
+  });
+
+  it.each([5, 20, 40, 43, 80])("turns a kinematic body all of %i degrees in one step", async (degrees) => {
+    const backend = await create();
+    try {
+      body(backend, "body", "kinematic");
+      backend.createCollider(box());
+      backend.step(1 / 60);
+      const half = (degrees * Math.PI) / 360, target = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) } };
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      const { rotation } = backend.getBodyTransform("body")!;
+      expect(rotation.y).toBeCloseTo(target.rotation.y, 5);
+      expect(rotation.w).toBeCloseTo(target.rotation.w, 5);
+      expect(backend.getBodyVelocity("body")!.angular.y).toBeCloseTo(((degrees * Math.PI) / 180) * 60, -1);
+      // It stays there, natively too.
+      backend.setBodyTargetTransform("body", target);
+      backend.step(1 / 60);
+      expect(backend.getBodyTransform("body")!.rotation.y).toBeCloseTo(target.rotation.y, 5);
+    } finally {
+      backend.dispose();
+    }
+  });
+
   it("applies kinematic targets through reused native vectors and rejects a bad one", async () => {
     const backend = await create();
     body(backend, "lift", "kinematic", pose(0, 0, 20));
@@ -667,7 +730,7 @@ describe("Havok explicit native motion", () => {
 });
 
 describe("Havok contact reports", () => {
-  it("reports one hit per actor pair per poll window, naming the owner's first collider in transaction order", async () => {
+  it("reports one hit per collider pair per poll window, naming the colliders that touch whatever their order", async () => {
     const backend = await create();
     // 1 m boxes, as a game builds them.
     const M = UNITS_PER_METRE;
@@ -689,11 +752,11 @@ describe("Havok contact reports", () => {
       expect(hits()).toEqual([
         { actorAId: "pad", actorBId: "visitor", colliderAId: "own", colliderBId: "visitor-shape" },
       ]);
-      // A transaction on the pad's body re-lists "own" behind the host's shape, which the next report names first.
+      // A transaction on the pad's body re-lists "own" behind the host's shape, which is not the one that is touched.
       backend.createCollider({ ...box("extra", 3 * M, 0.5 * M), bodyId: "pad" });
       for (let i = 0; i < 3; i++) backend.step(1 / 60);
       expect(hits()).toEqual([
-        { actorAId: "pad", actorBId: "visitor", colliderAId: "hosted", colliderBId: "visitor-shape" },
+        { actorAId: "pad", actorBId: "visitor", colliderAId: "own", colliderBId: "visitor-shape" },
       ]);
     } finally {
       backend.dispose();

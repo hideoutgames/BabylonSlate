@@ -21,7 +21,7 @@ export function applyPlayActiveScene(options: {
       options?: { sceneAssetGuid?: string },
     ) => void;
     applySceneEnvironment: (scene: SerializedScene) => void;
-    resetAudioSession: () => void;
+    startAudioScene: () => void;
     setAudioReverbField?: (bytes: Uint8Array | null) => void;
     resetParticleSession: () => void;
   };
@@ -46,7 +46,7 @@ export function applyPlayActiveScene(options: {
   if (!scene) throw new Error("The requested scene is not available in this Play session.");
   options.handle.loadScene(scene, { sceneAssetGuid: guid });
   options.handle.applySceneEnvironment(scene);
-  options.handle.resetAudioSession();
+  options.handle.startAudioScene();
   options.handle.setAudioReverbField?.(options.audioReverbByScene?.get(guid) ?? null);
   options.handle.resetParticleSession();
   return guid;

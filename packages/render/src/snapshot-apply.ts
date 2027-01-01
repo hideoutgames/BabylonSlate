@@ -1,5 +1,6 @@
 import { setFogVolumesVisible } from "./fog-volumes";
 import { setDecalsVisible } from "./decal-pass";
+import { findSceneReflectionProbes } from "./reflection-probes";
 import { sampleSceneWaterFrame } from "./water-mesh";
 import { sampleCableFrame } from "./cable-mesh";
 import { frameClockMs } from "./frame-clock";
@@ -28,6 +29,7 @@ import {
 } from "./tilemap-mesh";
 import { retireBoneAttachments, updateBoneAttachments } from "./bone-attachment";
 export { applyAttachToBone } from "./bone-attachment";
+import { forgetPlaySlotOrder } from "./play-slot-order";
 import { slotKeysOf, type SnapshotSceneBinding } from "./snapshot-binding";
 import {
   appliedPlayVisibilityOf,
@@ -170,6 +172,7 @@ export function retirePlaySlot(
   binding: SnapshotSceneBinding,
   slotId: number,
 ): void {
+  forgetPlaySlotOrder(binding, slotId);
   binding.ragdoll?.retire(slotId);
   binding.outlines.delete(slotId);
   binding.deformers.delete(slotId);
@@ -195,6 +198,7 @@ export function retirePlaySlot(
   binding.meshAssetGuids.delete(slotId);
   binding.meshParts.delete(slotId);
   binding.meshSorting.delete(slotId);
+  binding.staticPoses?.delete(slotId);
   binding.primaryComponentIds.delete(slotId);
   binding.overlayStyles.delete(slotId);
   binding.spriteLooks.delete(slotId);
@@ -227,6 +231,7 @@ export function retirePlaySlot(
   binding.cameras.delete(slotId);
   if (binding.possessedCameraSlotId === slotId) {
     binding.possessedCameraSlotId = null;
+    binding.possessedCameraComponentId = undefined;
   }
   binding.onVisualChanged?.(slotId);
 }
@@ -277,6 +282,7 @@ export function retirePlayWorldSlots(binding: SnapshotSceneBinding): void {
     if (!binding.isOverlaySlot?.(slotId)) binding.seenSlots.delete(slotId);
   }
   binding.possessedCameraSlotId = null;
+  binding.possessedCameraComponentId = undefined;
 }
 
 function snapshotSlotWantsOverlay(
@@ -430,6 +436,7 @@ export function applySnapshotToScene(
   const hasUnheldIllumination = unheldIllumination.size > 0;
   const hasFogVolumes = binding.fogVolumes.size > 0;
   const hasDecals = binding.decals.size > 0;
+  const hasProbes = binding.reflectionProbes.size > 0;
   const hasSlotLightGroups = binding.areaLights.size > 0 || binding.lights2D.size > 0 || binding.occluders2D.size > 0;
   const iterCount = incremental ? snapshot.dirtyCount! : count;
   const dirtyRows = incremental ? snapshot.dirtyRows! : null;
@@ -439,11 +446,14 @@ export function applySnapshotToScene(
     const mesh = binding.snapshotMeshes[i];
     if (!mesh) continue;
     writeActorTransform(mesh, actor);
+    if (binding.staticActors) noteStaticPose(binding, binding.staticActors, actor);
     const visible = (actor.flags & SNAPSHOT_FLAG_VISIBLE) === SNAPSHOT_FLAG_VISIBLE;
     const fogVolumes = hasFogVolumes ? binding.fogVolumes.get(actor.slotId) : undefined;
     if (fogVolumes) setFogVolumesVisible(scene, fogVolumes.actorId, visible);
     const decals = hasDecals ? binding.decals.get(actor.slotId) : undefined;
     if (decals) setDecalsVisible(scene, decals.actorId, visible);
+    const probes = hasProbes ? binding.reflectionProbes.get(actor.slotId) : undefined;
+    if (probes) findSceneReflectionProbes(scene)?.setVisible(probes.actorId, visible);
     if (hasSlotLightGroups) {
       const areaLights = binding.areaLights.get(actor.slotId);
       areaLights?.setWorld(mesh.getWorldMatrix());
@@ -606,6 +616,7 @@ export function disposeSnapshotBinding(binding: SnapshotSceneBinding): void {
   binding.occluders2D.clear();
   for (const camera of binding.cameras.values()) camera.dispose();
   binding.meshes.clear();
+  binding.staticPoses?.clear();
   binding.liveSlots.clear();
   binding.liveSlotPasses?.clear();
   binding.overlaySlots?.clear();
@@ -638,6 +649,7 @@ export function disposeSnapshotBinding(binding: SnapshotSceneBinding): void {
   binding.tilemapCopies.clear();
   forgetVisualAssignments(binding);
   binding.possessedCameraSlotId = null;
+  binding.possessedCameraComponentId = undefined;
 }
 
 function composeSlotPartTransform(
@@ -677,6 +689,27 @@ function holdsActorTransform(mesh: Mesh, actor: ActorSlot): boolean {
     && rotation.w === actor.rotation.w
     && mesh.isSynchronized()
     && mesh.isWorldMatrixFrozen === shouldFreezeStaticWorldMatrix(mesh);
+}
+
+/**
+ * Keeps where a static actor's first row placed it, and that a later row moved it: a Mirror that draws only the actors
+ * that move draws it from then on, whenever it is first looked at. A row's position carries more than 32 bits
+ * (`readActorSlotInto`), and a still actor's rows are the same numbers each time.
+ */
+function noteStaticPose(binding: SnapshotSceneBinding, statics: ReadonlySet<string>, actor: ActorSlot): void {
+  const poses = binding.staticPoses ??= new Map();
+  const rest = poses.get(actor.slotId);
+  if (rest === null) return;
+  const { position, rotation, scale } = actor;
+  if (rest) {
+    if (rest[0] !== position.x || rest[1] !== position.y || rest[2] !== position.z || rest[3] !== rotation.x || rest[4] !== rotation.y ||
+      rest[5] !== rotation.z || rest[6] !== rotation.w || rest[7] !== scale.x || rest[8] !== scale.y || rest[9] !== scale.z) poses.set(actor.slotId, null);
+    return;
+  }
+  const guid = binding.meshSorting.get(actor.slotId)?.actorGuid;
+  if (!guid) return;
+  poses.set(actor.slotId, statics.has(guid)
+    ? Float64Array.of(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, scale.x, scale.y, scale.z) : null);
 }
 
 function writeActorTransform(mesh: Mesh, actor: ActorSlot): void {

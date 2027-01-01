@@ -1,5 +1,5 @@
 import { runtimeEditWorldTransform } from "./runtime-transform-edit";
-import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, CAMERA_FIELD_OF_VIEW_RANGE, clampCameraFieldOfView, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP } from "@haptic/core";
+import { MAX_ACTOR_TICK_INTERVAL_SECONDS, normalizeOverlayVisibility, OVERLAY_VISIBILITY_STATES, POST_PROCESSING_PANEL_CLASS_ID, type SerializedTransform, CAMERA_FIELD_OF_VIEW_RANGE, clampCameraFieldOfView, DEFAULT_CAMERA_FAR_CLIP, DEFAULT_CAMERA_NEAR_CLIP, setOwnValue } from "@haptic/core";
 import { RUNTIME_VISIBILITY_TYPE_ID as OVERLAY_VISIBILITY_TYPE_ID } from "@haptic/bridge";
 import type {
   RuntimeIdentityCursor, RuntimeIdentityRow, RuntimeInspectorAction, RuntimeInspectorPayload,
@@ -8,6 +8,7 @@ import type {
 } from "@haptic/bridge";
 import {
   Actor, ActorComponent, EngineObject, LIVE_SCALAR_TYPE_IDS, MaterialObject, engineComponentPropertyCapability, engineScriptApiFor, type World,
+  variableKey,
 } from "@haptic/object-model";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { storedComponentWrite } from "./runtime-property-writes";
@@ -176,9 +177,10 @@ export class RuntimeInspector {
       }
     }
     for (const variable of this.host.world.classRegistry.inheritedVariables(target.classId)) {
-      if (FORBIDDEN.has(variable.name) || values.has(variable.name)) continue;
+      const key = variableKey(variable);
+      if (values.has(key) || (variable.engineOwned && FORBIDDEN.has(key))) continue;
       const capability = LIVE_SCALAR_TYPE_IDS.has(variable.type) && !["class", "asset"].includes(variable.type) ? "live" : "readOnly";
-      values.set(variable.name, { key: variable.name, name: variable.name, typeId: variable.type,
+      values.set(key, { key, name: variable.name, typeId: variable.type,
         ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}), ...(variable.container ? { container: variable.container } : {}),
         ...(variable.keyTypeId ? { keyTypeId: variable.keyTypeId } : {}), capability,
         ...(capability === "readOnly" ? { reason: "A value of this type cannot be changed while the game runs." } : {}) });
@@ -383,7 +385,7 @@ export class RuntimeInspector {
       const keys = Object.keys(value);
       if (keys.length > 64) { budget.truncated = true; return { $runtime: "unavailable", reason: "Structure exceeds field budget" }; }
       const result: Record<string, RuntimeInspectorValue> = {};
-      for (const key of keys) if (!FORBIDDEN.has(key)) result[key] = this.encode(value[key], budget, depth + 1, expand);
+      for (const key of keys) setOwnValue(result, key, this.encode(value[key], budget, depth + 1, expand));
       return result;
     }
     return { $runtime: "unavailable", reason: "Unsupported runtime value" };

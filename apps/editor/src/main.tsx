@@ -126,7 +126,12 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("depthFadeProof")) {
   void import("./testing/depth-fade-proof").then(({ runDepthFadeProof }) => Object.assign(window, { __depthFadeProof: runDepthFadeProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("postProcessBuffersProof")) {
-  void import("./testing/post-process-buffers-proof").then(({ runPostProcessBuffersProof }) => Object.assign(window, { __postProcessBuffersProof: runPostProcessBuffersProof }));
+  void import("./testing/post-process-buffers-proof").then(({ runPostProcessBuffersProof, runPostProcessPictureProof }) =>
+    Object.assign(window, { __postProcessBuffersProof: runPostProcessBuffersProof, __postProcessPictureProof: runPostProcessPictureProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialValuesProof")) {
+  void import("./testing/material-values-proof").then(({ runMaterialValuesProof }) => Object.assign(window, { __materialValuesProof: runMaterialValuesProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialOverflowProof")) {
+  void import("./testing/material-overflow-proof").then(({ runMaterialOverflowProof, runBloomExtractProof }) => Object.assign(window, { __materialOverflowProof: runMaterialOverflowProof, __bloomExtractProof: runBloomExtractProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("worldTangentProof")) {
   void import("./testing/world-tangent-proof").then(({ runWorldTangentProof }) => Object.assign(window, { __worldTangentProof: runWorldTangentProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("disposedInstanceProof")) {

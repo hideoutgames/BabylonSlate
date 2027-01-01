@@ -7,6 +7,7 @@ import {
 } from "./types";
 import { pin, type CodegenContext, type NodeDefinition } from "./node-registry";
 import { BOXED_WILDCARD, EXEC } from "./types";
+import { anyInputText } from "./tags";
 
 /*
  * Values are never boxed on the wire. The conversion nodes decide the tag:
@@ -24,20 +25,16 @@ function staticInputTag(ctx: CodegenContext, pinName: string): string | undefine
   return pinTypeTag(type);
 }
 
-/** JS test for a value already carried as `{ tag, value }`. */
-function boxedTest(value: string): string {
-  return `(${value} !== null && typeof ${value} === "object" && typeof ${value}.tag === "string" && "value" in ${value} && Object.keys(${value}).length === 2)`;
-}
-
 /**
- * JS expression for the runtime tag of an untyped value. A `{ tag, value }`
- * box keeps its tag. Other values are tagged by shape, conservatively: a
- * whole number reads as `int`; Quat and Color share Vec4's `{ x, y, z, w }`
- * shape and read as `vec4`; arrays, maps and structs read as `unknown`.
- * Converters therefore accept an unboxed `vec4` shape as Quat or Color too.
+ * JS expression for the runtime tag of an untyped value, read from its
+ * shape, conservatively: a whole number reads as `int`; Quat and Color share
+ * Vec4's `{ x, y, z, w }` shape and read as `vec4`; arrays, maps and structs
+ * read as `unknown`, and only an instance of an engine class is an object, whatever
+ * a Structure's fields are called. Converters therefore accept a `vec4` shape as Quat or
+ * Color too.
  */
 function runtimeTagExpr(value: string): string {
-  return `((v) => { if (v === null || v === undefined) return "null"; if (typeof v === "boolean") return "bool"; if (typeof v === "number") return Number.isInteger(v) ? "int" : "float"; if (typeof v === "string") return "string"; if (typeof v !== "object") return "unknown"; if (${boxedTest("v")}) return v.tag; if (typeof v.classId === "string" && v.classId) return "objectRef:" + v.classId; const n = (k) => typeof v[k] === "number"; if (n("pitch") && n("yaw") && n("roll")) return "rotator"; if (v.position && v.rotation && v.scale) return "transform"; if (n("x") && n("y")) return n("z") ? (n("w") ? "vec4" : "vec3") : "vec2"; return "unknown"; })(${value})`;
+  return `((v) => { if (v === null || v === undefined) return "null"; if (typeof v === "boolean") return "bool"; if (typeof v === "number") return Number.isInteger(v) ? "int" : "float"; if (typeof v === "string") return "string"; if (typeof v !== "object") return "unknown"; const p = Object.getPrototypeOf(v); if (p !== null && p !== Object.prototype && typeof v.classId === "string" && v.classId) return "objectRef:" + v.classId; const n = (k) => typeof v[k] === "number"; if (n("pitch") && n("yaw") && n("roll")) return "rotator"; if (v.position && v.rotation && v.scale) return "transform"; if (n("x") && n("y")) return n("z") ? (n("w") ? "vec4" : "vec3") : "vec2"; return "unknown"; })(${value})`;
 }
 
 /**
@@ -71,15 +68,14 @@ function converterCodegen(target: PinType): NodeDefinition["codegen"] {
     const fallback = ctx.input("fallback");
     const typed = staticInputTag(ctx, "in");
     const tag = typed === undefined ? runtimeTagExpr("__w") : JSON.stringify(typed);
-    const unboxed = typed === undefined ? `(${boxedTest("__w")} ? __w.value : __w)` : "__w";
-    // An unboxed `{ x, y, z, w }` value may be a Vec4, Quat or Color.
+    // An untyped `{ x, y, z, w }` value may be a Vec4, Quat or Color.
     // A typed reference keeps its tag while it is empty, and an empty reference converts to nothing.
     const converts = typed === undefined && XYZW_KINDS.has(target.kind)
-      ? `(${tagConvertsExpr(target, "__t")} || (__t === "vec4" && !${boxedTest("__w")}))`
-      : target.kind === "objectRef" ? `(${tagConvertsExpr(target, "__t")} && ${unboxed} != null)`
+      ? `(${tagConvertsExpr(target, "__t")} || __t === "vec4")`
+      : target.kind === "objectRef" ? `(${tagConvertsExpr(target, "__t")} && __w != null)`
         : tagConvertsExpr(target, "__t");
     ctx.emit(
-      `(() => { const __w = ${input}; const __t = ${tag}; if (${converts}) { ${success} = true; ${value} = ${unboxed}; } else { ${success} = false; ${value} = ${fallback}; } })();`,
+      `(() => { const __w = ${input}; const __t = ${tag}; if (${converts}) { ${success} = true; ${value} = __w; } else { ${success} = false; ${value} = ${fallback}; } })();`,
     );
   };
 }
@@ -125,7 +121,7 @@ export function createWildcardNodes(): NodeDefinition[] {
       pin("out", "out", "out", STRING),
     ],
     codegen: (ctx) => ({
-      out: `ctx.formatValue(${ctx.input("in")})`,
+      out: anyInputText(ctx, "in"),
     }),
   });
 

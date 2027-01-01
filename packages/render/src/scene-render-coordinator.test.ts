@@ -4,17 +4,21 @@ import { limitManagedRenderBytes, managedRenderReservations } from "./managed-re
 import { MaterialLibrary } from "./material-library";
 import { sceneRenderTargetShortfalls } from "./render-target-shortfall";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Effect } from "@babylonjs/core/Materials/effect";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { NullEngine, NullEngineOptions } from "@babylonjs/core/Engines/nullEngine";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { Scene } from "@babylonjs/core/scene";
+import { SphericalPolynomial } from "@babylonjs/core/Maths/sphericalPolynomial";
 import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -24,16 +28,20 @@ import { makingSelectionVariants } from "./selection-variants";
 import { createSceneStreamAdmission, isSceneStreamSlotPending } from "./scene-stream-admission";
 import { createSnapshotSceneBinding, retirePlaySlot } from "./snapshot-apply";
 import { createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "@haptic/assets";
-import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings } from "@haptic/core";
+import { DEFAULT_RENDER_EFFECTS, type AntiAliasingMode, type RenderEffectsSettings, createActor, createDefaultScene, fogVolumeBindings, normalizePixelArtSettings, normalizeRenderingQuality, normalizeShadowSettings, outlineBindings, REFLECTION_PROBE_CLASS_ID, reflectionProbeBindings } from "@haptic/core";
 import { EditorDebugOverlay } from "./editor-debug-overlay";
 import { sceneShadowController } from "./shadow-controller";
+import { sceneInstancePool } from "./instance-pool";
+import { sceneReflectionProbes } from "./reflection-probes";
 import { setSceneOutputScale } from "./scene-output-scale";
 import { setSceneRenderSettings } from "./scene-render-mode";
 import { allowSceneScreenShadows, sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { requestSceneAntiAliasingMode } from "./test-support/anti-aliasing-mode";
 import { hasFogVolumes, selectFogVolumes, upsertFogVolumes } from "./fog-volumes";
 import { markSceneReadinessDirty } from "./scene-perf";
+import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { EventState } from "@babylonjs/core/Misc/observable";
 import type { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FrameGraphTextureManager } from "@babylonjs/core/FrameGraph/frameGraphTextureManager";
@@ -1048,6 +1056,99 @@ it("keeps strict readiness cached across in-place light value edits, and re-prob
   point.setEnabled(false);
   renderer.render();
   expect(renderer.strictReadinessChecks).toBeGreaterThan(checks);
+  renderer.dispose();
+});
+
+/** A view of one batched shape 1 m across, and a Reflection Probe with a box of 10 m that is not published yet. */
+async function probedShape(compileHolds = false) {
+  const made = host(compileHolds), { scene, engine, renderer } = made;
+  const material = new PBRMaterial("surface", scene), pool = sceneInstancePool(scene);
+  const shape = pool.join({ geometry: { key: "primitive:box", build: (owner, name) => MeshBuilder.CreateBox(name, { size: 1 }, owner) },
+    material, receiveShadows: true, renderingGroupId: 0 }, "shape");
+  await renderer.prepare();
+  expect(renderer.render(false).rendered).toBe(true);
+  const root = new TransformNode("probe actor", scene), probes = sceneReflectionProbes(scene);
+  probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [10, 10, 10], resolution: 64 } }]));
+  /** Capturing needs a GPU: what its publishing sets. */
+  const publish = () => {
+    const internals = probes as unknown as { probes: Map<string, Array<{ published: boolean; failed: boolean }>>; republish(): void };
+    const view = new CubeTexture("", engine);
+    view._texture = Object.assign(engine.createTexture("cube", false, false, null), { isCube: true, _sphericalPolynomial: new SphericalPolynomial() });
+    view.boundingBoxSize = Vector3.One();
+    const target = { capture: null, filtered: { release: () => {} }, view, sceneUbos: [] };
+    Object.assign(internals.probes.get("actor")![0]!, { published: true, failed: true, target });
+    internals.republish();
+  };
+  return { ...made, shape, root, publish };
+}
+
+it("shows the frame in which batched shapes change the Reflection Probe they reflect", async () => {
+  const { renderer, shape, root, publish } = await probedShape();
+  const shared = shape.sourceMesh, groups: boolean[] = [];
+  publish();
+  for (const x of [0, 0, 50, 50, 0, 0]) {
+    shape.position.x = x;
+    shape.computeWorldMatrix(true);
+    expect(renderer.render(false).rendered).toBe(true);
+    groups.push(shape.sourceMesh !== shared);
+  }
+  expect(groups).toEqual([true, true, false, false, true, true]);
+  // The probe's own move, as on a vehicle.
+  for (const x of [50, 0]) {
+    root.position.x = x;
+    root.computeWorldMatrix(true);
+    expect(renderer.render(false).rendered).toBe(true);
+    expect(shape.sourceMesh !== shared).toBe(x === 0);
+  }
+  renderer.dispose();
+});
+
+it("keeps the picture while the batch that reflects a new Reflection Probe compiles its shader", async () => {
+  const { scene, engine, renderer, shape, publish } = await probedShape(true);
+  setSceneBindsPreviousEffects(scene);
+  expect(renderer.render(false).rendered).toBe(true);
+  // From here on the driver is still at every new program.
+  let linked = false, asked = 0;
+  const shared = shape.sourceMesh, old = shared.subMeshes[0]!._drawWrappers.find((wrapper) => wrapper?.effect)!.effect!, held = old._refCount;
+  const known = new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects)), create = engine.createEffect.bind(engine);
+  vi.spyOn(engine, "createEffect").mockImplementation((...args: Parameters<typeof create>) => {
+    const effect = create(...args);
+    if (effect === old) asked++;
+    if (known.has(effect)) return effect;
+    known.add(effect);
+    const ready = effect.isReady.bind(effect);
+    effect.isReady = () => linked && ready();
+    return effect;
+  });
+  publish();
+  const shown = Array.from({ length: 5 }, () => renderer.render(false).rendered);
+  expect(shown).toEqual([true, true, true, true, true]);
+  linked = true;
+  for (let frame = 0; frame < 4; frame++) expect(renderer.render(false).rendered).toBe(true);
+  expect(shape.sourceMesh).not.toBe(shared);
+  // The new batch let go of the old shader: none of its passes draws with it, and what Babylon counts for each request is left.
+  expect(shape.sourceMesh.subMeshes[0]!._drawWrappers.some((wrapper) => wrapper?.effect === old)).toBe(false);
+  expect(old._refCount).toBe(held + asked);
+  renderer.dispose();
+});
+
+it("asks a batch's borrowed shaders each frame without allocating while one of its passes does not draw", async () => {
+  const { scene, renderer, shape, publish } = await probedShape(true);
+  setSceneBindsPreviousEffects(scene);
+  expect(renderer.render(false).rendered).toBe(true);
+  // A Mirror drew the old batch once, and is out of view from then on.
+  const shared = shape.sourceMesh, part = shared.subMeshes[0]!, drawn = part._drawWrappers.find((wrapper) => wrapper?.effect)!;
+  const mirror = scene.getEngine().createRenderPassId("mirror");
+  part._getDrawWrapper(mirror, true)!.setEffect(drawn.effect, drawn.defines);
+  const before = scene.onAfterRenderObservable.observers.length;
+  publish();
+  for (let frame = 0; frame < 8; frame++) expect(renderer.render(false).rendered).toBe(true);
+  expect(shape.sourceMesh).not.toBe(shared);
+  const after = scene.onAfterRenderObservable.observers.slice(before);
+  expect(shape.sourceMesh.subMeshes[0]!._drawWrappers[mirror]!.effect).toBe(drawn.effect);
+  expect(after).toHaveLength(1);
+  const state = { mask: -1 } as unknown as EventState;
+  expect(allocatedBytesPerCall(() => { after[0]!.callback(scene, state); })).toBeLessThan(4);
   renderer.dispose();
 });
 

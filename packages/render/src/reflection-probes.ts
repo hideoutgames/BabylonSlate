@@ -8,6 +8,7 @@ import type { UniformBuffer } from "@babylonjs/core/Materials/uniformBuffer";
 import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { Node } from "@babylonjs/core/node";
@@ -40,6 +41,8 @@ import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isSkyboxMesh } from "./skybox";
 import { withoutSkyHaze } from "./sky-fog";
+import { existingSceneInstancePool, groupReflectionProbe } from "./instance-pool";
+import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
@@ -70,6 +73,10 @@ type CaptureTarget = {
 type Probe = {
   actorId: string;
   id: string;
+  /** Names it in a pool group's key. */
+  key: string;
+  /** Its actor is hidden: it lights nothing and captures nothing, and keeps its cube for when it shows. */
+  hidden: boolean;
   properties: ReflectionProbeProperties;
   /** Unit box (extent 1) to actor local. */
   local: Matrix;
@@ -80,8 +87,8 @@ type Probe = {
   volume: number;
   target?: CaptureTarget;
   published: boolean;
-  /** Static-mesh set of the last capture drawn; an unchanged set skips a recapture, and a forced one clears it. */
-  captured: string;
+  /** Static-mesh set of the last capture drawn; an unchanged set skips a recapture, and a forced one clears it (null). */
+  captured: string | null;
   /** When that set was last asked for (`REFLECTION_PROBE_MESH_WAIT_MS`). */
   askedAt: number;
   /** A capture or filter is in flight; another waits for it. */
@@ -128,8 +135,17 @@ export function isEditorStaticMesh(mesh: AbstractMesh, statics: ReadonlySet<stri
 export class ReflectionProbes {
   private readonly scene: Scene;
   private readonly probes = new Map<string, Probe[]>();
+  /** The frame about to be drawn is grouped (`group`). */
+  private grouped = false;
+  /** Those that are published and shown, which every draw and every moving shape asks (`republish`). */
+  private lit: Probe[] = [];
   private isStatic: (mesh: AbstractMesh) => boolean = () => false;
   private readonly assignments = new WeakMap<AbstractMesh, Assignment>();
+  /** Hears of moved meshes while a probe lights any (`groupMembers`), and those heard of since the last frame. */
+  private moves: RenderChangeReader | null = null;
+  private readonly moved = new Set<InstancedMesh>();
+  /** The generation every pool member's group was last chosen under. */
+  private groupedAt = -1;
   /** Bumped whenever the published set changes, invalidating every assignment. */
   private generation = 0;
   /** Whether materials route through `resolve`: only while a probe is published. */
@@ -210,13 +226,13 @@ export class ReflectionProbes {
         kept.properties = binding.properties;
         kept.local = local;
         kept.root = root;
-        kept.captured = "";
+        kept.captured = null;
         next.push(kept);
         continue;
       }
       next.push({
-        actorId, id: binding.id, properties: binding.properties, local, root,
-        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: "", askedAt: -Infinity, busy: false, failed: false,
+        actorId, id: binding.id, key: `${actorId}/${binding.id}`, hidden: false, properties: binding.properties, local, root,
+        min: new Vector3(), max: new Vector3(), volume: 0, published: false, captured: null, askedAt: -Infinity, busy: false, failed: false,
       });
     }
     for (const probe of previous.values()) this.retire(probe);
@@ -269,7 +285,7 @@ export class ReflectionProbes {
   /** Recapture after the scene settles. `force` recaptures even when no static mesh changed. */
   markDirty(force = false): void {
     if (this.disposed) return;
-    if (force) for (const probes of this.probes.values()) for (const probe of probes) { probe.captured = ""; probe.failed = false; }
+    if (force) for (const probes of this.probes.values()) for (const probe of probes) { probe.captured = null; probe.failed = false; }
     this.dirtyAt = this.dirtySince = performance.now();
   }
 
@@ -281,20 +297,30 @@ export class ReflectionProbes {
     }));
   }
 
+  /** Shows or hides an actor's probes with it: hidden, they light nothing, as in the editor. */
+  setVisible(actorId: string, visible: boolean): void {
+    let changed = false;
+    for (const probe of this.probes.get(actorId) ?? []) {
+      if (probe.hidden === !visible) continue;
+      probe.hidden = !visible;
+      changed = true;
+    }
+    if (!changed) return;
+    this.republish();
+    // One hidden since the world loaded has captured nothing yet.
+    if (visible) this.markDirty();
+  }
+
   /** The probe cube `mesh` reflects, or null for the scene's own environment. */
   private resolve(mesh: AbstractMesh): CubeTexture | null {
     if (this.capturing || mesh.infiniteDistance || isSkyboxMesh(mesh)) return null;
+    // A batch binds one cube for all it draws: its group's, which its members were moved to by their own places.
+    const grouped = groupReflectionProbe(mesh);
+    if (grouped !== undefined) return grouped === null ? null : this.lighting(grouped)?.target?.view ?? null;
     const center = mesh.getBoundingInfo().boundingSphere.centerWorld;
     const cached = this.assignments.get(mesh);
     if (cached && cached.generation === this.generation && cached.x === center.x && cached.y === center.y && cached.z === center.z) return cached.view;
-    let best: Probe | undefined;
-    for (const probes of this.probes.values()) for (const probe of probes) {
-      if (!probe.published || probe.volume >= (best?.volume ?? Infinity)) continue;
-      if (center.x < probe.min.x || center.y < probe.min.y || center.z < probe.min.z ||
-        center.x > probe.max.x || center.y > probe.max.y || center.z > probe.max.z) continue;
-      best = probe;
-    }
-    const view = best?.target?.view ?? null;
+    const view = this.around(center)?.target?.view ?? null;
     if (cached && cached.view !== view) this.invalidateMesh(mesh);
     // A moving mesh asks every frame: its record is rewritten in place (only this method reads it).
     if (!cached) this.assignments.set(mesh, { x: center.x, y: center.y, z: center.z, generation: this.generation, view });
@@ -307,6 +333,66 @@ export class ReflectionProbes {
     }
     return view;
   }
+
+  /** The smallest published probe whose box holds `center`. */
+  private around(center: Vector3): Probe | undefined {
+    let best: Probe | undefined;
+    for (let i = 0; i < this.lit.length; i++) {
+      const probe = this.lit[i]!;
+      if (probe.volume >= (best?.volume ?? Infinity)) continue;
+      if (center.x < probe.min.x || center.y < probe.min.y || center.z < probe.min.z ||
+        center.x > probe.max.x || center.y > probe.max.y || center.z > probe.max.z) continue;
+      best = probe;
+    }
+    return best;
+  }
+
+  /** The published probe a pool group is keyed by (`groupMembers`), while it lights. */
+  private lighting(key: string): Probe | undefined {
+    for (let i = 0; i < this.lit.length; i++) if (this.lit[i]!.key === key) return this.lit[i];
+    return undefined;
+  }
+
+  /**
+   * Moves the shapes drawn in batches to the groups that reflect the probe around each one's own centre, before the
+   * frame's draws. All of them once the published set changed, then only those that joined or moved
+   * (`openRenderChangeReader`), so still ones cost nothing a frame. One placed before the view
+   * renders, as every actor is in Play, moves in that frame, one that a render observer places in the frame after. A probe
+   * that itself moves asks every shape again each frame: 0.05 ms for 1,000 shapes on a desktop CPU.
+   */
+  private groupMembers(): void {
+    const pool = existingSceneInstancePool(this.scene);
+    if (!pool) return;
+    if (!this.resolving) {
+      if (!this.moves) return;
+      this.moves.dispose();
+      this.moves = null;
+      this.moved.clear();
+      pool.onJoined = undefined;
+      pool.forEachMember(this.groupMember);
+      return;
+    }
+    this.moves ??= openRenderChangeReader(this.scene, RenderChange.Transform);
+    pool.onJoined ??= this.noteMoved;
+    const behind = !this.moves.drain(this.noteMoved);
+    if (behind || this.groupedAt !== this.generation) pool.forEachMember(this.groupMember);
+    else for (const member of this.moved) this.groupMember(member);
+    this.moved.clear();
+    this.groupedAt = this.generation;
+  }
+
+  private readonly noteMoved = (node: Node): void => {
+    if (node instanceof InstancedMesh) this.moved.add(node);
+  };
+
+  private readonly groupMember = (member: InstancedMesh): void => {
+    const pool = existingSceneInstancePool(this.scene)!, group = pool.keyOf(member);
+    if (!group) return;
+    // Placed for this frame now: Babylon computes it after the before-render observers, and then finds it done.
+    if (this.resolving) member.computeWorldMatrix();
+    const probe = this.resolving ? this.around(member.getBoundingInfo().boundingSphere.centerWorld) : undefined;
+    if (group.probe !== probe?.key) pool.update(member, { probe: probe?.key });
+  };
 
   /** A mesh that changes cube may need other defines (format, box projection): rebuild its material's. */
   private invalidateMesh(mesh: AbstractMesh): void {
@@ -342,7 +428,8 @@ export class ReflectionProbes {
 
   private republish(): void {
     this.generation++;
-    const any = [...this.probes.values()].some((probes) => probes.some((probe) => probe.published));
+    this.lit = [...this.probes.values()].flatMap((probes) => probes.filter((probe) => probe.published && !probe.hidden));
+    const any = this.lit.length > 0;
     setMeshEnvironmentResolver(this.scene, any ? (mesh) => this.resolve(mesh) : null);
     if (any !== this.resolving) {
       this.resolving = any;
@@ -351,9 +438,23 @@ export class ReflectionProbes {
     markSceneReadinessDirty(this.scene, "reflectionProbes");
   }
 
-  private update(): void {
-    if (this.disposed || this.capturing || !this.probes.size) return;
+  /**
+   * Places the probes and moves the batched shapes to their groups (`groupMembers`). A view does it before it asks
+   * whether its frame is ready: changed inside the draw, what the batches draw with would leave that frame unshown.
+   */
+  group(): void {
+    if (this.disposed || this.capturing) return;
     for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
+    this.groupMembers();
+    this.grouped = true;
+  }
+
+  private update(): void {
+    if (this.disposed || this.capturing) return;
+    // A render outside a view's frame has grouped nothing yet; what moved since a view's own did waits for the next.
+    if (!this.grouped) this.group();
+    this.grouped = false;
+    if (!this.probes.size) return;
     if (this.dirtyAt < 0) return;
     const now = performance.now();
     const settled = now - this.dirtyAt >= REFLECTION_PROBE_RECAPTURE_DELAY_MS;
@@ -365,10 +466,18 @@ export class ReflectionProbes {
     let refused = false;
     for (const probes of this.probes.values()) for (const probe of probes) {
       if (probe.busy) { pending = true; continue; }
-      if (probe.failed) continue;
+      if (probe.failed || probe.hidden) continue;
       // While the static set itself keeps changing, each probe follows it once per wait.
       if (!settled && probe.captured && now - probe.askedAt < REFLECTION_PROBE_MESH_WAIT_MS) { pending = true; continue; }
       signature ??= this.staticSignature();
+      if (signature === "") {
+        // Nothing left to reflect: the surfaces around it reflect the scene's environment, as before its first capture.
+        probe.captured = signature;
+        if (probe.published) {
+          probe.published = false;
+          this.republish();
+        }
+      }
       if (probe.captured === signature) {
         // Asked while meshes still change: one of the last ones may only now get its geometry, so ask again once they settle.
         probe.askedAt = now;
@@ -688,6 +797,7 @@ export class ReflectionProbes {
     this.scene.onMeshRemovedObservable.removeCallback(this.meshesChanged);
     for (const probes of this.probes.values()) for (const probe of probes) this.retire(probe);
     this.probes.clear();
+    this.moves?.dispose();
     this.conversion?.dispose();
     this.conversion = null;
     setMeshEnvironmentResolver(this.scene, null);

@@ -237,7 +237,8 @@ describe("component events in Code: collider events at run time, beside a graph 
     ])], { secondColliderOnA: true });
     const code = await sensorPair(await compiled([{ name: "Sensor", parent: "Actor", source: SENSOR }]), { secondColliderOnA: true });
     expect(code.values).toEqual(graph.values);
-    expect([...code.components].sort()).toEqual(["begin A a-col", "begin A a-second", "begin B b-col", "begin B b-col"]);
+    // B has one collider, which begins with A once however many of A's enter it.
+    expect([...code.components].sort()).toEqual(["begin A a-col", "begin A a-second", "begin B b-col"]);
   });
 
   it("runs nothing for an actor whose Generate Overlap Events is off, or once it is destroyed", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, type SerializedActor } from "@haptic/core";
+import { classVariableKey, createActor, createDefaultSceneSettings, type SerializedActor } from "@haptic/core";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
@@ -74,7 +74,7 @@ async function play(options: { viewportMode: "2d" | "3d"; actors: SerializedActo
   runtime.start();
   runtime.tick();
   const player = runtime.getWorld().findActor("player")!;
-  return { runtime, v: (name: string) => player.getVariable(name) as never };
+  return { runtime, v: (name: string) => player.getVariable(classVariableKey(name)) as never };
 }
 
 const near = (value: { x: number; y: number; z?: number }) => {

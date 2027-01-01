@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { createGameStop } from "./game-stop";
+import { PREVIEW_CONSOLE_CONTEXT_MESSAGE, PREVIEW_CONSOLE_REQUEST_MESSAGE } from "@haptic/exporter";
+import { createGameStop, hearPreviewHost } from "./game-stop";
 
 /** A page whose game ends when `end` is called, with what the page did in order. */
 function page(options: { stop?: () => Promise<void>; release?: () => void } = {}) {
@@ -65,4 +66,21 @@ it("still waits for the game's end when the page's own cleanup fails", async () 
   end();
   await answered;
   expect(did).toEqual(["reported page cleanup failed", "released the saves", "answered"]);
+});
+
+it("hears the editor for as long as the page stays, and once the game has ended only what its console asks", () => {
+  const page = new EventTarget(), heard: string[] = [];
+  let ended = false;
+  hearPreviewHost(page, { isHost: (event) => event.data?.from === "editor", ended: () => ended, receive: (event) => heard.push(`${event.data.type}${ended ? " after the end" : ""}`) });
+  const everything = (from = "editor") => [PREVIEW_CONSOLE_REQUEST_MESSAGE, PREVIEW_CONSOLE_CONTEXT_MESSAGE, "haptic-preview-diagnostic-control"]
+    .forEach((type) => page.dispatchEvent(new MessageEvent("message", { data: { type, from } })));
+  everything();
+  everything("another page");
+  expect(heard.splice(0)).toEqual([PREVIEW_CONSOLE_REQUEST_MESSAGE, PREVIEW_CONSOLE_CONTEXT_MESSAGE, "haptic-preview-diagnostic-control"]);
+  ended = true;
+  // The editor's Stop waits for an answer to what its console asked, so the page answers each time.
+  everything();
+  everything();
+  everything("another page");
+  expect(heard).toEqual([`${PREVIEW_CONSOLE_REQUEST_MESSAGE} after the end`, `${PREVIEW_CONSOLE_REQUEST_MESSAGE} after the end`]);
 });

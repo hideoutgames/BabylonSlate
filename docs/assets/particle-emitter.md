@@ -48,7 +48,7 @@ The **Parameters** module binds targets to parameter names, so gameplay can chan
 | Lifetime Scale | Float | Multiplies Lifetime. |
 | Speed Scale | Float | Multiplies Speed. |
 | Size Scale | Float | Multiplies Size. |
-| Color Tint | Color | Multiplies Color. |
+| Color Tint | Color | Multiplies Color. Above 1 a color gets brighter than white, and glows with [Bloom](../graphics/post-processing.md#project-effects). |
 | Gravity | Vector3 | Replaces the Gravity module's acceleration while the module is on. |
 
 One name has one type in an emitter: two targets can share a name only when their types match, and then the **Default** of the first one counts for both. A name that another binding uses with a different type gets **_1**, **_2** and so on.

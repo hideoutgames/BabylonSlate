@@ -115,6 +115,29 @@ describe("Scene Layer hierarchy, read where it changed", () => {
     } finally { runtime.stop(); }
   });
 
+  it("takes the tap on a control that is off to the card that a button beside it makes clickable, and not while that button holds something", () => {
+    const layer = createDefaultSceneLayer();
+    const held = (id: string, classId: string, parentId: string | null) => createActor(id, id, { classId: "SceneLayerActor", parentId, components: CLASSES[classId]!.map((entry) => ({ ...entry })) });
+    layer.actors = [held("card", "Card", null), held("click", "Click", "card"), { ...held("volume", "Empty", "card"), components: [{ id: "slider", classId: "2DSliderComponent", properties: { enabled: false } }] }, held("label", "Label", null)];
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: (command) => commands.push(command) });
+    try {
+      runtime.realizePlayWorld();
+      const { guid } = runtime.createSceneLayer("hud")!;
+      runtime.start();
+      runtime.tick();
+      const taken = () => commands.filter((command): command is Extract<CommandMessage, { type: "assignMesh" }> => command.type === "assignMesh" && command.actorGuid === `${guid}:volume`).at(-1)!.hasButton === true;
+      const label = runtime.getWorld().findActor(`${guid}:label`)!;
+      expect(taken()).toBe(true);
+      label.setVariable("parentId", `${guid}:click`);
+      runtime.tick();
+      expect(taken()).toBe(false);
+      label.variables.delete("parentId");
+      runtime.tick();
+      expect(taken()).toBe(true);
+    } finally { runtime.stop(); }
+  });
+
   it("lets a button that stops taking hits by its Visibility go at once, also a disabled one", () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("click", "Click", { classId: "SceneLayerActor", components: [{ id: "button", classId: "2DButtonComponent", properties: { enabled: false } }] })];

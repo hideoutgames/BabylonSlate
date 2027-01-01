@@ -9,7 +9,7 @@ import { createUIControl2DMesh, refreshUIControl2DMaterials, uiControl2DMesh } f
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { applyAssignMesh, applySnapshotToScene, applyUIControl2DCommand, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
-import { applySceneToBabylonScene } from "./scene-loader";
+import { actorVisualFingerprint, applySceneToBabylonScene } from "./scene-loader";
 import type { MeshAssetContext } from "./mesh-assets";
 import type { TextureResources } from "./resource-cache";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
@@ -494,6 +494,32 @@ describe("SceneLayer controls", () => {
     scene.actors = [createActor("editor-control", "Checkbox", { classId: "SceneLayerActor", components: [{ id: "check", classId: "2DCheckboxComponent", properties: { enabled: false, disabledMaterialGuid: "gray" } }] })];
     applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
     expect(layer.scene.meshes.find((mesh) => mesh.name.includes("editor-control") && uiControl2DMesh(mesh))!.material).toBe(materials.get("gray"));
+  });
+
+  it("draws the Disabled Material of a control that is on in a 2D Button that is off, in the view and in the editor", () => {
+    const { layer } = setup();
+    const gray = Object.assign(new StandardMaterial("gray", layer.scene), { metadata: { materialDomain: "ui" } });
+    const resolveMaterial = (guid: string) => (guid === "gray" ? gray : null);
+    const check = { id: "check", classId: "2DCheckboxComponent", parentId: "box", properties: { disabledMaterialGuid: "gray" } };
+    const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "check", check, { resolveMaterial } as MeshAssetContext))!;
+    const plain = visual.mesh.material;
+    visual.setTurnedOff(true);
+    expect([visual.enabled, visual.mesh.material]).toEqual([false, gray]);
+    visual.update({ ...check, properties: { ...check.properties, checked: true } });
+    expect(visual.mesh.material).toBe(gray);
+    visual.setTurnedOff(false);
+    expect([visual.enabled, visual.mesh.material === gray, visual.mesh.material?.name]).toEqual([true, false, plain?.name]);
+
+    const actor = (enabled: boolean) => createActor("editor-menu", "Menu", { classId: "SceneLayerActor",
+      components: [{ id: "button", classId: "2DButtonComponent", properties: { enabled } }, { id: "box", classId: "2DVerticalBoxComponent", parentId: "button", properties: {} }, check] });
+    const drawn = (enabled: boolean) => {
+      const scene = createDefaultScene();
+      scene.actors = [actor(enabled)];
+      applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
+      return layer.scene.meshes.find((mesh) => mesh.name.includes("editor-menu") && uiControl2DMesh(mesh))!.material === gray;
+    };
+    expect([drawn(true), drawn(false)]).toEqual([false, true]);
+    expect(actorVisualFingerprint(actor(true))).not.toBe(actorVisualFingerprint(actor(false)));
   });
 
   it("renders controls in the editor, refreshes borrowed per-part materials, and releases texture leases on disposal", () => {

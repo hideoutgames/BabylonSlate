@@ -10,6 +10,7 @@ import {
   mathNodesConversionRefusal,
 } from "./math-expression-convert";
 import { mathExpressionMenuItems } from "./math-expression-menu";
+import { classVariableNameOf } from "@haptic/core";
 
 const registry = defaultNodeRegistry();
 type Node = SerializedGraph["nodes"][number];
@@ -50,7 +51,7 @@ function run(graph: SerializedGraph, inputs: Record<string, "float" | "vec3">, o
       const pick = (k: number) => EDGES[(seed * 5 + index * 7 + k * 3) % EDGES.length]!;
       vars.set(name, type === "float" ? pick(0) : { x: pick(1), y: seed % 4 === 0 ? 0 : pick(2), z: seed % 4 === 0 ? 0 : pick(3) });
     });
-    fn({ self: {}, debugTrace: null, breakpoints: null, getVariable: (name: string) => vars.get(name), setVariable: (name: string, value: Value) => vars.set(name, value), checkInfiniteLoop() {} });
+    fn({ self: {}, debugTrace: null, breakpoints: null, $getVariable: (key: string) => vars.get(classVariableNameOf(key)!), $setVariable: (key: string, value: Value) => vars.set(classVariableNameOf(key)!, value), checkInfiniteLoop() {} });
     results.push(outputs.map((name) => vars.get(name)));
   }
   return results;

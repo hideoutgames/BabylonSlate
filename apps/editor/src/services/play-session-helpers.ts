@@ -1,5 +1,5 @@
-import { printHudCssColor, type GlobalParameterCatalog } from "@haptic/core";
-import type { RuntimeDiagnostic } from "@haptic/runtime";
+import { printHudCssColor, type GlobalParameterCatalog, type TagRegistry } from "@haptic/core";
+import type { RuntimeDiagnostic, RuntimeDriver } from "@haptic/runtime";
 import type { DebugInspectSnapshot } from "@haptic/object-model";
 import {
   describeEngineTexture,
@@ -174,7 +174,7 @@ export function createPlayTickWaiters(currentFrameId: () => number): PlayTickWai
 
 export type PlaySessionGraphDebugTarget = {
   worker?: { postControl: (message: ControlMessage) => void } | null;
-  runtime?: { applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void } | null;
+  runtime?: Pick<RuntimeDriver, "applyDebugObserve"> | null;
 };
 
 /** Point the runtime's graph debugger at a target and instance: a worker control, or the in-process runtime directly. */
@@ -182,9 +182,11 @@ export function applyPlayGraphDebugObserve(
   target: PlaySessionGraphDebugTarget,
   observe: DebugObserveTarget | null,
   instanceId: string | null,
+  tags?: TagRegistry,
 ): void {
-  if (target.worker) target.worker.postControl({ type: "debugObserve", target: observe, instanceId });
-  else target.runtime?.applyDebugObserve(observe, instanceId);
+  const tagPaths = (tags?.tags ?? []).map((tag) => [tag.id, tag.path] as const);
+  if (target.worker) target.worker.postControl({ type: "debugObserve", target: observe, instanceId, tagPaths });
+  else target.runtime?.applyDebugObserve(observe, instanceId, tagPaths);
 }
 
 /** Replace the session's node breakpoints: a worker control, or the in-process runtime directly. */

@@ -22,11 +22,12 @@ import { MemoryStorageAdapter } from "@haptic/vfs";
 import { receiveActiveAppSettingsUpdate } from "../context/app-settings-context";
 import { GraphDebugProvider, useGraphDebugStore } from "../context/graph-debug-context";
 import { KeybindProvider } from "../context/keybind-context";
+import { EditorToolsProvider, useEditorTools } from "../context/editor-tools-context";
 import { MaterialRenderControlProvider } from "../context/material-render-control-context";
 import type { OpenDocument } from "../services/document-service";
 import { getDocumentationSession, removeDocumentationSession } from "../services/documentation-sessions";
 import type { GraphDebugStore } from "../services/graph-debug-store";
-import type { ComponentProps } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
 import { SourceControlStateContext } from "../context/document-context-hooks";
@@ -194,6 +195,20 @@ afterEach(() => {
   state.mobile = false;
   state.locks = null;
   receiveActiveAppSettingsUpdate({ debugMode: false });
+});
+
+it("offers Restart Tools in every tab while the running editor tools differ from the project's, and nowhere else", () => {
+  const restart = vi.fn();
+  function Tools({ changed }: { changed: boolean }) {
+    const { offerRestart } = useEditorTools();
+    useEffect(() => offerRestart(changed ? restart : null), [changed, offerRestart]);
+    return <Chrome />;
+  }
+  const view = render(<EditorToolsProvider><Tools changed={false} /></EditorToolsProvider>);
+  expect(screen.queryByRole("button", { name: /^Restart Tools/ })).toBeNull();
+  view.rerender(<EditorToolsProvider><Tools changed /></EditorToolsProvider>);
+  fireEvent.click(screen.getByRole("button", { name: /^Restart Tools/ }));
+  expect(restart).toHaveBeenCalledTimes(1);
 });
 
 describe("chrome Source Control tab", () => {

@@ -198,6 +198,8 @@ describe("formatDebugValue", () => {
     const actor = new EngineObject({ classId: "Door", guid: "door-1", variables: { hp: 3 } });
     expect(formatDebugValue(actor)).toBe("Door(door-1)");
     expect(formatDebugValue({ owner: actor })).toBe("{owner: Door(door-1)}");
+    // A Structure whose fields are called like an object's is a Structure.
+    expect(formatDebugValue({ guid: "door-1", classId: "Door" })).toBe("{classId: Door, guid: door-1}");
   });
 
   it("truncates long text and long collections", () => {
@@ -425,7 +427,7 @@ describe("runtime graph debugging", () => {
     mark = commands.length;
     runtime.tick();
     const vault1 = runtime.getWorld().getActors().find((actor) => actor.guid === "v1")!;
-    vault1.setVariable("gold", 7);
+    vault1.setVariable("$gold", 7);
     runtime.tick();
     runtime.tick();
     expect(reports(mark)).toEqual([expect.objectContaining({ instanceId: "v1", tickIndex: 3, values: [["gold", "7"]] })]);
@@ -434,6 +436,16 @@ describe("runtime graph debugging", () => {
     mark = commands.length;
     runtime.applyDebugObserve({ kind: "class", classId: "Vault" }, "v2");
     expect(reports(mark)).toEqual([expect.objectContaining({ instanceId: "v2", values: [["gold", "3"], ["owner", "Mira"]] })]);
+  });
+
+  it("reports a variable named like a value the engine keeps with the variable's own value", async () => {
+    const vault: CompiledScript = {
+      ...emptyScript("Vault", "Actor"), variables: [{ name: "name", type: "string", defaultValue: "Gold" }, { name: "visible", type: "int", defaultValue: 4 }],
+    };
+    const { runtime, commands } = await startSimulation([createActor("v1", "Vault", { classId: "Vault" })], [vault]);
+    runtime.tick();
+    runtime.applyDebugObserve({ kind: "class", classId: "Vault" }, "v1");
+    expect(commands.at(-1)).toMatchObject({ type: "debugVariables", values: [["name", "Gold"], ["visible", "4"]] });
   });
 
   it("does not advance the command revision, which a final capture compares across a fence", async () => {

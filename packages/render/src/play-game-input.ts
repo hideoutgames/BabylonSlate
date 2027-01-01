@@ -59,6 +59,8 @@ export function createPlayGameInput({
 }: PlayGameInputContext): {
   /** A pointer a joystick, UI control or scroll drag holds, which the game must not also read. */
   ownsGamePointer: (pointerId: number) => boolean;
+  /** Lets go of a scroll drag whose box takes no more input. */
+  refreshScrollDrag: () => void;
   /** Releases every held pointer, joystick, control and key; the mouse lock is `PlayMouseLock`'s. */
   resetJoysticks: () => void;
   /** The mouse was locked to the view: it points at nothing, so Scene Layers let go of its hover. */
@@ -127,7 +129,6 @@ export function createPlayGameInput({
   };
   /** The pointer whose press asked for the mouse lock. */
   let mousePointerId: number | null = null;
-  const activeControlKeys = new Set<string>();
   const ownsGamePointer = (pointerId: number) =>
     joysticks.owns(pointerId) || uiControls.owns(pointerId) || (scrollDrag?.pointerId === pointerId && scrollDrag.target !== null);
   const onOverlayWheel = (event: WheelEvent) => {
@@ -285,6 +286,11 @@ export function createPlayGameInput({
     if (!acceptsGameInput() || !layersTakeInput) return;
     for (const result of applyOverlayPointer(overlayPointerState, "move", [], event.pointerId)) options.onSceneLayerPointer?.(result);
   };
+  const refreshScrollDrag = () => {
+    if (!scrollDrag?.target) return;
+    const { target, layer } = scrollDrag.target;
+    if (!overlayLayouts.scrolls(layer.layerId, target.actorId, target.componentId)) scrollDrag = null;
+  };
   /** All that is held lets go; what is focused stays focused (`UIControls2DInput.deactivate`). */
   const resetJoysticks = () => {
     scrollDrag = null;
@@ -294,7 +300,7 @@ export function createPlayGameInput({
     const captured = [...activeGamePointers.keys()];
     for (const pointerId of captured) endGamePointer(pointerId);
     heldAcrossModes.clear();
-    activeControlKeys.clear();
+    uiControls.heldKeys.clear();
     for (const pointerId of captured) releaseCapture(pointerId);
   };
   /**
@@ -311,7 +317,7 @@ export function createPlayGameInput({
     joysticks.reset();
     uiControls.reset();
     for (const event of releaseOverlayPointers(overlayPointerState)) options.onSceneLayerPointer?.(event);
-    activeControlKeys.clear();
+    uiControls.heldKeys.clear();
   };
   /**
    * Focus went to a 2D Text Input's native editor, which stays part of the
@@ -332,13 +338,13 @@ export function createPlayGameInput({
   };
   const onControlKeyDown = (event: KeyboardEvent) => {
     const key = event.code || event.key;
-    if (!acceptsGameInput() || !layersTakeInput || (event.repeat && !activeControlKeys.has(key))) return;
+    if (!acceptsGameInput() || !layersTakeInput || (event.repeat && !uiControls.heldKeys.has(key))) return;
     // The editor's Escape stops Play, unless a control has something open that it closes.
     if (options.hostOwnsEscape && event.key === "Escape" && !uiControls.escapeCloses()) return;
-    activeControlKeys.add(key);
+    uiControls.heldKeys.add(key);
     uiControls.keyDown(event);
   };
-  const onControlKeyUp = (event: KeyboardEvent) => { activeControlKeys.delete(event.code || event.key); };
+  const onControlKeyUp = (event: KeyboardEvent) => { uiControls.heldKeys.delete(event.code || event.key); };
   const onJoystickVisibility = () => { if (page?.hidden) resetJoysticks(); };
   const releaseMouse = () => {
     if (mousePointerId === null) return;
@@ -400,5 +406,5 @@ export function createPlayGameInput({
       if (canvas.tabIndex < 0) canvas.tabIndex = 0;
     }
   }
-  return { ownsGamePointer, resetJoysticks, releaseMouse, setInputMode, detach: detachGameInput };
+  return { ownsGamePointer, refreshScrollDrag, resetJoysticks, releaseMouse, setInputMode, detach: detachGameInput };
 }

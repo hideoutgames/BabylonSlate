@@ -41,8 +41,8 @@ describe("createDebugInspectSnapshot", () => {
     world.spawnActorNow(world.createActor({ guid: "tagged", classId: "TaggedActor" }));
     const node = createDebugInspectSnapshot(world).nodes.find((entry) => entry.id === "tagged");
     expect(node).toMatchObject({
-      variableTypes: { states: "array:tag", rules: "map:tag=>struct:engine:TagContainer", spawn: "struct:engine:IntRange", config: "struct" },
-      variables: { states: [2, 7], rules: [{ key: 2, value: { Tags: [7] } }] },
+      variableTypes: { $states: "array:tag", $rules: "map:tag=>struct:engine:TagContainer", $spawn: "struct:engine:IntRange", $config: "struct" },
+      variables: { $states: [2, 7], $rules: [{ key: 2, value: { Tags: [7] } }] },
     });
   });
 
@@ -151,7 +151,7 @@ describe("createDebugInspectSnapshot", () => {
     const actor = world.createActor({
       guid: "hero",
       classId: "Hero",
-      variables: { name: "Hero", health: 10 },
+      variables: { name: "Hero", $health: 10 },
     });
     world.classRegistry.register({
       id: "Health", parentClassId: "ActorComponent", kind: "component",
@@ -165,7 +165,7 @@ describe("createDebugInspectSnapshot", () => {
     world.spawnActorNow(actor);
     const snapshot = createDebugInspectSnapshot(world);
     const node = snapshot.nodes.find((entry) => entry.id === "hero");
-    expect(node?.variableTypes?.health).toBe("float");
+    expect(node?.variableTypes?.$health).toBe("float");
     expect(node?.variableTypes?.name).toBeUndefined();
     expect(node?.ancestry).toEqual(["Hero", "Actor", "Object"]);
     expect(snapshot.nodes.find((entry) => entry.id === "health")?.ancestry).toEqual([
@@ -194,8 +194,8 @@ describe("createDebugInspectSnapshot", () => {
     expect(nodes[1]).toMatchObject({
       label: "Inventory",
       ancestry: ["Inventory", "GameSubsystem", "Subsystem", "Object"],
-      variables: { slots: 4 },
-      variableTypes: { slots: "int" },
+      variables: { $slots: 4 },
+      variableTypes: { $slots: "int" },
     });
   });
 

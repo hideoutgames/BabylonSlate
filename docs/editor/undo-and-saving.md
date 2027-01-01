@@ -79,7 +79,7 @@ Closing a tab, closing the project or opening another scene while something is u
 
 Closing the tab of an unsaved new asset and choosing **Discard** drops only the edits in that tab: the new asset stays in the Content Browser, still unsaved, until you save it, delete it or discard it when the project closes.
 
-Reloading or closing the browser window while anything is unsaved, new assets included, asks you to confirm first. **Play**, **Preview Build** and source control actions that need your work saved list new assets with your other unsaved changes.
+Reloading or closing the browser window while anything is unsaved, new assets included, asks you to confirm first. **Play**, **Preview Build**, **Packaging** and source control actions that need your work saved list new assets with your other unsaved changes.
 
 While a Simulation runs, or while Play is stopped at a breakpoint or error ([Stop in Play](../debugging/index.md#stop-in-play)), Scenes and documents with unsaved changes cannot close. Closing the scene a Simulation runs in ends the Simulation first. **Could Not Close Documents** says why, and the other tabs still close. Stop the session, then close them.
 
