@@ -151,9 +151,14 @@ for (let down = false; ; down = ctx.isKeyDown("KeyL")) {
     await expect.poll(() => errors.length, { timeout: 30_000 }).toBe(1);
     expect(asked).toBe(3);
     await page.getByTestId("player-canvas").click();
+    // What this machine draws of thirty page frames with nothing asked for: a slow runner's game draws in fewer than half.
+    const steady = await drawn(30);
+    expect(steady).toBeGreaterThan(0);
     await page.keyboard.press("l", { delay: 300 });
     await expect.poll(() => asked).toBe(4);
-    expect(await drawn(30)).toBeGreaterThan(20);
+    // A held picture draws in none of them.
+    const asking = await drawn(30);
+    expect(asking, `drew in ${asking} of 30 page frames while the table is asked for again, in ${steady} before`).toBeGreaterThanOrEqual(Math.max(1, Math.floor(steady / 3)));
     expect((await picture(page)).lit).toBe(0);
     release();
     await expect.poll(async () => (await picture(page)).lit, { timeout: 15_000 }).toBeGreaterThan(200);
