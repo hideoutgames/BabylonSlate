@@ -138,7 +138,8 @@ describe("what a tap on something disabled on a child actor in a button reaches"
       export function ButtonOn(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", true); }
       export function ButtonOff(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", false); }
       export function Leave(ctx) { ctx.detachActor(card(ctx)); }
-      export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }`;
+      export function Join(ctx) { ctx.attachActor(card(ctx), ctx.self); }
+      export function JoinAndWrite(ctx) { Join(ctx); ButtonOff(ctx); ButtonOn(ctx); }`;
     const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", ...sized(200) })], source, { handlers: clicks.slice(0, 1), others });
     const part = (actorId: string, id: string) => game.runtime.getWorld().findActor(game.actor.guid.replace("form", actorId))!.components.find((entry) => (entry.sourceId ?? entry.guid) === id)!;
     /** What a tap in the middle, or `y` above it, did: how many clicks the button got, and whether the Checkbox is checked now. */
@@ -162,6 +163,12 @@ describe("what a tap on something disabled on a child actor in a button reaches"
     run("ButtonOn"); expect(tap()).toEqual([1, true]);
     run("Leave"); expect(tap()).toEqual([0, true]);
     run("Join"); expect(tap()).toEqual([1, true]);
+  });
+
+  it("gives it to the button that the actor joins as the same graph writes one of the button's properties", async () => {
+    const { tap, run } = await held(actor("card", undefined, [check]));
+    expect(tap()).toEqual([0, false]);
+    run("JoinAndWrite"); expect(tap()).toEqual([1, false]);
   });
 
   it("gives it to the button past the panel that holds the control in it", async () => {

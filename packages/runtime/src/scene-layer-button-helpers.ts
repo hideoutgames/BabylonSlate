@@ -54,7 +54,10 @@ export class SceneLayerButtonHelpers {
       this.dirty = false;
       for (const parent of this.helpers.values()) if (parent) affected.add(parent);
       this.helpers.clear();
-      for (const actor of this.off) { affected.add(actor); this.readOff(actor); }
+      for (const actor of this.off) affected.add(actor);
+      // One that joined a parent in the same tick is not among them yet.
+      for (const actor of change === "all" ? this.host.world.getActors() : [...this.off, ...change?.actors ?? []]) this.readOff(actor);
+      for (const actor of this.off) affected.add(actor);
       for (const actor of componentOwners(this.host.world, "2DButtonComponent")) this.read(actor, affected);
     } else if (change !== null) this.follow(change, affected);
     const { slot, render } = this.host;
@@ -65,7 +68,7 @@ export class SceneLayerButtonHelpers {
   }
 
   private readOff(actor: Actor): void {
-    if (!actor.destroyed && actorParentGuid(actor) && actor.components.some(isOverlayControlOff)) this.off.add(actor);
+    if (!actor.destroyed && actor.sceneLayerId && actorParentGuid(actor) && actor.components.some(isOverlayControlOff)) this.off.add(actor);
     else this.off.delete(actor);
   }
 
