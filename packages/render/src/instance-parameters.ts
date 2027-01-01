@@ -9,6 +9,7 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { MaterialParameterValue } from "@haptic/core";
 import { drawingMesh } from "./instance-source";
+import { sharedVertexBuffer } from "./shared-vertex-buffer";
 
 /**
  * Material parameters marked Per Instance: the compiler reads each from an instanced attribute instead of a uniform
@@ -126,9 +127,32 @@ export function instanceParameterRevision(mesh: AbstractMesh): number {
 /** Writes the value of `record`'s `parameter` that `holder` draws with. */
 function writeValue(holder: AbstractMesh, record: MaterialInstanceParameters, parameter: InstanceParameter): void {
   const value = holderValue(holder, record, parameter);
+  if ((holder as Mesh).hasThinInstances) return writeThinInstances(holder as Mesh, parameter, value);
   const held = holder.instancedBuffers[parameter.attribute] as number | Color4 | undefined;
   if (typeof value === "number" ? held !== value : !(held instanceof Color4 && held.equals(value))) valueRevisions.set(holder, instanceParameterRevision(holder) + 1);
   holder.instancedBuffers[parameter.attribute] = value;
+}
+
+/**
+ * Gives each thin instance of `mesh` (a plant of a cell of Foliage) the value of `parameter`: Babylon draws those from
+ * buffers of their own. One buffer for the mesh's life, rewritten in place, which its levels of detail share.
+ */
+function writeThinInstances(mesh: Mesh, parameter: InstanceParameter, value: number | Color4): void {
+  const count = mesh.thinInstanceCount, width = parameter.kind === "float" ? 1 : 4;
+  const buffers = mesh._userThinInstanceBuffersStorage;
+  const held = buffers?.data[parameter.attribute];
+  const data = held?.length === count * width ? held : new Float32Array(count * width);
+  if (typeof value === "number") data.fill(value);
+  else for (let at = 0; at < data.length; at += 4) value.toArray(data, at);
+  valueRevisions.set(mesh, instanceParameterRevision(mesh) + 1);
+  if (data === held) mesh.thinInstanceBufferUpdated(parameter.attribute);
+  else mesh.thinInstanceSetBuffer(parameter.attribute, data, width, false);
+}
+
+/** Gives the geometry `mesh`, which has thin instances, draws from now on (a level of detail's) what it lacks of their values. */
+export function shareThinInstanceValues(mesh: Mesh): void {
+  const buffers = mesh._userThinInstanceBuffersStorage?.vertexBuffers;
+  for (const kind in buffers) if (!mesh.geometry!.isVerticesDataPresent(kind)) mesh.geometry!.setVerticesBuffer(sharedVertexBuffer(buffers[kind]!));
 }
 
 /** Writes every per-instance value of `record` that `holder` draws with. */
@@ -146,7 +170,7 @@ export function prepareInstanceParameters(mesh: AbstractMesh, material: Material
   if (!record) return;
   const drawing = drawingMesh(mesh) as Mesh;
   if (typeof drawing.registerInstancedBuffer !== "function" || preparedFor.get(drawing) === material) return;
-  for (const parameter of record.parameters.values()) {
+  if (!drawing.hasThinInstances) for (const parameter of record.parameters.values()) {
     if (drawing.instancedBuffers?.[parameter.attribute] === undefined) drawing.registerInstancedBuffer(parameter.attribute, parameter.kind === "float" ? 1 : 4);
   }
   writeHolder(drawing, record);

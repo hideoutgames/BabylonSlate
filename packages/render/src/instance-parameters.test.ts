@@ -1,13 +1,20 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { InputBlock } from "@babylonjs/core/Materials/Node/Blocks/Input/inputBlock";
+import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
+import { installAssetBytes } from "@haptic/assets";
+import { identitySerializedTransform, packFoliageTransforms } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
+import { createFoliageMesh, foliagePreparation } from "./foliage-mesh";
+import { encodeTriangleGlb } from "./glb-test-fixtures";
 import { everyInstanceParameter, instanceParameterAttribute, instanceParameterOf, prepareInstanceParameters, setMeshInstanceParameters } from "./instance-parameters";
-import { sceneInstancePool } from "./instance-pool";
+import { sceneInstancePool, setSceneInstancing } from "./instance-pool";
 import { compileMaterialPlan } from "./material-compiler";
+import { PortalTravelerCopies } from "./portal-traveler-copies";
+import { applyAssignMesh, createSnapshotSceneBinding } from "./snapshot-apply";
 
 const disposers: Array<() => void> = [];
 afterEach(() => { while (disposers.length) disposers.pop()?.(); });
@@ -134,6 +141,36 @@ describe("per-instance Material parameters", () => {
     const own = pool.eject(member);
     material.isReadyForSubMesh(own, own.subMeshes[0]!, false);
     expect((own.instancedBuffers[instanceParameterOf(material, "Tint")!.attribute] as Color4).equalsWithEpsilon(linear(0, 1, 0))).toBe(true);
+  });
+
+  it("gives every plant of Foliage the Material's value, and its new one when that changes", async () => {
+    const { scene, material, compiled } = tinted(true, true);
+    const root = createFoliageMesh(scene, "stroke", { batches: [{ modelGuid: "bush", materialGuid: "tinted", transforms: packFoliageTransforms([0, 100, 200].map((x) => ({ ...identitySerializedTransform(), position: [x, 0, 0] }))) }] },
+      { modelSources: new Map([["bush", installAssetBytes(encodeTriangleGlb(), "model/gltf-binary")]]), resolveMaterial: () => material });
+    await foliagePreparation(root);
+    const cell = root.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.hasThinInstances)!;
+    prepareInstanceParameters(cell, material);
+    // What the plants are drawn from: the geometry's own buffers, which Babylon's instanced attributes are not.
+    const drawn = (name: string) => [...cell.geometry!.getVertexBuffer(instanceParameterOf(material, name)!.attribute)!.getFloatData(3)!];
+    const thrice = (color: Color4) => [0, 1, 2].flatMap(() => color.asArray().map(Math.fround));
+    expect(drawn("Grit")).toEqual([0.3, 0.3, 0.3].map(Math.fround));
+    expect(drawn("Tint")).toEqual(thrice(linear(1, 0.5, 0.25)));
+    expect(compiled.setParameter("Tint", { kind: "color", value: [0.2, 0.4, 0.6, 1] })).toBe(true);
+    expect(drawn("Tint")).toEqual(thrice(linear(0.2, 0.4, 0.6)));
+  });
+
+  it("keeps an actor's own value on its copy beyond a Portal", () => {
+    const { scene, material } = tinted(true), binding = Object.assign(createSnapshotSceneBinding(), { resolveMaterial: () => material });
+    setSceneInstancing(scene, true);
+    applyAssignMesh(scene, binding, { type: "assignMesh", slotId: 1, actorGuid: "traveler", meshKind: "box", meshAssetGuid: null, materialAssetGuid: "tinted", primaryComponentId: "body" } as never);
+    const leaf = binding.meshes.get(1)!.getChildMeshes()[0]!, attribute = instanceParameterOf(material, "Tint")!.attribute;
+    prepareInstanceParameters(leaf, material);
+    setMeshInstanceParameters(leaf, material, new Map([["Tint", { kind: "color", value: [0, 1, 0, 1] }]]));
+    const copies = new PortalTravelerCopies(scene, binding);
+    copies.setTravelers([{ slotId: 1, slots: [1] }]);
+    copies.update();
+    const copy = scene.meshes.find(({ name }) => name.startsWith("portalCopy:"))!;
+    expect((copy.instancedBuffers[attribute] as Color4).equalsWithEpsilon(linear(0, 1, 0))).toBe(true);
   });
 
   it("names per-instance parameters as such only when every one is", () => {

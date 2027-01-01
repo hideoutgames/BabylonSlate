@@ -13,6 +13,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
+import { shareThinInstanceValues } from "./instance-parameters";
 import { setMeshFileMatrix, type ModelPart } from "./mesh-file-axes";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
@@ -94,6 +95,7 @@ function applyCellLod(cell: FoliageCellRecord, levelIndex: number): void {
   if (!target) return;
   const savedBounds = cell.mesh.getBoundingInfo();
   applyWithSharedIndices(target.geometry, cell.mesh);
+  shareThinInstanceValues(cell.mesh);
   cell.mesh.releaseSubMeshes();
   for (const spec of target.subMeshes) {
     new SubMesh(spec.materialIndex, spec.verticesStart, spec.verticesCount, spec.indexStart, spec.indexCount, cell.mesh);
