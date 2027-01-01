@@ -16,6 +16,7 @@ import { hasDrawn } from "./reveal-pending";
 import { noteRenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { handOverNode } from "./node-handover";
+import { ObjectMarks } from "./object-table";
 
 /**
  * Automatic instancing: a per-Scene pool of hidden source meshes whose regular instances draw actors that share a
@@ -179,7 +180,7 @@ export function isInstancePoolSource(mesh: Mesh): boolean {
 }
 
 /** Meshes outside the pool that cast no shadows (`setMeshShadowFlags`). */
-const nonCasters = new WeakSet<AbstractMesh>();
+const nonCasters = new ObjectMarks<AbstractMesh>();
 
 /**
  * Whether the geometry pass marks `mesh`'s pixels as a shadow caster's, which Screen-Space Shadows march over: a pool

@@ -9,6 +9,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "@haptic/core";
 import { noteRenderChange, RenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
+import { ObjectTable } from "./object-table";
 
 type VisualStyleBinding = {
   /** What it draws with: its component's own style, its opacity times `inherited`. */
@@ -36,8 +37,8 @@ type LetterTint = {
   source: VisualStyleBinding | null;
   binding: VisualStyleBinding;
 };
-const bindings = new WeakMap<AbstractMesh, VisualStyleBinding>();
-const roots = new WeakMap<AbstractMesh, VisualStyleBinding>();
+const bindings = new ObjectTable<AbstractMesh, VisualStyleBinding>();
+const roots = new ObjectTable<AbstractMesh, VisualStyleBinding>();
 const letterTints = new WeakMap<AbstractMesh, LetterTint>();
 const materials = new WeakSet<StandardMaterial>();
 const white: OverlayVisualStyle = { opacity: 1, tint: [1, 1, 1, 1] };

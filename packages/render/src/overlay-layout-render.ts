@@ -9,6 +9,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { overlayLayoutKey, overlayRectContains, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { noteRenderChange } from "./render-change-journal";
+import { ObjectMarks, ObjectTable } from "./object-table";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
 type LayoutEntry = LayoutCommand["entries"][number];
@@ -25,9 +26,9 @@ export function overlayScrollFit(scroll: OverlayScroll, dx: number, dy: number):
   if (delta !== 0 && max > 0) return (delta > 0 ? max - at : at) > SCROLL_END_TOLERANCE ? 3 : 2;
   return scroll.maxX > 0 || scroll.maxY > 0 ? 1 : 0;
 }
-const clips = new WeakMap<Node, OverlayLayoutRect | null>();
+const clips = new ObjectTable<Node, OverlayLayoutRect | null>();
 const editorClipOwner = {};
-const virtualDisabled = new WeakMap<AbstractMesh, boolean>();
+const virtualDisabled = new ObjectTable<AbstractMesh, boolean>();
 function restoreVirtualMesh(mesh: AbstractMesh): void {
   const enabled = virtualDisabled.get(mesh);
   if (enabled !== undefined) { mesh.setEnabled(enabled); virtualDisabled.delete(mesh); }
@@ -84,9 +85,9 @@ const scratchViewport = new Viewport(0, 0, 1, 1);
 const scratchCorner = new Vector3();
 const scratchProjected = new Vector3();
 /** Meshes drawing through a clip's scissor hooks (`installClip`): one before-bind and one after-render observer. */
-const clipHooked = new WeakSet<AbstractMesh>();
+const clipHooked = new ObjectMarks<AbstractMesh>();
 /** The clip each hooked mesh's last refresh found, to tell the render change journal of a change. */
-const drawnClips = new WeakMap<AbstractMesh, OverlayLayoutRect>();
+const drawnClips = new ObjectTable<AbstractMesh, OverlayLayoutRect>();
 
 function sameRect(a: OverlayLayoutRect | undefined, b: OverlayLayoutRect): boolean {
   return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;

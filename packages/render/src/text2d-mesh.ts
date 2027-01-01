@@ -62,6 +62,7 @@ import {
   type Text2DLayoutItem,
   type Text2DLayout,
 } from "./text2d-layout";
+import { ObjectTable } from "./object-table";
 
 export type Text2DMeshOptions = {
   rich?: boolean;
@@ -80,12 +81,12 @@ export type Text2DAssetContext = MeshAssetContext & {
   paused?: boolean;
 };
 
-const textMaterialVisuals = new WeakMap<Mesh, { guid: string | null; glyphs: Array<{ mesh: Mesh; restore: () => void }> }>();
+const textMaterialVisuals = new ObjectTable<Mesh, { guid: string | null; glyphs: Array<{ mesh: Mesh; restore: () => void }> }>();
 const appearVisuals = new WeakMap<Mesh, (progress: number) => void>();
 const letterPoseVisuals = new WeakMap<Mesh, (poses: ArrayLike<number>) => void>();
 /** Seconds each text's letter effects ([wave], [shake] …) have run. */
 const effectSeconds = new WeakMap<Mesh, number>();
-const textLayouts = new WeakMap<Mesh, Text2DLayout>();
+const textLayouts = new ObjectTable<Mesh, Text2DLayout>();
 
 /** One batch mesh of a text: the glyphs that share `key` (`glyphBatchKey`), as the quads it last drew. */
 type GlyphBatch = { key: string; mesh: Mesh; quads: GlyphBatchQuad[] };
@@ -114,7 +115,7 @@ type Text2DBuild = {
   wrapW: number;
   wrapH: number;
 };
-const text2DBuilds = new WeakMap<Mesh, Text2DBuild>();
+const text2DBuilds = new ObjectTable<Mesh, Text2DBuild>();
 
 /** Measured glyph layout retained for native SceneLayer text editing feedback. */
 export function text2DMeshLayout(mesh: Mesh): Text2DLayout | undefined { return textLayouts.get(mesh); }

@@ -50,6 +50,7 @@ import { drawBatchWorld } from "./draw-batch-world-block";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { SpriteBatchVertexBlock } from "./sprite-batch-block";
 import { ViewVectorBlock } from "./view-vector-block";
+import { ObjectTable } from "./object-table";
 
 export type { UnlitBinding } from "./unlit-material-blocks";
 
@@ -530,7 +531,7 @@ export function isUnlitMaterial(material: Material | null | undefined): material
  * given another Material since (a 2D Material's fallback until its own Material loads) still leaves the list when it
  * is disposed, instead of keeping the disposed mesh, and everything it holds, for the rest of the session.
  */
-const memberOf = new WeakMap<AbstractMesh, UnlitInstance>();
+const memberOf = new ObjectTable<AbstractMesh, UnlitInstance>();
 
 /**
  * Draws `mesh` with the unlit Material for `key`, bound to `binding`: what it samples and its colour, alpha and cutoff.

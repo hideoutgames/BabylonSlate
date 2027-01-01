@@ -1447,6 +1447,34 @@ it("walks no pass in a steady frame for a particle effect that began or ended it
   }
 });
 
+it("keeps what a view knows of a mesh in one weak entry", async () => {
+  const { scene, camera } = host();
+  const graph = new ForwardSceneFrameGraph(scene);
+  const meshes = ["first", "second", "third"].map((name) => MeshBuilder.CreateBox(name, {}, scene));
+  const tables = new Map<object, Set<object>>();
+  const note = (table: object, key: object) => { if (meshes.includes(key as typeof meshes[number])) tables.set(key, (tables.get(key) ?? new Set()).add(table)); };
+  const set = WeakMap.prototype.set, add = WeakSet.prototype.add;
+  vi.spyOn(WeakMap.prototype, "set").mockImplementation(function (this: WeakMap<WeakKey, unknown>, key, value) { note(this, key as object); return set.call(this, key, value); });
+  vi.spyOn(WeakSet.prototype, "add").mockImplementation(function (this: WeakSet<WeakKey>, key) { note(this, key as object); return add.call(this, key); });
+  const second = new ForwardSceneFrameGraph(scene);
+  try {
+    expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+    expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+    // Hidden and shown again, so that every fact a view keeps of a mesh is written.
+    meshes[0]!.isVisible = false;
+    graph.render(camera);
+    meshes[0]!.isVisible = true;
+    graph.render(camera);
+    // WebKit walks every weak entry at each collection, so each table of its own for a mesh makes them all longer: one
+    // that the modules share, and one for each of the two views.
+    for (const mesh of meshes) expect(tables.get(mesh)!.size).toBeLessThanOrEqual(3);
+  } finally {
+    vi.restoreAllMocks();
+    second.dispose();
+    graph.dispose();
+  }
+});
+
 it("limits a strict probe to the meshes a change named, for a view that asked for it (a Scene Layer)", async () => {
   const { scene, camera } = host();
   const kept = MeshBuilder.CreateBox("kept", {}, scene);

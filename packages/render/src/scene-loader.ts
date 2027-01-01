@@ -69,6 +69,7 @@ import {
 } from "./scene-component-mesh";
 import { attachMeshCollisionDashes } from "./mesh-collision-dashes";
 import { tilemapLayerMeshes } from "./tilemap-chunk-parent";
+import { ObjectMarks } from "./object-table";
 
 // Classification, fingerprints, the per-component mesh factory and collision dashes live in their own modules; this
 // stays their stable import path.
@@ -426,7 +427,7 @@ export function isEditorActorOrigin(mesh: Mesh): boolean {
 }
 
 /** Every actor root `createActorMesh` built: what is written for one actor's visual stops at another's (a child actor). */
-const editorActorRoots = new WeakSet<Node>();
+const editorActorRoots = new ObjectMarks<Node>();
 /** Meshes the editor's actor or component visibility hid below a part; showing the part again turns on these alone. */
 const hiddenWithEditorPart = new WeakSet<AbstractMesh>();
 /** Meshes a locked actor made unpickable below a part; unlocking it makes these alone pickable again. */
