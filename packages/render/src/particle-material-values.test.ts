@@ -4,7 +4,6 @@ import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Particle } from "@babylonjs/core/Particles/particle";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import { gpuRenderParticlesVertexShader } from "@babylonjs/core/Shaders/gpuRenderParticles.vertex";
-import { gpuUpdateParticlesVertexShader } from "@babylonjs/core/Shaders/gpuUpdateParticles.vertex";
 import { particlesVertexShader } from "@babylonjs/core/Shaders/particles.vertex";
 import type { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +11,7 @@ import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan } from "@hapti
 import { createDefaultParticleGraphDocument, lowerParticleGraphDocument } from "@haptic/particle-graph";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
-import { cpuParticleValuesShader, gpuParticleSeedShader, gpuParticleValuesShader } from "./particle-material-values";
+import { cpuParticleValuesShader, gpuParticleValuesShader } from "./particle-material-values";
 import { realizeParticleGraph } from "./particle-graph-realize";
 import { applyBasicEmitterPlan, bindParticleMaterial } from "./particle-system-factory";
 import { createTestEngine } from "./test-support/test-engine";
@@ -51,13 +50,6 @@ describe("particle values for a Material", () => {
     }
     // Babylon names the direction on the GPU for stretched billboards alone.
     expect(gpuParticleValuesShader(gpuRenderParticlesVertexShader.shader)).toContain("attribute vec3 direction;\n#ifdef BILLBOARDSTRETCHED\n#endif");
-  });
-
-  it("moves a GPU particle's seed on at its birth alone, where Babylon keeps one for each place in its buffer", () => {
-    const [birth, life] = gpuParticleSeedShader(gpuUpdateParticlesVertexShader.shader).split("} else {float directionScale");
-    expect(birth).toContain("outSeed=vec4(hapticSeed>>8u)/16777216.0;");
-    expect(life).toContain("outLife=life;outSeed=seed;");
-    expect(life).not.toContain("hapticSeed");
   });
 
   it("gives a system the second buffer and vertex program only while its Material reads a value", async () => {

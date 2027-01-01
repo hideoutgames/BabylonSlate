@@ -77,6 +77,7 @@ Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradie
 | Speed Over Life, Speed Limit, Drag | Constant, Curve | Particle life |
 | Param 1 to Param 4 | Constant, Random Range, Curve | Particle life |
 
+- A **Random Range** gives every new particle a number of its own, however long the emitter runs, so an effect does not repeat its pattern. Each start of an emitter looks different. An emitter has no seed that would make two starts alike.
 - **Gravity** pulls along the world's axes, so particles fall down however the actor stands, in World and in Local Space. Turn on **Local Gravity** to make it turn with the actor in a Local Space Particle System, for example for an effect that belongs to a ship's own floor. It changes nothing in World Space.
 - A **Speed** curve is the particle's speed in centimetres per second at each point of its life. It behaves like a Constant Speed of its first key (its highest key when it starts at 0) with a **Speed Over Life** curve: Gravity, Speed Limit and Drag act the same way, and when Speed Over Life is on as well, the two curves multiply.
 - **Speed Limit** slows particles that move faster than **Limit**. While a particle is above it, every frame multiplies its speed by **Damping** (0 to 1, default 0.4): 0 stops it at once, values just under 1 slow it gently, and 1 never slows it. Low values can leave it slower than Limit, and because the slowing goes by frames, it takes longer at a lower frame rate.

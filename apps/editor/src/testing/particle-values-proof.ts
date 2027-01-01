@@ -137,6 +137,59 @@ export function runFirstPlaceProof(): Promise<number[]> {
   });
 }
 
+/** What a GPU emitter with a Random Range everywhere gives a particle at its birth. */
+export const BIRTH_VALUES = ["Lifetime", "Size", "Scale X", "Scale Y", "Start Rotation", "Speed", "place X", "place Y", "direction", "color", "Rotation Speed"] as const;
+
+/**
+ * Births of a GPU emitter that fills its Capacity of 16 in one step, four times over, by generation and place in the
+ * buffer. Two starts, each from the same first random numbers.
+ */
+export function runParticleBirthsProof(): Promise<number[][][][]> {
+  return withGpuScene(async (scene, engine, simulate) => {
+    const range = (min: number, max: number) => ({ mode: "range", min, max });
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+      emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: 0 } },
+      shape: { kind: "box", min: [-100, -100, -100], max: [100, 100, 100], direction1: [-1, 0.5, -1], direction2: [1, 1, 1] },
+      initialize: { lifetime: range(5, 9), speed: range(50, 150), size: range(10, 40), scale: { enabled: true, x: range(1, 2), y: range(1, 2) }, rotation: { enabled: true, start: range(-3, 3), speed: range(-2, 2) },
+        color: { mode: "range", min: [0, 0, 0, 1], max: [1, 1, 1, 1] } },
+    }), { backend: "transformFeedback", space: "world" });
+    const start = async () => {
+      const system = createBabylonParticleSystem("births", scene, plan.capacity, true);
+      system.emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+      applyBasicEmitterPlan(system, plan, "create");
+      const compiled = materialFor(scene, "", "", 0, 1, []);
+      await compiled.ready;
+      await bindParticleMaterial(system, compiled.material);
+      // The first numbers of the emitter's places, which Babylon draws as it lays its buffers out.
+      const random = Math.random;
+      let drawn = 0;
+      Math.random = () => (drawn = (drawn + 0.6180339887) % 1);
+      const generations: number[][][] = [];
+      try {
+        system.start(0);
+        for (let generation = 0; generation < 4; generation++) {
+          system.manualEmitCount = plan.capacity;
+          let data: Float32Array, stride: number;
+          // All of them are born in one step, in which their age is 0.
+          do {
+            await simulate(system, 1);
+            ({ data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity));
+          } while (Array.from({ length: plan.capacity }, (_, slot) => slot * stride).some((at) => data[at + 3] !== 0 || data[at + 7] === 0));
+          generations.push(Array.from({ length: plan.capacity }, (_, slot) => {
+            const particle = data.subarray(slot * stride, (slot + 1) * stride), velocity = Vector3.FromArray(particle, 12);
+            return [particle[7]!, particle[4]!, particle[5]!, particle[6]!, particle[15]!, velocity.length(), particle[0]!, particle[1]!, Math.atan2(velocity.x, velocity.z), particle[8]!, particle[10]!];
+          }));
+        }
+      } finally { Math.random = random; }
+      system.dispose();
+      return generations;
+    };
+    // The Engine's own table of random numbers is made with its first emitter.
+    await start();
+    return [await start(), await start()];
+  });
+}
+
 /**
  * The random number behind a Random Range of Param 1 for every particle of an emitter that fills its Capacity of 16 in a
  * second, a step later for those same particles, and a second later, when each has had a successor.

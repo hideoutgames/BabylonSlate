@@ -84,43 +84,6 @@ vHapticParticleDynamic+=fract(${SEED}*127.1)*hapticDynamicSpread;
 #endif`).value;
 }
 
-/** Has a GPU system draw a particle's seed anew at each birth (`drawNewSeeds`). */
-const NEW_SEED_DEFINE = "HAPTIC_NEW_SEED";
-
-/**
- * `gpuUpdateParticles.vertex`, which can also give a particle a new seed at its birth. Babylon's seed belongs to the
- * place in the buffer, so every successor there would read the same random numbers as the particle before it. The new one
- * is a hash of the seed before it (pcg4d, Jarzynski and Olano, "Hash Functions for GPU Rendering"), in whole numbers, so
- * that one tells nothing of the next: in the first place of the buffer every birth reads the same random texel, and a step by
- * that made a ramp.
- */
-export function gpuParticleSeedShader(source: string): string {
-  // The shader has it twice, and the first alone changes: at a birth, not for a particle that lives on.
-  return checkedShader(source, "particle seeds on the GPU").replace("outSeed=seed;", `
-#ifdef ${NEW_SEED_DEFINE}
-uvec4 hapticSeed=floatBitsToUint(seed)*1664525u+1013904223u;
-hapticSeed.x+=hapticSeed.y*hapticSeed.w;hapticSeed.y+=hapticSeed.z*hapticSeed.x;hapticSeed.z+=hapticSeed.x*hapticSeed.y;hapticSeed.w+=hapticSeed.y*hapticSeed.z;
-hapticSeed^=hapticSeed>>16u;
-hapticSeed.x+=hapticSeed.y*hapticSeed.w;hapticSeed.y+=hapticSeed.z*hapticSeed.x;hapticSeed.z+=hapticSeed.x*hapticSeed.y;hapticSeed.w+=hapticSeed.y*hapticSeed.z;
-outSeed=vec4(hapticSeed>>8u)/16777216.0;
-#else
-outSeed=seed;
-#endif
-`, 2).value;
-}
-
-let seedsAdapted = false;
-/** Has `system` give each particle random numbers of its own. Call before its first step: its program is made then. */
-function drawNewSeeds(system: GPUParticleSystem): void {
-  if (!seedsAdapted) {
-    seedsAdapted = true;
-    const store = ShaderStore.ShadersStore;
-    store.gpuUpdateParticlesVertexShader = gpuParticleSeedShader(store.gpuUpdateParticlesVertexShader!);
-  }
-  const platform = (system as unknown as GpuInternals)._platform, create = platform.createUpdateBuffer;
-  platform.createUpdateBuffer = (defines) => create.call(platform, `${defines}\n#define ${NEW_SEED_DEFINE}`);
-}
-
 let registered = false;
 /** Names both programs in Babylon's store, each built from Babylon's source the first time one compiles: a CPU system's arrives by a later import. */
 function registerPrograms(): void {
@@ -148,7 +111,7 @@ type SystemInternals = {
 type GpuInternals = SystemInternals & {
   _attributesStrideSize: number;
   _renderVertexBuffers: Attributes[];
-  _platform: { createVertexBuffers(updateBuffer: unknown, render: Attributes): void; createUpdateBuffer(defines: string): unknown };
+  _platform: { createVertexBuffers(updateBuffer: unknown, render: Attributes): void };
   _velocityGradientsTexture: BaseTexture | null;
   _dragGradientsTexture: BaseTexture | null;
 };
@@ -183,7 +146,6 @@ export function setParticleDynamics(system: IParticleSystem, source: ParticleDyn
       }
     }
     source.parameters.forEach(({ spread }, index) => { given.spread[index] = spread; });
-    if (system instanceof GPUParticleSystem && !dynamics.has(system)) drawNewSeeds(system);
   }
   dynamics.set(system, given);
 }
