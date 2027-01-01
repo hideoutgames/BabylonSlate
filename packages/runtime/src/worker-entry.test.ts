@@ -145,12 +145,13 @@ describe("worker entry snapshot transport", () => {
     await beforeImport?.();
     let now = 0;
     const frames: FrameRequestCallback[] = [];
+    const listeners = new Map<string, (event: unknown) => void>();
     const host = {
       onmessage: undefined as ((event: { data: BridgeHostMessage }) => void) | undefined,
       performance: { now: () => now },
       requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
       cancelAnimationFrame() {},
-      addEventListener() {},
+      addEventListener: (type: string, listener: (event: unknown) => void) => { listeners.set(type, listener); },
     };
     vi.stubGlobal("self", host);
     const deliver = (data: BridgeHostMessage) => host.onmessage!({ data });
@@ -230,7 +231,7 @@ describe("worker entry snapshot transport", () => {
         }
         return caused;
       },
-      deliver, posts, envelopes, emitted, runtime, saveStorage: () => saveStorage, readyAtImport, readyPosts: () => readyPosts,
+      hear: (type: string, event: unknown) => listeners.get(type)!(event), deliver, posts, envelopes, emitted, runtime, saveStorage: () => saveStorage, readyAtImport, readyPosts: () => readyPosts,
       runFrames(count: number) {
         for (let i = 0; i < count; i++) {
           now += 1000 / 60;
@@ -252,6 +253,22 @@ describe("worker entry snapshot transport", () => {
     worker.runFrames(3);
     expect(worker.readyAtImport).toBe(1);
     expect(worker.readyPosts()).toBe(1);
+  });
+
+  it("reports a rejection that nobody handled, but not the end of a wait that Code started without await", async () => {
+    const worker = await bootWorker({ type: "load", sceneAssetGuid: "main", scene: createDefaultScene() });
+    // Of the worker's own module instances.
+    const { LatentCallAborted, RuntimeContinuationCancelled } = await import("./simulation-waits");
+    const reported = (reason: unknown) => {
+      const from = worker.emitted.length, preventDefault = vi.fn();
+      worker.hear("unhandledrejection", { reason, preventDefault });
+      return [worker.emitted.slice(from).flatMap((command) => command.type === "diagnostic" ? [command.message] : []), preventDefault.mock.calls.length];
+    };
+    expect(reported(new LatentCallAborted("A later tween replaced this one", null))).toEqual([[], 1]);
+    expect(reported(new RuntimeContinuationCancelled("retriggered"))).toEqual([[], 1]);
+    // A request that the game's own Code aborted is its own affair.
+    expect(reported(Object.assign(new Error("aborted"), { name: "AbortError" }))).toEqual([["aborted"], 0]);
+    expect(reported(new Error("broken"))).toEqual([["broken"], 0]);
   });
 
   it("holds poses at two outstanding transfers, then publishes the newest one before held markers", async () => {

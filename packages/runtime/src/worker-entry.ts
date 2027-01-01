@@ -19,6 +19,7 @@ import { createRuntimeFromLoad } from "./play-load";
 import { createPlayBootCoordinator } from "./play-boot";
 import { createPlayPauseGate } from "./play-pause-gate";
 import { applyInspectControl } from "./inspect-control";
+import { tellsRejection } from "./unhandled-rejection";
 import { createWorkerScheduler } from "./worker-scheduler";
 import { captureConsoleLogs } from "./console-capture";
 import { createSceneSnapshotDelivery } from "./scene-snapshot-delivery";
@@ -687,6 +688,7 @@ self.addEventListener("error", (event) => {
 });
 
 self.addEventListener("unhandledrejection", (event) => {
+  if (!tellsRejection(event)) return;
   try {
     ensureRuntime().reportError(event.reason);
   } finally {
