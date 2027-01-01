@@ -60,7 +60,7 @@ const STEPS = {
 const script = (event: string, body: string): SerializedGraph => ({
   nodes: [{ id: "begin", type: event, position: { x: 0, y: 0 }, data: {} }, { id: "run", type: "debug.executeScript", position: { x: 300, y: 0 }, data: { async: true, body: `
 const show = (key, text) => ctx.print(text, key, 600, { x: 1, y: 1, z: 1, w: 1 });
-const pressed = async () => { while (!ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); while (ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); };
+const pressed = async (step) => { while (ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); show("ready", "ready to " + step); while (!ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); };
 ${body}` } }],
   edges: [{ id: "edge", source: "begin", sourceHandle: "execOut", target: "run", targetHandle: "execIn" }],
 });
@@ -73,14 +73,14 @@ for (const line of ${JSON.stringify(LINES.map(({ line }) => line))}) {
 }
 show("said", said.join(" ~ ") + " ~ end");
 for (const [step, lines] of ${JSON.stringify(Object.entries(STEPS))}) {
-  await pressed();
+  await pressed(step);
   show("said", "");
   show("step", "did " + step);
   for (const line of lines) ctx.executeConsoleCommand(line);
 }`)],
   [LEAVER]: ["Leaver", script("flow.event.beginPlay", `
 show("step", "in the Cave");
-await pressed();
+await pressed("quit");
 ctx.executeConsoleCommand("quit");`)],
 } as const;
 
@@ -109,10 +109,15 @@ async function play(page: Page, root: Page | FrameLocator, { debug, logged, ende
   const lines = (await prints.getByText("~ end").innerText()).trim().split(" ~ ");
   expect(lines).toHaveLength(LINES.length + 1);
   await canvas.click({ position: { x: 40, y: 200 } });
-  const step = async (name: keyof typeof STEPS) => {
-    await page.keyboard.press("n", { delay: 80 });
-    await expect(prints).toContainText(`did ${name}`);
+  const line = (text: string) => prints.getByText(text, { exact: true });
+  /** Holds the key from when the game waits for it until what it does is seen, however long a tick takes. */
+  const press = async (name: string, seen: () => Promise<void>) => {
+    await expect(line(`ready to ${name}`)).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.down("n");
+    await seen();
+    await page.keyboard.up("n");
   };
+  const step = (name: keyof typeof STEPS) => press(name, () => expect(line(`did ${name}`)).toBeVisible({ timeout: 30_000 }));
   const picture = () => canvas.screenshot({ mask: [prints], animations: "disabled" });
   const stat = (group: string) => root.locator(`[data-testid="stats-hud-group-${group}"], [data-stat="${group}"]`);
   const overlays = ["lights-debug-overlay", "occlusion-debug-overlay", "audio-debug-overlay"].map((id) => root.getByTestId(id));
@@ -136,10 +141,8 @@ async function play(page: Page, root: Page | FrameLocator, { debug, logged, ende
   }
   await step("gone");
   if (debug) await expect.poll(async () => (await picture()).equals(before), { message: "the destroyed crate is gone" }).toBe(false);
-  await page.keyboard.press("n", { delay: 80 });
-  await expect(prints).toContainText("in the Cave", { timeout: 30_000 });
-  await page.keyboard.press("n", { delay: 80 });
-  await ended();
+  await press("cave", () => expect(prints).toContainText("in the Cave", { timeout: 30_000 }));
+  await press("quit", ended);
   return LINES.map(({ line }, index) => `${line}: ${lines[index]}`);
 }
 
