@@ -34,6 +34,8 @@ export const LEVEL = "00000000-0000-4000-8000-000000000001";
 export interface TestGame {
   /** Each Class by name: its graph, usually `onEvent`. */
   classes: Record<string, { guid: string; graph: SerializedGraph; parentClass?: string; dependencies?: string[] }>;
+  /** The Classes of the startup Scene, where others are in a Scene that loads later. */
+  trusts?: string[];
   /** The startup Scene's actors beside its camera. */
   actors: SerializedActor[];
   settings?: (settings: ProjectSettings) => void;
@@ -74,6 +76,9 @@ async function projectFiles(game: TestGame, bundleDebugger: boolean): Promise<Ma
   return files;
 }
 
+/** The Classes that the editor names as it asks for trust: those of the startup Scene. */
+const asked = (game: TestGame) => game.trusts ?? Object.keys(game.classes).sort();
+
 async function openProject(page: Page, game: TestGame, bundleDebugger: boolean): Promise<void> {
   await openMinimalTestProject(page, await projectFiles(game, bundleDebugger));
   await openMainScene(page);
@@ -99,7 +104,7 @@ export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: G
   });
 
   await openProject(page, game, false);
-  await expectPlayRefusedUntilTrusted(page, Object.keys(game.classes).sort());
+  await expectPlayRefusedUntilTrusted(page, asked(game));
   await trustProject(page);
   await clickPlayAndWaitForOverlay(page);
   found.Play = await drive(host("Play", page, "play-canvas", async () => {
@@ -129,7 +134,7 @@ export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: G
 
   const packages: [HostName, Map<string, Uint8Array>][] = [["package", await packageGame(page)]];
   await openProject(page, game, true);
-  await expectPlayRefusedUntilTrusted(page, Object.keys(game.classes).sort());
+  await expectPlayRefusedUntilTrusted(page, asked(game));
   await trustProject(page);
   packages.unshift(["package with the debugger", await packageGame(page)]);
   for (const [name, files] of packages) {
