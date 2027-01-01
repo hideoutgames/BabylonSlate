@@ -392,6 +392,13 @@ export async function prewarmMeshMaterials(
 /** Babylon exposes registration, but no enumeration, of custom readiness checks. */
 type SceneReadinessInternals = { _isReadyChecks: readonly { isReady(): boolean }[] };
 
+/** Whether every readiness check of `scene` is ready, or one that a steady frame passes over (`isSceneFrameReady` names those that are not). */
+export function readinessChecksPass(scene: Scene): boolean {
+  for (const check of (scene as unknown as SceneReadinessInternals)._isReadyChecks)
+    if (!check.isReady() && !steadyFrameTolerates(check)) return false;
+  return true;
+}
+
 /** The Effects the mesh being probed requested, and that mesh (reused, so a probe allocates nothing per mesh). */
 const meshRequests = new Set<Effect>();
 let probedMesh: AbstractMesh | undefined;
