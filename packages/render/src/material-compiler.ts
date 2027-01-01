@@ -106,7 +106,7 @@ import { WaterWavesBlock } from "./water-waves-block";
 import { markCageShadowWrapper, registerLatticeShadowAdapter } from "./lattice-deformer-binding";
 import { DrawBatchClipBlock, markBoundedMaterial, markDrawBatchMaterial, markMixesBatchTextures } from "./draw-batch-world-block";
 import { OverlayStyleBlock } from "./overlay-style-block";
-import { SceneFogBlock } from "./scene-fog-block";
+import { SceneFogBlock, fogTarget } from "./scene-fog-block";
 import { createDecalPlumbing } from "./decal-projection-block";
 import {
   MATERIAL_RECORD_BLOCK, MaterialRecord, MaterialRecordReadBlock, materialRecordHoldsParameters, planMaterialRecord, setCopyRecord, type MaterialRecordValue,
@@ -523,7 +523,7 @@ export function compileMaterialPlan(
   const diagnostics: MaterialDiagnostic[] = [];
   const realized = new Map<string, BlockRealization>();
   const plumbing: MaterialPlumbing = { particlePreview: plan.domain === "particle" && options.particlePreview,
-    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers, fogsTowardFog: plan.blendMode !== "multiply" };
+    logicalSceneBuffers: plan.domain === "postProcess" && options.logicalSceneBuffers, fogsTowardFog: fogTarget(plan.blendMode) === "fog" };
   if (plan.operations.some((operation) => ["input.worldPosition", "input.cameraPosition", "input.objectPosition", "input.objectPivot", "input.particlePosition", "texture.triplanar", "landscape.uv", "landscape.height", POSITION_TRANSFORM_TYPE].includes(operation.nodeType))) {
     const origin = new InputBlock("hapticFloatingOrigin", undefined, NodeMaterialBlockConnectionPointTypes.Vector3);
     origin.valueCallback = () => scene.floatingOriginOffset;
@@ -2499,7 +2499,7 @@ function attachSurfaceShading(
   const applyFog = (color: NodeMaterialConnectionPoint) => {
     if (options.overlay || !plumbing.worldPosition || !plumbing.view) return color;
     const fog = new SceneFogBlock(`${MATERIAL_BLOCK_PREFIX}_fog`);
-    if (multiply) fog.toward = "white";
+    fog.toward = fogTarget(plan.blendMode);
     color.connectTo(fog.input);
     plumbing.worldPosition.connectTo(fog.worldPosition);
     plumbing.view.connectTo(fog.view);
@@ -2735,7 +2735,7 @@ function attachDecalShading(
   const alpha = multiply(multiply(opacity, projection.opacity, "decalOpacity"), projection.fade, "decalAlpha");
 
   const fog = new SceneFogBlock(`${name}_fog`);
-  fog.toward = plan.blendMode === "additive" ? "black" : plan.blendMode === "multiply" ? "white" : "fog";
+  fog.toward = fogTarget(plan.blendMode);
   created.push(fog);
   color.connectTo(fog.input);
   plumbing.worldPosition.connectTo(fog.worldPosition);

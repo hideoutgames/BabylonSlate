@@ -125,7 +125,7 @@ export function textureSourceBlocks(operation: MaterialOperation, name: string, 
  */
 export interface MaterialPlumbing {
   logicalSceneBuffers?: boolean;
-  /** The scene's fog takes the finished surface toward the fog's color, and not toward white as a Multiply one. */
+  /** The scene's fog takes the finished surface toward the fog's color (`fogTarget`). */
   fogsTowardFog?: boolean;
   particlePreview?: boolean;
   localNormal?: NodeMaterialConnectionPoint;
