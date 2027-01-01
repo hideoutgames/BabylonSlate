@@ -24,6 +24,7 @@ import {
   BehaviourTreeDetailsPanel,
   BehaviourTreeGraphPanel,
 } from "./behaviour-tree-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -1350,4 +1351,16 @@ describe("BehaviourTreeEditor", () => {
     expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
     expect(screen.getByTestId("bt-details")).toBeTruthy();
   });
+});
+
+it("takes no edit of a read-only Behaviour Tree, whose nodes still take a breakpoint", async () => {
+  store.reset(treeWithWait() as unknown as Record<string, unknown>);
+  render(<ReadOnlyEditor><TreePanels /></ReadOnlyEditor>);
+  store.applyAssetDocumentChange.mockClear();
+  await tryEveryCommand(screen.getByTestId("bt-details"));
+  fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
+  // A node's own menu keeps only what changes no tree.
+  expect(["bt-menu-add-decorator", "bt-menu-wrap", "bt-menu-duplicate", "bt-menu-delete"].filter((id) => !screen.getByTestId(id).matches(":disabled, [aria-disabled=true], [data-disabled]"))).toEqual([]);
+  expect((screen.getByTestId("bt-add-decorator") as HTMLButtonElement).disabled).toBe(true);
+  expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
 });

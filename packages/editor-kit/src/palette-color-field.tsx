@@ -4,6 +4,7 @@ import type { ColorPalette, PaletteColorValue, PaletteRgba } from "@haptic/core"
 import { Button } from "@haptic/ui/components/button";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@haptic/ui/components/select";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { useColorPalettes } from "./color-palette-context";
 import { MIXED_VALUES_LABEL } from "./numeric-expression";
 import {
@@ -60,9 +61,11 @@ export interface PaletteColorFieldProps {
  * of only that palette's colors. The value is a live reference, so it never edits colors itself.
  */
 export function PaletteColorField({
-  value, onChange, disabled = false, mixed = false, palettes: paletteProp, id, className,
+  value, onChange, disabled: disabledByHost = false, mixed = false, palettes: paletteProp, id, className,
   "aria-label": label = "Palette Color", "data-testid": testId = "palette-color-field",
 }: PaletteColorFieldProps) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const context = useColorPalettes();
   const palettes = paletteProp ?? context?.palettes ?? [];
   const [open, setOpen] = useState(false);

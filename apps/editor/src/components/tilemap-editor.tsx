@@ -89,6 +89,8 @@ import {
   type PropertyRow,
   TablerHandStopIcon,
   usePressedPointers,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import {
   addTilemapLayer,
@@ -171,6 +173,7 @@ import { useTilemapSelectTool } from "../lib/use-tilemap-select-tool";
 import { useKeybindCommand, useKeybindings } from "../context/keybind-context";
 import type { EditorCommandId } from "../lib/editor-keybinds";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { useRegistryPickerAssets } from "./use-registry-picker-assets";
 
 /** The pivot marker's hit square for a finger or pen, in CSS pixels. */
@@ -365,7 +368,7 @@ export function TilemapDetails({
           axes: ["X", "Y"],
           description: "The map point, in tiles, that sits at the actor's origin.",
           labelAccessory: (
-            <Button
+            <EditButton
               type="button"
               variant="ghost"
               size="xs"
@@ -375,7 +378,7 @@ export function TilemapDetails({
               onClick={() => commitMap(centerTilemapPivot(tilemap))}
             >
               Center Pivot
-            </Button>
+            </EditButton>
           ),
           onChange: ([x, y]) => commitMap(setTilemapPivot(tilemap, { x, y }), "pivot"),
         },
@@ -632,7 +635,7 @@ export function TilemapDetails({
           commit(next);
         }}
         addActions={
-          <Button
+          <EditButton
             type="button"
             variant="outline"
             size="sm"
@@ -647,7 +650,7 @@ export function TilemapDetails({
             }}
           >
             Duplicate Layer
-          </Button>
+          </EditButton>
         }
         onChange={(ids) => {
           const next = reorderTilemapLayers(tilemap, ids);
@@ -678,7 +681,7 @@ export function TilemapDetails({
                 <LayersIcon className="text-muted-foreground" />
                 <span className="truncate">{entry.name}</span>
               </Button>
-              <Button
+              <EditButton
                 type="button"
                 variant="ghost"
                 size="icon-sm"
@@ -694,7 +697,7 @@ export function TilemapDetails({
                 })}
               >
                 {entry.visible ? <EyeIcon /> : <EyeOffIcon />}
-              </Button>
+              </EditButton>
             </div>
           );
         }}
@@ -796,7 +799,7 @@ export function TilemapPalette({
             <EmptyDescription>{EMPTY_TILESETS_COPY}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -805,7 +808,7 @@ export function TilemapPalette({
             >
               <PlusIcon />
               Add Tileset
-            </Button>
+            </EditButton>
           </EmptyContent>
         </Empty>
         <AssetPicker
@@ -1121,6 +1124,7 @@ export function TilemapPaint({
   payload: Record<string, unknown>;
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
+  const readOnly = useEditorReadOnly();
   const { tilemap, payloads, loadPayloads } = useTilemapDocument(payload);
   const latestRef = useRef(tilemap);
   useEffect(() => {
@@ -1138,12 +1142,14 @@ export function TilemapPaint({
   };
   const [layerOpen, setLayerOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [tool, setTool] = useState<TilemapPaintTool>("move");
+  const [chosenTool, setTool] = useState<TilemapPaintTool>("move");
+  // Where the editor is read-only the map is still panned, picked from and copied; a paint tool rests as Move.
+  const tool = readOnly && isTilemapPaintStrokeTool(chosenTool) ? "move" : chosenTool;
   // Picking an autotile means painting it: leave Move or Picker for the Brush.
   const [seenTerrain, setSeenTerrain] = useState(selectedTerrain);
   if (selectedTerrain !== seenTerrain) {
     setSeenTerrain(selectedTerrain);
-    if (selectedTerrain && (tool === "move" || tool === "picker")) setTool("brush");
+    if (selectedTerrain && !readOnly && (tool === "move" || tool === "picker")) setTool("brush");
   }
   const { layer, setLayerId } = usePaintLayer(tilemap);
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -1276,10 +1282,12 @@ export function TilemapPaint({
     tilesets: payloads,
     onChange,
     newId: newStrokeId,
+    readOnly,
   });
   const selecting = tool === "select";
   /** Leaving the Select tool places a paste waiting there. */
   const changeTool = (next: TilemapPaintTool) => {
+    if (readOnly && isTilemapPaintStrokeTool(next)) return;
     if (tool === "select" && next !== "select") select.leave();
     setTool(next);
   };
@@ -1592,9 +1600,9 @@ export function TilemapPaint({
   const selectionKeys = { ...paintKeys, enabled: () => selecting && select.hasSelection };
   useKeybindCommand("edit.selectAll", selectAll, paintKeys);
   useKeybindCommand("edit.copy", select.copy, selectionKeys);
-  useKeybindCommand("edit.cut", select.cut, selectionKeys);
-  useKeybindCommand("edit.delete", select.remove, selectionKeys);
-  useKeybindCommand("edit.paste", () => { pasteAt(); focusCanvas(); }, { ...paintKeys, enabled: () => select.canPaste });
+  useKeybindCommand("edit.cut", select.cut, { ...selectionKeys, edits: true });
+  useKeybindCommand("edit.delete", select.remove, { ...selectionKeys, edits: true });
+  useKeybindCommand("edit.paste", () => { pasteAt(); focusCanvas(); }, { ...paintKeys, edits: true, enabled: () => select.canPaste });
 
   /** The Select tool's actions, for the selection as it is now; Paste lands at `at`, else the middle of the view. */
   const selectActionItems = (at?: { x: number; y: number }): ContextMenuItem[] => {
@@ -1606,7 +1614,7 @@ export function TilemapPaint({
       ];
     }
     const selected = current.rect !== null;
-    return [
+    const items: ContextMenuItem[] = [
       { id: "cut", label: "Cut", icon: <ScissorsIcon />, shortcut: keybinds.get("edit.cut")?.[0], disabled: !selected, testId: "tilemap-select-menu-cut", onSelect: select.cut },
       { id: "copy", label: "Copy", icon: <CopyIcon />, shortcut: keybinds.get("edit.copy")?.[0], disabled: !selected, testId: "tilemap-select-menu-copy", onSelect: select.copy },
       { id: "paste", label: "Paste", icon: <ClipboardPasteIcon />, shortcut: keybinds.get("edit.paste")?.[0], disabled: !select.canPaste, testId: "tilemap-select-menu-paste", onSelect: () => pasteAt(at ?? centerCell()) },
@@ -1615,6 +1623,7 @@ export function TilemapPaint({
       { id: "select-all", label: "Select All", icon: <SquareDashedIcon />, shortcut: keybinds.get("edit.selectAll")?.[0], testId: "tilemap-select-menu-select-all", onSelect: select.selectAll },
       { id: "deselect", label: "Deselect", icon: <XIcon />, shortcut: "Escape", disabled: !selected, testId: "tilemap-select-menu-deselect", onSelect: select.deselect },
     ];
+    return readOnly ? readOnlyMenuItems(items, ["copy", "select-all", "deselect"]) : items;
   };
   /** The menu a hold or right-click opens; a press outside the selection selects its cell first, as one on an unselected item does. */
   const selectMenu = useContextMenu({
@@ -1686,7 +1695,7 @@ export function TilemapPaint({
             <EmptyDescription>{EMPTY_TILESETS_COPY}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -1695,7 +1704,7 @@ export function TilemapPaint({
             >
               <PlusIcon />
               Add Tileset
-            </Button>
+            </EditButton>
           </EmptyContent>
         </Empty>
         <AssetPicker
@@ -1740,6 +1749,7 @@ export function TilemapPaint({
               <Tooltip key={entry.id}>
               <TooltipTrigger render={<ToggleGroupItem
                 value={entry.id}
+                disabled={readOnly && isTilemapPaintStrokeTool(entry.id)}
                 aria-label={entry.label}
                 aria-keyshortcuts={chord ? ariaKeyShortcuts(chord) : undefined}
                 className={TOOL_ITEM}
@@ -1879,6 +1889,7 @@ export function TilemapPaint({
                 return (
                   <IconActionButton
                     key={action.id}
+                    edits={action.id !== "copy"}
                     type="button"
                     label={action.label}
                     shortcut={keybinds.get(action.command)?.[0]}
@@ -2004,7 +2015,7 @@ export function TilemapPaint({
             }
             // The pivot marker takes the press in every other tool, so dragging it never paints or pans.
             const pressed = cellAt(event.clientX, event.clientY);
-            if (pressed && onPivotMarker(event.clientX, event.clientY, event.pointerType)) {
+            if (pressed && !readOnly && onPivotMarker(event.clientX, event.clientY, event.pointerType)) {
               followPivotRef.current = false;
               pivotDragRef.current = {
                 pointerId,

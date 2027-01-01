@@ -203,7 +203,7 @@ export class ProjectSearchIndex {
   }
 
   /**
-   * Case-insensitive substring query. Hits rank by match tier (exact label,
+   * Case-insensitive substring query. Hits rank by match tier (exact label or class id,
    * label prefix, label, description, keyword), then label collation, then
    * index order; the first `limit` are selected without sorting every hit.
    */
@@ -525,8 +525,8 @@ export class ProjectSearchIndex {
         kind: "class",
         label: this.classLabel(classId),
         description: "Engine class",
-        // Its id, and the name its component goes by (`2D Text`), for the ones that are components.
-        keywords: ["engine", classId, this.componentLabel(classId)],
+        // The name its component goes by (`2D Text`), for the ones that are components.
+        keywords: ["engine", this.componentLabel(classId)],
         target: { kind: "class", classId },
       });
       existing.add(classId);
@@ -595,7 +595,8 @@ function collectStringLeaves(value: unknown, out: string[] = []): string[] {
 /** An entry with the lowercased text a query matches, built once when indexed. */
 interface SearchRecord {
   entry: SearchEntry;
-  label: string;
+  /** What the row goes by: its label, and a class's id, which code writes and a search may be typed as. */
+  names: string[];
   description: string;
   keywords: string[];
 }
@@ -603,7 +604,7 @@ interface SearchRecord {
 function searchRecord(entry: SearchEntry, description = ""): SearchRecord {
   return {
     entry,
-    label: entry.label.toLowerCase(),
+    names: [...new Set([entry.label, ...(entry.target.kind === "class" ? [entry.target.classId] : [])].map((name) => name.toLowerCase()))],
     description: description.toLowerCase(),
     keywords: entry.keywords.map((keyword) => keyword.toLowerCase()),
   };
@@ -613,12 +614,12 @@ const MATCH_TIERS = 6;
 
 /** `needle` typed as one text ranks first; several words that the label holds apart or in another order come last. */
 function matchTier(record: SearchRecord, needle: string, words: readonly string[]): number | null {
-  if (record.label === needle) return 0;
-  if (record.label.startsWith(needle)) return 1;
-  if (record.label.includes(needle)) return 2;
+  if (record.names.includes(needle)) return 0;
+  if (record.names.some((name) => name.startsWith(needle))) return 1;
+  if (record.names.some((name) => name.includes(needle))) return 2;
   if (record.description.includes(needle)) return 3;
   if (record.keywords.some((keyword) => keyword.includes(needle))) return 4;
-  if (words.length > 1 && holdsSearchWords(record.label, words)) return 5;
+  if (words.length > 1 && holdsSearchWords(record.names[0]!, words)) return 5;
   return null;
 }
 

@@ -177,6 +177,8 @@ export interface AnimGraphInputs {
   poseData?: (graphKey: string, facts: AnimStateFacts | null) => AnimPoseData | undefined;
   /** Play and Stop Slot Animation requests since the last evaluation, in order. */
   slotRequests?: readonly AnimSlotRequest[];
+  /** The game's time as this tick ends, for the wind of Spring Bones. */
+  timeSeconds?: number;
 }
 
 export interface AnimStateFacts {

@@ -118,13 +118,14 @@ export function useSceneActorCommands({
 
   const keys = { enabled: () => sceneRef.current !== null && (typeof enabled === "function" ? enabled() : enabled), focusWithinRef };
   useKeybindCommand("edit.copy", () => copyActors(selectedActorIds), keys);
-  useKeybindCommand("edit.paste", () => { void pasteActors(); }, keys);
-  useKeybindCommand("edit.duplicate", () => duplicateActors(selectedActorIds), keys);
+  const edits = { ...keys, edits: true };
+  useKeybindCommand("edit.paste", () => { void pasteActors(); }, edits);
+  useKeybindCommand("edit.duplicate", () => duplicateActors(selectedActorIds), edits);
   useKeybindCommand("edit.delete", () => {
     const first = selectedActorIds[0];
     if (first) deleteActor(first);
     else onDeleteWithoutActors?.();
-  }, keys);
+  }, edits);
 
   const deleting = deleteChoice ? scene?.actors.find((actor) => actor.id === deleteChoice.actorId) : undefined;
   const deleteDialog = deleteChoice && deleting ? (

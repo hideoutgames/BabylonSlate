@@ -12,7 +12,7 @@ Plays a [Blend Space](../../assets/blend-space.md): the Animations around X and 
 | --- | --- | --- |
 | X | Float | The position on the Blend Space's horizontal axis, such as Speed. Defaults to 0. |
 | Y | Float | The position on its vertical axis, such as Direction. A one-axis Blend Space ignores it. Defaults to 0. |
-| Play Rate | Float | How fast the blend plays; 1 is normal speed, 0 holds the frame. Defaults to 1. |
+| Play Rate | Float | How fast the blend plays; 1 is normal speed, 0 or less holds the frame. Defaults to 1. |
 
 ## Outputs
 

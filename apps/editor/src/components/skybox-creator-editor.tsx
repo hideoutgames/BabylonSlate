@@ -49,6 +49,7 @@ import {
   useRegistryState,
   useSourceControl,
 } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import {
   readTextureImageBytes,
@@ -239,7 +240,7 @@ function CreateSkyboxButton({
   describedBy?: string;
 }) {
   return (
-    <Button
+    <EditButton
       type="button"
       size="sm"
       variant={variant}
@@ -251,7 +252,7 @@ function CreateSkyboxButton({
     >
       <BoxIcon />
       Create Skybox Textures
-    </Button>
+    </EditButton>
   );
 }
 
@@ -593,7 +594,7 @@ export function SkyboxCreatorPreview({
                 </EmptyHeader>
                 {onChange ? (
                   <EmptyContent>
-                    <Button
+                    <EditButton
                       type="button"
                       size="sm"
                       variant="outline"
@@ -602,7 +603,7 @@ export function SkyboxCreatorPreview({
                       onClick={() => setPickerOpen(true)}
                     >
                       Pick Texture
-                    </Button>
+                    </EditButton>
                   </EmptyContent>
                 ) : null}
               </Empty>
@@ -830,7 +831,7 @@ export function SkyboxCreatorEditor({
         <>
           <PropertySectionTitle
             aside={
-              <Button
+              <EditButton
                 type="button"
                 variant="ghost"
                 size="xs"
@@ -840,7 +841,7 @@ export function SkyboxCreatorEditor({
                 data-testid="skybox-creator-placement-reset"
               >
                 Fit to Net
-              </Button>
+              </EditButton>
             }
           >
             Placement

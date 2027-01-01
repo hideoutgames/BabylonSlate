@@ -133,6 +133,7 @@ import { useBreakpointSettingsEditor } from "../lib/use-breakpoint-settings-edit
 import { stateMachineBreakpointView } from "../lib/state-machine-breakpoints";
 import type { BreakpointEntry, BreakpointStore } from "../services/breakpoint-store";
 import { IconActionButton } from "./icon-action-button";
+import { EditButton } from "./edit-button";
 import { variableDefaultPropertyRows } from "../lib/graph-inspector";
 import { typeAssetPickerEntries } from "../lib/logic-graph-document";
 import { useDataCatalog } from "../lib/use-data-catalog";
@@ -324,7 +325,7 @@ function AnimGraphVariablesList() {
         <div className="flex flex-col gap-1" data-testid="anim-graph-parameters">
           <div className="flex items-center justify-between gap-1 px-1">
             <div className="text-sm font-medium">Variables</div>
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               size="sm"
@@ -345,7 +346,7 @@ function AnimGraphVariablesList() {
               }}
             >
               Add Variable
-            </Button>
+            </EditButton>
           </div>
           {doc.variables.map((variable) => (
             <div
@@ -386,6 +387,7 @@ function AnimGraphVariablesList() {
                   }}
                 />
                 <IconActionButton
+                  edits
                   label="Duplicate Variable"
                   variant="ghost"
                   data-testid={`anim-graph-variable-duplicate-${variable.id}`}
@@ -397,6 +399,7 @@ function AnimGraphVariablesList() {
                   <CopyPlusIcon />
                 </IconActionButton>
                 <IconActionButton
+                  edits
                   label="Remove Variable"
                   variant="ghost"
                   data-testid={`anim-graph-variable-remove-${variable.id}`}
@@ -442,7 +445,7 @@ function AnimGraphVariablesList() {
         <div className="flex flex-col gap-1">
             <div className="flex items-center justify-between gap-1 px-1">
               <div className="text-sm font-medium">States</div>
-              <Button
+              <EditButton
                 type="button"
                 variant="outline"
                 size="sm"
@@ -450,7 +453,7 @@ function AnimGraphVariablesList() {
                 onClick={() => commit(addAnimState(doc, dimension))}
               >
                 Add State
-              </Button>
+              </EditButton>
             </div>
             {machine.states.map((state) => (
               <Button
@@ -1600,7 +1603,7 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
                         Open Reverse Rule
                       </Button>
                     ) : null}
-                    <Button
+                    <EditButton
                       type="button"
                       variant="outline"
                       size="sm"
@@ -1616,7 +1619,7 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
                       }}
                     >
                       Flip Direction
-                    </Button>
+                    </EditButton>
                     {breakpointStore && graphGuid
                       ? [block.openRuleId, block.reverseRuleId].map((id, index) => id ? (
                           <TransitionBreakpointButton

@@ -497,7 +497,25 @@ describe("ProjectSearchIndex", () => {
     expect(rows("Lamp")).toEqual([["actor", "Lamp", "Light Actor, assets/garden.scene.hasset"]]);
     expect(rows("Deck")).toEqual([["actor", "Deck", "Card, assets/garden.scene.hasset"]]);
     expect(rows("Card").filter(([kind]) => kind === "class")).toEqual([["class", "Card", "extends Scene Layer Actor"]]);
-    expect(rows("LightActor").map(([kind, label]) => [kind, label])).toEqual([["actor", "Lamp"], ["class", "Light Actor"]]);
+    // Its id is as good as its name: an actor of the class only mentions it.
+    expect(rows("LightActor").map(([kind, label]) => [kind, label])).toEqual([["class", "Light Actor"], ["actor", "Lamp"]]);
+  });
+
+  it("keeps an engine class typed by its exact id among the results, however many rows mention it", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    await writeDocument(storage, "assets/garden.scene.hasset", {
+      guid: "garden", type: "Scene", name: "garden",
+      payload: { actors: Array.from({ length: 100 }, (_, index) => ({ id: `lamp-${index}`, name: `Lamp ${index}`, classId: "LightActor", components: [] })) },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const index = new ProjectSearchIndex(storage, { classLabel: (classId) => classId === "LightActor" ? "Light Actor" : classId, catalogClassIds: ["LightActor", "LightActorGroup"] });
+    await index.rebuild(registry);
+    const labels = (needle: string) => index.query(needle).map(({ label }) => label);
+    expect(labels("LightActor")).toHaveLength(80);
+    expect(labels("LightActor").slice(0, 2)).toEqual(["Light Actor", "LightActorGroup"]);
+    expect(labels("lightac")).toEqual(expect.arrayContaining(["Light Actor"]));
   });
 
   it("finds a Class's own components, and the methods of a Code class by its source's name and a graph's", async () => {

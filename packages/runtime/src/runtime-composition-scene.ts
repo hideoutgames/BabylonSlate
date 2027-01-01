@@ -155,6 +155,10 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     movement: () => rt.movement,
     navigation: () => rt.navigation,
     layerComponents: () => rt.layerComponents,
+    releaseBone: (actor) => {
+      const slotId = rt.actorSlot(actor);
+      if (slotId !== undefined) rt.emit({ type: "attachToBone", slotId, targetSlotId: null, boneName: "" });
+    },
     refreshComponent: (component, propertyName) => rt.propertyWrites.refreshComponent(component, propertyName),
     physicsInterpolation: () => rt.physicsInterpolation,
     actorHooks: () => rt.actors.sceneActorHooks,
