@@ -69,9 +69,9 @@ function pinExpr(s: CodegenState, node: GraphNode, dataPin: GraphPin): string {
       s.exprCache.set(key, lit);
       return lit;
     }
-    // Nothing passes through, or a dangling wire (reported as ref.missing_*): the type default.
+    // Nothing passes through: the output's type default. A dangling wire (reported as ref.missing_*): the input's.
     if (source.kind === "default") {
-      const lit = pooledTypeDefault(s, dataPin.type);
+      const lit = pooledTypeDefault(s, source.pin?.type ?? dataPin.type);
       s.exprCache.set(key, lit);
       return lit;
     }
