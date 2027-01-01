@@ -32,6 +32,7 @@ Leaves the current Scene and loads another one.
 - Then the current Scene stops: its actors and the Scene Layers it opened with stop ticking and are removed, and the new Scene loads in their place. Their **Event On Actor Destroyed** still runs.
 - What those actors spawn as they are removed, such as an explosion or loot from [**Event On Actor Destroyed**](event-on-actor-destroyed.md), is not created: **Spawn Actor** returns an empty reference there.
 - The Game Instance carries over.
+- A pause and the time dilation carry over too. A pause menu that leads to another Scene has to end them: run [**Set Game Paused**](set-game-paused.md) with **Paused** off, or the new Scene stands still.
 - Each sound whose owner leaves with the Scene stops. One that the Game Instance, a Game Subsystem or a Scene Layer that stays was playing plays on: see [When the Scene changes](../../audio/index.md#when-the-scene-changes). What [Set Channel Volume](set-channel-volume.md) and [Set Global Volume](set-global-volume.md) set stays in the new Scene, until the game ends.
 - Scene Layers made with [**Create Scene Layer**](create-scene-layer.md) stay too. A scene that creates its HUD in Event Begin Play adds another one each time you come back to it: remove the old one first with [**Remove Scene Layer**](remove-scene-layer.md) or [**Clear Scene Layer**](clear-scene-layer.md), or create it once in the Game Instance.
 - Choosing the current Scene reloads it: you get a fresh copy as authored, and its Begin Play runs again.

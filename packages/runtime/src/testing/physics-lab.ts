@@ -45,7 +45,7 @@ function bodyAsleep(backend: unknown, bodyId: string): boolean {
 }
 
 const EVENTS = { Begin: "onBeginOverlap", End: "onEndOverlap", Hit: "onHit" } as const;
-const COLLIDERS = [0, 1, 2];
+const COLLIDERS = [0, 1, 2, 3];
 
 /** Plays the actors. `events()` has every Hit and overlap event since it was last asked, as "Begin zone.collider0 hero", with its count. */
 export async function physicsLab(kind: PhysicsWorldKind, actors: readonly SerializedActor[], options: { fps?: number; gravity?: [number, number, number]; maxSteps?: number } = {}) {

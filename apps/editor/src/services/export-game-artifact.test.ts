@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, type ProjectSettings, type SerializedActor } from "@haptic/core";
+import { applyScalabilityPatch, createActor, createDefaultScene, createEmptyProject, createText2DComponent, createTimelineClip, defaultExportPreset, defaultScalabilitySettings, qualityPresetPatch, resolveRenderSettings, type ProjectSettings, type SerializedActor } from "@haptic/core";
 import { packBakedNavMesh } from "@haptic/navigation/chunk";
 import { collectAssetDependencyMetadata, createDefaultPluginSettings, type IndexedAsset } from "@haptic/assets";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree, createDefaultBlackboard } from "@haptic/behaviour-tree";
 import { noteMaterialProgramFailure } from "@haptic/render/material-failures";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
-import { MISSING_STARTUP_SCENE_MESSAGE } from "@haptic/exporter";
+import { MISSING_STARTUP_SCENE_MESSAGE, parseGameManifest } from "@haptic/exporter";
 import { exportProjectGameArtifact } from "./export-game-artifact";
 import type { ProjectService } from "./project-service";
 
@@ -83,6 +83,57 @@ describe("exportProjectGameArtifact Scalability", () => {
     expect(await startsWith(null, previewBuild)).toMatchObject(deviceStart);
     expect(await startsWith({ quality: { water: own.quality.water } }, previewBuild)).toMatchObject({ ...deviceStart, quality: { ...device.quality, water: own.quality.water } });
     expect(await startsWith(own, previewBuild)).toMatchObject({ quality: own.quality, shadows: own.shadows });
+  });
+});
+
+describe("a project's settings in a package and a Preview Build", () => {
+  /** The 20 game settings compared here, which `PlayOverlay` takes as they are, by their names in the package's manifest. */
+  const gameSettings = (settings: ProjectSettings) => ({
+    playFrameCap: settings.playFrameCap, garbageCollectionIntervalSeconds: settings.garbageCollectionIntervalSeconds,
+    physicsRate: settings.physics.physicsRate, maxPhysicsStepsPerFrame: settings.physics.maxPhysicsStepsPerFrame, collisionPresets: settings.physics.collisionPresets,
+    touchMinTargetPx: settings.touchMinTargetPx, pixelsPerUnit: settings.twoD.pixelsPerUnit, sortingLayers: settings.twoD.sortingLayers,
+    pixelPerfect: settings.twoD.pixelPerfect, nearestTextures: settings.twoD.nearestTextures,
+    occlusionEnabled: settings.audio.occlusionEnabled, reverbWetScale: settings.audio.reverbWetScale, reverbDecayScale: settings.audio.reverbDecayScale, reverbDampingScale: settings.audio.reverbDampingScale,
+    colorPalettes: settings.colorPalettes, focusNavigation: settings.focusNavigation, sceneLayerPostProcessStack: settings.sceneLayerPostProcessStack,
+    globalFallback: settings.fonts.globalFallback,
+    ...(settings.infiniteLoopDetection === undefined ? {} : { infiniteLoopDetection: settings.infiniteLoopDetection, loopCount: settings.loopCount }),
+  });
+
+  it.each([["a package", false], ["a Preview Build", true]])("for the frame cap, physics, 2D, audio, touch, palettes, fonts, focus, loop detection and rendering reach %s with the values Play takes, each but the Scene Layers' Post Process stack other than its default", async (_name, previewBuild) => {
+    const project = createEmptyProject("Settings"), { settings } = project, before = structuredClone(gameSettings(settings)), plain = structuredClone(settings.render);
+    settings.startupSceneGuid = "scene";
+    settings.exportPresets = [{ ...defaultExportPreset(), bundleDebugger: true }];
+    settings.playFrameCap = 30;
+    settings.garbageCollectionIntervalSeconds = 7;
+    Object.assign(settings.physics, { physicsRate: 120, maxPhysicsStepsPerFrame: 6, collisionPresets: [...settings.physics.collisionPresets, { id: "ghost", name: "Ghost", layer: 2, mask: 0, overlapMask: 1 }] });
+    settings.touchMinTargetPx = 60;
+    Object.assign(settings.twoD, { pixelsPerUnit: 16, sortingLayers: ["Background", "Default", "Front"], pixelPerfect: true, nearestTextures: true });
+    Object.assign(settings.audio, { occlusionEnabled: false, reverbWetScale: 0.5, reverbDecayScale: 0.25, reverbDampingScale: 0.75 });
+    settings.colorPalettes = [{ id: "ui", name: "UI", swatches: [{ id: "red", name: "Red", color: [1, 0, 0, 1] }] }];
+    settings.focusNavigation = { ...settings.focusNavigation, enabled: !settings.focusNavigation.enabled, repeatDelay: 0.9, wrap: !settings.focusNavigation.wrap };
+    settings.fonts.globalFallback = "serif";
+    settings.infiniteLoopDetection = false;
+    settings.loopCount = 1234;
+    settings.render = {
+      ...plain, mode: "cel", customResolution: !plain.customResolution, width: 800, height: 450, blackBars: !plain.blackBars, upscaling: "pixelated",
+      nativeResolutionSceneLayers: !plain.nativeResolutionSceneLayers, largeWorldRendering: !plain.largeWorldRendering, occlusionCulling: !plain.occlusionCulling,
+      environmentLighting: { ...plain.environmentLighting!, intensity: 0.3 }, effects: { ...plain.effects!, contrast: 1.7 }, antiAliasing: { method: "fxaa" },
+    };
+    const scene = createDefaultScene("3d"), assets = [indexedAsset("scene", "Scene", "Start", "assets/Start.scene.hasset")];
+    const result = await exportProjectGameArtifact({
+      guid: "project-guid", plugins: [], registry: registryOf(assets), extensions: { gameLibraries: async () => [], assertTrustGatedNodesAllowed: () => {} },
+      listExportAssets: async () => assets, loadDocument: async () => scene, loadDocumentWithChunks: async () => ({ document: scene, header: assets[0]!.header, chunks: new Map() }), readAssetChunk: async () => null,
+    } as unknown as ProjectService, project, {
+      platform: "web", scalability: defaultScalabilitySettings(), previewBuild,
+      playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")], ["player.js", new TextEncoder().encode("")]]),
+    });
+    if (!result.ok) throw new Error(result.error);
+    const manifest = parseGameManifest(new TextDecoder().decode(result.value.files.get("game.json")!));
+    expect(manifest).toMatchObject(gameSettings(settings));
+    // `useRenderSettings` gives Play the same.
+    expect(manifest.render).toEqual(resolveRenderSettings(settings.render, defaultScalabilitySettings()));
+    for (const name of ["mode", "customResolution", "width", "height", "blackBars", "upscaling", "nativeResolutionSceneLayers", "largeWorldRendering", "occlusionCulling", "environmentLighting", "effects", "antiAliasing"] as const) expect([name, manifest.render[name]]).not.toEqual([name, plain[name]]);
+    for (const [name, value] of Object.entries(gameSettings(settings))) if (name !== "sceneLayerPostProcessStack") expect([name, value]).not.toEqual([name, before[name as keyof typeof before]]);
   });
 });
 
