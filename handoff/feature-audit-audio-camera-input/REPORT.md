@@ -1,10 +1,10 @@
 # Audit of audio, cameras and input at run time
 
-**State: part 1 (audio) is done. Parts 2 (cameras) and 3 (input) are to come.**
+**State: parts 1 (audio) and 2 (cameras) are done. Part 3 (input) is to come.**
 
 Branch: `agent/feature-audit-audio-camera-input-s13b`. It had no commit of its own yet when the clean gameplay branch was ready, so I cut it anew from `agent/gameplay-decisions-clean-s13d`. Its own commits begin after that branch's head `8c2247a333`.
 
-How I measured: a game runs in the editor's Play, in the browser, and code in its own ticks plays, moves and changes things through the calls the nodes compile to. What I call heard is read from what the page sends to the speakers, as the loudness of one frequency on the left and on the right, against the sound's file. Every sound has a frequency of its own, so several can play at once.
+How I measured: a game runs in the editor's Play, in the browser, and code in its own ticks plays, moves and changes things through the calls the nodes compile to. What I call heard is read from what the page sends to the speakers, as the loudness of one frequency on the left and on the right, against the sound's file. Every sound has a frequency of its own, so several can play at once. For the cameras, cubes of plain colors stand at known places. I compare the middle of each color in the picture with what Project World to Screen answers and with the camera that draws the scene.
 
 ## Fixed
 
@@ -13,6 +13,8 @@ How I measured: a game runs in the editor's Play, in the browser, and code in it
 | `0add747f4e` | A volume set while a sound was held was lost. A slider in a pause menu set the sound's, the channel's or the global volume, the nodes that read it said so, and as the game went on the old loudness came back. The same for a 3D sound whose distance changed meanwhile. Chromium drops a ramp whose time passes while nothing plays through the node | The level is set at once as the sound goes on | 0.4 instead of 0.2 heard. The unit test found no call, and the browser test heard 0.8 for 0.5 |
 | `a08d13527a` | The Play Sound page did not say what happens to the sound when its actor is destroyed | The page says that it plays on where the actor was, and that an Audio component's stops. Unreal Engine does the same | Page only |
 | `b318972081`, `2d76adf677` | No test heard a game. All of them read calls | A browser test (10 s) listens to the output | |
+| `569001c6e1` | **Possess** on a Camera component showed the actor's first camera, so a second camera on an actor could never be seen. An actor whose second camera has Attempt Possess View Target started through its first | The view looks through the component it is called on, or through the one that opted in. Get Camera Component names it, cursor and touch rays go through it, a blend to it works, and the first takes over when it is removed | Four tests: the first camera instead of the chosen one, in the game and in the renderer |
+| `0b14de7f43` | The Set Orthographic Size page named no limit | It says that a size below 10 sets 10, and that a script can go beyond the 5,000 the Inspector ends at | Page only |
 
 ## Ledger of audio
 
@@ -42,6 +44,28 @@ Everything in this table was measured, in 3D where nothing else is said.
 | Environment Reverb, Muffle Through Walls | In a closed room saved in the editor: 6 kHz at half behind a wall, 250 Hz as before. A short sound echoes for about 0.6 s |
 
 There is no Play Sound Attached node. Play Sound follows the actor that runs it.
+
+## Ledger of cameras
+
+Everything was measured in the running game. Where nothing else is said, the picture and Project World to Screen agree within one or two pixels.
+
+| Page or nodes | Result |
+| --- | --- |
+| Camera: perspective, Field of View, clip planes | The Field of View is the height's, the width follows the window: right at 1280 by 720, 720 by 1280 and 1600 by 500. 0 sets 1, 180 sets 179, not a number keeps the last. Near Clip and Far Clip cut where they should |
+| Camera: orthographic, in 3D and 2D | Orthographic Size is half the height. In 2D a cube with a Z-Order of 700 is drawn by a camera at -100 |
+| Which camera is in view when several could be | The Default Camera, else the first with Attempt Possess View Target, else the Layer Camera. A Possess Camera at Begin Play wins by its test |
+| Possess Camera | At once. None, an actor without a camera (with a warning) and a destroyed actor bring the Layer Camera back. A camera that moves or rolls with its actor is followed |
+| Possess Camera With Blend | Straight and eased over its time, place, turn and Field of View together. A blend that starts in another goes on from the view as it is. To an orthographic camera, and with 0 s, it cuts. In a paused game it runs on. Change Scene and a target that is destroyed end it cleanly |
+| Change Scene | The new scene picks its own camera, and shakes end |
+| Layer Camera: location, zoom, rotation, offset, tweens | Exact in 2D and 3D. The whole 1600 by 900 stays in view in each window shape. Zoom 0 sets 0.01, not a number keeps the last |
+| A Scene Layer's own camera | Location, zoom and tweens move the layer alone |
+| Spring Arm: length, location lag, rotation lag, Max Location Lag Distance | 400 and 250 exact. Behind an actor at 500 a second it trails by the 50 of the page plus the frames that I read late. It ends where it should when the actor stops |
+| Spring Arm: Camera Probe, Probe Size, Probe Channel, Probe Return Speed | Stops 15 and 50 in front of the wall, pulls in at once, eases back out. Dynamic passes through a static wall. With 2D physics it has nothing to touch, because the arm runs along Z |
+| Camera shakes: Play, Scale, Pause, Resume, Stop, Stop All, Is Playing, Is Paused | A sine of 100 units moves the view by 100, turns of 10 degrees by 10. Two add up. A pause of the shake or the game holds it, slow motion slows it, Stop fades it over its Blend Out Time. The camera's actor stays where it is |
+| Play World Camera Shake, Play Camera Shake on Scene Layer | Half the strength at half the distance. The layer's shake leaves the world still, and the other way round |
+| Project World to Screen, Deproject Screen to World, Get Viewport Size | Right for each camera above, also during a shake |
+
+There is no Set View Target node. Possess Camera does its work.
 
 ## Questions for the owner
 
