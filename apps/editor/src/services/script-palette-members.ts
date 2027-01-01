@@ -12,7 +12,7 @@ import {
   type SerializedGraph,
   type SaveGameDefinition,
 } from "@haptic/core";
-import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
+import { engineParentOf, formatEventMemberName, walkAncestry } from "@haptic/editor-kit";
 import { isPureAnimGraphHost } from "../lib/class-event-catalog";
 import { classMembersWorkInEditorTool } from "../lib/editor-tool-nodes";
 import { isLatentFunctionKey, variableAccessTitle, type NodeDefinition, type NodeRegistry } from "@haptic/scripting";
@@ -253,7 +253,7 @@ export function callCustomEventPaletteNodes(
     return {
       id: `flow.event.call:${classId}:${event.name}`,
       nodeType: "flow.event.call",
-      title: `Call ${event.name}`,
+      title: `Call ${formatEventMemberName(event.name)}`,
       category: def.category,
       pins: def.pins(defaultData),
       pure: def.pure,

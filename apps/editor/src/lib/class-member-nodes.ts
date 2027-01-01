@@ -375,11 +375,10 @@ export function addCallEventNode(
   options?: GraphSpawnOptions,
 ): SerializedGraph {
   const type = "flow.event.call";
-  const bodyName = formatEventMemberName(member.name);
   const data: Record<string, unknown> = {
-    title: `Call ${bodyName}`,
+    title: `Call ${formatEventMemberName(member.name)}`,
     memberId: member.id,
-    name: bodyName,
+    name: member.name,
     implicitSelf: options?.implicitSelf ?? true,
     pins: member.pins ?? [],
     __nodeType: type,

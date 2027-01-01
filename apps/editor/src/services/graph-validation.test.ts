@@ -472,7 +472,8 @@ describe("hydrateSerializedGraphForEditor", () => {
     expect(hydrated.nodes[0]?.data.title).toBe("Call Begin Play Parent");
     expect(hydrated.nodes[1]?.data).toMatchObject({
       title: "Call On Hit Parent",
-      eventName: "On Hit",
+      // What it runs is the name as stored.
+      eventName: "on hit",
     });
   });
 

@@ -360,11 +360,9 @@ export function hydrateSerializedGraphForEditor(
       if (typeId === "flow.event.call") {
         const rawName =
           typeof properties.name === "string" ? properties.name : "";
+        // The name is what the Call runs and stays as stored; only the title is made from it.
         const bodyName = formatEventMemberName(rawName);
-        if (bodyName) {
-          properties.name = bodyName;
-          properties.title = `Call ${bodyName}`;
-        }
+        if (bodyName) properties.title = `Call ${bodyName}`;
       }
 
       if (typeId === ANIM_POSE_SAVE_CACHED_TYPE || typeId === ANIM_POSE_USE_CACHED_TYPE) {
@@ -383,7 +381,6 @@ export function hydrateSerializedGraphForEditor(
         const rawName =
           typeof properties.eventName === "string" ? properties.eventName : "";
         const bodyName = formatEventMemberName(rawName);
-        if (bodyName) properties.eventName = bodyName;
         const label =
           eventType && eventType !== "flow.event.custom"
             ? formatEventMemberName(

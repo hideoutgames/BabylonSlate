@@ -58,7 +58,7 @@ async function startEditor(word: string) {
   return {
     ...await import("./project-service"), ...await import("./graph-hydration"), ...await import("./script-compiler"),
     ...await import("../lib/class-asset-lookup"), ...await import("../lib/class-member-nodes"), ...await import("../lib/logic-graph-document"),
-    ...await import("../testing/run-project-scene"),
+    ...await import("../lib/class-members"), ...await import("../lib/class-event-nodes"), ...await import("../testing/run-project-scene"),
   };
 }
 
@@ -75,11 +75,11 @@ async function openProject(storage: MemoryStorageAdapter, word = "") {
     expect(problems).toEqual([]);
     return logs;
   };
-  /** A graph as the canvas of the Class Champion shows it. */
-  const canvas = (graph: SerializedGraph) => {
+  /** A graph as the canvas of the Class shows it. */
+  const canvas = (graph: SerializedGraph, classId = "Champion") => {
     const assets = service.registry!.list();
     return hydrateSerializedGraphForEditor(graph, undefined, {
-      classId: "Champion", parentOf: classParentLookup(assets), otherClassGraphs: withEngineClassGraphs(collectClassHeaderGraphs({ assets, classIdForPath: classIdForGraphPath })),
+      classId, parentOf: classParentLookup(assets), otherClassGraphs: withEngineClassGraphs(collectClassHeaderGraphs({ assets, classIdForPath: classIdForGraphPath })),
     });
   };
   /** A member of Fighter as the palette offers it, from the registry's header. */
@@ -180,4 +180,47 @@ it("plays the same once names are shown another way, with nothing saved, then wi
   expect(held(canvas)).toEqual(held(saved));
   const hit = canvas.nodes.find((node) => node.id === "hit")!.data.__pins as Array<{ name: string }>;
   expect(hit.map((pin) => pin.name)).toEqual(expect.arrayContaining(["Shown New HP", "Shown From NPC"]));
+}, 30_000);
+
+it("runs a graph Class's custom event through its Call, its override, Call Parent and a Create Event once names are shown another way", async () => {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("Events");
+  const { editor, service, scenePath, play, canvas } = await openProject(storage);
+  const at = { position: { x: 0, y: 0 } };
+  const print = (id: string, value?: string) => ({ id, type: "debug.print", ...at, data: { __nodeType: "debug.print", ...(value ? { "default:value": value } : {}) } });
+  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}:${sourceHandle}:${target}`, source, sourceHandle, target, targetHandle });
+  // Base declares On Told, which prints what it is told, and the dispatcher On Ring.
+  const word = { id: "word", name: "Word", typeId: "string", direction: "out" as const };
+  let base = editor.addClassMember({ nodes: [], edges: [], members: [] }, "event", "On Told", () => "told");
+  base = editor.patchClassMember(base, "told", { pins: [word] }, "Base");
+  base = { ...base, nodes: [...base.nodes, print("heard")], edges: [wire("told", "execOut", "heard", "execIn"), wire("told", "word", "heard", "value")],
+    members: [...base.members!, { id: "ring", kind: "dispatcher", name: "On Ring", pins: [{ ...word, direction: "in" }] }] };
+  await service.saveDocument("graph", "assets/Base.class.hasset", canvas(base, "Base"), { parentClass: "Actor" });
+  // Child overrides it with a line of its own before Call Parent, tells itself, and is told once more when On Ring fires.
+  const told = base.members!.find((entry) => entry.id === "told")!, ring = base.members!.find((entry) => entry.id === "ring")!;
+  let child: SerializedGraph = { nodes: [{ id: "begin", type: "flow.event.beginPlay", ...at, data: { __nodeType: "flow.event.beginPlay" } }, print("own", "child")], edges: [], members: [] };
+  child = editor.ensureEventNodeOnGraph(child, "flow.event.custom", { name: told.name, pins: told.pins, eventQualifier: "Inherited", eventId: "told", idFactory: () => "mine" });
+  child = editor.ensureCallParentForEvent(child, { eventNodeId: "mine", eventType: "flow.event.custom", eventName: told.name, parentEventId: "told", parentClassId: "Base" });
+  const parentCall = child.nodes.find((node) => node.type === "flow.event.callParent")!.id;
+  const on = (id: string) => ({ classId: "Base", idFactory: () => id });
+  child = editor.addCallEventNode(child, told, on("call"));
+  child = editor.addDispatcherNodes(child, ring, "bind", on("bind"));
+  child = editor.addDispatcherNodes(child, ring, "call", on("fire"));
+  child = { ...child, nodes: [...child.nodes, { id: "made", type: "flow.delegate.create", ...at, data: { ...editor.createEventNodeData([word]), memberKind: "event", memberId: "told", memberName: told.name, classId: "Base", implicitSelf: true } }] };
+  const valued = { call: { "default:word": "hello" }, fire: { "default:word": "ring" } } as Record<string, object>;
+  child = { ...child, nodes: child.nodes.map((node) => ({ ...node, data: { ...node.data, ...valued[node.id] } })), edges: [
+    wire("mine", "execOut", "own", "execIn"), wire("own", "execOut", parentCall, "execIn"), wire("mine", "word", parentCall, "word"),
+    wire("begin", "execOut", "call", "execIn"), wire("call", "execOut", "bind", "execIn"), wire("made", "event", "bind", "event"), wire("bind", "execOut", "fire", "execIn"),
+  ] };
+  await service.saveDocument("graph", "assets/Child.class.hasset", canvas(child, "Child"), { parentClass: "Base" });
+  const scene = await service.loadDocument("scene", scenePath) as SerializedScene;
+  await service.saveDocument("scene", scenePath, { ...scene, actors: [createActor("child", "Child", { classId: "Child" })] });
+  const expected = ["child", "hello", "child", "ring"];
+  expect(await play()).toEqual(expected);
+
+  const reopened = await openProject(storage, "Shown");
+  expect(await reopened.play()).toEqual(expected);
+  const shown = reopened.canvas(await reopened.service.loadDocument("graph", "assets/Child.class.hasset") as SerializedGraph, "Child");
+  // The Call reads by the new label; what it runs is the stored name.
+  expect(shown.nodes.find((node) => node.id === "call")!.data).toMatchObject({ title: "Call Shown On Told", name: "On Told" });
 }, 30_000);

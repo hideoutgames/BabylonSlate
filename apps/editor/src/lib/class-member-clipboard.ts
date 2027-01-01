@@ -11,6 +11,7 @@ import {
   formatEventTitle,
   walkAncestry,
 } from "@haptic/editor-kit";
+import { storedEventName } from "../services/graph-class-symbols";
 import {
   NODE_PLACEMENT_GAP,
   createEdgeId,
@@ -319,7 +320,7 @@ function eventKey(node: Pick<GraphNode, "type" | "data">): string | undefined {
 }
 
 function customEventName(node: Pick<GraphNode, "data">): string {
-  return formatEventMemberName(String(node.data.name ?? node.data.title ?? ""));
+  return storedEventName(node.data);
 }
 
 /** `Event Begin Play` → `Begin Play`; a component qualifier is not part of the name. */
@@ -508,10 +509,9 @@ function remapReferences(
       }
       const declared = refs.events.find((entry) => entry.id === memberId);
       if (declared) return withClassId(node, declared.classId);
-      const name = formatEventMemberName(String(data.name ?? ""));
       const signature = signatureKey(data.pins);
       const found = refs.events.find(
-        (entry) => entry.name === name && signatureKey(entry.pins) === signature,
+        (entry) => entry.name === data.name && signatureKey(entry.pins) === signature,
       );
       return found ? withClassId(withMemberRows(node, found.pins, refs), found.classId, found.id) : node;
     }
@@ -540,9 +540,8 @@ function remapReferences(
         : refs.events;
       const declared = targets.find((entry) => entry.id === memberId);
       if (declared) return withClassId(node, declared.classId);
-      const name = isFunction ? data.memberName : formatEventMemberName(String(data.memberName ?? ""));
       const signature = signatureKey(data.pins);
-      const found = targets.find((entry) => entry.name === name && signatureKey(delegateRows(entry.pins, isFunction)) === signature);
+      const found = targets.find((entry) => entry.name === data.memberName && signatureKey(delegateRows(entry.pins, isFunction)) === signature);
       if (!found) return node;
       return withClassId({ ...node, data: { ...data, pins: delegateRows(found.pins, isFunction) } }, found.classId, found.id);
     }
@@ -580,7 +579,7 @@ function retargetComponentEventCalls(
     const get = source ? byId.get(source.nodeId) : undefined;
     if (!wire || get?.type !== "variables.get" || typeof get.data.componentId !== "string") continue;
     const copy = refs.pastedComponentEvents.get(
-      `${get.data.componentId}\0${formatEventMemberName(String(node.data.name ?? ""))}`,
+      `${get.data.componentId}\0${String(node.data.name ?? "")}`,
     );
     if (!copy) continue;
     droppedEdges.add(wire);
@@ -763,7 +762,7 @@ export function remapPastedNodes(
   const refs = referenceTargets(target);
   for (const { type, data } of nodes) {
     const eventName = type === "flow.event.call" ? data.name : type === CREATE_EVENT_NODE_TYPE_ID && data.memberKind !== "function" ? data.memberName : undefined;
-    const event = eventName === undefined ? undefined : events.get(formatEventMemberName(String(eventName)));
+    const event = eventName === undefined ? undefined : events.get(String(eventName));
     if (event) refs.pastedEventsById.set(String(data.memberId ?? ""), { ...event, classId: target.classId });
   }
   const own = functionId
