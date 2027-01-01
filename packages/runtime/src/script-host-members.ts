@@ -443,7 +443,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     // Read on use: an editor host may rebuild its catalog after a registry change.
     get assetRegistry() { return services.getAssetCatalog?.() ?? EMPTY_ASSET_CATALOG; },
-    // Read once per run by instrumented scripts; breakpoints change between runs.
+    // Read by instrumented scripts as a run starts and, in one that can wait, at each node.
     get breakpoints() { return breakpoints(); },
     formatValue: (value) => formatValue(value),
     codeInvoke: (ctx, method, args, call) => host.code.invoke(ctx, method, args, call),
