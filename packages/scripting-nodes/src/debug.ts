@@ -1,6 +1,7 @@
 import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody } from "@haptic/core";
 import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
+  anyInputText,
   pin,
   type NodeDefinition,
   EXEC,
@@ -206,7 +207,7 @@ export const debugNodes: NodeDefinition[] = [
       ),
     codegen: (ctx) => {
       ctx.emit(
-        `ctx.print(ctx.formatValue(${ctx.input("value")}), ${ctx.input("key")}, ${ctx.input("duration")}, ${ctx.input("color")});`,
+        `ctx.print(${anyInputText(ctx, "value")}, ${ctx.input("key")}, ${ctx.input("duration")}, ${ctx.input("color")});`,
       );
     },
   },

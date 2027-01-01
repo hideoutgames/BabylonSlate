@@ -1,6 +1,6 @@
 import { declarableIdent, sourceUrlComment } from "@haptic/core";
 import type { GraphNode, LogicGraph } from "./ir";
-import { tagRuntimeSource } from "./tags";
+import { tagRuntimeSource, usesTagRuntime } from "./tags";
 import type {
   CompileAnchor,
   CompiledEntryPoint,
@@ -27,7 +27,7 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
     preamble.push("var __dw = (t, node, pin, value) => (t === null ? value : (t.write(node, pin, value), value));");
     preamble.push("var __bv = (b, node, pin, value) => (b === null ? value : b.read(node, pin, value));");
   }
-  if (graph.nodes.some((node) => node.typeId.startsWith("tags."))) {
+  if (usesTagRuntime(graph)) {
     preamble.push(...tagRuntimeSource(options.tagRegistry).split("\n"));
   }
   return preamble;

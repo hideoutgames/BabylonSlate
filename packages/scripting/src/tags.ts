@@ -1,4 +1,7 @@
 import { normalizeTag, normalizeTagRegistry, type TagRegistry } from "@haptic/core";
+import type { LogicGraph } from "./ir";
+import type { CodegenContext } from "./node-registry";
+import type { PinType } from "./types";
 
 export function tagCasesOf(properties: Record<string, unknown>): number[] {
   const cases = Array.isArray(properties.cases) ? properties.cases : [];
@@ -22,6 +25,30 @@ export function tagCasePinId(tag: number): string {
 
 export function tagOptionPinId(tag: number): string {
   return `option:${tag}`;
+}
+
+/** A Tag, a TagContainer, or an Array of them: values that hold tags by number. */
+function holdsTags(type: PinType | undefined): boolean {
+  if (type?.kind === "array") return holdsTags(type.element);
+  return type?.kind === "tag" || (type?.kind === "structRef" && type.guid === "engine:TagContainer");
+}
+
+/**
+ * The text of an input that takes any value, as Print, Format String and Wildcard to String write it. A wire that
+ * carries tags gives their paths: a tag's number means nothing outside the project's list. Once the type is no longer
+ * known, as after an Any pin or inside a Structure, the number shows.
+ */
+export function anyInputText(ctx: Pick<CodegenContext, "input"> & Partial<Pick<CodegenContext, "inputType">>, pinName: string): string {
+  const value = ctx.input(pinName);
+  return `ctx.formatValue(${holdsTags(ctx.inputType?.(pinName)) ? `__tags.text(${value})` : value})`;
+}
+
+/** Whether the module of `graph` needs `tagRuntimeSource`: for its Tag nodes, or to write a tag as text (`anyInputText`). */
+export function usesTagRuntime(graph: Pick<LogicGraph, "nodes" | "edges">): boolean {
+  if (graph.nodes.some((node) => node.typeId.startsWith("tags."))) return true;
+  const typeOf = (nodeId: string, pinId: string) => graph.nodes.find((node) => node.id === nodeId)?.pins.find((pin) => pin.id === pinId)?.type;
+  return graph.edges.some((edge) =>
+    typeOf(edge.targetNodeId, edge.targetPinId)?.kind === "boxedWildcard" && holdsTags(typeOf(edge.sourceNodeId, edge.sourcePinId)));
 }
 
 /** Standalone numeric operations shared by Play and exported graph modules. */
@@ -57,8 +84,9 @@ export function tagRuntimeSource(registry: TagRegistry | undefined): string {
     }
     return 0;
   };
+  const text = value => Array.isArray(value) ? value.map(text) : value && typeof value === "object" ? { Tags: container(value).Tags.map(text) } : names.get(value) ?? "None";
   return {
-    normalize, container, valid, match, has, select,
+    normalize, container, valid, match, has, select, text,
     name: value => names.get(value) ?? "",
     any: (value, queries, exact) => entries(queries).some(query => has(value, query, exact)),
     all: (value, queries, exact) => entries(queries).every(query => has(value, query, exact)),

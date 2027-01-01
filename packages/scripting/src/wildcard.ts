@@ -7,6 +7,7 @@ import {
 } from "./types";
 import { pin, type CodegenContext, type NodeDefinition } from "./node-registry";
 import { BOXED_WILDCARD, EXEC } from "./types";
+import { anyInputText } from "./tags";
 
 /*
  * Values are never boxed on the wire. The conversion nodes decide the tag:
@@ -119,7 +120,7 @@ export function createWildcardNodes(): NodeDefinition[] {
       pin("out", "out", "out", STRING),
     ],
     codegen: (ctx) => ({
-      out: `ctx.formatValue(${ctx.input("in")})`,
+      out: anyInputText(ctx, "in"),
     }),
   });
 
