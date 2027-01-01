@@ -861,7 +861,31 @@ export class AudioService {
    * least: a sound is near the middle within it, moves to the side past it, and never jumps from ear to ear as it passes.
    */
   private pannerPose(voice: LiveVoice, pose: AudioPose): AudioPose {
-    return this.twoDScene ? { ...pose, z: Math.max(voice.spatial?.innerRadius ?? 0, UNITS_PER_METRE) } : { ...pose };
+    if (!this.twoDScene) return { ...pose };
+    const panner = { ...pose, z: Math.max(voice.spatial?.innerRadius ?? 0, UNITS_PER_METRE) };
+    return voice.spatial?.cone ? this.aimedFlat(panner) : panner;
+  }
+
+  /**
+   * `panner`, which stands before the listener, turned so that the angle its Cone is judged by is the one on X and Y
+   * between where the sound points and the listener. A sound that points along Z, as a Sprite does as it stands, or is
+   * where the listener is, has none: it is heard as from in front of it.
+   */
+  private aimedFlat(panner: AudioPose): AudioPose {
+    const { qx = 0, qy = 0, qz = 0, qw = 1 } = panner;
+    const facing = { x: 2 * (qx * qz + qw * qy), y: 2 * (qy * qz - qw * qx) };
+    const to = { x: this.listener.x - panner.x, y: this.listener.y - panner.y, z: -panner.z };
+    const lengths = Math.hypot(facing.x, facing.y) * Math.hypot(to.x, to.y);
+    const angle = lengths < 1e-6 ? 0 : Math.acos(Math.min(1, Math.max(-1, (facing.x * to.x + facing.y * to.y) / lengths)));
+    // Any direction at that angle from the listener does: the one in the plane of the listener's direction and up.
+    const distance = Math.hypot(to.x, to.y, to.z), flat = Math.hypot(to.x, to.z);
+    const ahead = { x: to.x / distance, y: to.y / distance, z: to.z / distance };
+    const up = { x: -ahead.y * to.x / flat, y: flat / distance, z: -ahead.y * to.z / flat };
+    const aim = { x: ahead.x * Math.cos(angle) + up.x * Math.sin(angle), y: ahead.y * Math.cos(angle) + up.y * Math.sin(angle), z: ahead.z * Math.cos(angle) + up.z * Math.sin(angle) };
+    // The turn that takes forward (+Z) there; half a turn about Y for straight back.
+    const length = Math.hypot(aim.x, aim.y, 1 + aim.z);
+    if (length < 1e-6) return Object.assign(panner, { qx: 0, qy: 1, qz: 0, qw: 0 });
+    return Object.assign(panner, { qx: -aim.y / length, qy: aim.x / length, qz: 0, qw: (1 + aim.z) / length });
   }
 
   private sendVoicePose(voice: LiveVoice, heard: AudioPose): void {

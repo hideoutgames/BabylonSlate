@@ -10,8 +10,8 @@ const play = (voiceId: string, more: Partial<Extract<CommandMessage, { type: "pl
   ({ type: "playSound", assetGuid: "jump", volume: 1, frameId: 1, voiceId, ...more });
 
 /** A service with one Audio, heard to 1000 units in a straight line, and a Sprite's sound per entry of `emitters`. */
-async function scene(twoD: boolean, emitters: Record<string, { x: number; y: number; z: number }>, options: {
-  attenuation?: Partial<Pick<SoundAttenuationLibraryEntry, "innerRadius" | "doppler">>; occupancy?: AudioReverbOccupancy; now?: () => number;
+async function scene(twoD: boolean, emitters: Record<string, { x: number; y: number; z: number; qx?: number; qy?: number; qz?: number; qw?: number }>, options: {
+  attenuation?: Partial<Pick<SoundAttenuationLibraryEntry, "innerRadius" | "doppler" | "cone">>; occupancy?: AudioReverbOccupancy; now?: () => number;
 } = {}) {
   const backend = new FakeAudioPlaybackBackend();
   const service = new AudioService({ backend, now: options.now });
@@ -93,5 +93,24 @@ describe("a spatial sound in a 2D Scene", () => {
     service.setTwoDScene(true);
     pose();
     expect(gains()).toEqual([0.5]);
+  });
+
+  it("hears a Cone by where it points on X and Y, and whole when it points along Z", async () => {
+    const turn = (degrees: number, axis: "x" | "y") => ({ qx: axis === "x" ? Math.sin(degrees * Math.PI / 360) : 0, qy: axis === "y" ? Math.sin(degrees * Math.PI / 360) : 0, qz: 0, qw: Math.cos(degrees * Math.PI / 360) });
+    /** The angle between where the sound's panner points and the listener, as the browser takes it for the Cone. */
+    const angle = async (emitter: object, twoD = true) => {
+      const { backend } = await scene(twoD, { horn: { x: 500, y: 0, z: 0, ...emitter } }, { attenuation: { innerRadius: 400, cone: { innerAngle: 60, outerAngle: 90, outerGain: 0 } } });
+      const { x, y, z, qx = 0, qy = 0, qz = 0, qw = 1 } = backend.poses.get("horn")!;
+      const facing = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)], listener = twoD ? 0 : CAMERA.z;
+      const toward = [-x, -y, listener - z], length = Math.hypot(...toward);
+      return Math.round(Math.acos(Math.min(1, facing.reduce((sum, value, at) => sum + value * toward[at]!, 0) / length)) * 180 / Math.PI);
+    };
+    // Turned about Y by -90 degrees it points at the listener, on its left.
+    expect(await angle(turn(-90, "y"))).toBe(0);
+    expect(await angle(turn(90, "y"))).toBe(180);
+    expect(await angle(turn(-90, "x"))).toBe(90);
+    // A Sprite as it stands points into the picture: nothing on X and Y to aim by.
+    expect(await angle({})).toBe(0);
+    expect(await angle({ x: 0, ...turn(90, "y") })).toBe(0);
   });
 });

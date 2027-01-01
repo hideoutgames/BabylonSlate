@@ -28,6 +28,7 @@ In a 2D scene, sounds and the listener are heard on X and Y alone. [Z-Order](../
 
 - **Distance** and **Doppler** count X and Y.
 - The **side** a sound is heard from follows X. Within **Inner Radius** a sound is near the middle, and further away it moves to the side.
+- A **Cone** is judged by where the sound points on X and Y. A sound that points along Z, as a Sprite does unless you turn it about X or Y, is heard whole.
 - A wall between a sound and the listener [muffles](mixing.md) it whatever depth the wall has, and a room closed in on X and Y has a room's reverb.
 
 In a 3D scene all three axes count.
