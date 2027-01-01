@@ -24,6 +24,6 @@ Compares A and B, and returns the value given for greater, equal or less.
 
 ## Notes
 
-- A and B count as equal when they are at most 0.00001 apart.
+- With **A = B** wired, A and B count as equal when they are at most 0.00001 apart. Without it, only equal values do.
 - All three values are worked out for every pixel, and one is kept.
 - To choose by a mask, use [**Select**](select.md).
