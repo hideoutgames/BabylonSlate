@@ -5,6 +5,7 @@
  * graph error. Sucrase and acorn load only when there is a Code document to read.
  */
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { codeHeaderMembersToStore } from "@haptic/assets";
 import { codeSourceFileName, customCompositeError, documentId, normalizeCodeAsset } from "@haptic/core";
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import type { DefaultSchemas, Diagnostic } from "@haptic/scripting";
@@ -325,14 +326,18 @@ export async function compileCodeDocuments(
   return compileCodeDocumentsWith(await loadCodeTools(), documents, options);
 }
 
-/** A saved Code asset's header (`codeHeaderWith`), loading the Code tools on first use. */
+/**
+ * The header a save writes for a Code asset (`codeHeaderWith`, without the names its ids give: `codeHeaderMembersToStore`),
+ * loading the Code tools on first use. The registry fills the names in when it indexes the header.
+ */
 export async function codeHeaderForSave(
   payload: unknown,
   previousParent: string | null | undefined,
   assets: readonly ClassAssetRef[] = [],
   classId = "",
 ): Promise<CodeHeader> {
-  return codeHeaderWith(await loadCodeTools(), payload, previousParent, assets, classId);
+  const header = codeHeaderWith(await loadCodeTools(), payload, previousParent, assets, classId);
+  return { ...header, meta: codeHeaderMembersToStore(header.meta) };
 }
 
 /**

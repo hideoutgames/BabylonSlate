@@ -29,7 +29,8 @@ import { codeNodeApi } from "./code-api";
 import { engineClassDisplayName } from "./code-members";
 import type { GlobalEventCatalogEntry } from "./global-event-catalog";
 import { typeScriptStripperFor } from "./typescript-strip";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { compileGraphDocument } from "../services/script-compiler";
 
@@ -220,7 +221,7 @@ const REGISTRY: Record<string, Entry> = {
   "scripting/code.md › Debug Commands › 1": {
     project: (text) => ({ code: [doc("Heal", "DebugCommand", text)] }),
     run: async ({ bundles }) => {
-      const { consoleCommand } = await codeHeaderForSave({ source: block("scripting/code.md › Debug Commands › 1") }, "DebugCommand", [], "Heal");
+      const { consoleCommand } = await savedCodeHeader({ source: block("scripting/code.md › Debug Commands › 1") }, "DebugCommand", [], "Heal");
       expect(consoleCommand).toMatchObject({ name: "heal player", description: "Restores full health.", category: "Cheats" });
       // Play answers the command's class preload once its script is loaded, as here.
       const runtime: RuntimeDriver = createInProcessRuntime({
@@ -350,7 +351,7 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [doc("Door", "Actor", inClass("Door", "Actor", text))] }),
     // Graphs, the Inspector and save games see each field under its name in Title Case, with its type.
     run: async (_compiled, project) => {
-      const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
+      const { meta } = await savedCodeHeader({ source: project.code[0]!.source }, "Actor", [], "Door");
       expect(meta.variables.map((variable) => [variable.name, variable.typeId, variable.defaultValue]))
         .toEqual([["Health", "float", 100], ["Label", "string", "Door"], ["Spawn Point", "vec3", { x: 0, y: 1, z: 0 }]]);
     },
@@ -359,7 +360,7 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [doc("Door", "Actor", inClass("Door", "Actor", text, ["openSpeed: number = 90;"]))] }),
     // A graph calls it as Open By, with a Degrees input and a Return Value output.
     run: async (_compiled, project) => {
-      const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
+      const { meta } = await savedCodeHeader({ source: project.code[0]!.source }, "Actor", [], "Door");
       expect(meta.functions.map((fn) => [fn.name, fn.pins.filter((pin) => pin.typeId !== "exec").map((pin) => `${pin.direction} ${pin.name}: ${pin.typeId}`), Boolean(fn.async)])).toEqual([
         ["Open By", ["in Degrees: float", "out Return Value: float"], false],
       ]);
@@ -369,7 +370,7 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [doc("Door", "Actor", text)] }),
     // Graphs still call Open, but a child Class's Functions menu does not offer it, and an override of it is reported.
     run: async (_compiled, project) => {
-      const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
+      const { meta } = await savedCodeHeader({ source: project.code[0]!.source }, "Actor", [], "Door");
       expect(meta.functions.map((fn) => [fn.name, fn.overridable === true, fn.sealed === true])).toEqual([["Open", false, true]]);
     },
   },
@@ -377,7 +378,7 @@ const REGISTRY: Record<string, Entry> = {
     project: (text) => ({ code: [doc("Door", "Actor", inClass("Door", "Actor", text, ["openSpeed: number = 90;"]))] }),
     // A graph's Call waits for it, and its Return Value is a number.
     run: async (_compiled, project) => {
-      const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
+      const { meta } = await savedCodeHeader({ source: project.code[0]!.source }, "Actor", [], "Door");
       expect(meta.functions.map((fn) => [fn.name, fn.pins.filter((pin) => pin.typeId !== "exec").map((pin) => `${pin.direction} ${pin.name}: ${pin.typeId}`), Boolean(fn.async)])).toEqual([
         ["Open Slowly", ["in Seconds: float", "out Return Value: float"], true],
       ]);

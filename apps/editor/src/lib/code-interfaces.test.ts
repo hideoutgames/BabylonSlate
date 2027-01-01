@@ -16,7 +16,8 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeGraphCompileClasses, codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { codeGraphCompileClasses, compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { codeInterfaceValueSource } from "./code-interfaces";
 import { compileGraphDocument, compileGraphDocuments } from "../services/script-compiler";
@@ -283,7 +284,7 @@ describe("a Code class implementing a Script Interface", () => {
 
   it("lists the interface in its saved header and its implementing functions with the interface's pins, and depends on it", async () => {
     const assets = [INTERFACE_ASSET];
-    const saved = await codeHeaderForSave({ source: CODE_CRATE.source }, "Actor", assets, "CodeCrate");
+    const saved = await savedCodeHeader({ source: CODE_CRATE.source }, "Actor", assets, "CodeCrate");
     expect(saved.meta.interfaces.map(({ name, assetGuid }) => ({ name, assetGuid }))).toEqual([{ name: "Interactable", assetGuid: GUID }]);
     expect(saved.meta.functions.map((fn) => [fn.name, fn.implementsInterface?.methodId, fn.pins.map((pin) => pin.name)])).toEqual([
       ["Interact", "Interact", ["By"]],

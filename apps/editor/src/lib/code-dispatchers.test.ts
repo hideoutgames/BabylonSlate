@@ -17,7 +17,8 @@ import { loadCodeTools } from "./code-tools";
 import { scriptContextMemberNames } from "./code-completions";
 import { codeIdeEngineApiNow } from "./code-ide-engine-api";
 import { codeIdeTypesInput, hapticDts, ideTsconfig } from "./code-ide-types";
-import { codeHeaderForSave, compileCodeDocumentsWith } from "../services/code-compiler";
+import { compileCodeDocumentsWith } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeParentCatalog } from "./code-header";
 import { compileGraphDocument } from "../services/script-compiler";
 import { classHierarchyFromParentOf, classMemberSymbolsFromGraphs } from "../services/graph-class-symbols";
@@ -184,7 +185,7 @@ async function session(scripts: readonly ScriptBundleEntry[], actors?: Serialize
 
 describe("declaring an Event Dispatcher in Code", () => {
   it("lists it in the header and the bundle exactly as its graph twin's dispatcher, and not as a variable", async () => {
-    const saved = await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy");
+    const saved = await savedCodeHeader({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy");
     const graphHeader = classHeaderMeta(GRAPH_ENEMY);
     expect(saved.meta.dispatchers).toEqual([{
       id: "code:died", name: "Died",
@@ -210,7 +211,7 @@ describe("declaring an Event Dispatcher in Code", () => {
   });
 
   it("names a dispatcher without values and the unlabelled values of a tuple as graphs name new inputs", async () => {
-    const saved = await codeHeaderForSave({ source: `export default class Bell extends Actor {
+    const saved = await savedCodeHeader({ source: `export default class Bell extends Actor {
   rang = new EventDispatcher();
   tolled = new EventDispatcher<[number, string, boolean[]]>();
   onFire = new EventDispatcher<[target: Bell, damage: number]>();
@@ -413,7 +414,7 @@ describe("calling and binding Event Dispatchers from Code beside graphs", () => 
   });
 
   it("reports a graph child that declares the dispatcher its Code parent has, as for a graph parent's", async () => {
-    const parent = classGraphFromHeaderPayload((await codeHeaderForSave({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
+    const parent = classGraphFromHeaderPayload((await savedCodeHeader({ source: CODE_ENEMY.source }, "Actor", [], "CodeEnemy")).meta as unknown as Record<string, unknown>);
     const child: SerializedGraph = { nodes: [node("begin", "flow.event.beginPlay")], edges: [], members: [
       { id: "d-again", kind: "dispatcher", name: "Died", pins: DIED },
       { id: "d-own", kind: "dispatcher", name: "Fled", pins: [] },
