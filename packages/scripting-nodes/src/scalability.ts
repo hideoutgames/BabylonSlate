@@ -58,6 +58,7 @@ export const scalabilityNodes: NodeDefinition[] = [
   setting("setShadowAppearance", "Set Shadow Appearance", "ShadowAppearance", ["shadows"]),
   setting("setLightingQuality", "Set Lighting Quality", "LightingQuality", ["quality", "lighting"]),
   setting("setTextureQuality", "Set Texture Quality", "TextureQuality", ["quality", "textures"]),
+  setting("setMaterialQuality", "Set Material Quality", "MaterialQuality", ["quality", "materials"]),
   setting("setGeometryQuality", "Set Geometry Quality", "GeometryQuality", ["quality", "geometry"]),
   setting("setWaterQuality", "Set Water Quality", "WaterQuality", ["quality", "water"]),
   setter("setWaterStyle", "Set Water Style",

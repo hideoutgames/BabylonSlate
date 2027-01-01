@@ -22,18 +22,18 @@ const SPEED = 100_000;
 
 export type ParticleLaunchOptions = { kind: "sphere" | "hemisphere" | "cone"; randomizer: number; randomsAtOne?: boolean };
 
-/** The GPU system as this proof reads it: its random table and its feedback buffer. */
-type Internals = {
-  _randomTexture2: RawTexture;
+/** A GPU system's feedback buffer. */
+export type ParticleBufferInternals = {
   _targetBuffer: { getBuffer(): { underlyingResource: WebGLBuffer } };
   _attributesStrideSize: number;
 };
+type Internals = ParticleBufferInternals & { _randomTexture2: RawTexture };
 
 /** One particle's floats: position, age, size (3), lifetime, seed (4), direction (3). A slot never emitted has no lifetime. */
-function readParticles(engine: Engine, system: Internals): { data: Float32Array; stride: number; glError: number } {
+export function readParticles(engine: Engine, system: ParticleBufferInternals, capacity = CAPACITY): { data: Float32Array; stride: number; glError: number } {
   const gl = engine._gl as WebGL2RenderingContext;
   const stride = system._attributesStrideSize;
-  const data = new Float32Array(CAPACITY * stride);
+  const data = new Float32Array(capacity * stride);
   gl.bindBuffer(gl.COPY_READ_BUFFER, system._targetBuffer.getBuffer().underlyingResource);
   gl.getBufferSubData(gl.COPY_READ_BUFFER, 0, data);
   gl.bindBuffer(gl.COPY_READ_BUFFER, null);
@@ -41,7 +41,7 @@ function readParticles(engine: Engine, system: Internals): { data: Float32Array;
 }
 
 /** A scene that simulates `frames` twelfths of a second of a GPU system at a time, once the system is ready. */
-async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>, size = 32): Promise<T> {
+export async function withGpuScene<T>(run: (scene: Scene, engine: Engine, simulate: (system: IParticleSystem, frames: number) => Promise<void>) => Promise<T>, size = 32): Promise<T> {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   document.getElementById("root")!.append(canvas);

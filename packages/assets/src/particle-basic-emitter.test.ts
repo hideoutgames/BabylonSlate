@@ -386,6 +386,18 @@ describe("Basic emitter change tiers", () => {
     expect(tier((p) => (p.render.blendMode = "multiply"))).toBe("respawn");
   });
 
+  it("edits a Dynamic Parameter live, its key count included, and plans nothing while the module is off", () => {
+    const on = (edit: (parameters: ParticleEmitterPayload["overLife"]["dynamicParameters"]) => void = () => {}) =>
+      emitter((p) => { p.overLife.dynamicParameters.enabled = true; edit(p.overLife.dynamicParameters); });
+    const curve = [{ t: 0, value: 0 }, { t: 0.5, value: 3 }, { t: 1, value: 1 }];
+    const edited = on((parameters) => { parameters.param2 = { mode: "range", min: -2, max: 4 }; parameters.param3 = { mode: "curve", keys: curve }; });
+    expect(particleEmitterChangeTier(on(), edited)).toBe("live");
+    expect(resolveBasicEmitterPlan(edited, gpu).dynamicParameters).toEqual([
+      { keys: [{ t: 0, value: 1 }], spread: 0 }, { keys: [{ t: 0, value: -2 }], spread: 6 }, { keys: curve, spread: 0 }, { keys: [{ t: 0, value: 1 }], spread: 0 },
+    ]);
+    expect(resolveBasicEmitterPlan(emitter((p) => { p.overLife.dynamicParameters.param1 = { mode: "constant", value: 3 }; }), gpu).dynamicParameters).toBeNull();
+  });
+
   it("rebuilds when the gradient signature or native construction changes", () => {
     expect(
       tier((p) => {
@@ -404,6 +416,7 @@ describe("Basic emitter change tiers", () => {
       }),
     ).toBe("rebuild");
     expect(tier((p) => (p.overLife.drag.enabled = true))).toBe("rebuild");
+    expect(tier((p) => (p.overLife.dynamicParameters.enabled = true))).toBe("rebuild");
     expect(tier((p) => (p.render.materialGuid = "mat-2"))).toBe("rebuild");
     expect(tier((p) => (p.render.billboard = "stretched"))).toBe("rebuild");
     expect(tier((p) => (p.emitter.capacity = 512))).toBe("rebuild");

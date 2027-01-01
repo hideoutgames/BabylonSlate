@@ -19,6 +19,7 @@ import { Engine } from "@babylonjs/core/Engines/engine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import { createSeededRng, OVERLAY_SURFACE_SIZE, type LayerCameraState } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
@@ -94,6 +95,47 @@ function pastTheirImages(scene: Scene): void {
   });
 }
 
+/**
+ * Panels that color themselves by the object they are, Red and Green by Object Position and Blue by Object Radius: eight
+ * that are turned and stretched, and two whose vertices are others, which draw apart from them.
+ */
+async function seeingTheirObjects(scene: Scene): Promise<void> {
+  const doc = createDefaultMaterialDocument("Object");
+  doc.shadingModel = "unlit";
+  doc.nodes = doc.nodes.filter((node) => node.id === "output");
+  const add = (id: string, type: string, properties: Record<string, unknown> = {}) => doc.nodes.push({ id, type, position: { x: 0, y: 0 }, properties });
+  const wire = (sourceNodeId: string, sourcePinId: string, targetNodeId: string, targetPinId: string) => doc.edges.push({ id: `${sourceNodeId}-${targetNodeId}-${targetPinId}`, sourceNodeId, sourcePinId, targetNodeId, targetPinId });
+  doc.edges = [];
+  add("place", "input.objectPosition");
+  add("across", "math.multiply", { "default:b": [0.0004] });
+  add("size", "input.objectRadius");
+  add("large", "math.multiply", { "default:b": [0.004] });
+  add("middle", "math.add", { "default:b": [0.5] });
+  add("parts", "vector.split");
+  add("color", "vector.combine");
+  wire("place", "position", "across", "a");
+  wire("across", "out", "middle", "a");
+  wire("middle", "out", "parts", "value");
+  wire("size", "radius", "large", "a");
+  wire("parts", "x", "color", "x");
+  wire("parts", "y", "color", "y");
+  wire("large", "out", "color", "z");
+  wire("color", "xyz", "output", "baseColor");
+  const lowered = lowerMaterialDocument(doc);
+  if (!lowered.ok) throw new Error(`The proof's object Material did not lower: ${JSON.stringify(lowered.diagnostics)}`);
+  const material = compileMaterialPlan(lowered.plan, { scene, name: "object", overlay: true });
+  if (!material.ok) throw new Error("The proof's object Material did not compile");
+  await material.ready;
+  for (let index = 0; index < 10; index += 1) {
+    const panel = MeshBuilder.CreatePlane(`object:${index}`, { size: 160 }, scene);
+    if (index > 7) panel.bakeTransformIntoVertices(Matrix.Translation(40, 0, 0));
+    panel.position.set(-990 + index * 220, 120 - (index % 2) * 240, -0.4);
+    panel.rotation.z = 0.1 * index;
+    panel.scaling.y = 1 + (index % 3) * 0.3;
+    panel.material = material.material;
+  }
+}
+
 export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" = "filtered") {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
@@ -141,6 +183,7 @@ export async function runSceneLayerBatchingProof(images: "filtered" | "nearest" 
       },
     });
     if (images === "nearest") pastTheirImages(layer.scene);
+    await seeingTheirObjects(layer.scene);
     const drawCalls = () => readEngineDrawCalls(engine as unknown as Parameters<typeof readEngineDrawCalls>[0]);
     const compiling = () => pendingDriverEffects(engine).length > 0;
     /**

@@ -34,6 +34,7 @@ Nodes for Particle Graph emitters, grouped as in **Add Node**.
 | [Update Angle (Radians)](update-angle.md) | Sets the rotation of every particle each frame, in radians. |
 | [Update Color](update-color.md) | Sets the color of every particle each frame. |
 | [Update Direction](update-direction.md) | Sets the velocity of every particle each frame. |
+| [Update Dynamic Parameters](update-dynamic-parameters.md) | Sets, for every particle each frame, the four numbers the Dynamic Parameter node of the emitter's Material reads. |
 | [Update Position](update-position.md) | Sets the position of every particle each frame. |
 | [Update Scale](update-scale.md) | Sets the width and height scale of every particle each frame. |
 | [Update Size](update-size.md) | Sets the size of every particle each frame. |

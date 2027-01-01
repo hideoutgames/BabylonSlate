@@ -14,13 +14,14 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { instantiateModelContainer, loadModelContainer, parentContainerRoots } from "./model-container";
+import { instantiateModelContainer, loadModelContainer } from "./model-container";
 import { hasEngineGlbBlueprint, materializeEngineGlbBlueprint, rememberEngineGlbBlueprint } from "./glb-geometry-handover";
 import { Scene } from "@babylonjs/core/scene";
 import { installedAssetIdentity, normalizeModelImportScale } from "@haptic/assets";
 import { applyAnimStateToScene, sceneAnimHostFromBinding } from "./anim-apply";
 import { bindPoseClip, type PoseClip, type PoseClipSource } from "./anim-pose";
 import { isGltfModelBytes } from "./model-mesh";
+import { noteModelFile } from "./mesh-file-axes";
 import { MODEL_IMPORT_SCALE_NODE_NAME } from "./skeleton-preview";
 import {
   bindAnimationGroupByName,
@@ -185,7 +186,7 @@ function modelSourceKey(guid: string, source: Blob): string {
 }
 
 /** Child of the actor placeholder so scene TRS and import scale stay independent. */
-function applyModelImportScale(
+export function applyModelImportScale(
   placeholder: AbstractMesh,
   scale: number,
 ): TransformNode {
@@ -435,18 +436,6 @@ export function bindGameplayAnimationGroup(
   return bindPoseClip(group, clipAssetGuid, { dispose: () => group.dispose() });
 }
 
-export function adoptLoadedHierarchy(
-  placeholder: AbstractMesh,
-  container: {
-    rootNodes?: readonly Node[];
-    transformNodes: readonly TransformNode[];
-    meshes: readonly AbstractMesh[];
-  },
-): void {
-  parentContainerRoots(placeholder, container);
-  hideModelPlaceholder(placeholder);
-}
-
 function disposePlaceholderInstance(placeholder: AbstractMesh): void {
   const meta = asPlaceholderMeta(placeholder);
   const instance = meta[MODEL_INSTANCE_KEY];
@@ -604,6 +593,7 @@ function prepareModelInstance(
     // The load skips the file's materials; the instance's slots assign its Materials.
     const instance = bundle.ownRenderUser(instantiateModelContainer(container, keepSourceName));
     for (const node of instance.rootNodes) node.parent = wrapper;
+    noteModelFile(wrapper);
     for (const child of staging.getChildMeshes()) child.renderingGroupId = placeholder.renderingGroupId;
     return { bundle, staging, wrapper, container, instance, clips: [] };
   } catch (error) {

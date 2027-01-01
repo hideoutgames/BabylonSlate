@@ -1,6 +1,8 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { Effect } from "@babylonjs/core/Materials/effect";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
@@ -20,6 +22,7 @@ import {
   verifyRetainedOverlayBatches,
 } from "./overlay-draw-batcher";
 import { setMeshShadowFlags } from "./instance-pool";
+import { meshFileAxes, noteModelFile } from "./mesh-file-axes";
 import { managedRenderReservations } from "./managed-render-resources";
 import { createBackgroundBlurMesh, setBackgroundBlurSettings } from "./overlay-background-blur";
 import { OverlayLayoutRenderer } from "./overlay-layout-render";
@@ -713,6 +716,66 @@ describe("Scene Layer draw batching", () => {
     const mixed = emptyOverlayBatchStats();
     countOverlayBatches(mixed, () => layerDraws(engine, compositor, 1));
     expect(mixed).toMatchObject({ visuals: 4, draws: 3, batches: 1, batched: 2, alone: { material: 2 } });
+  });
+
+  it("batches a Material that reads the object it draws while its members agree on what it reads, and binds that for them", async () => {
+    const context = host();
+    const { engine, compositor, scene } = context;
+    /** Base Color from `type`'s `pin`. */
+    const reading = (type: string, pin: string) => authoredOverlay(scene, (document) => {
+      document.nodes.push({ id: "object", type, position: { x: 0, y: 0 }, properties: {} });
+      document.edges = [{ id: "object-output", sourceNodeId: "object", sourcePinId: pin, targetNodeId: "output", targetPinId: "baseColor" }];
+    });
+    const material = await reading("input.objectPosition", "position");
+    const panels = Array.from({ length: 10 }, (_, index) => {
+      const mesh = MeshBuilder.CreatePlane(`panel ${index}`, { size: 1, updatable: true }, scene);
+      mesh.material = material;
+      mesh.position.set((index % 5) * 2.5 - 5, index < 5 ? 2 : -2, 0);
+      return mesh;
+    });
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 10 });
+    // Another scale is in the world matrix that each vertex carries.
+    panels[3]!.scaling.setAll(1.5);
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 10 });
+    // Another middle is not: that one draws on its own, and with the others again once it is as they are.
+    const own = Array.from(panels[3]!.getVerticesData("position")!);
+    panels[3]!.updateVerticesData("position", own.map((value, index) => index % 3 === 0 ? value + 0.5 : value), true);
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 10 });
+    panels[3]!.updateVerticesData("position", own, true);
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 10 });
+    // Object Pivot reads no size.
+    panels[3]!.updateVerticesData("position", own.map((value) => value * 1.2), true);
+    const pivot = await reading("input.objectPivot", "position"), bounds = await reading("input.objectBounds", "extent");
+    for (const mesh of panels) mesh.material = pivot;
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 10 });
+    for (const mesh of panels) mesh.material = bounds;
+    expect(await drawsBothWays(context)).toEqual({ batched: 2, unbatched: 10 });
+    for (const mesh of panels) mesh.dispose();
+
+    // Two copies of a Model share its vertices, and the batch binds what its file does, which its own vertices do not tell.
+    const copies = [0, 1].map((index) => {
+      const importScale = new TransformNode("__importScale", scene), part = new Mesh(`part ${index}`, scene);
+      importScale.scaling.setAll(2);
+      importScale.position.x = index * 4 - 2;
+      part.parent = importScale;
+      part.position.y = 0.5;
+      part.material = material;
+      return { importScale, part };
+    });
+    MeshBuilder.CreatePlane("file", { size: 1 }, scene).geometry!.applyToMesh(copies[0]!.part);
+    copies[0]!.part.geometry!.applyToMesh(copies[1]!.part);
+    scene.getMeshByName("file")!.dispose();
+    for (const { importScale } of copies) noteModelFile(importScale);
+    expect(await drawsBothWays(context)).toEqual({ batched: 1, unbatched: 2 });
+    setSceneDrawBatching(scene, true);
+    const bound: number[][] = [], setMatrix = vi.spyOn(Effect.prototype, "setMatrix").mockImplementation(function (this: Effect, name, matrix) {
+      if (name.startsWith("hapticFileAxes")) bound.push(Array.from(matrix.asArray()));
+      return this;
+    });
+    layerDraws(engine, compositor, 1);
+    setMatrix.mockRestore();
+    expect(bound.length).toBeGreaterThan(0);
+    for (const matrix of bound) expect(matrix).toEqual(Array.from(meshFileAxes(copies[0]!.part).asArray()));
   });
 
   it("orders batches around an authored draw it cannot batch by where that draw is", async () => {

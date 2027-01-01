@@ -300,6 +300,7 @@ const SCALABILITY_FIELDS: { readonly [G in QualityGroup]: Readonly<Record<Exclud
     lodBias: ["Texture LOD Bias"], anisotropy: ["Texture Anisotropy"],
     byteBudget: ["Texture Budget (MiB)", (value) => formatSettingNumber(Number(value) / 1024 ** 2)],
   },
+  materials: { qualitySwitch: ["Quality Switch"] },
   geometry: { autoLod: ["Auto LOD"], lodDistanceScale: ["LOD Distance Scale"], mirrorReflections: ["Mirror Reflections"] },
   water: {
     shadingDetail: ["Water Shading Detail"], meshDensity: ["Water Mesh Density"], contactResolution: ["Contact Resolution"],

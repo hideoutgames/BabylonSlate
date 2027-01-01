@@ -6,6 +6,7 @@ import {
   NodeMaterialBlockConnectionPointTypes,
 } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
+import { NodeMaterialModes } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialModes";
 import type { NodeMaterial, NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { PBRBaseMaterial } from "@babylonjs/core/Materials/PBR/pbrBaseMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
@@ -48,12 +49,32 @@ export class QualityImageSourceBlock extends ImageSourceBlock {
   }
 }
 
+/** The mip levels a sample of `material` that leaves its level to the GPU is biased by. The passes of an effect are not. */
+export function materialTextureLodBias(material: NodeMaterial): number {
+  return material.mode === NodeMaterialModes.Material ? sceneTextureLodBias(material.getScene()) : 0;
+}
+
+/**
+ * How a sample picks its mip level: as the GPU does from how far its UV moves between two pixels, so many levels further,
+ * at the level it is given, or from the steps it is given for the UV's own.
+ */
+export type TextureMips = "automatic" | "level" | "bias" | "derivatives";
+/** The inputs a sample has for that. */
+export const TEXTURE_MIP_PINS: Readonly<Record<TextureMips, readonly string[]>> = { automatic: [], level: ["lod"], bias: ["bias"], derivatives: ["ddx", "ddy"] };
+
 export class QualityTextureBlock extends TextureBlock {
   private qualityLease?: ResourceLease<Texture>;
   private qualitySource?: Texture;
   private qualityAnisotropy?: number;
   /** Set while the texture's first row is its image's bottom (`turnedOver`). */
   private turnedDefine = "";
+  private readonly mips: TextureMips;
+  constructor(name: string, fragmentOnly = false, mips: TextureMips = "automatic") {
+    super(name, fragmentOnly);
+    this.mips = mips;
+    if (mips === "bias") this.registerInput("bias", NodeMaterialBlockConnectionPointTypes.Float);
+    if (mips === "derivatives") for (const pin of TEXTURE_MIP_PINS.derivatives) this.registerInput(pin, NodeMaterialBlockConnectionPointTypes.Vector2);
+  }
   override get texture(): Texture | null {
     return this.qualityLease?.resource ?? super.texture;
   }
@@ -128,22 +149,20 @@ export class QualityTextureBlock extends TextureBlock {
       const variant = this.qualityLease?.resource ?? null;
       if (imageSource.sampleAs(source!, variant)) effect.setTexture(this.samplerName, variant ?? source!);
     } else if (this.hasImageSource && this.qualityLease) effect.setTexture(this.samplerName, this.qualityLease.resource);
-    effect.setFloat(
-      "hapticTextureLodBias",
-      settings && material?.mode === 0 ? settings.textureLodBias + settings.pixelArtTextureLodBias : 0,
-    );
+    effect.setFloat("hapticTextureLodBias", material ? materialTextureLodBias(material) : 0);
   }
   protected override _buildBlock(
     state: NodeMaterialBuildState,
   ): this | undefined {
     const start = state.compilationString.length;
     const result = super._buildBlock(state);
+    const given = (pin: string) => this.getInputByName(pin)!.associatedVariableName;
     if (state.target !== NodeMaterialBlockTargets.Fragment) {
       // A vertex has no neighbouring pixels to pick a mip level by: it reads the LOD wired in, else the full-resolution
       // image, as Unreal does. Babylon writes the fragment stage's calls here too, one of which WebGL 2 has no name for.
       state.compilationString = state.compilationString.slice(0, start) + state.compilationString.slice(start)
         .replace(new RegExp(`texture2DLodEXT\\(${this.samplerName},`, "g"), `textureLod(${this.samplerName},`)
-        .replace(new RegExp(`texture2D\\((${this.samplerName},\\s*\\w+)\\)`, "g"), "textureLod($1, 0.0)");
+        .replace(new RegExp(`texture2D\\((${this.samplerName},\\s*\\w+)\\)`, "g"), this.mips === "derivatives" ? `textureGrad($1, ${given("ddx")}, ${given("ddy")})` : "textureLod($1, 0.0)");
       return result;
     }
     state._emitUniformFromString(
@@ -153,11 +172,14 @@ export class QualityTextureBlock extends TextureBlock {
     this.turnedDefine = state._getFreeDefineName("TEXTURE_TURNED_OVER");
     const turnedUv = state._getFreeVariableName("hapticTextureUv");
     state._emitFunction(turnedUv, `vec2 ${turnedUv}(vec2 uv) {\n#ifdef ${this.turnedDefine}\nuv.y = 1.0 - uv.y;\n#endif\nreturn uv;\n}\n`, "");
+    // The steps turn with the UV they are of, and a bias of the levels is so much longer a step.
+    const step = (pin: string) => `(${turnedUv}(${given(pin)}) - ${turnedUv}(vec2(0.0))) * exp2(hapticTextureLodBias)`;
     const generated = state.compilationString
       .slice(start)
       .replace(
         new RegExp(textureLodSamplePattern(this.samplerName), "g"),
-        "texture2D($1,$2,hapticTextureLodBias)",
+        this.mips === "derivatives" ? `textureGrad($1,$2, ${step("ddx")}, ${step("ddy")})`
+          : `texture2D($1,$2,${this.mips === "bias" ? ` ${given("bias")} + ` : ""}hapticTextureLodBias)`,
       )
       .replace(new RegExp(`(\\w+\\(${this.samplerName},\\s*)([^(),]+)`, "g"), `$1${turnedUv}($2)`);
     if (new RegExp(`\\w+\\(${this.samplerName},(?!\\s*${turnedUv}\\()`).test(generated))

@@ -1020,6 +1020,12 @@ describe("material compiler", () => {
       doc.edges = [{ id: "reflection-output", sourceNodeId: "reflection", sourcePinId: "color", targetNodeId: "output", targetPinId: "baseColor" }];
     }, true);
     expect(isDrawBatchMaterial(mirrored)).toBe(false);
+    // What a Material reads of the object it draws, the members of a batch may share.
+    const placed = await compiled("placed", (doc) => {
+      doc.nodes.push({ id: "place", type: "input.objectPosition", position: { x: 0, y: 0 }, properties: {} });
+      doc.edges = [{ id: "place-output", sourceNodeId: "place", sourcePinId: "position", targetNodeId: "output", targetPinId: "baseColor" }];
+    }, true);
+    expect(isDrawBatchMaterial(placed)).toBe(true);
     // Whether a mesh stays inside its bounds is the vertex stage's alone: the mirror's and a world surface's do, an
     // offset one's does not.
     expect([overlay, mirrored, lifted].map(isBoundedMaterial)).toEqual([true, true, false]);

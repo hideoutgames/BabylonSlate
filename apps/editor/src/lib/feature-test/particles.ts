@@ -516,7 +516,7 @@ function sparksEmitter(materialGuid: string): ParticleEmitterPayload {
   });
 }
 
-/** Alpha-blended Y-billboard smoke: directed cylinder, growing size, fade in/out, spin, drag and wind. */
+/** Alpha-blended Y-billboard smoke: directed cylinder, growing size, fade in/out, spin, drag and wind; each puff as dense as its own Param 1. */
 function smokeEmitter(materialGuid: string): ParticleEmitterPayload {
   return normalizeParticleEmitterPayload({
     emitter: { loop: "infinite", duration: 4, prewarm: 4, capacity: 256 },
@@ -546,7 +546,10 @@ function smokeEmitter(materialGuid: string): ParticleEmitterPayload {
         speed: { mode: "range", min: -0.4, max: 0.4 },
       },
     },
-    overLife: { drag: { enabled: true, amount: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 0.2 }] } } },
+    overLife: {
+      drag: { enabled: true, amount: { mode: "curve", keys: [{ t: 0, value: 0 }, { t: 1, value: 0.2 }] } },
+      dynamicParameters: { enabled: true, param1: { mode: "range", min: 0.6, max: 1.2 } },
+    },
     forces: { gravity: { enabled: true, acceleration: metrePoint([0.3, 0.2, 0]) } },
     render: { materialGuid, blendMode: "standard", billboard: "y" },
   });

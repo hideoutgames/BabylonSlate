@@ -23,7 +23,7 @@ Returns how far a position moves when it turns about an axis.
 
 ## Notes
 
-- Wire **Offset** into **World Position Offset** of [**Material Output**](material-output.md) to turn the mesh in place: wire [**World Position**](world-position.md) into Position and [**Object Position**](object-position.md) into Pivot Point.
+- Wire **Offset** into **World Position Offset** of [**Material Output**](material-output.md) to turn the mesh in place: wire [**World Position**](world-position.md) into Position and [**Object Pivot**](object-pivot.md) into Pivot Point.
 - For the turned position itself, [**Add**](add.md) Position to the offset.
 - For one turn a second, [**Multiply**](multiply.md) [**Time**](time.md) by 360 and wire it into Angle (Degrees).
 - The surface's normals do not turn with it.

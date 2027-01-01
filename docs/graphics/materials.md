@@ -60,6 +60,8 @@ Parameters are the values you can change per instance or from scripts.
 
 For a value the whole game shares, such as a sky tint every Material follows, add a [Global Parameter](../scripting/material/global-parameter.md) node and pick a parameter of a [Global Parameter Collection](../assets/global-parameter-collection.md) in the **Inspector**. Class graphs change it with **Set Global Color Parameter** and the Float and Vector versions.
 
+For a part of the graph that only some instances need, such as a moss layer, add a [Static Switch Parameter](../scripting/material/static-switch-parameter.md): an instance that leaves the part out does not pay for it.
+
 For a fixed texture, a [Texture Sample](../scripting/material/texture-sample.md) node can also pick its Texture directly. An unconnected UV uses the mesh's UVs, or screen UVs in a post-process Material.
 
 ## Named Reroutes
@@ -72,7 +74,7 @@ To carry a value across a large graph without long wires, give it a name with a 
 2. Each parent parameter appears with its inherited value. Edit a row to override it; reset it to inherit again.
 3. **Remove Unused** clears overrides the parent no longer has.
 
-Instances never recompile the shader, so they are cheap to create and switch. Every Material picker also lists instances of the matching domain.
+Instances never recompile the shader, so they are cheap to create and switch. The one exception is an instance that turns a [Static Switch Parameter](../scripting/material/static-switch-parameter.md): it compiles a shader once, and shares it with every instance that makes the same choices. Every Material picker also lists instances of the matching domain.
 
 ## Material Functions
 
@@ -88,6 +90,16 @@ Such a Material works with every **Blend Mode**. An **Opaque** or **Masked** one
 - Decals do not show on it.
 
 While such a Material is in view, the scene's depth is kept for it to read, which costs a little on every quality level. A scene without one pays nothing. Not available in **Landscape** Materials: the ground is what the others read.
+
+## Materials that show the scene behind them
+
+A see-through Surface Material can read the picture behind it and show it changed: bent as through glass, tinted, or blurred by a few reads side by side. [Scene Color](../scripting/material/scene-color.md) gives the picture, and its page says how to set up glass.
+
+The **Blend Mode** must be **Translucent**, **Additive** or **Multiply**. The surface then draws after the solid scene, whose picture it reads. Other see-through surfaces, particles and water are not in that picture.
+
+While such a Material is in view, the view copies its picture once a frame, at full size. That takes one pass over the screen and 8 bytes of memory for each pixel, about 16 MB at 1920 by 1080, on every quality level. The memory is taken as soon as the scene has loaded such a Material, also for an object that is out of view or that only a script spawns. [Water](water.md) in the same view reads the same copy where its quality level refracts. A scene without such a Material pays nothing.
+
+Phones and tablets pay more for the pass than computers do: their graphics chips draw the picture in small tiles, and must put it away and fetch it again around the copy. Built-in water with refraction and [decals](../components/decal.md) cause the same once for the view, and share it.
 
 ## Custom GLSL
 

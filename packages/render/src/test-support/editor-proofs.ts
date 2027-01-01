@@ -10,7 +10,8 @@ export { whenAreaLightTableSettled } from "../area-light-table";
 export { OwnedRectAreaLight } from "../area-rect-light";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";
-export { sceneDecalStats, setDecalMaterialSource, upsertDecals } from "../decal-pass";
+export { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal, upsertDecals } from "../decal-pass";
+export { noteModelFile } from "../mesh-file-axes";
 export { createDepthTextureTarget } from "../depth-texture-target";
 export { setTileBasedGpu } from "../device-profile";
 export { readEngineDrawCalls } from "../draw-calls";
@@ -27,7 +28,8 @@ export { GlSignatureRecorder, installGlSignature } from "../gpu-frame-probe";
 export { HapticLightingBlock, setHapticLightLoopProof } from "../haptic-lighting-block";
 export { HAPTIC_LIGHTING_FUNCTIONS_GLSL, hapticLightingGlsl } from "../haptic-lighting-shader";
 export { setHapticLightCulling } from "../haptic-lights";
-export { instanceParameterOf, prepareInstanceParameters, setMeshInstanceParameters } from "../instance-parameters";
+export { instanceParameterOf, nameVisual, prepareInstanceParameters, setMeshInstanceParameters } from "../instance-parameters";
+export { plantRandoms, visualRandom } from "../instance-random";
 export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
 export { createLandscapeMesh } from "../landscape-mesh";
 export { sceneInstancePool, setSceneInstancing } from "../instance-pool";
@@ -41,6 +43,7 @@ export {
   type PixelArtTextureLevelStats,
 } from "../nearest-textures";
 export { setPixelArtResolveTuning, type PixelArtResolveTuning } from "../pixel-art-tasks";
+export { createPortalSurfaceMesh } from "../portals";
 export { describeShortfalls, sceneRenderTargetShortfalls } from "../render-target-shortfall";
 export { loadModelContainer } from "../model-container";
 export { attachModelLods, generateModelLods, peekAutoLodLevel, provideTemplateLods } from "../model-lod";

@@ -1159,6 +1159,18 @@ describe("FeatureTest starter", () => {
     expect(overallQualityLabel(resolveRenderingQuality(packagedScalability(document.settings.exportScalability, device)))).toBe("medium");
   });
 
+  it("shows Scalability's Materials group: a Material in view draws less at Low", async () => {
+    const asset = reopened.registry!.list().find(({ header }) => header.type === "Material" && header.name === "FT_MatNoiseMasked")!;
+    const material = normalizeMaterialDocument(await reopened.loadDocument("material", asset.path));
+    const nodesAt = (quality: "low" | "medium") => {
+      const lowered = lowerMaterialDocument(material, { quality });
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      return lowered.plan.operations.map(({ nodeType }) => nodeType);
+    };
+    expect(nodesAt("medium")).toContain("color.gradient");
+    expect(nodesAt("low")).not.toContain("color.gradient");
+  });
+
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {
     expect(document.settings.render).toMatchObject({
       antiAliasing: { method: "msaa" },

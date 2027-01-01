@@ -13,14 +13,16 @@ import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { createEngineBox, createEngineCylinder, createEnginePlane, createEngineSphere } from "./engine-primitives";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { DEFAULT_MODEL_IMPORT_SCALE } from "@haptic/assets";
 import { DEFAULT_DECAL_PROPERTIES, UNITS_PER_METRE } from "@haptic/core";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Scene } from "@babylonjs/core/scene";
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { MaterialDocument, MaterialPreviewMesh } from "@haptic/shader-graph";
 import { createRttCanvasBlitter } from "./flip-read-pixels";
-import { adoptLoadedHierarchy } from "./glb-anim";
-import { loadModelContainer } from "./model-container";
+import { applyModelImportScale, hideModelPlaceholder } from "./glb-anim";
+import { loadModelContainer, parentContainerRoots } from "./model-container";
+import { noteModelFile } from "./mesh-file-axes";
 import { isGltfModelBytes } from "./model-mesh";
 import {
   applyMaterialToVisualMeshes,
@@ -95,22 +97,26 @@ export function retargetPreviewCamera(camera: ArcRotateCamera, target: Vector3):
   camera.setTarget(target, false, false, true);
 }
 
+/** The middle of what a mesh draws and the diagonal of its box; null where it draws nothing. */
+function previewMeshExtent(mesh: Mesh): { center: Vector3; size: number } | null {
+  mesh.computeWorldMatrix(true);
+  const { min, max } = visualHierarchyBoundingVectors(mesh), size = max.subtract(min).length();
+  return Number.isFinite(size) ? { center: min.add(max).scaleInPlace(0.5), size } : null;
+}
+
 /** Keep orbit/pinch pivoted on the mesh, including custom Models that are off-origin. */
 export function aimPreviewCameraAtMesh(
   camera: ArcRotateCamera,
   mesh: Mesh,
 ): void {
-  mesh.computeWorldMatrix(true);
-  const extent = visualHierarchyBoundingVectors(mesh);
-  const center = extent.min.add(extent.max).scale(0.5);
-  if (
-    Number.isFinite(center.x) &&
-    Number.isFinite(center.y) &&
-    Number.isFinite(center.z)
-  ) {
-    retargetPreviewCamera(camera, center);
-  }
+  const extent = previewMeshExtent(mesh);
+  if (extent) retargetPreviewCamera(camera, extent.center);
 }
+
+/** The camera for the built-in meshes, all about 1.5 m large; for a custom Model each of these goes with its size. */
+const PREVIEW_CAMERA = { radius: 4 * M, lowerRadiusLimit: 1.6 * M, upperRadiusLimit: 12 * M, minZ: 0.01 * M, maxZ: 100 * M } as const;
+/** How many of its diagonals a custom Model is looked at from, so that it shows whole. */
+const PREVIEW_MODEL_DISTANCE = 1.5;
 
 /**
  * Build the preview primitive for a Material document.
@@ -178,6 +184,8 @@ export interface MaterialPreviewScene {
   setMesh: (
     kind: MaterialPreviewMesh,
     customMeshBytes?: Uint8Array | null,
+    /** The custom Model's Import Scale: it shows in the size it has in a game, whose centimetres its Material may count in. */
+    importScale?: number,
   ) => Promise<Mesh>;
   applyMaterial: (material: Material | null) => void;
   applyPostProcess: (source: MaterialPreviewPostProcess | null) => void;
@@ -225,12 +233,14 @@ export function createMaterialPreviewScene(
     "materialPreviewCamera",
     -Math.PI / 3,
     Math.PI / 2.6,
-    4 * M,
+    PREVIEW_CAMERA.radius,
     Vector3.Zero(),
     scene,
   );
-  camera.lowerRadiusLimit = 1.6 * M;
-  camera.upperRadiusLimit = 12 * M;
+  const scaleCamera = (scale: number) => {
+    for (const range of ["lowerRadiusLimit", "upperRadiusLimit", "minZ", "maxZ"] as const) camera[range] = PREVIEW_CAMERA[range] * scale;
+  };
+  scaleCamera(1);
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 0;
   camera.pinchPrecision = 24;
@@ -262,13 +272,21 @@ export function createMaterialPreviewScene(
   setDecalMaterialSource(scene, { resolve: () => decalMaterial });
   const disposeDecalStage = () => { decalStage?.dispose(); decalStage = null; decalMaterial = null; syncMeshEnabled(); };
   const disposeParticles = () => { particlePlane?.dispose(); particlePlane = null; syncMeshEnabled(); };
+  /** How much larger than a built-in mesh the preview mesh is, and the camera's distance from before a custom Model. */
+  let meshScale = 1, ownRadius: number | null = null;
   // The view of the preview mesh while a stand-in, which each looks at its own way, has the camera.
   let orbit: { alpha: number; beta: number; radius: number; target: Vector3 } | null = null;
   const keepOrbit = () => {
-    orbit ??= { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
+    if (orbit) return;
+    orbit = { alpha: camera.alpha, beta: camera.beta, radius: camera.radius, target: camera.target.clone() };
+    // Stand-ins are as large as the built-in meshes.
+    if (ownRadius === null) return;
+    scaleCamera(1);
+    camera.radius = ownRadius;
   };
   const returnOrbit = () => {
     if (!orbit || hasStandIn()) return;
+    if (ownRadius !== null) scaleCamera(meshScale);
     // The target first: setting it recomputes the angles from the camera's position.
     camera.setTarget(orbit.target);
     camera.alpha = orbit.alpha;
@@ -322,6 +340,32 @@ export function createMaterialPreviewScene(
     stack?.dispose();
   };
 
+  /** Looks at a new preview mesh: a custom Model whole, whatever its size, and the next built-in one as before it. */
+  const fitMesh = () => {
+    returnOrbit();
+    const extent = previewMeshExtent(mesh), view = orbit ?? camera;
+    const scale = customContainer && extent && extent.size > 0 ? extent.size * PREVIEW_MODEL_DISTANCE / PREVIEW_CAMERA.radius : null;
+    let radius = view.radius;
+    if (scale !== null) {
+      // The same Model set again keeps a zoom made by hand.
+      if (ownRadius === null || scale !== meshScale) radius = PREVIEW_CAMERA.radius * scale;
+      ownRadius ??= view.radius;
+    } else if (ownRadius !== null) {
+      radius = ownRadius;
+      ownRadius = null;
+    }
+    const scaled = meshScale !== (scale ?? 1);
+    meshScale = scale ?? 1;
+    if (orbit) {
+      // A stand-in has the camera: this is the view it gives back.
+      orbit.radius = radius;
+      if (extent) orbit.target.copyFrom(extent.center);
+      return;
+    }
+    if (scaled) scaleCamera(meshScale);
+    if (extent) retargetPreviewCamera(camera, extent.center);
+    camera.radius = radius;
+  };
   const disposeCustomContainer = () => {
     customContainer?.dispose();
     customContainer = null;
@@ -354,7 +398,7 @@ export function createMaterialPreviewScene(
     get flat() {
       return flatQuad !== null;
     },
-    setMesh: async (kind, customMeshBytes) => {
+    setMesh: async (kind, customMeshBytes, importScale = DEFAULT_MODEL_IMPORT_SCALE) => {
       const generation = ++meshGeneration;
       meshKind = kind;
       disposeCustomContainer();
@@ -373,7 +417,10 @@ export function createMaterialPreviewScene(
             return mesh;
           }
           container.addAllToScene();
-          adoptLoadedHierarchy(mesh, container);
+          const scaled = applyModelImportScale(mesh, importScale);
+          parentContainerRoots(scaled, container);
+          noteModelFile(scaled);
+          hideModelPlaceholder(mesh);
           customContainer = container;
         } catch {
           if (generation === meshGeneration) {
@@ -386,7 +433,7 @@ export function createMaterialPreviewScene(
       if (flatByMesh()) showFlat(currentMaterial);
       else if (currentMaterial?.metadata?.materialDomain !== "ui") disposeFlat();
       syncMeshEnabled();
-      if (!hasStandIn()) aimPreviewCameraAtMesh(camera, mesh);
+      fitMesh();
       return mesh;
     },
     applyMaterial: (material) => {

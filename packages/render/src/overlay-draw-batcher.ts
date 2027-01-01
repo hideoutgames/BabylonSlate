@@ -14,7 +14,7 @@ import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import { sameOverlayClip, type OverlayLayoutRect } from "@haptic/core";
 import {
   DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
-  isDrawBatchTextMaterial, markDrawBatchMesh,
+  drawBatchShared, isDrawBatchTextMaterial, markDrawBatchMesh, standForDrawBatchMember,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
@@ -51,7 +51,8 @@ import { beginLayerBatch, endLayerBatch } from "./layer-frame-stats";
  *   texture and alpha rules, visibility, side orientation and the clip that cuts them (one scissor; a clip that cuts
  *   nothing of a draw is none), which the batch mesh binds as its first member. Each member's own colour, alpha and overlay tint go with its vertices (`drawBatchValue`), so members
  *   that differ in those alone still share a draw. An authored Material's members share Receive Shadows, the one
- *   other value its lighting binds per mesh, and the batch carries their normals, tangents and second UVs too.
+ *   other value its lighting binds per mesh, and what it reads of the object it draws (`drawBatchShared`: Object
+ *   Position reads where its middle is from its origin); the batch carries their normals, tangents and second UVs too.
  * - **Images.** Members whose small images sit on the Scene's shared page (`layer-image-atlas.ts`) sample the page in
  *   place of their own textures, so they share a draw whatever their images. Each vertex carries its member's texel
  *   grid (`unlitTexelGrid`, with the size of its image's cell and where the cell starts on the page): the unlit graph
@@ -119,6 +120,8 @@ interface Entry {
   cell: LayerImageCell | null;
   /** A text Material's glyph: what it binds for itself. */
   text: TextMaterialBinding | null;
+  /** What its authored Material binds of the object, which its batch's members share (`drawBatchShared`). */
+  shared: number[];
   clip: OverlayLayoutRect | null;
   /** `clip` where it cuts any pixel the draw covers, as last bounded (`bound`): what its batch scissors to. */
   scissor: OverlayLayoutRect | null;
@@ -568,7 +571,8 @@ function sameDraw(a: Entry, b: Entry): boolean {
   } else if (meshA.visibility !== meshB.visibility) return false;
   // What else a draw binds per mesh: the unlit binding, or an authored Material's lighting term, Receive Shadows.
   if (a.binding && b.binding) return sameBinding(a, b);
-  return meshA.receiveShadows === meshB.receiveShadows;
+  for (let index = 0; index < a.shared.length; index += 1) if (a.shared[index] !== b.shared[index]) return false;
+  return meshA.receiveShadows === meshB.receiveShadows && a.shared.length === b.shared.length;
 }
 
 /** Whether `mesh`'s bounding box contains what it draws: no skinning, morphs, lattice, instances or moving vertex stage. */
@@ -601,7 +605,7 @@ function createBake(): Bake {
 
 function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
   return {
-    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, clip: null, scissor: null, bake: null, ownBake: createBake(),
+    subMesh, record, node: null, mesh: null, material: null, binding: null, cell: null, text: null, shared: [], clip: null, scissor: null, bake: null, ownBake: createBake(),
     extras: EXTRA_KINDS.map(() => null), layout: 0, indices: null, minX: 0, minY: 0, maxX: 0, maxY: 0, index: -1, batch: -1,
     vertexAt: 0, indexAt: 0, filledVertices: 0, filledIndices: 0, unfilled: false, ordered: false, alone: null, drawStamp: new Stamp(),
     ready: false, readyKnown: false, askedAt: 0, queued: false, changes: 0, polled: false, trackedMaterial: null, trackedTexture: null,
@@ -663,6 +667,7 @@ function stampDraw(entry: Entry): boolean {
       }
     } else {
       stamp.put(mesh.receiveShadows);
+      for (const value of entry.shared) stamp.put(value);
     }
     stamp.put(drawKey(entry));
   }
@@ -1148,6 +1153,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private release(entry: Entry): void {
     entry.mesh = null; entry.material = null; entry.binding = null; entry.cell = null; entry.text = null; entry.clip = null; entry.scissor = null; entry.bake = null; entry.indices = null;
     entry.extras.fill(null);
+    entry.shared.length = 0;
     entry.layout = 0;
   }
 
@@ -1389,6 +1395,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     entry.binding = unlit ? unlitBinding(mesh) : null;
     entry.cell = this.cellOf(entry.binding?.texture);
     entry.text = text;
+    if (!unlit) drawBatchShared(material)?.(mesh, (value) => { entry.shared.push(value); });
     entry.clip = clip ?? null;
     entry.bake = bake;
     entry.layout = layout;
@@ -1648,6 +1655,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     } else {
       if (first.text && textMaterialGlyphBinding(mesh) !== first.text) bindTextMaterialGlyph(mesh, first.text);
       if (mesh.receiveShadows !== member.receiveShadows) mesh.receiveShadows = member.receiveShadows;
+      if (first.shared.length) standForDrawBatchMember(mesh, member);
     }
     shareOverlayVisualStyle(mesh, member);
     if (mesh.visibility !== member.visibility) mesh.visibility = member.visibility;

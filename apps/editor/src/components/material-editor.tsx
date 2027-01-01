@@ -57,6 +57,8 @@ import {
   convertMaterialConstantToParameter,
   convertMaterialParameterToConstant,
   isMaterialParameterNode,
+  STATIC_SWITCH_PARAMETER_TYPE,
+  staticSwitchValue,
   materialParameterName,
   materialParameterValueType,
   renameMaterialParameter,
@@ -66,6 +68,18 @@ import {
   vectorMaskChannelName,
   vectorMaskChannels,
   swizzleComponents,
+  isSpaceTransformType,
+  NOISE_FUNCTION_LABELS,
+  NOISE_MAX_LEVELS,
+  NOISE_MAX_REPEAT,
+  NOISE_TYPE,
+  noiseSettings,
+  VECTOR_NOISE_FUNCTION_LABELS,
+  VECTOR_NOISE_TYPE,
+  vectorNoiseSettings,
+  materialSpaceLabel,
+  materialSpacesOf,
+  spaceTransform,
   SWIZZLE_AXES,
   VECTOR_MASK_CHANNELS,
   materialNodeDefinition,
@@ -86,6 +100,8 @@ import {
   NAMED_REROUTE_DECLARATION_TYPE,
   type MaterialPaletteNode,
   materialNodePreviewOutputs,
+  materialNodeSamplesTexture,
+  materialNodeTakesCubeTexture,
   materialNodeTakesTextureAsset,
   materialNodeTitle,
   materialPinDefaultPropertyKey,
@@ -1103,7 +1119,15 @@ function materialNodeRows<T extends MaterialGraphDocument>(
     setProperties,
   );
   if (isMaterialParameterNode(node.type)) {
-    rows.unshift({
+    // A Static Switch Parameter holds a choice, which no other parameter can take the place of.
+    if (node.type === STATIC_SWITCH_PARAMETER_TYPE) rows.unshift({
+      id: "value",
+      kind: "boolean",
+      label: "Default Value",
+      value: staticSwitchValue(node.properties),
+      onChange: (value) => setProperties({ value }),
+    });
+    else rows.unshift({
       id: "parameterType",
       kind: "enum",
       label: "Type",
@@ -1225,7 +1249,40 @@ function materialNodeRows<T extends MaterialGraphDocument>(
       onChange: (axis) => setProperties({ components: (axis === "none" ? axes.slice(0, index) : [...axes.slice(0, index), axis, ...axes.slice(index + 1)]).join("") }),
     });
   }
-  if (node.type === "texture.sample" || node.type === "texture.sampleLod" || node.type === "texture.triplanar") rows.push({
+  if (isSpaceTransformType(node.type)) {
+    const spaces = spaceTransform(node), document = edit.read();
+    // The space a node already has stays in the list where the Material has none such, for its error to be told from.
+    const offered = materialSpacesOf(node.type, "domain" in document ? document.domain as MaterialDomain : undefined);
+    for (const [id, label] of [["source", "Source"], ["destination", "Destination"]] as const) rows.push({
+      id, kind: "enum", label, value: spaces[id],
+      options: materialSpacesOf(node.type).filter((space) => offered.includes(space) || space === spaces[id]).map((value) => ({ value, label: materialSpaceLabel(value) })),
+      onChange: (space) => setProperties({ [id]: space }),
+    });
+  }
+  if (node.type === NOISE_TYPE || node.type === VECTOR_NOISE_TYPE) {
+    const choice = (value: string, labels: Readonly<Record<string, string>>) => rows.push({
+      id: "function", kind: "enum", label: "Function", value,
+      options: Object.entries(labels).map(([value, label]) => ({ value, label })), onChange: (next) => setProperties({ function: next }),
+    });
+    const repeat = (id: string, label: string, { tiling, value }: { tiling: boolean; value: number }) => rows.push(
+      { id: "tiling", kind: "boolean", label: "Tiling", value: tiling, onChange: (next) => setProperties({ tiling: next }) },
+      { id, kind: "number", label, value, min: 1, max: NOISE_MAX_REPEAT, precision: 0, commitOnEnd: true, disabled: !tiling, onChange: (next) => setProperties({ [id]: Math.round(next) }) },
+    );
+    if (node.type === NOISE_TYPE) {
+      const settings = noiseSettings(node);
+      choice(settings.function, NOISE_FUNCTION_LABELS);
+      rows.push(
+        { id: "levels", kind: "number", label: "Levels", value: settings.levels, min: 1, max: NOISE_MAX_LEVELS, precision: 0, commitOnEnd: true, onChange: (next) => setProperties({ levels: Math.round(next) }) },
+        { id: "turbulence", kind: "boolean", label: "Turbulence", value: settings.turbulence, onChange: (next) => setProperties({ turbulence: next }) },
+      );
+      repeat("repeatSize", "Repeat Size", { tiling: settings.tiling, value: settings.repeatSize });
+    } else {
+      const settings = vectorNoiseSettings(node);
+      choice(settings.function, VECTOR_NOISE_FUNCTION_LABELS);
+      repeat("tileSize", "Tile Size", { tiling: settings.tiling, value: settings.tileSize });
+    }
+  }
+  if (materialNodeSamplesTexture(node.type) || node.type === "texture.triplanar") rows.push({
     id: "colorSpace", kind: "enum", label: "Color Space", value: String(node.properties.colorSpace ?? "color"),
     options: [{ value: "color", label: "Color (sRGB)" }, { value: "data", label: "Data (Linear)" }],
     onChange: (colorSpace) => setProperties({ colorSpace }),
@@ -1285,18 +1342,19 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
   const [pickOpen, setPickOpen] = useState(false);
   const node = document.nodes.find((entry) => entry.id === selectedNodeId);
   const isTextureNode = node ? materialNodeTakesTextureAsset(node.type) : false;
+  const takesCube = node ? materialNodeTakesCubeTexture(node.type) : false;
   const textureAssets = useMemo(() => {
     void registryEpoch; // Registry contents mutate without replacing its instance.
     if (!pickOpen || !isTextureNode) return [];
     return (assetRegistry?.list() ?? [])
-      .filter((asset) => isMaterialSamplerTextureAsset(asset.header))
+      .filter((asset) => isMaterialSamplerTextureAsset(asset.header, takesCube))
       .map((asset) => ({
         guid: asset.header.guid,
         name: asset.header.name,
         type: asset.header.type,
         path: asset.path,
       }));
-  }, [assetRegistry, registryEpoch, pickOpen, isTextureNode]);
+  }, [assetRegistry, registryEpoch, pickOpen, isTextureNode, takesCube]);
   if (!node) return null;
   const edit = documentBatch(document, commit);
   const setProperties = (properties: Record<string, unknown>) =>
@@ -1352,7 +1410,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
                       : undefined;
                   })(),
                 ),
-                "Pick Texture",
+                takesCube ? "Pick Cube Texture" : "Pick Texture",
               )}
             </EditButton>
           </AssetPickerControl>
@@ -1361,7 +1419,7 @@ function MaterialNodeDetails<T extends MaterialGraphDocument>({
             onOpenChange={setPickOpen}
             assets={textureAssets}
             allowedTypes={["Texture", "RenderTargetTexture"]}
-            title="Pick Texture"
+            title={takesCube ? "Pick Cube Texture" : "Pick Texture"}
             allowNone
             onPick={(guid) => {
               setProperties({ textureGuid: guid ?? null });

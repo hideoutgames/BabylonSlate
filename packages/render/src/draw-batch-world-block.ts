@@ -63,17 +63,21 @@ export function isBoundedMaterial(material: Material): boolean {
   return boundedMaterials.has(material);
 }
 
-/** Authored Materials whose draws may batch, and whether each is a text's. */
-const batchMaterials = new WeakMap<Material, boolean>();
+/** Puts the numbers a Material binds of `mesh` which its batch binds once, as its first member has them. */
+export type DrawBatchShared = (mesh: AbstractMesh, put: (value: number) => void) => void;
+
+/** Authored Materials whose draws may batch, whether each is a text's, and what the members of its batches must agree on. */
+const batchMaterials = new WeakMap<Material, { text: boolean; shared: DrawBatchShared | null }>();
 
 /**
  * Marks an authored `material` whose draws may batch: but for the world matrix and the overlay style, which a batch
  * carries per vertex, and Receive Shadows, which its members share, it draws every mesh the same (the compiler marks a
  * Scene Layer surface with the stock vertex stage and nothing else bound per mesh). A `text` Material's glyphs each
- * bind values of their own besides, which a batch carries per vertex too (`DRAW_BATCH_TEXT_KINDS`).
+ * bind values of their own besides, which a batch carries per vertex too (`DRAW_BATCH_TEXT_KINDS`). Of what it binds of
+ * the object it draws (`shared`), a batch's members have the same.
  */
-export function markDrawBatchMaterial(material: Material, text = false): void {
-  batchMaterials.set(material, text);
+export function markDrawBatchMaterial(material: Material, text = false, shared: DrawBatchShared | null = null): void {
+  batchMaterials.set(material, { text, shared });
 }
 
 export function isDrawBatchMaterial(material: Material): boolean {
@@ -82,7 +86,21 @@ export function isDrawBatchMaterial(material: Material): boolean {
 
 /** Whether `material` is a text's whose glyphs may batch. */
 export function isDrawBatchTextMaterial(material: Material): boolean {
-  return batchMaterials.get(material) === true;
+  return batchMaterials.get(material)?.text === true;
+}
+
+export function drawBatchShared(material: Material): DrawBatchShared | null {
+  return batchMaterials.get(material)?.shared ?? null;
+}
+
+const batchMembers = new WeakMap<AbstractMesh, AbstractMesh>();
+/** Has `batch` bind of the object it draws what `member` does, whose vertices it holds among others'. */
+export function standForDrawBatchMember(batch: AbstractMesh, member: AbstractMesh): void {
+  batchMembers.set(batch, member);
+}
+/** The mesh whose object a draw of `mesh` shows: a batch's first member, or `mesh` itself. */
+export function drawBatchMember(mesh: AbstractMesh): AbstractMesh {
+  return batchMembers.get(mesh) ?? mesh;
 }
 
 /**

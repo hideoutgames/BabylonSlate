@@ -1,8 +1,11 @@
 import type { MaterialGraphNode } from "./document";
+import { STATIC_SWITCH_PARAMETER_TYPE } from "./static-switch";
 import type { MaterialDiagnostic } from "./validate";
 
+/** The nodes with a parameter name: those a script or an Instance sets while the game runs, and Static Switch Parameter, which only an Instance does. */
 export function isMaterialParameterNode(type: string): boolean {
   return (
+    type === STATIC_SWITCH_PARAMETER_TYPE ||
     type === "param.float" ||
     type === "param.vec2" ||
     type === "param.vec3" ||
