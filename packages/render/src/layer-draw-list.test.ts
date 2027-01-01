@@ -130,7 +130,7 @@ describe("layer draw list", () => {
     const before = { ...work() };
     const seen = new Set<string>();
     for (let index = 0; index < 8; index += 1) seen.add(frames().flatMap(({ names }) => names).join(" "));
-    expect([...seen]).toEqual(["under ghost beside cover fog"]);
+    expect([...seen]).toEqual(["under beside cover ghost cover fog"]);
     // Two of the eight frames took the full path, and its lists were the retained ones.
     expect([work().checkedFrames - before.checkedFrames, work().retainedFrames - before.retainedFrames, work().mismatches, work().mismatchDetails]).toEqual([2, 6, 0, []]);
     ghost.position.x = -3;

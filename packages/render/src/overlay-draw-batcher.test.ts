@@ -10,6 +10,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDrawArea } from "./draw-area";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
@@ -338,6 +339,30 @@ describe("Scene Layer draw batching", () => {
     // One scissor for each clip's cut draws, the same rectangles their own draws set.
     expect(batched).toHaveLength(2);
     expect(new Set(unbatched)).toEqual(new Set(batched));
+  });
+
+  it("keeps a clip inside the area that all draws keep to, and gives that back", async () => {
+    const context = host();
+    const { scene, engine } = context;
+    const box = { x: 0, y: 0, width: 4, height: 2 };
+    clippedRow(scene, [[-2, box], [0, box], [2, box]]);
+    await context.compositor.prepare("hud", () => {});
+    const scissor = vi.spyOn(engine, "enableScissor");
+    const scissors = (batched: boolean) => {
+      setSceneDrawBatching(scene, batched);
+      scissor.mockClear();
+      layerDraws(engine, context.compositor, 1);
+      return scissor.mock.calls.map((call) => [...call]);
+    };
+    const [x, y, width, height] = scissors(true)[0]!;
+    const half = { x: x!, y: y!, width: width! / 2, height: height! * 2 };
+    setDrawArea(engine, half);
+    for (const batched of [true, false]) {
+      const calls = scissors(batched);
+      expect([calls[0], calls[1]]).toEqual([[x, y, width! / 2, height], Object.values(half)]);
+      expect(calls.at(-1)).toEqual(Object.values(half));
+    }
+    setDrawArea(engine, null);
   });
 
   it("draws under each turned clip's own scissor where two stand in the same upright rectangle, in a view that is turned with them", async () => {

@@ -91,16 +91,17 @@ export function forgetWholePass(list: object): void {
   notedWhole.delete(list);
 }
 
-/** What an opaque or alpha-tested pass draws last, which `drawRest` leaves out: it takes its own out of the list first. */
-export type PassEnding = (drawRest: () => void) => void;
+/** What an opaque or alpha-tested pass draws last, while it is `armed`: what it takes out of the list does not draw before. */
+export interface PassEnding {
+  armed: boolean;
+  take(list: SmartArray<SubMesh>): void;
+  draw(): void;
+}
 const endings = new WeakMap<object, PassEnding>();
 
-/** Ends the next pass that draws `list` (a rendering group's alpha-tested `SmartArray`, never an empty one) with `ending`. */
-export function endSortedPass(list: object, ending: PassEnding | null): void {
-  if (!ending) {
-    endings.delete(list);
-    return;
-  }
+/** Ends the next pass that draws `list` (a rendering group's opaque or alpha-tested `SmartArray`, never an empty one) with `ending`. */
+export function endSortedPass(list: object, ending: PassEnding): void {
+  if (endings.get(list) === ending) return;
   installSortedRender();
   endings.set(list, ending);
 }
@@ -191,13 +192,13 @@ function installSortedRender(): void {
   };
   groups._RenderSorted = (subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group) => {
     const ending = endings.get(subMeshes);
-    if (!ending) {
+    if (!ending?.armed) {
       render(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
       return;
     }
-    endings.delete(subMeshes);
-    ending(() => {
-      if (subMeshes.length > 0) render(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
-    });
+    ending.armed = false;
+    ending.take(subMeshes);
+    if (subMeshes.length > 0) render(subMeshes, sortCompareFn, camera, transparent, disableDepthPrePass, group);
+    ending.draw();
   };
 }

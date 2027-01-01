@@ -1,4 +1,3 @@
-import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
@@ -8,6 +7,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { overlayClipContains, overlayLayoutKey, overlayRectContains, sameOverlayClip, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
+import { clipDraw, endDrawClip, type TargetArea } from "./draw-area";
 import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
 
@@ -92,26 +92,17 @@ const clipHooked = new WeakSet<AbstractMesh>();
 /** The clip each hooked mesh's last refresh found, to tell the render change journal of a change. */
 const drawnClips = new WeakMap<AbstractMesh, OverlayLayoutRect>();
 
-/** Ends a clip's scissor. */
-export function disableOverlayClipScissor(engine: AbstractEngine): void {
-  engine.disableScissor();
-}
+const scratchScissor: TargetArea = { x: 0, y: 0, width: 0, height: 0 };
 
-/** A rectangle of pixels in the bound target, from its bottom left. */
-export interface PixelRect { x: number; y: number; width: number; height: number }
-
-const scratchScissor: PixelRect = { x: 0, y: 0, width: 0, height: 0 };
-
-/** Scissors the next draws of `scene` to `clip`'s projected rectangle; false when nothing was enabled (no camera). */
+/** Scissors the next draws of `scene` to `clip`'s projected rectangle, up to `endDrawClip`; false when nothing was enabled (no camera). */
 export function enableOverlayClipScissor(scene: Scene, clip: OverlayLayoutRect): boolean {
   if (!overlayClipPixels(scene, clip, scratchScissor)) return false;
-  const { x, y, width, height } = scratchScissor;
-  scene.getEngine().enableScissor(x, y, width, height);
+  clipDraw(scene.getEngine(), scratchScissor);
   return true;
 }
 
 /** Writes the pixels `clip`'s scissor leaves of the bound target into `into`; false when it sets none (no camera). */
-export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: PixelRect): boolean {
+export function overlayClipPixels(scene: Scene, clip: OverlayLayoutRect, into: TargetArea): boolean {
   const camera = scene.activeCamera;
   if (!camera) return false;
   const engine = scene.getEngine(), width = engine.getRenderWidth(), height = engine.getRenderHeight();
@@ -155,7 +146,7 @@ function installClip(mesh: Mesh): () => void {
     const clip = inheritedClip(mesh);
     if (clip && enableOverlayClipScissor(mesh.getScene(), clip)) scissored = true;
   });
-  const resetScissor = () => { if (scissored) { disableOverlayClipScissor(mesh.getScene().getEngine()); scissored = false; } };
+  const resetScissor = () => { if (scissored) { endDrawClip(mesh.getScene().getEngine()); scissored = false; } };
   const afterRender = mesh.onAfterRenderObservable.add(resetScissor);
   clipHooked.add(mesh);
   return () => {

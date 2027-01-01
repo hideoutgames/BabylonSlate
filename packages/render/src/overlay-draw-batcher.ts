@@ -17,11 +17,12 @@ import {
   isDrawBatchTextMaterial, markDrawBatchMesh,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
+import { endDrawClip, type TargetArea } from "./draw-area";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
-import { disableOverlayClipScissor, enableOverlayClipScissor, overlayClipPixels, overlayDrawClip, type PixelRect } from "./overlay-layout-render";
+import { enableOverlayClipScissor, overlayClipPixels, overlayDrawClip } from "./overlay-layout-render";
 import { backgroundBlurReach } from "./overlay-background-blur";
 import { DrawSchedule, overlaps, type DrawBounds as Bounds } from "./overlay-draw-schedule";
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
@@ -817,7 +818,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private gridWidth = 0;
   private gridHeight = 0;
   /** The pixels each clip of the pass leaves, as asked since it was measured. */
-  private readonly clipPixels = new Map<OverlayLayoutRect, PixelRect>();
+  private readonly clipPixels = new Map<OverlayLayoutRect, TargetArea>();
   private readonly work: OverlayBatchWork = {
     skippedMembers: 0, rereadMembers: 0, fullMembers: 0, retainedPasses: 0, regroupedPasses: 0, tightenedPasses: 0, fullPasses: 0, checkedPasses: 0, heals: 0,
     mismatches: 0, missedKinds: [], mismatchDetails: [], transparentListChanges: { subMeshes: 0, order: 0, members: 0 },
@@ -1426,7 +1427,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (entry.minX > entry.maxX || entry.minY > entry.maxY) coversNothing(entry);
   }
 
-  private pixelsOf(clip: OverlayLayoutRect): PixelRect {
+  private pixelsOf(clip: OverlayLayoutRect): TargetArea {
     let pixels = this.clipPixels.get(clip);
     if (!pixels) this.clipPixels.set(clip, pixels = { x: 0, y: 0, width: 0, height: 0 });
     else return pixels;
@@ -1677,7 +1678,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     try {
       mesh.render(subMesh, transparent, mesh);
     } finally {
-      if (scissored) disableOverlayClipScissor(engine);
+      if (scissored) endDrawClip(engine);
     }
     for (const entry of members) rendered(entry.mesh!);
     return true;

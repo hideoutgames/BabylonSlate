@@ -308,7 +308,7 @@ const INVENTORY: Record<string, Row[]> = {
   "covered-draws.ts": [
     field("ObjectRenderer", "_renderingManager", "object"), field("RenderingManager", "_renderingGroups", "array"),
     field("RenderingGroup", "_alphaTestSubMeshes", "object"), field("RenderingGroup", "_transparentSubMeshes", "object"),
-    field("RenderingGroup", "_particleSystems", "object"), field("RenderingGroup", "_alphaTestSortCompareFn"), field("RenderingGroup", "_empty", "boolean"),
+    field("RenderingGroup", "_particleSystems", "object"), field("RenderingGroup", "_empty", "boolean"),
     method("RenderingGroup", "_renderParticles", 1), method("RenderingGroup", "_notifySceneObservers", 1), field("Engine", "_recordedDrawReferencesEpoch", "number"), field("Scene", "_activeParticles", "object"), field("Scene", "_activeMeshesFrozen", "boolean"),
   ],
   "create-engine.ts": [
