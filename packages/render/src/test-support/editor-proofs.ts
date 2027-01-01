@@ -2,12 +2,15 @@
  * Render internals the editor's in-browser proofs (`apps/editor/src/testing`) drive directly. The proofs run only
  * in test-mode builds; production code imports render through its other exports.
  */
+import type { Scene } from "@babylonjs/core/scene";
+import { findWorldSpriteBatcher } from "../world-sprite-batcher";
 export { applyAnimStateToScene, sceneAnimHostFromBinding } from "../anim-apply";
 export { antiAliasingSettingsFor } from "./anti-aliasing-mode";
 export { setRectLightEmission } from "../area-emission-array";
 export { retainAreaLightLookup } from "../area-light-resources";
 export { whenAreaLightTableSettled } from "../area-light-table";
 export { OwnedRectAreaLight } from "../area-rect-light";
+export { CameraShakeView } from "../camera-shake-view";
 export { checkedShader } from "../checked-shader";
 export { cullSceneByWhatShows } from "../cull-accuracy";
 export { clearDecals, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal, upsertDecals } from "../decal-pass";
@@ -34,7 +37,7 @@ export { createFoliageMesh, foliagePreparation } from "../foliage-mesh";
 export { createLandscapeMesh } from "../landscape-mesh";
 export { sceneInstancePool, setSceneInstancing } from "../instance-pool";
 export { isForwardLightExcluded, setAuthoredLightEnabled } from "../light-policy";
-export { add2DLight, add2DOccluder } from "../lights-2d";
+export { add2DLight, add2DOccluder, setScene2DLighting } from "../lights-2d";
 export { compileMaterialPlan } from "../material-compiler";
 export { ownedVisualTexturePreparation } from "../mesh-assets";
 export { createMirrorSurfaceMesh, mirrorDiagnostics } from "../mirrors";
@@ -88,10 +91,16 @@ export { allowSceneOcclusionCulling } from "../view-occlusion";
 export { sceneWaterStylePending, settleSceneWater } from "../water-mesh";
 export { retainWaterPlanarReflections } from "../water-planar-reflection";
 export { setSceneWorldDebug } from "../world-debug";
-export { setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";
+export { ejectBatchedSprite, setSceneWorldSpriteBatching, worldSpriteBatchStats } from "../world-sprite-batcher";
 export { LayerComponentQuad } from "../layer-component-hosts";
 export { createPainter2DMesh } from "../painter2d-mesh";
 export { engineGlyphAtlasTextures } from "../text2d-glyph-atlas";
 export { upsertFogVolumes } from "../fog-volumes";
 export { noteReflectiveMaterial } from "../reflective-materials";
 export { SHARED_OUTLINE_TILES_SHADER } from "../shared-outline-shaders";
+
+/** Has the Scene's batcher make its next batches anew, as in a game in which it gave none back yet. */
+export function dropPooledSpriteBatches(scene: Scene): void {
+  const batcher = findWorldSpriteBatcher(scene) as unknown as { freeNormal: unknown[]; freeMirrored: unknown[] } | undefined;
+  if (batcher) batcher.freeNormal.length = batcher.freeMirrored.length = 0;
+}

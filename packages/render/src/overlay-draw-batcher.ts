@@ -18,12 +18,13 @@ import {
   DRAW_BATCH_TEXTURES, drawBatchDefined, drawBatchShared, drawnProgram, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures, requestBatchProgram, standForDrawBatchMember, withoutBatchDefines,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
+import { endDrawClip } from "./draw-area";
 import { compileAheadBudget } from "./driver-compile";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { LAYER_FULL_CHECK_INTERVAL, verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
-import { disableOverlayClipScissor, enableOverlayClipScissor, overlayDrawClip, PassClipPixels } from "./overlay-layout-render";
+import { enableOverlayClipScissor, overlayDrawClip, PassClipPixels } from "./overlay-layout-render";
 import { backgroundBlurReach } from "./overlay-background-blur";
 import { DrawSchedule, overlaps, type DrawBounds as Bounds } from "./overlay-draw-schedule";
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
@@ -517,6 +518,19 @@ function bakeInto(bake: Bake, mesh: Mesh, eye: Eye): boolean {
   return true;
 }
 
+/**
+ * Reads the pose alone of a draw that may batch, which is all that moved: what else was read of it holds. False for one
+ * that draws on its own, before or from now on (a pose that mirrors).
+ */
+function reposed(entry: Entry, eye: Eye): boolean {
+  const { mesh, bake } = entry;
+  if (!mesh || !bake) return false;
+  const world = worldRows(mesh.getWorldMatrix(), eye, bake.rows);
+  if (!world) return false;
+  bake.world = world;
+  return true;
+}
+
 /** Floats of a world matrix a batch carries per vertex: three rows. */
 const WORLD_FLOATS = 12;
 /** Floats of a member's own values a batch carries per vertex: its colour with alpha, its tint, its texel grid, its alpha rule, then its clip. */
@@ -870,7 +884,8 @@ function slotFree(slot: Slot, batch: Batch, frame: number): boolean {
 /** A batch's vertex and index counts. */
 function batchCounts(members: readonly Entry[]): { vertices: number; indices: number } {
   let vertices = 0, indices = 0;
-  for (const entry of members) {
+  for (let step = 0; step < members.length; step += 1) {
+    const entry = members[step]!;
     vertices += entry.bake!.copy.length / 3;
     indices += entry.indices!.length;
   }
@@ -1367,9 +1382,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /**
    * Reads `entry` anew for the record (classification, polls) and keeps its tally. Its readiness is asked again unless
-   * `named` and only changes that keep the gate's answer (`KEEPS_READINESS`) named it since its last reading.
+   * `named` and only changes that keep the gate's answer (`KEEPS_READINESS`) named it since its last reading. One that
+   * moved alone, as a HUD's animated visuals do in every frame, has its pose read and nothing else.
    */
   private reread(record: PassRecord, entry: Entry, eye: Eye, named = false): void {
+    if (named && (entry.changes & ~RenderChange.Transform) === 0 && reposed(entry, eye)) {
+      entry.changes = 0;
+      return;
+    }
     const was = entry.alone;
     const alone = (entry.alone = this.classify(entry, eye));
     if (was) record.tally[was] -= 1;
@@ -1439,7 +1459,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     let rereadCount = 0;
     const boundsChanged = this.boundsChanged;
     boundsChanged.length = 0;
-    for (const entry of reread) {
+    for (let step = 0; step < reread.length; step += 1) {
+      const entry = reread[step]!;
       entry.queued = false;
       // One the list let go of since it was named.
       if (entry.record !== record) continue;
@@ -1622,7 +1643,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const { sets, entries } = record, unseated = this.unseated;
     unseated.length = 0;
     for (const set of sets) set.used = 0;
-    for (const entry of entries) {
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
       if (!entry.mixed) seat(entry, null, 0);
       else if (!this.seatInSets(entry, sets)) unseated.push(entry);
     }
@@ -1801,7 +1823,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private plan(entries: readonly Entry[]): number {
     const { scheduled, kinds, firsts, kindsOfKey } = this;
     scheduled.length = kinds.length = firsts.length = 0;
-    for (const entry of entries) {
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
       if (!entry.mesh || coversAny(entry)) {
         scheduled.push(entry);
         kinds.push(this.kindOf(entry));
@@ -1840,7 +1863,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     record.loose = false;
     record.loosePasses = 0;
     while (batches.length < record.batchCount) batches.push(createBatch());
-    for (const batch of batches) {
+    for (let step = 0; step < batches.length; step += 1) {
+      const batch = batches[step]!;
       batch.entries.length = 0;
       batch.minX = batch.minY = Number.POSITIVE_INFINITY;
       batch.maxX = batch.maxY = Number.NEGATIVE_INFINITY;
@@ -1856,7 +1880,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (entry.maxY > batch.maxY) batch.maxY = entry.maxY;
     }
     uncovered.length = 0;
-    for (const entry of entries) if (entry.batch < 0) uncovered.push(entry);
+    for (let step = 0; step < entries.length; step += 1) {
+      const entry = entries[step]!;
+      if (entry.batch < 0) uncovered.push(entry);
+    }
     scheduled.length = this.firsts.length = 0;
   }
 
@@ -1883,7 +1910,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         continue;
       }
       stats.draws += members.length;
-      for (const entry of members) {
+      for (let step = 0; step < members.length; step += 1) {
+        const entry = members[step]!;
         // A candidate nothing matched, or whose batch could not draw as one now; the others were counted as classified.
         if (entry.mesh) {
           stats.alone.unmatched += 1;
@@ -1913,7 +1941,10 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (slot.askedAt === 0 || slot.askedFor !== members[0] || slot.askedPass !== this.scene.getEngine().currentRenderPassId) return false;
     const effect = slot.mesh.subMeshes[0]!.effect;
     if (!effect || effect !== slot.batchEffect || !effect.isReady()) return false;
-    for (const entry of members) if (entry.askedAt > slot.askedAt || entry.subMesh.effect !== slot.memberEffect) return false;
+    for (let step = 0; step < members.length; step += 1) {
+      const entry = members[step]!;
+      if (entry.askedAt > slot.askedAt || entry.subMesh.effect !== slot.memberEffect) return false;
+    }
     return true;
   }
 
@@ -1966,9 +1997,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     try {
       mesh.render(subMesh, transparent, mesh);
     } finally {
-      if (scissored) disableOverlayClipScissor(engine);
+      if (scissored) endDrawClip(engine);
     }
-    for (const entry of members) rendered(entry.mesh!);
+    for (let index = 0; index < members.length; index += 1) {
+      const entry = members[index]!;
+      rendered(entry.mesh!);
+    }
     return true;
   }
 
@@ -2104,7 +2138,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Writes the members read again since the slot was filled, each over its own part of the slot's arrays. */
   private refill(slot: Slot, batch: Batch): void {
     this.spans.clear();
-    for (const entry of batch.unfilled) {
+    for (let index = 0; index < batch.unfilled.length; index += 1) {
+      const entry = batch.unfilled[index]!;
       entry.unfilled = entry.restyled = false;
       styleOf(entry);
       writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
@@ -2174,24 +2209,23 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
   /** What of `kept` differs from the full path's readings of it, the gate's answer or what its batch's slot holds for it. */
   private checkMember(kept: Entry, batch: Batch | null, index: number, eye: Eye): Miss | null {
-    const where = `member ${kept.subMesh.getMesh().name}`;
     const entry = (this.checkEntry ??= createEntry(kept.subMesh, null));
     try {
       entry.subMesh = kept.subMesh;
       entry.alone = this.classify(entry, eye);
       const found = differs(kept, entry);
-      if (found) return { kind: found, where };
+      if (found) return missedMember(found, kept);
       // Its texture's place in a set is grouping's to give: the one it has must hold that texture.
       entry.at = kept.at;
-      if (kept.mesh && (entry.mixed ? !samplesAs(entry.mixed, kept.set?.textures[kept.at]) : kept.set !== null || kept.at !== 0)) return { kind: "textureSet", where };
+      if (kept.mesh && (entry.mixed ? !samplesAs(entry.mixed, kept.set?.textures[kept.at]) : kept.set !== null || kept.at !== 0)) return missedMember("textureSet", kept);
       this.bound(entry);
-      if (!sameBounds(kept, entry) || !sameOverlayClip(kept.scissor, entry.scissor)) return { kind: "bounds", where };
-      if (kept.cut.some((value, index) => value !== entry.cut[index])) return { kind: "clipPixels", where };
+      if (!sameBounds(kept, entry) || !sameOverlayClip(kept.scissor, entry.scissor)) return missedMember("bounds", kept);
+      if (!sameValues(kept.cut, entry.cut)) return missedMember("clipPixels", kept);
       // Asking the gate rewrites the submesh's Effect: an answer that changes, or an Effect that does, was missed.
       // A draw found not ready is asked again every pass anyway.
       if (kept.mesh && kept.readyKnown && kept.ready) {
         const effect = kept.subMesh.effect;
-        if (!drawsNow(kept) || kept.subMesh.effect !== effect) return { kind: "readiness", where };
+        if (!drawsNow(kept) || kept.subMesh.effect !== effect) return missedMember("readiness", kept);
       }
       const slot = batch?.slot;
       if (!slot || batch.entries.length < 2 || batch.serial < 0 || slot.owner !== batch || slot.serial !== batch.serial || kept.unfilled) return null;
@@ -2209,7 +2243,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial && refillable(batch.unfilled)) {
       const { vertices, indices } = batchCounts(members), subMesh = slot.mesh.subMeshes[0];
       let vertex = 0, at = 0, placed = true;
-      for (const entry of members) {
+      for (let step = 0; step < members.length; step += 1) {
+        const entry = members[step]!;
         if (entry.vertexAt !== vertex || entry.indexAt !== at) placed = false;
         vertex += entry.filledVertices;
         at += entry.filledIndices;
@@ -2271,7 +2306,6 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const vertices = kept.filledVertices, count = kept.filledIndices;
     if (entry.bake!.copy.length !== vertices * 3 || entry.indices!.length !== count) return "counts";
     const arrays = this.checkArrays;
-    const grown = (array: Float32Array, length: number) => (array.length >= length ? array : new Float32Array(length));
     arrays.positions = grown(arrays.positions, vertices * 3);
     arrays.worlds = grown(arrays.worlds, vertices * WORLD_FLOATS);
     arrays.styles = grown(arrays.styles, vertices * STYLE_FLOATS);
@@ -2282,10 +2316,6 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     styleOf(entry);
     this.spans.clear();
     writeMember(arrays, entry, 0, 0, kept.vertexAt, this.spans);
-    const differ = (held: ArrayLike<number>, at: number, expected: ArrayLike<number>, length: number): boolean => {
-      for (let index = 0; index < length; index += 1) if (held[at + index] !== expected[index]) return true;
-      return false;
-    };
     const from = kept.vertexAt;
     if (differ(slot.positions, from * 3, arrays.positions, vertices * 3)) return "positions";
     if (differ(slot.worlds, from * WORLD_FLOATS, arrays.worlds, vertices * WORLD_FLOATS)) return "world";
@@ -2302,6 +2332,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
 
 /** A difference `check` found: the kind of input missed, and which draw or batch it was missed for. */
 type Miss = { kind: string; where: string };
+
+/** A miss of member `kept`, named only now: most checks find none. */
+const missedMember = (kind: string, kept: Entry): Miss => ({ kind, where: `member ${kept.subMesh.getMesh().name}` });
 
 /** Every kind of change: what a poll, a new member or a pass-wide change stands for. */
 const ANY_CHANGE = -1;
@@ -2324,6 +2357,24 @@ function markDirty(entry: Entry, kinds: number = ANY_CHANGE): void {
   record.dirty.push(entry);
 }
 
+/** Whether two lists hold the same: the check walks some members' in every frame, so without a function or a boxed number for each. */
+function sameValues<T>(a: ArrayLike<T>, b: ArrayLike<T>): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
+
+/** `array`, or a larger one where it has less room than `length`. */
+function grown(array: Float32Array, length: number): Float32Array {
+  return array.length >= length ? array : new Float32Array(length);
+}
+
+/** Whether `held`, from `at` on, holds other than the first `length` of `expected`. */
+function differ(held: ArrayLike<number>, at: number, expected: ArrayLike<number>, length: number): boolean {
+  for (let index = 0; index < length; index += 1) if (held[at + index] !== expected[index]) return true;
+  return false;
+}
+
 /** Which reading of a kept member differs from the full path's (`fresh`), or null when none does. */
 function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.alone !== fresh.alone || kept.mesh !== fresh.mesh) return "classification";
@@ -2334,9 +2385,9 @@ function differs(kept: Entry, fresh: Entry): string | null {
   if (kept.mixed !== fresh.mixed || kept.flips !== fresh.flips) return "texture";
   if (kept.text !== fresh.text) return "glyphBinding";
   if (!sameOverlayClip(kept.clip, fresh.clip)) return "clip";
-  if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || kept.extras.some((data, kind) => data !== fresh.extras[kind])) return "vertexData";
+  if (kept.layout !== fresh.layout || kept.indices !== fresh.indices || !sameValues(kept.extras, fresh.extras)) return "vertexData";
   const a = kept.bake!, b = fresh.bake!;
-  if (a.copy.length !== b.copy.length || a.copy.some((value, index) => value !== b.copy[index])) return "positions";
+  if (a.copy.length !== b.copy.length || differ(a.copy, 0, b.copy, b.copy.length)) return "positions";
   for (let index = 0; index < WORLD_FLOATS; index += 1) if (a.world![index] !== b.world![index]) return "transform";
   // What `sameDraw` compares now, against what the kept grouping compared.
   stampDraw(fresh);
@@ -2403,7 +2454,10 @@ function coversAny(bounds: Bounds): boolean {
 
 /** Whether each of a filled batch's `unfilled` members still has as many vertices and indices as it was filled with. */
 function refillable(unfilled: readonly Entry[]): boolean {
-  for (const entry of unfilled) if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
+  for (let index = 0; index < unfilled.length; index += 1) {
+    const entry = unfilled[index]!;
+    if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
+  }
   return true;
 }
 

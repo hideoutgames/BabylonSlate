@@ -156,7 +156,7 @@ describe("RuntimeNavigation", () => {
       blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, {
         position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
       }),
-    ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
+    ], await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }));
     try {
       runtime.tick();
       const walker = runtime.getWorld().findActor("walker")!;
@@ -834,7 +834,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       blocker("strip", { dynamic: true, kind: "box", area: "unwalkable" }, {
         position: [0, M, 0], rotation: [x, y, z, w], scale: [1, 2, 10],
       }),
-    ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
+    ], await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }));
     try {
       // Beside the diagonal strip but inside its 7.8-wide bounding box.
       const path = runtime.findNavPath({ x: -2 * M, y: 0, z: 2 * M }, { x: -3 * M, y: 0, z: 3 * M });
@@ -850,7 +850,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       blocker("door", { dynamic: true, kind: "box", area: "unwalkable" }, {
         position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [2, 2, 8],
       }),
-    ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
+    ], await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }));
     try {
       expect(runtime.findNavPath({ x: -4 * M, y: 0, z: 0 }, { x: 4 * M, y: 0, z: 0 }).length).toBeGreaterThan(2);
       runtime.getWorld().destroyActor("door");
@@ -921,7 +921,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       blocker("pillar", { dynamic: true, kind: "box", area: "cost", cost: 1.01 }, {
         position: [0, M, 0], rotation: [0, 0, 0, 1], scale: [8, 2, 8],
       }),
-    ], await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }));
+    ], await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }));
     try {
       const pillar = runtime.getWorld().findActor("pillar")!.components[0]!;
       const set = (name: string, value: string) => {
@@ -952,7 +952,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       blocker("gate", { dynamic: true, kind: "box", area: "unwalkable" }, {
         position: at(-4 * M, 0), rotation: [0, 0, 0, 1], scale: at(1, 12, 2),
       }, "lift"),
-    ], await generateNavMesh({ ...quad, settings: { plane, supportDynamicObstacles: true } }), twoD ? "2d" : "3d");
+    ], await generateNavMesh({ ...quad, settings: { plane, type: "dynamicObstacles" } }), twoD ? "2d" : "3d");
     try {
       const world = runtime.getWorld();
       const xyz = ([x, y, z]: [number, number, number]) => ({ x, y, z });
@@ -1004,9 +1004,9 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       for (let call = 0; call < 2; call++) expect(runtime.addNavObstacle("box", pose, size)).toBe("");
     });
     expect(solo).toEqual([
-      "warning nav.no_dynamic_obstacles [level] Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.",
+      "warning nav.no_dynamic_obstacles [level] Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked as Static. Set its Type to Dynamic Obstacles and bake the NavMesh again.",
     ]);
-    const full = await warningsOf(await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }), (runtime) => {
+    const full = await warningsOf(await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }), (runtime) => {
       for (const bad of [{ ...size, x: 0 }, { ...size, y: Number.NaN }, { ...size, z: Infinity }]) expect(runtime.addNavObstacle("box", pose, bad)).toBe("");
       expect(runtime.addNavObstacle("cylinder", { ...pose, x: Number.NaN }, size)).toBe("");
       while (runtime.addNavObstacle("box", pose, size));
@@ -1024,7 +1024,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
 
   describe("every live dynamic blocker", () => {
     let ground20: Uint8Array;
-    beforeAll(async () => { ground20 = await generateNavMesh({ ...ground, settings: { supportDynamicObstacles: true } }); });
+    beforeAll(async () => { ground20 = await generateNavMesh({ ...ground, settings: { type: "dynamicObstacles" } }); });
     const box = { dynamic: true, kind: "box", area: "unwalkable" };
     const stand = (x: number, size: [number, number, number]): SerializedActor["transform"] => ({ position: [x, M, 0], rotation: [0, 0, 0, 1], scale: size });
     const start = async (actors: SerializedActor[], script?: string) => {
@@ -1190,7 +1190,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       }
     });
 
-    it("warns once per Scene, not for each one, when the NavMesh was baked without Support Dynamic Obstacles", async () => {
+    it("warns once per Scene, not for each one, when the NavMesh was baked as Static", async () => {
       const solo = await generateNavMesh(ground);
       const commands: CommandMessage[] = [];
       const blockers = Array.from({ length: 50 }, (_, index) => blocker(`crate-${index}`, box, stand(0, [1, 1, 1])));
@@ -1204,7 +1204,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
         for (let tick = 0; tick < 3; tick++) runtime.tick();
         expect(runtime.addNavObstacle("box", { x: 0, y: 0, z: 0 }, { x: M, y: M, z: M })).toBe("");
         const warned = () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
-        const message = "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked without Support Dynamic Obstacles. Turn it on and bake the NavMesh again.";
+        const message = "Dynamic NavMesh Blockers and Add Obstacle block nothing: the NavMesh was baked as Static. Set its Type to Dynamic Obstacles and bake the NavMesh again.";
         expect(warned()).toEqual([message]);
         runtime.executeConsoleCommand("changescene Next");
         await runtime.realizePlayWorld();
@@ -1376,7 +1376,7 @@ export function Place(ctx) { const { x, y, z } = ctx.self.transform.position; ct
       const floor = plane === "xy" ? recastWalkableQuadFromXy({ minX: -10 * M, minY: -10 * M, maxX: 10 * M, maxY: 10 * M }) : ground;
       return generateNavMesh({
         ...mergeNavBakeMeshes([floor, ...staticBlockerBakeParts([wall(dynamic)], plane)]),
-        settings: { plane, supportDynamicObstacles: dynamic },
+        settings: { plane, type: dynamic ? "dynamicObstacles" : "static" },
       });
     };
 

@@ -65,6 +65,18 @@ export function navMeshPropertyRows(
   const rows: PropertyRow[] = [
     {
       kind: "enum",
+      id: rowId(actorId, component.id, "type"),
+      label: "Type",
+      value: settings.type,
+      options: [
+        { value: "static", label: "Static" },
+        { value: "dynamicObstacles", label: "Dynamic Obstacles" },
+      ],
+      description: "Takes effect at the next bake: with Dynamic Obstacles, NavMesh Blockers and Add Obstacle cut holes in the mesh while the game runs.",
+      onChange: (next) => update("type", next),
+    },
+    {
+      kind: "enum",
       id: rowId(actorId, component.id, "plane"),
       label: "Plane",
       value: settings.plane,
@@ -191,8 +203,9 @@ export function navMeshPropertyRows(
       min: 0,
       onChange: (next) => update("detailSampleMaxError", next),
     },
-    {
-      kind: "enum",
+    // Dynamic Obstacles always bakes in tiles.
+    ...(settings.type === "static" ? [{
+      kind: "enum" as const,
       id: rowId(actorId, component.id, "tiled"),
       label: "Generate",
       value: settings.tiled ? "tiled" : "solo",
@@ -201,15 +214,8 @@ export function navMeshPropertyRows(
         { value: "solo", label: "Solo" },
         { value: "tiled", label: "Tiled" },
       ],
-      onChange: (next) => update("tiled", next === "tiled"),
-    },
-    {
-      kind: "boolean",
-      id: rowId(actorId, component.id, "supportDynamicObstacles"),
-      label: "Support Dynamic Obstacles",
-      value: settings.supportDynamicObstacles,
-      onChange: (next) => update("supportDynamicObstacles", next),
-    },
+      onChange: (next: string) => update("tiled", next === "tiled"),
+    }] : []),
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "autoBakeOnSave"),

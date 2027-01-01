@@ -26,6 +26,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { FloatingOriginCurrentScene } from "@babylonjs/core/Materials/floatingOriginMatrixOverrides";
+import { setDrawArea, type TargetArea } from "./draw-area";
 import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
 import {
   beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease, type ManagedRenderResource,
@@ -66,14 +67,6 @@ export class PlanarMirrorCamera extends Camera {
   override getClassName(): string { return "PlanarMirrorCamera"; }
 }
 
-/** A rectangle of a target, in its pixels from the bottom left. */
-export interface TargetArea {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export class PlanarMirrorTarget extends RenderTargetTexture implements TargetPicture {
   /** The part a pass shades (a scissor), where anything samples it; null for all of it. */
   drawnArea: TargetArea | null = null;
@@ -87,7 +80,7 @@ export class PlanarMirrorTarget extends RenderTargetTexture implements TargetPic
     this.onClearObservable.add((engine) => {
       engine.clear(this.clearColor, true, true, true);
       const area = this.drawnArea;
-      if (area) engine.enableScissor(area.x, area.y, area.width, area.height);
+      if (area) setDrawArea(engine, area);
     });
     discardDepthAfterDraws(this._objectRenderer, this);
     shareTargetSceneColor(this, this);
@@ -98,7 +91,7 @@ export class PlanarMirrorTarget extends RenderTargetTexture implements TargetPic
     try {
       this.render(false);
     } finally {
-      if (this.drawnArea) this.getScene()!.getEngine().disableScissor();
+      if (this.drawnArea) setDrawArea(this.getScene()!.getEngine(), null);
     }
   }
 

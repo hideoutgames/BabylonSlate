@@ -6,6 +6,7 @@ export type {
   NavMeshGenerateSettings,
   NavMeshPlane,
   NavMeshSettings,
+  NavMeshType,
   NavObstacleKind,
   NavObstacleRefusal,
   NavObstacleRefused,
@@ -33,24 +34,24 @@ export {
   parseNavMeshBlockerProperties,
   parseNavMeshSettings,
   navMeshGenerateSettings,
+  type NavMeshActorSettings,
+  type NavMeshBlockerProperties,
+} from "./settings";
+export {
   navMeshRecastConfig,
   NAV_MIN_DETAIL_SAMPLE_CELLS,
   NAV_MIN_WALKABLE_HEIGHT_CELLS,
   NAV_XY_UNUSED_SETTINGS,
-  type NavMeshActorSettings,
   type NavMeshRecastConfig,
-  type NavMeshBlockerProperties,
-} from "./settings";
+} from "./recast-config";
 export { mergeNavBakeMeshes, type NavBakeGeometry, type NavBakeMeshPart } from "./geometry";
+export { NAV_2D_WALL_HEIGHT, NAV_BLOCKER_UNIT_SIZE, rotatedBoxWorldAabb } from "./blocker-box";
 export {
   blockerWorldMatrix,
   colliderBakePart,
-  rotatedBoxWorldAabb,
   recastMeshesFromCollider2d,
   recastWalkableQuadFromXy,
   recastWallsFromXyChains,
-  NAV_2D_WALL_HEIGHT,
-  NAV_BLOCKER_UNIT_SIZE,
   solidBlockerMesh,
   staticBlockerBakeParts,
   xyBoundsFromActors,

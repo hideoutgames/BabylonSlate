@@ -29,6 +29,8 @@ Select an actor, then choose **Add Component > Rendering > Mesh**. You can also 
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- At scale 1 a Box, a Sphere, a Cylinder and a Plane are 150 units (1.5 m) high, and a Cylinder is 100 units across. A Ground is 1,000 by 1,000 units (10 m).
+- A Plane stands upright and is drawn only from its front, which faces -Z. A Ground lies flat and is drawn only from above. A Material with **Two Sided** on draws both sides.
 - Simple collision uses the Model's simple colliders, or the built-in shape for a primitive. Complex collision uses the visible triangles in the rest pose and does not follow skeletal animation. A negative (mirrored) scale collides like the mirrored mesh.
 - Complex collision cannot read a Model whose meshes are Draco-compressed. Such a Mesh has no collision, and Play and Preview Build show a warning. Export the model without Draco compression and import it again. Meshopt-compressed meshes collide normally.
 - A Model whose file has [collision meshes](../assets/model.md#collision-meshes) uses them as its simple colliders. Another Model with a skeleton starts with none, so **Use Simple Collision** produces no collision for it. Add shapes under the Model's **Colliders**, or use **Use Complex Collision**. Compiler Results warns about this.

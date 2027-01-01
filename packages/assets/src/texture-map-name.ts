@@ -1,5 +1,5 @@
-/** What an image of a surface holds, as its name says. */
-export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao";
+/** What an image of a surface holds, as its name says; `orm` is occlusion, roughness and metalness in its red, green and blue. */
+export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao" | "orm";
 
 /** What ends the name of each map. */
 const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
@@ -9,6 +9,8 @@ const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
   metallic: ["metallic", "metalness", "mtl"],
   emissive: ["emissive", "emission", "emit"],
   ao: ["ambient occlusion", "ambientocclusion", "occlusion", "ao"],
+  // `arm` counts only before a size (`brick_arm_2k`): `robot_arm` and `Arm_01` are pictures of an arm.
+  orm: ["orm", "arm"],
   baseColor: ["base color", "basecolor", "albedo", "diffuse", "diff", "color", "col"],
 };
 const MAP_OF_LAST_WORDS = new Map((Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => LAST_WORDS[map].map((words) => [words, map] as const)));
@@ -21,6 +23,10 @@ function nameTokens(name: string): NameWord[] {
   return [...name.matchAll(/\d+(?:[xX]\d+|[kK](?![a-z]))?|[A-Z]+(?![a-z])|[A-Z]?[a-z]+/g)].map((match) => ({ word: match[0].toLowerCase(), start: match.index, end: match.index + match[0].length }));
 }
 const isNumber = ({ word }: NameWord) => /^\d/.test(word);
+const SIDE = "(?:256|512|1024|2048|4096|8192|16384)";
+const SIZE = new RegExp(`^(?:(?:1|2|4|8|16)k|${SIDE}(?:x${SIDE})?)$`);
+/** A size images are made in (`2k`, `2048`, `2048x1024`), which a counter such as `001` is not. */
+const isSize = ({ word }: NameWord) => SIZE.test(word);
 /** The two kinds of normal map, told apart by where their green points: up in `gl`, which is how Haptic reads it, down in `dx`. */
 const isKind = ({ word }: NameWord) => word === "gl" || word === "dx";
 
@@ -66,7 +72,7 @@ export function textureMapName(imageName: string): TextureMapName | null {
   while (last >= 0 && (isNumber(tokens[last]!) || isKind(tokens[last]!))) last -= 1;
   for (const count of [2, 1]) {
     const map = last + 1 >= count && MAP_OF_LAST_WORDS.get(tokens.slice(last + 1 - count, last + 1).map(({ word }) => word).join(" "));
-    if (map) return found(last + 1 - count, last, map);
+    if (map && (tokens[last]!.word !== "arm" || tokens.slice(last + 1).some(isSize))) return found(last + 1 - count, last, map);
   }
   return null;
 }

@@ -11,7 +11,7 @@ import type { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import type { Scene } from "@babylonjs/core/scene";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { readsSceneColor, sceneHasColorMaterials } from "./material-scene-color";
-import type { TargetArea } from "./planar-mirror";
+import type { TargetArea } from "./draw-area";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { registerTargetSceneColor, type TargetSceneColorEntry } from "./water-scene-copy";
 

@@ -1,8 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { deformerBindings, parseDeformerProperties, updateDeformerProperties } from "./deformer-component";
+import { deformerBindings, parseDeformerProperties, updateDeformerProperties, withUsableCage } from "./deformer-component";
 import { normalizeScene, type SerializedComponent } from "./scene";
 
 describe("deformer component authoring", () => {
+  it.each([["the lower one first", ["boundsMin", "boundsMax"]], ["the upper one first", ["boundsMax", "boundsMin"]]] as const)("keeps both bounds of a cage that is moved past itself, %s", (_order, keys) => {
+    const to = { boundsMin: [100, 100, 100], boundsMax: [200, 200, 200] }, back = { boundsMin: [-90, -90, -90], boundsMax: [-80, -80, -80] };
+    let properties = parseDeformerProperties({ fitToMesh: false });
+    for (const goal of [to, back]) {
+      for (const key of keys) properties = updateDeformerProperties(properties, key, goal[key]);
+      expect(properties).toMatchObject(goal);
+    }
+  });
+
   it("bounds untrusted cages and retains finite offsets through scene round trips", () => {
     const offsets = [1, NaN, Infinity, -2];
     const properties = parseDeformerProperties({ enabled: true, resolution: [9, 3.2, -1], strength: 8, offsets,
@@ -11,8 +20,10 @@ describe("deformer component authoring", () => {
     expect(properties.offsets).toHaveLength(72);
     expect(properties.offsets.slice(0, 6)).toEqual([1, 0, 0, -2, 0, 0]);
     // An inverted axis falls back to the default metre box, in centimetres.
-    expect(properties.boundsMin).toEqual([-50, 0, 0]);
-    expect(properties.boundsMax).toEqual([50, 3, 4]);
+    // Kept as they are; an axis that holds nothing takes the defaults where the cage is used.
+    expect([properties.boundsMin, properties.boundsMax]).toEqual([[2, 0, 0], [1, 3, 4]]);
+    const used = withUsableCage(properties);
+    expect([used.boundsMin, used.boundsMax]).toEqual([[-50, 0, 0], [50, 3, 4]]);
     expect(properties.strength).toBe(1);
     expect(parseDeformerProperties({}).enabled).toBe(false);
     expect(parseDeformerProperties({ resolution: [4, 4, 4], offsets: Array(300).fill(1) }).offsets).toHaveLength(192);

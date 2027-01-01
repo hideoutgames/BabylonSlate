@@ -16,6 +16,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDrawArea } from "./draw-area";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
@@ -373,6 +374,39 @@ describe("Scene Layer draw batching", () => {
     expect(clips).toEqual({ "-6": [400, 320, 560, 400], "-4": UNCUT, "-2": [400, 320, 560, 400], "0": UNCUT, "2": [720, 320, 880, 400], "4": UNCUT, "6": [720, 320, 880, 400] });
   });
 
+  it("keeps a clip inside the area that all draws keep to, and gives that back", async () => {
+    const context = host();
+    const { scene, engine } = context;
+    const box = { x: 0, y: 0, width: 4, height: 2 };
+    clippedRow(scene, [[-2, box], [0, box], [2, box]]);
+    await context.compositor.prepare("hud", () => {});
+    const scissor = vi.spyOn(engine, "enableScissor"), unscissored = vi.spyOn(engine, "disableScissor");
+    const scissors = (batched: boolean) => {
+      setSceneDrawBatching(scene, batched);
+      layerDraws(engine, context.compositor);
+      scissor.mockClear();
+      unscissored.mockClear();
+      expect(layerDraws(engine, context.compositor, 1)).toBe(batched ? 1 : 3);
+      return scissor.mock.calls.map((call) => [...call]);
+    };
+    // In a part of the target a shared draw has its clip's scissor, as a draw of its own has anywhere.
+    scene.activeCamera!.viewport = new Viewport(0, 0, 0.5, 1);
+    const [x, y, width, height] = scissors(true)[0]!;
+    const half = { x: x!, y: y!, width: width! / 2, height: height! * 2 };
+    setDrawArea(engine, half);
+    for (const batched of [true, false]) {
+      const calls = scissors(batched);
+      expect([calls[0], calls[1]]).toEqual([[x, y, width! / 2, height], Object.values(half)]);
+      expect(calls.at(-1)).toEqual(Object.values(half));
+      expect(unscissored).not.toHaveBeenCalled();
+    }
+    // In all of it each visual of a shared draw carries its clip: the draw leaves the area as it stands.
+    scene.activeCamera!.viewport = new Viewport(0, 0, 1, 1);
+    expect(scissors(true)).toEqual([]);
+    expect(unscissored).not.toHaveBeenCalled();
+    setDrawArea(engine, null);
+  });
+
   it("batches draws of one clip under its scissor where the pass is not measured in its target's pixels", async () => {
     const context = host();
     const { scene, engine, compositor } = context;
@@ -414,25 +448,103 @@ describe("Scene Layer draw batching", () => {
     const angle = Math.PI / 4, side = 10 * Math.SQRT1_2;
     /** A box of `width` by `height` turned by 45°: the upright square around it depends on their sum alone. */
     const turned = (width: number, height: number) => ({ x: 0, y: 0, width: side, height: side, turned: { x: 0, y: 0, width, height, angle } });
-    // All four stand across a side of their box.
-    clippedRow(scene, [[-1.4, turned(8, 2)], [1.4, turned(8, 2)], [-1.4, turned(2, 8)], [1.4, turned(2, 8)]]);
+    // All four stand across a side of their box, each where no other does.
+    const { quads } = clippedRow(scene, [[-1.4, turned(8, 2)], [1.4, turned(8, 2)], [-1.45, turned(2, 8)], [1.45, turned(2, 8)]]);
     await context.compositor.prepare("hud", () => {});
     setSceneDrawBatching(scene, false);
-    const scissor = vi.spyOn(engine, "enableScissor");
+    const own: Record<string, number[]> = {}, scissor = vi.spyOn(engine, "enableScissor"), render = Mesh.prototype.render;
+    const renders = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) {
+      scissor.mockClear();
+      const drawn = render.apply(this, args), [x, y, width, height] = scissor.mock.calls[0]!;
+      own[Math.fround(this.position.x)] = [x, y, x + width, y + height];
+      return drawn;
+    });
     layerDraws(engine, context.compositor, 1);
-    const own = new Set(scissor.mock.calls.map(([x, y, width, height]) => [x, y, x + width, y + height].join()));
+    renders.mockRestore();
+    expect(Object.keys(own)).toHaveLength(quads.length);
+    expect(new Set(Object.values(own).map(String)).size).toBe(2);
     scissor.mockClear();
-    expect(own.size).toBe(2);
     setSceneDrawBatching(scene, true);
     layerDraws(engine, context.compositor, 1);
-    // A batch drops the pixels outside the rectangle its vertices carry, and scissors to none.
+    // A batch drops the pixels outside the rectangle a member's vertices carry, and scissors to none.
     const batches = drawnMeshes(() => layerDraws(engine, context.compositor, 1)).filter((mesh) => isDrawBatchMesh(mesh));
-    expect(batches.reduce((members, mesh) => members + mesh.subMeshes[0]!.verticesCount / 4, 0)).toBe(4);
-    const cuts = batches.flatMap((mesh) => Array.from({ length: mesh.subMeshes[0]!.verticesCount }, (_, vertex) =>
-      Array.from(mesh.getVerticesData("batchClip")!.slice(vertex * 4, vertex * 4 + 4)).join()));
-    expect(new Set(cuts)).toEqual(own);
+    expect(Object.assign({}, ...batches.map((mesh) => carried(mesh, "batchClip")))).toEqual(own);
     expect(scissor).not.toHaveBeenCalled();
-    scissor.mockRestore();
+  });
+
+  /** A prepared layer of `count` quads at rest. */
+  async function resting(count: number) {
+    const context = host();
+    for (let index = 0; index < count; index += 1) quad(context.scene, `quad${index}`, index % 30 - 15, Math.floor(index / 30) * 2 - 8);
+    await context.compositor.prepare("hud", () => {});
+    layerDraws(context.engine, context.compositor, 40);
+    return context;
+  }
+
+  it("gives its Scene no camera list in a frame, every method of which Babylon would wrap and unwrap", async () => {
+    const { engine, compositor, scene } = await resting(4);
+    const lists = vi.spyOn(scene, "activeCameras", "set");
+    layerDraws(engine, compositor, 3);
+    expect(lists.mock.calls.filter(([list]) => list)).toEqual([]);
+  });
+
+  it("checks the visuals it keeps without naming one, or calling a function for each of its values", async () => {
+    const { engine, compositor, scene } = await resting(20);
+    let named = 0, called = 0;
+    for (const mesh of scene.meshes) {
+      const { name } = mesh;
+      Object.defineProperty(mesh, "name", { configurable: true, get: () => { named += 1; return name; } });
+    }
+    const restores = [Array.prototype, Float32Array.prototype].map((prototype: { some: unknown }) => {
+      const some = prototype.some as (...args: unknown[]) => boolean;
+      prototype.some = function (this: unknown, ...args: unknown[]) { called += 1; return some.apply(this, args); };
+      return () => { prototype.some = some; };
+    });
+    const before = sceneDrawBatchWork(scene)!.checkedPasses;
+    // Every visual in each frame, in place of some.
+    verifyRetainedOverlayBatches(true);
+    try { layerDraws(engine, compositor, 8); } finally { verifyRetainedOverlayBatches(false); for (const restore of restores) restore(); }
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ checkedPasses: before + 8, mismatches: 0 });
+    expect({ named, called: called < 20 * 8 }).toEqual({ named: 0, called: true });
+  });
+
+  it("walks a layer's visuals without an iterator, which makes an object for each", async () => {
+    const steps = async (count: number) => {
+      const { engine, compositor, scene } = await resting(count);
+      let made = 0;
+      // By hand: a spy of the test runner's walks by iterator itself.
+      const restores = [[][Symbol.iterator](), new Map().values(), new Set().values()].map((iterator) => {
+        const prototype = Object.getPrototypeOf(iterator) as { next(): unknown }, next = prototype.next;
+        prototype.next = function (this: unknown) { made += 1; return next.call(this); };
+        return () => { prototype.next = next; };
+      });
+      try {
+        for (let frame = 0; frame < 64; frame += 1) { scene.meshes[0]!.position.x = frame % 2; engineFrame(engine, () => compositor.render()); }
+      } finally {
+        for (let at = 0; at < restores.length; at += 1) restores[at]!();
+      }
+      return made / 64;
+    };
+    // One visual in both moves. The check of all in turn and of the list as a whole, every 32nd frame, walks as it likes.
+    expect((await steps(110) - await steps(10)) / 100).toBeLessThan(1);
+  });
+
+  it("reads the pose alone of a visual that only moves, and draws it on its own in the frame its pose mirrors it", async () => {
+    const { engine, compositor, scene } = await resting(6);
+    const moving = scene.getMeshByName("quad3") as Mesh, buffers = vi.spyOn(moving, "getVertexBuffer");
+    const drawnAt = () => drawnMeshes(() => layerDraws(engine, compositor, 1));
+    for (let frame = 1; frame <= 8; frame += 1) {
+      moving.position.x = frame * 0.5;
+      const drawn = drawnAt();
+      expect(drawn).toHaveLength(1);
+      expect(Object.keys(carried(drawn[0]!, "batchClip"))).toContain(String(frame * 0.5));
+    }
+    // Its vertices, as what else was read of it, are read again by the check of some members in each frame alone.
+    expect(buffers.mock.calls.length).toBeLessThan(4);
+    moving.scaling.x = -1;
+    expect(drawnAt()).toContain(moving);
+    moving.scaling.x = 1;
+    expect(drawnAt()).not.toContain(moving);
   });
 
   it("leaves out draws that cover no pixel, and draws them once something of them shows", async () => {

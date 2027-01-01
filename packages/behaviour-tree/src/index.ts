@@ -26,7 +26,7 @@ export {
   parseBehaviourTreeDocument,
   parseBlackboardDocument,
 } from "./tree";
-export { validateBehaviourTree, type BehaviourTreeValidateContext } from "./validate";
+export { validateBehaviourTree, type BehaviourTreeClasses, type BehaviourTreeValidateContext } from "./validate";
 export { blackboardValues, evaluateBehaviourTree, initialBehaviourTreeState, isBetweenLoopRuns, stepBehaviourTree } from "./evaluate";
 export { btNodeStatuses, type BtNodeStatus } from "./status";
 export { builtinClassId, BT_CLASS_ALIASES } from "./builtins";

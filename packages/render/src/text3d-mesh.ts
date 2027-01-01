@@ -168,13 +168,15 @@ function text3DGlyph(font: IFontData, char: string, scene: Scene): Text3DGlyph |
 }
 
 /**
- * The text's triangles standing in the XY plane, facing the way Babylon's own text does: aligned along X, centred on Y
- * and Z. Null for a text that draws nothing.
+ * The text's triangles standing in the XY plane, facing the way Babylon's own text does: every line aligned along X,
+ * centred on Y and Z. Null for a text that draws nothing.
  */
 function layOutText3D(scene: Scene, text: string, size: number, font: IFontData, alignment: Text3DAlignment): CachedText3DGeometry | null {
   const scale = size / font.resolution;
   const lineHeight = (font.boundingBox.yMax - font.boundingBox.yMin + font.underlineThickness) * scale;
-  const placed: { glyph: Text3DGlyph; x: number; y: number }[] = [];
+  const placed: { glyph: Text3DGlyph; x: number; y: number; line: number }[] = [];
+  /** What each line draws along X, from its start. */
+  const lines: { minX: number; maxX: number }[] = [{ minX: Infinity, maxX: -Infinity }];
   let penX = 0;
   let penY = 0;
   let vertices = 0;
@@ -183,12 +185,18 @@ function layOutText3D(scene: Scene, text: string, size: number, font: IFontData,
     if (char === "\n") {
       penX = 0;
       penY -= lineHeight;
+      lines.push({ minX: Infinity, maxX: -Infinity });
       continue;
     }
     const glyph = text3DGlyph(font, char, scene);
     if (!glyph) continue;
     if (glyph.points.length > 0) {
-      placed.push({ glyph, x: penX, y: penY });
+      placed.push({ glyph, x: penX, y: penY, line: lines.length - 1 });
+      const line = lines.at(-1)!;
+      for (let i = 0; i < glyph.points.length; i += 2) {
+        line.minX = Math.min(line.minX, glyph.points[i]! * scale + penX);
+        line.maxX = Math.max(line.maxX, glyph.points[i]! * scale + penX);
+      }
       vertices += glyph.points.length / 2;
       indexCount += glyph.indices.length;
     }
@@ -199,34 +207,29 @@ function layOutText3D(scene: Scene, text: string, size: number, font: IFontData,
   const normals = new Float32Array(vertices * 3);
   const uvs = new Float32Array(vertices * 2);
   const indices = vertices > 0xffff ? new Uint32Array(indexCount) : new Uint16Array(indexCount);
-  let minX = Infinity;
-  let maxX = -Infinity;
+  // Left keeps the lines' starts under each other, the leftmost at the origin.
+  const start = -lines.reduce((least, line) => Math.min(least, line.minX), Infinity);
+  const alignX = lines.map((line) => alignment === "left" ? start : alignment === "right" ? -line.maxX : -(line.minX + line.maxX) / 2);
   let minY = Infinity;
   let maxY = -Infinity;
   let vertex = 0;
   let index = 0;
-  for (const { glyph, x, y } of placed) {
+  for (const { glyph, x, y, line } of placed) {
     for (const local of glyph.indices) indices[index++] = vertex + local;
     uvs.set(glyph.uvs, vertex * 2);
     for (let i = 0; i < glyph.points.length; i += 2, vertex += 1) {
-      const px = glyph.points[i]! * scale + x;
+      const px = glyph.points[i]! * scale + x + alignX[line]!;
       const py = glyph.points[i + 1]! * scale + y;
       positions[vertex * 3] = px;
       positions[vertex * 3 + 1] = py;
       normals[vertex * 3 + 2] = -1;
-      minX = Math.min(minX, px);
-      maxX = Math.max(maxX, px);
       minY = Math.min(minY, py);
       maxY = Math.max(maxY, py);
     }
   }
-  const alignX = alignment === "left" ? -minX : alignment === "right" ? -maxX : -(minX + maxX) / 2;
   // Babylon's own text keeps its middle half its height above the origin; Haptic's text always has.
   const alignY = -(minY + maxY) / 2 + (maxY - minY) / 2;
-  for (let i = 0; i < positions.length; i += 3) {
-    positions[i]! += alignX;
-    positions[i + 1]! += alignY;
-  }
+  for (let i = 1; i < positions.length; i += 3) positions[i]! += alignY;
   return { positions, normals, uvs, indices };
 }
 

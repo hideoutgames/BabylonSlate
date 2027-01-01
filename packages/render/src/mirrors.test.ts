@@ -25,7 +25,8 @@ import {
   walkMirrorCullsUnshared,
 } from "./mirrors";
 import { ReflectedContent } from "./reflected-content";
-import { PlanarMirrorTarget, setPlanarFootprintCulling, type TargetArea } from "./planar-mirror";
+import type { TargetArea } from "./draw-area";
+import { PlanarMirrorTarget, setPlanarFootprintCulling } from "./planar-mirror";
 import { isReflectionCamera } from "./reflection-camera";
 import { setSceneGpuDebug, updateSceneRenderingSettings } from "./render-settings";
 import { sceneShadowController } from "./shadow-controller";
