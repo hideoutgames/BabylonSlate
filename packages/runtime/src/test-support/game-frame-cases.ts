@@ -278,7 +278,8 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
     });
   });
 
-  describe("on a runtime in the page", () => {
+  // An exported game and a Preview Build run in their worker alone.
+  describe.runIf(kind === "play")("on a runtime in the page", () => {
     beforeEach(() => begin("in-process"));
     /** A stream loaded: its Actors are in the runtime, and the view may prepare them with the pose that has them. */
     const streamLoaded = (actorGuid: keyof typeof STREAMS) => {
@@ -290,7 +291,6 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       pose = 3;
       frame();
       expect(take()).toEqual(["ran", "pushed 3", "sampled"]);
-      if (kind !== "play") expect(page.tick()).toBe(3);
     });
 
     it("reports a frame that throws, shows the pose it left and runs the next one", () => {
@@ -301,11 +301,10 @@ export function describeGameFrames(kind: FrameHostKind, start: (stage: FrameStag
       expect(take()).toEqual(["ran", "reported boom", "pushed 3", "sampled", "ran", "pushed 3", "sampled"]);
     });
 
-    it("shows a loaded stream with the pose at hand, and does not count that pose's tick", () => {
+    it("shows a loaded stream with the pose at hand", () => {
       pose = 7;
       streamLoaded("door");
       expect(take()).toEqual(["pushed 7", "stream 1"]);
-      if (kind !== "play") expect(page.tick()).toBe(0);
     });
 
     it("holds a loaded stream without a pose until the next one", () => {

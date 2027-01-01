@@ -5,7 +5,6 @@ describe("player console host", () => {
   it("coalesces live inspection separately from command responses and settles on stop", async () => {
     const controls: unknown[] = [];
     const host = createPlayerConsoleHost({
-      execute: () => undefined,
       post: (control) => controls.push(control),
     });
     const first = host.inspectWorld();
@@ -30,22 +29,9 @@ describe("player console host", () => {
     expect(controls).toHaveLength(3);
   });
 
-  it("inspects directly in the in-process player", async () => {
-    const host = createPlayerConsoleHost({
-      execute: () => undefined,
-      inspect: () => () => ({ tickIndex: 9, nodes: [] }),
-      post: () => {
-        throw new Error("Should use the runtime");
-      },
-    });
-    expect(await host.inspectWorld()).toEqual({ tickIndex: 9, nodes: [] });
-  });
-
   it("rejects a failed inspection instead of reporting an empty world", async () => {
     const host = createPlayerConsoleHost({
-      execute: () => undefined,
-      inspect: () => () => { throw new Error("inspect failed"); },
-      post: () => {},
+      post: () => { throw new Error("inspect failed"); },
     });
     await expect(host.inspectWorld()).rejects.toThrow("inspect failed");
   });
@@ -54,7 +40,7 @@ describe("player console host", () => {
     vi.useFakeTimers();
     try {
       const controls: unknown[] = [];
-      const host = createPlayerConsoleHost({ execute: () => undefined, post: (control) => controls.push(control), inspectTimeoutMs: 50 });
+      const host = createPlayerConsoleHost({ post: (control) => controls.push(control), inspectTimeoutMs: 50 });
       const unanswered = host.inspectWorld();
       const rejected = expect(unanswered).rejects.toThrow(/did not answer/);
       await vi.advanceTimersByTimeAsync(50);
@@ -66,12 +52,9 @@ describe("player console host", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("executes commands through the runtime and keeps worker responses paired with requests", async () => {
+  it("keeps the worker's responses paired with the commands it was sent", async () => {
     const controls: unknown[] = [];
-    let execute:
-      ((line: string) => { success: boolean; output: string }) | undefined = undefined;
     const host = createPlayerConsoleHost({
-      execute: () => execute,
       post: (control) => controls.push(control),
     });
     const first = host.execute("pause");
@@ -84,17 +67,11 @@ describe("player console host", () => {
     host.receive({ type: "consoleResult", success: true, output: "step" });
     expect(await first).toEqual({ success: true, output: "paused" });
     expect(await second).toEqual({ success: true, output: "step" });
-    execute = vi.fn(() => ({ success: true, output: "resumed" }));
-    expect(await host.execute("resume")).toEqual({
-      success: true,
-      output: "resumed",
-    });
-    expect(execute).toHaveBeenCalledWith("resume");
   });
 
   it("settles pending commands when playback stops and prevents later execution", async () => {
     const post = vi.fn();
-    const host = createPlayerConsoleHost({ execute: () => undefined, post });
+    const host = createPlayerConsoleHost({ post });
     const pending = host.execute("help");
     host.dispose();
     expect(await pending).toEqual({

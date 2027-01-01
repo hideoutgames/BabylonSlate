@@ -18,7 +18,7 @@ export interface AssetPreloadRequest {
 
 export interface AssetPreloadHostOptions {
   worker(): { postControl(control: ControlMessage): void } | null;
-  runtime(): Pick<RuntimeDriver, "notifyAssetPreloadResult"> | null;
+  runtime?(): Pick<RuntimeDriver, "notifyAssetPreloadResult"> | null;
   /** Whether the game was told that `guid` is ready. */
   ready(guid: string): boolean;
   /**
@@ -48,7 +48,7 @@ export function createAssetPreloadHost(options: AssetPreloadHostOptions) {
   const answer = (result: RuntimeAssetPreloadHostResult) => {
     const worker = options.worker();
     if (worker) worker.postControl({ type: "assetPreloadResult", ...result });
-    else options.runtime()?.notifyAssetPreloadResult(result);
+    else options.runtime?.()?.notifyAssetPreloadResult(result);
   };
   const drop = (preloadId: string) => {
     const entry = preloads.get(preloadId);

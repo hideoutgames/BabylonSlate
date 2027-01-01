@@ -15,6 +15,9 @@ function describeFailure(failure: GameWorkerFailure): string {
   return message ? `${message}${at}` : `The game worker failed to start or stopped unexpectedly${at}.`;
 }
 
+/** What the error screen says where the browser lets the page make no worker (a frame sandboxed away from its own origin). */
+export const GAME_WORKER_UNAVAILABLE = "The browser refused the worker the game runs in, so the game cannot start.";
+
 /** The physics engine wasm the worker loads for 3D games. */
 export function playerHavokWasmUrl(): string {
   return pageFileUrl("./havok/HavokPhysics.wasm");
@@ -24,7 +27,7 @@ export function playerHavokWasmUrl(): string {
  * Start the game worker when a launch begins, before its download, so the worker module loads and
  * evaluates meanwhile. The boot adopts it (`PlayerBootOptions.worker`) unless it failed; the
  * launch terminates it when it stops or fails before then. Undefined when this host cannot start a
- * module worker: the boot then falls back as before.
+ * module worker: the boot then tries again, and stops with the error.
  */
 export function prewarmPlayerWorker(): PlayerWorkerHost | undefined {
   try { return createPlayerWorkerHost(); } catch { return undefined; }

@@ -14,6 +14,8 @@ The web package is a folder of static files: `index.html` at its root, the game'
 
 The game can live at the root of a site or in a subfolder, such as `https://example.com/games/space-game/`. Several games can share a site, each in its own folder.
 
+To show the game in a frame of another page, give the frame its own origin: an `<iframe>` with a `sandbox` attribute needs `allow-scripts allow-same-origin`. Without `allow-same-origin` the browser refuses the worker that runs the game's scripts and physics, and the game stops with an error that says so.
+
 Opening `index.html` straight from your file system does not work: browsers do not run the game's scripts from local files. To try the unzipped game on your computer, serve the folder with a local web server and open its `localhost` address.
 
 ## Updating a game

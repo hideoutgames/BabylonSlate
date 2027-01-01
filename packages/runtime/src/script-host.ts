@@ -74,12 +74,8 @@ export type {
   ScriptExtras,
   VariableStore,
 } from "./script-context-types";
+import { compiledScriptKey } from "./compiled-script-key";
 import { LatentFrameRoots } from "./latent-frame-roots";
-
-/** An AnimationGraph asset may own several independently compiled Class modules. */
-export function compiledScriptKey(script: Pick<CompiledScript, "assetGuid" | "classId">): string {
-  return JSON.stringify([script.assetGuid, script.classId]);
-}
 
 export function compiledScriptSourceLabel(script: Pick<CompiledScript, "assetGuid" | "classId">): string {
   return `${sourceUrlLabel(script.assetGuid)}~${encodeURIComponent(script.classId)}`;

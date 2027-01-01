@@ -37,7 +37,7 @@ export interface FramePumpWorker {
 export interface GameFramePumpOptions {
   view: FramePumpView;
   worker(): FramePumpWorker | null;
-  runtime(): Pick<RuntimeDriver, "pushInputBuffer" | "frame" | "reportError" | "copySnapshot" | "frameId"> | null;
+  runtime?(): Pick<RuntimeDriver, "pushInputBuffer" | "frame" | "reportError" | "copySnapshot" | "frameId"> | null;
   input(): FramePumpInput | null;
   snapshots: Pick<GameSnapshots<never>, "showFrame">;
   /** The game was stopped, or failed: nothing it still sends reaches the view. */
@@ -98,14 +98,14 @@ export function createGameFramePump(options: GameFramePumpOptions) {
     synchronous: true,
     // The frame runs before the view samples: the frame shows the logic it just ran.
     send: (signal) => {
-      const runtime = options.runtime();
+      const runtime = options.runtime?.();
       if (stopped() || !runtime) return;
       if (signal.input) runtime.pushInputBuffer(signal.input);
       // Like the worker, a throwing frame is reported and the next frame still runs. A frame can also stop the game,
       // which disposes the view.
       try { runtime.frame(signal.deltaSeconds, { frameTimeMs: signal.frameTimeMs }); }
       catch (error) { if (!stopped()) runtime.reportError(error); }
-      if (stopped() || options.runtime() !== runtime) return;
+      if (stopped() || options.runtime?.() !== runtime) return;
       snapshots.showFrame(runtime);
       if (!stopped()) options.onAnswered?.(runtime.frameId);
       countSecond();

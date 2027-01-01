@@ -446,7 +446,7 @@ Exports that ship only the engine code a project uses (prebuilt optional feature
 - The light block is Haptic's own shader over Babylon's NodeMaterial block API. Tiles can bleed under PCF and PCSS kernels, and seams can show between a point light's six tiles.
 - Two physics backends can drift; run shared scenario shapes against both.
 - Tilemap chunk rebuild cost per stroke; Recast crowd determinism across builds; the 2D axis remap sign.
-- Execute Script and Code assets run with full worker privileges (and on the editor main thread in the in-process Play fallback); the mitigations are disclosure on import and Workspace Trust for running them. A Pull into a trusted folder is not disclosed.
+- Execute Script and Code assets run with full worker privileges (and on the editor main thread where Play runs without a worker; an exported game never does); the mitigations are disclosure on import and Workspace Trust for running them. A Pull into a trusted folder is not disclosed.
 - CPU-only Particle Graphs on A16; untested device cost.
 - File moves, including cross-root moves, copy then remove and are not crash-atomic: an interrupted move can leave a same-guid copy that scans keep unindexed. Class re-parenting invalidates inherited members.
 

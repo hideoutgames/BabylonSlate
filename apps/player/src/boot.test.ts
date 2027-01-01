@@ -16,6 +16,7 @@ import { loadGameFromFiles } from "./artifact";
 import { startPlayer, type PlayerBootHandle } from "./boot";
 import { startPlayerWithEngine } from "./player-engine";
 import { createPlayerWorkerHost } from "./worker-host";
+import { RuntimeWorker } from "./test-support/runtime-worker";
 import * as inputs from "@haptic/input/dom";
 const attachInputCapture = inputs.attachInputCapture;
 
@@ -451,29 +452,29 @@ describe("player startup and Stop ownership", () => {
     expect(input().ring.drain()).toEqual([{ kind: "gamepad", tick: 1, gamepadIndex: 0, axes: [1], buttons: [0] }]);
   });
 
-  it("reopens a packed player's checkpoint through the real in-process fallback", async () => {
+  it("reopens a packed player's checkpoint through the worker's messages and a real runtime", async () => {
     const files = new Map<string, string>();
     const saveStorage: SaveGameStorage = { read: async (key) => files.get(key) ?? null,
       write: async (key, text) => { files.set(key, text); }, remove: async (key) => { files.delete(key); },
       list: async (prefix) => [...files.keys()].filter((key) => key.startsWith(prefix)), withLock: async (_key, work) => work() };
     const saveGame: SaveGameConfiguration = { projectId: "exported-progress", defaultProfile: "player-two", defaultSlot: "checkpoint",
       definition: { id: "progress", schemaVersion: 1, fields: [{ id: "coins-id", name: "Coins", type: "int", defaultValue: 3 }] } };
-    TestWorker.failPost = true;
-    const createRuntime = runtimes.createRuntimeFromLoad;
-    const create = vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((...args) => {
-      const runtime = createRuntime(...args);
-      // This persistence test uses the driver's existing software backend;
-      // loading a browser WASM physics engine is an independent boundary.
+    vi.stubGlobal("Worker", RuntimeWorker);
+    const ready = vi.fn();
+    RuntimeWorker.prepare = (runtime) => {
+      // This test is about the saves; loading a browser WASM physics engine is an independent boundary.
       vi.spyOn(runtime, "loadPhysics").mockResolvedValue(undefined);
-      return runtime;
-    });
+      const notify = runtime.notifySceneModelsReady.bind(runtime);
+      vi.spyOn(runtime, "notifySceneModelsReady").mockImplementation((...args) => { ready(); notify(...args); });
+    };
     for (const restart of [false, true]) {
-      const { game, canvas, root, fireEndFrame } = await fixture(false, saveGame);
+      ready.mockClear();
+      const { game, canvas, root, handle, fireEndFrame } = await fixture(false, saveGame);
+      // The runtime reports its stats, which the HUD puts the view's beside.
+      Object.assign(handle, { drawCalls: () => 0, accountedGeometryBytes: () => 0 });
       const commands: Array<{ type: string; [key: string]: unknown }> = [];
       const session = startPlayer({ game, canvas, saveStorage, onConsoleEvent: (command) => commands.push(command) });
       sessions.push(session);
-      const runtime = create.mock.results.at(-1)!.value as runtimes.RuntimeDriver;
-      const ready = vi.spyOn(runtime, "notifySceneModelsReady");
       await vi.waitFor(() => {
         flushFrames(2);
         fireEndFrame();
@@ -481,7 +482,7 @@ describe("player startup and Stop ownership", () => {
           commands: commands.map((command) => ({ type: command.type, message: command.message })) }));
       });
       expect(root.dataset.sceneLoading).toBe("false");
-      const service = runtime.getSaveGameService()!;
+      const service = RuntimeWorker.runtime!.getSaveGameService()!;
       expect(service).toBeDefined();
       if (!restart) {
         service.getSaveData().Coins = 27;
@@ -1055,45 +1056,6 @@ describe("player startup and Stop ownership", () => {
     expect(contentPosts()).toBe(posted);
   });
 
-  it("keeps the in-process pump running after a throwing tick and delivers a held Scene marker with the next pose", async () => {
-    const { game, canvas, fireEndFrame } = await fixture();
-    TestWorker.failPost = true;
-    let throwTick = true;
-    let failCopy = false;
-    const createRuntime = runtimes.createRuntimeFromLoad;
-    const create = vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((...args) => {
-      const runtime = createRuntime(...args);
-      vi.spyOn(runtime, "loadPhysics").mockResolvedValue(undefined);
-      const frame = runtime.frame.bind(runtime);
-      vi.spyOn(runtime, "frame").mockImplementation((elapsed, options) => {
-        if (!throwTick) return frame(elapsed, options);
-        throwTick = false;
-        throw new Error("Tick failed");
-      });
-      const copy = runtime.copySnapshot.bind(runtime);
-      vi.spyOn(runtime, "copySnapshot").mockImplementation((out) => {
-        if (!failCopy) return copy(out);
-        failCopy = false;
-        return false;
-      });
-      return runtime;
-    });
-    // The realized marker's own pose copy misses once; the next frame's pose delivers it.
-    sessions.push(startPlayer({ game, canvas, onConsoleEvent: (command) => { if (command.type === "sceneRealized") failCopy = true; } }));
-    const runtime = create.mock.results.at(-1)!.value as runtimes.RuntimeDriver;
-    const reported = vi.spyOn(runtime, "reportError");
-    const ready = vi.spyOn(runtime, "notifySceneModelsReady");
-    flushFrames(1);
-    expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: "Tick failed" }));
-    await vi.waitFor(() => {
-      flushFrames(2);
-      fireEndFrame();
-      if (!ready.mock.calls.length) throw new Error("Scene readiness is still open");
-    });
-    expect(failCopy).toBe(false);
-    expect(vi.mocked(runtime.frame).mock.calls.length).toBeGreaterThan(1);
-  });
-
   it("delivers capture configuration and explicit requests from the worker to the renderer", async () => {
     const { game, canvas, handle } = await fixture();
     sessions.push(startPlayer({ game, canvas }));
@@ -1277,24 +1239,14 @@ describe("player startup and Stop ownership", () => {
     worker.command({ channel: "command", payload: { type: "assetSourcesReady", requestId: message.payload.requestId!, success: true } });
     await vi.waitFor(() => expect(worker.messages).toContainEqual({ channel: "control", payload: { type: "assetPreloadResult", preloadId: "cold", success: true, progress: 1 } }));
   });
-  it.each([false, true])("loads the same Water definition into rendering and simulation (fallback=%s)", async (fallbackMode) => {
+  it("loads the same Water definition into rendering and simulation", async () => {
     const { game, canvas } = await fixture(true);
-    TestWorker.failPost = fallbackMode;
-    const registered = vi.fn();
-    if (fallbackMode) vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((load, onCommand) => {
-      const runtime = runtimes.createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: load.scene, onCommand });
-      vi.spyOn(runtime, "registerWaterContent").mockImplementation(registered);
-      return runtime;
-    });
     sessions.push(startPlayer({ game, canvas }));
     const water = createDefaultWaterDefinition();
     expect(rendering.createGameEngine).toHaveBeenCalledWith(canvas, expect.objectContaining({ waterPayloads: new Map([["water", water]]) }));
-    if (fallbackMode) expect(registered).toHaveBeenCalledWith(new Map([["water", water]]));
-    else {
-      const controls = TestWorker.instances[0]!.messages.filter((message) => message.channel === "control").map((message) => message.payload);
-      expect(controls).toContainEqual({ type: "loadWater", waters: [{ guid: "water", document: water }] });
-      expect(controls.findIndex((message) => message.type === "loadWater")).toBeLessThan(controls.findIndex((message) => message.type === "play"));
-    }
+    const controls = TestWorker.instances[0]!.messages.filter((message) => message.channel === "control").map((message) => message.payload);
+    expect(controls).toContainEqual({ type: "loadWater", waters: [{ guid: "water", document: water }] });
+    expect(controls.findIndex((message) => message.type === "loadWater")).toBeLessThan(controls.findIndex((message) => message.type === "play"));
   });
   describe("the end of a stopped game", () => {
     /** A game whose worker says itself when it has ended, with what it asks the save storage for. */
@@ -1453,25 +1405,18 @@ describe("player startup and Stop ownership", () => {
     expect(root.dataset.sceneLoading).toBe("false");
   });
 
-  it("terminates a partially initialized worker before starting the real in-process fallback", async () => {
-    const { game, canvas, handle } = await fixture();
-    TestWorker.failPost = true;
-    let fallback: runtimes.RuntimeDriver | undefined;
-    vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((load, onCommand) => {
-      expect(TestWorker.instances[0]!.terminated).toBe(true);
-      fallback = runtimes.createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true,
-        playScene: load.scene, playSceneGuid: load.sceneAssetGuid, deferSceneModelsReady: true,
-        deferSceneLoadingPaint: true, cooperativeSceneLoading: true, onCommand });
-      return fallback;
-    });
-    const session = startPlayer({ game, canvas });
-    sessions.push(session);
-    const stopped = vi.spyOn(fallback!, "stop");
-    session.stop();
-    await Promise.resolve();
-    expect(TestWorker.instances[0]!.terminate).toHaveBeenCalledOnce();
-    expect(stopped).toHaveBeenCalledOnce();
+  it.each(["refuses to make it", "makes one that takes no message"] as const)("stops with an error that says so, and nothing left, where the browser %s", async (how) => {
+    const { game, canvas, handle, owner } = await backendFixture();
+    const refused = new DOMException("Failed to construct 'Worker'", "SecurityError");
+    if (how === "refuses to make it") vi.stubGlobal("Worker", class { constructor() { throw refused; } });
+    else TestWorker.failPost = true;
+    const failure = await startPlayerWithEngine({ game, canvas }).then(() => null, (error: unknown) => error);
+    expect(failure).toMatchObject({ message: "The browser refused the worker the game runs in, so the game cannot start." });
+    // The report names what the browser said under it.
+    expect((failure as Error).cause).toMatchObject({ message: how === "refuses to make it" ? refused.message : "Worker transport unavailable" });
+    expect(TestWorker.instances.map((worker) => worker.terminated)).toEqual(how === "refuses to make it" ? [] : [true]);
     expect(handle.dispose).toHaveBeenCalledOnce();
+    await expectEngineReleased(owner);
     expect(frames.size).toBe(0);
   });
 

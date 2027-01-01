@@ -3,7 +3,6 @@ import { createDefaultScene, DEFAULT_RENDER_PROJECT_SETTINGS, normalizeRenderSet
 import type { CommandMessage } from "@haptic/bridge";
 import { exportGame } from "@haptic/exporter";
 import * as rendering from "@haptic/render";
-import * as runtimes from "@haptic/runtime";
 import { describeGameFrames, FrameTestWorker, type FrameHostPage, type FrameStage } from "@haptic/runtime/test-support/game-frame-cases";
 import { loadGameFromFiles, type LoadedGame } from "./artifact";
 import { startPlayer } from "./boot";
@@ -32,7 +31,6 @@ describe.each(["exported", "preview"] as const)("the frames of a game in the pla
     root.append(canvas);
     document.body.append(root);
     vi.spyOn(rendering, "createGameEngine").mockReturnValue(stage.view as unknown as rendering.EngineHandle);
-    vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((_load, onCommand) => { stage.emit = onCommand; return stage.runtime; });
     const session = startPlayer({ game, canvas, previewDiagnostics: kind === "preview",
       onStats: () => stage.log.push("stats"),
       onConsoleEvent: (event) => { if (event.type === "log") stage.log.push(`${event.severity} ${event.message}`); },

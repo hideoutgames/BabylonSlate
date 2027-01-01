@@ -4,7 +4,8 @@ import { createActor, createDefaultScene } from "@haptic/core";
 import { INFINITE_LOOP_DIAGNOSTIC_CODE } from "@haptic/debugger";
 import { createInProcessRuntime } from "./driver";
 import { OwnerAdmission } from "./owner-admission";
-import { compiledScriptKey, type CompiledScript } from "./script-host";
+import { compiledScriptKey } from "./compiled-script-key";
+import type { CompiledScript } from "./script-host";
 
 function tickCounter(classId: string, parentClassId: string, body = ""): CompiledScript {
   return {

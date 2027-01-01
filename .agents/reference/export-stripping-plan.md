@@ -2,13 +2,12 @@
 
 Deferred design for per-project feature stripping: an exported game ships only the engine code its project uses. None of it is built. The first step of [Order](#order) writes the reference (a section of `architecture/exporter.md` and the player's feature registry); until then this file is the source of the decisions, and [engine-plan.md](engine-plan.md#export-stripping-planned) points here.
 
-The aim is load time on the baseline iPad: less JavaScript to download, parse and compile before the first frame. Every export today carries the whole engine, about 2.7 MB gzipped at start whatever the game uses ([Feature inventory](#feature-inventory)).
+The aim is load time on the baseline iPad: less JavaScript to download, parse and compile before the first frame. Every export today carries the whole engine, about 2.2 MB gzipped at start whatever the game uses ([Feature inventory](#feature-inventory)).
 
 ## Scope
 
 - In: prebuilt optional feature files in the player build, a feature list in `game.json` that the exporter computes from the export closure, the player loading only the listed features, export-time and player-side checks for a missing feature, a project setting that forces features in, and leaving the debugger and console out of games exported without the debugger.
-- In, separately: the in-process runtime fallback, to remove or to load only when it is needed ([S0](#order)).
-- Done, as ordinary bundle work (January 2027): code no game runs is out of the player, and its build fails when some comes back ([`vite-left-out-modules.ts`](../../apps/player/vite-left-out-modules.ts)): the editor's orbit camera, shapes and icons, the capture of a Simulation, and the inputs of Babylon's free camera. The rectangular lights' table is a data file a page loads when it needs it.
+- Done, as ordinary bundle work (January 2027): code no game runs is out of the player, and its build fails when some comes back ([`vite-left-out-modules.ts`](../../apps/player/vite-left-out-modules.ts)): the editor's orbit camera, shapes and icons, the capture of a Simulation, and the inputs of Babylon's free camera. The rectangular lights' table is a data file a page loads when it needs it. The page's own copy of the game runtime and of the mesh simplifier are gone too ([S0](#order)).
 - Out: bundling per export (no bundler exists where exports run), changing what any feature does, stripping inside the editor bundle (editor Play keeps every feature), stripping assets (the closure already does), and dead-code removal that needs no project knowledge (ordinary bundle work, not this plan).
 
 ## How exports are assembled today
@@ -17,7 +16,7 @@ Check these against the code before building; they are a starting map, not a con
 
 - **One prebuilt player per editor build.** The editor's `build` script builds `apps/player` first, and the player dist ships inside the editor as `player/` with `player-files.json` listing its files ([`apps/player/vite.config.ts`](../../apps/player/vite.config.ts)). No export runs a bundler: exports run in the browser, in the Electron editor and on iPad, none of which has the player's sources or a bundler.
 - **Export copies a selection of those files.** `loadPlayerDistFiles` ([`apps/editor/src/services/load-player-files.ts`](../../apps/editor/src/services/load-player-files.ts)) fetches them; `exportGame` ([`packages/exporter/src/export-game.ts`](../../packages/exporter/src/export-game.ts)) passes them through `selectPlayerRuntimeFiles` ([`packages/exporter/src/player-files.ts`](../../packages/exporter/src/player-files.ts)), which already drops the Havok files without a 3D Scene, the Rapier files without a 2D Scene or physics Scene Layer, the platform modules of other platforms and the Preview diagnostics; then it writes `index.html`, the app icon, `game.json` and the asset files. Desktop, Android and iOS packages wrap the same files ([exporter.md](architecture/exporter.md#native-packages)); Preview Build packs the same way into memory ([exporter.md](architecture/exporter.md#preview-build)).
-- **Layout.** `player.js` holds every page module a game runs; the game worker has its entry file and start chunks; the wasm glue for Rapier, Havok and Recast loads on demand in both ([exporter.md](architecture/exporter.md#files-and-catalog)).
+- **Layout.** `player.js` holds every page module a game runs; the game worker has its entry file and start chunks; the wasm glue for Rapier, Havok and Recast loads on demand, Recast's in both, the others in the worker alone ([exporter.md](architecture/exporter.md#files-and-catalog)).
 - **The precedent to follow: platform modules.** A platform module is a whole file in a chunk of its own; plain code loads it only with `import()` behind a platform check; the build fails when a file mixes conditions or plain code imports one statically (`platformModuleProblems` in [`apps/player/vite-platform-modules.ts`](../../apps/player/vite-platform-modules.ts)); the build writes `platform-modules.json` and the exporter drops the files whose condition fails. Feature files work the same way, keyed by feature instead of platform.
 - **What the exporter already knows:** the asset closure (`collectExportReachability` in [`packages/exporter/src/closure.ts`](../../packages/exporter/src/closure.ts)), every reached document parsed once, component class ids in Scenes, Scene Layers, Prefabs and Classes, asset types, project and render settings, each Scene's physics world, compiled graph code and `bundleDebugger`.
 
@@ -34,11 +33,10 @@ Check these against the code before building; they are a starting map, not a con
 
 Measured with the [method](#measurement-method) on 2026-12-20 at commit `418671cf2`: `main` at `8e98e3b85` plus the bundle reductions that removed about 120 KB of player JavaScript (glTF material modules, unused texture loaders, per-builder mesh imports, `sideEffects` for input, debugger and scripting). The player's JavaScript was then 2,790,167 bytes gzipped (test-mode build); on a `main` without those reductions it was 2,910,507 and the figures below are the same except glTF loading, which is about 84 KB larger. Figures are gzip savings when the feature's modules are stubbed; **Start** counts `player.js` and the game worker's start chunks, **Total** every player file. A shared dependency is freed only when every user of it goes, so single-feature figures do not add up.
 
-Rows marked * were measured again on 2027-01-01, after the ordinary removals above, with the player at 3,024,358 bytes. It had grown by about 340 KB in the twelve days between, before they took 109 KB out. The other rows are of December and are likely too low by 10 to 20%. The modules of a feature were chosen by name both times, so a part of a difference can come from another choice, most of all for the debugger.
+Rows marked * were measured again on 2027-01-01, after the ordinary removals above, with the player at 3,024,358 bytes. It had grown by about 340 KB in the twelve days between, before they took 109 KB out. The page's copy of the game runtime went after that ([S0](#order)): the player is 2,496,200 bytes since. The other rows are of December and are likely too low by 10 to 20%. The modules of a feature were chosen by name both times, so a part of a difference can come from another choice, most of all for the debugger.
 
 | Feature | Total (KB) | Start (KB) | Known at export from |
 | --- | --- | --- | --- |
-| In-process runtime fallback * (page copy of the game runtime) | 513.9 | 468.7 | Not a feature: the fallback when the game worker cannot start; [S0](#order) |
 | Navigation * (runtime and Recast) | 132.4 | 50.0 | NavMesh and NavAgent components, navmesh sidecars, navigation nodes |
 | Water * | 118.6 | 115.9 | Water component class ids |
 | Particles * (renderer, with Babylon's particle systems, the graph compiler and the runtime) | 114.5 | 114.5 | ParticleComponent, particle assets, spawn nodes with an asset reference |
@@ -77,7 +75,7 @@ Combined profiles, each one build with all of its stripped features stubbed toge
 - **Small 3D game** (keeps models, Havok, audio, 2D text, UI controls, Save Game): 818 KB less in total, **635 KB less at start**.
 - **2D game** (keeps Rapier, sprites, tilemaps, particles, audio, text, UI controls, Save Game, Behaviour Trees, Timeline): 682 KB less in total, **540 KB less at start**.
 
-S0 saves up to about 469 KB more at start for either, partly overlapping what the profiles already remove. The profiles are of December.
+The profiles are of December, before the page's copy of the game runtime went ([S0](#order)), which they partly counted.
 
 **Not knowable at export:** an **Add Component** node whose Class input is wired (a value at run time), Code assets and Execute Script bodies (any engine API), and gameplay Extension game libraries (they add components and spawn Classes through the object API). [Decisions](#decisions) says how these count.
 
@@ -98,12 +96,7 @@ S0 saves up to about 469 KB more at start for either, partly overlapping what th
 
 ## Order
 
-1. **S0: the in-process runtime fallback.** The page's own copy of the game runtime, for when starting the game worker throws. Which of these is [open](#open-decisions):
-   - **Remove it.** 514 KB less in total and 469 KB less at start for every game, and each runtime change then counts once in the Player JavaScript budget, not twice. Where no worker can be made the game shows its fatal error screen.
-   - **Load it late.** Its own file, loaded only then; the fallback branch of `apps/player/src/boot.ts` becomes async. 469 KB less at start; total size unchanged.
-
-   When it runs: only when `new Worker` or the first post to it throws. A worker whose file does not load, that stops or never answers ends the game with the error screen already. In Chromium `new Worker` throws on a page opened from a file, where the browser refuses `player.js` itself so no game starts, and in a frame sandboxed without `allow-same-origin`, where a game starts only from a server that allows every origin, and then does run on the page (tried). A policy that forbids workers gives an error event, not a throw. The desktop, Android and iOS games serve page and worker from one origin (`app://game`, `https://appassets.androidplatform.net`, `app://game`) under a policy with `worker-src 'self'`, so nothing there should throw; that was read, not run on a device.
-   Tests: the player's fallback path (unit), Export, Preview Build and Play browser specs, chunk-cycles, a start-files budget.
+1. **S0: the in-process runtime fallback. Done.** The player's page held its own copy of the game runtime and of automatic LOD's mesh simplifier, for when a worker could not be made: 539 KB in total, most of it at start. Where the browser makes no worker the game now stops on its error screen, and a Model whose LOD worker fails draws at full detail. In Chromium `new Worker` throws on a page opened from a file, where no game starts anyway, and in a frame sandboxed without `allow-same-origin` ([web-hosting.md](../../docs/publishing/web-hosting.md#what-the-game-needs)). Editor Play keeps its fallback.
 2. **S1: infrastructure and the largest features.** Feature chunk groups and the build check, `feature-modules.json`, the player's feature registry and boot loading, exporter detection and `game.json` `features`, the export-time and player-side checks, the always-included setting, debugger stripping. First features: water, particles (renderer, graph compiler, runtime), navigation, debugger and console. Up to about 465 KB less in total and 380 KB at start for a game that uses none of them (the single figures added up). Tests: exporter detection on fixtures, unknowable usage included; the build check (as `vite-platform-modules.test.ts`); the player's missing-feature error; a Feature Test export with every feature; a minimal export that boots without the stripped files; a game that adds a stripped feature's component at run time stops with the named error; the minimal-export budget.
 3. **S2: the remaining 3D features.** Animation Graph, Behaviour Tree, glTF loading and automatic LOD, mirrors and probes, spatial effects, outlines, landscape and foliage, decals, cables and splines, lattice deformers, ragdolls, fog volumes, FSR, 3D text. About 300 KB more. Tests: detection fixtures and one export per feature group.
 4. **S3: 2D, UI and audio.** Audio, 2D text, UI controls, tilemaps, 2D lights, Timeline, Save Game, input families. About 150 KB more, with the most unknowable usage (scripts playing sounds or showing text), so the widest inclusion rules. Tests: as S2.
@@ -122,10 +115,7 @@ Product decisions, 2026-12-21:
 | --- | --- |
 | File layout: one file per feature, or a few grouped files ("3D extras", "2D extras") | One file per feature: exact selection, and the file count stays far under the itch.io cap |
 | When features load: at boot from `game.json` `features`, or at first use | At boot: no mid-game loads, and timing stays as today |
-| Whether S0 goes first on its own | Yes: the largest single saving, and it needs no detection |
-| What S0 does with the fallback: remove it, load it late, or leave it | Remove it, once an iPad and the Android app have been seen to start the worker |
-| What an automatic level of detail does when its worker fails: the page's own copy of the simplifier (18.6 KB) makes the levels, or the Model has none | With S0: both are for a page that cannot make a worker |
-| How many stages to build | S0 and S1 first, then measure on the iPad before S2 and S3 |
+| How many stages to build | S1 first, then measure on the iPad before S2 and S3 |
 
 ## Measurement method
 
@@ -134,8 +124,7 @@ Product decisions, 2026-12-21:
   - a stub plugin (`enforce: "pre"`) that loads every module matching a feature's path patterns as a stub: the module's named exports, read with the TypeScript parser, each `export const <name> = undefined`, its `export *` re-exports kept and a default export kept as `undefined`. The bundler then drops the feature's code and every dependency only it used, which is what an omitted feature file saves. The build-time third-party package check is left out of stubbed builds, since stubbing can remove whole packages.
 - Count gzip sizes with the Node version CI uses, as `scripts/bundle-report.mjs` does: another zlib (Python's, a newer Node's) gave 10 KB less for the same player. To size one module, minify it without compression: a minifier that compresses drops what the module does not export.
 - A feature's figure is the base build's gzip total minus the stubbed build's, for all files and for the start files (`player.js` and the game worker's entry and start chunks, never the on-demand wasm glue or other workers).
-- The in-process fallback was measured by replacing its branch in `apps/player/src/boot.ts` with a rethrow.
-- A graph-only estimate (modules unreachable once a feature's modules are removed) undercounts badly, because tree shaking keeps a module only for the exports that are used; it gave 119 KB against the measured 376 KB for the fallback, so every figure above comes from real builds.
+- A graph-only estimate (modules unreachable once a feature's modules are removed) undercounts badly, because tree shaking keeps a module only for the exports that are used; it gave 119 KB against the measured 376 KB for the page's copy of the runtime, so every figure above comes from real builds.
 
 ## Not verified
 

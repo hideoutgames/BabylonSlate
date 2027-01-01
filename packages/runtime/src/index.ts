@@ -1,3 +1,4 @@
+export { compiledScriptKey } from "./compiled-script-key";
 export {
   createInProcessRuntime,
   type RuntimeDriver,
@@ -42,7 +43,6 @@ export { CODE_API_OUTSIDE_CALL, type CodeApiScope } from "./code-api";
 export { tellsRejection } from "./unhandled-rejection";
 export {
   ScriptHost,
-  compiledScriptKey,
   type CompiledScript,
   type ScriptContext,
   type ScriptHostServices,

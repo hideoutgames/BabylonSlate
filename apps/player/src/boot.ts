@@ -9,8 +9,6 @@ import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type Sessi
 import { createMessageRateMeter, type PageMemoryCounters, type StatsGraphSample } from "@haptic/debugger";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
-  applyRuntimeSourceControl,
-  bootRuntimeInProcess,
   createAssetPreloadHost,
   createAssetStatePublisher,
   createGameFramePump,
@@ -18,15 +16,13 @@ import {
   createSceneSourceHost,
   createScriptUnion,
   createSourceScopes,
-  createRuntimeFromLoad,
   captureConsoleLogs,
   diagnosticSourceKey,
   readinessToRuntime,
-  runtimePort,
   tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
-  type RuntimeDriver,
+  type RuntimePort,
 } from "@haptic/runtime";
 import {
   attachLifecyclePause,
@@ -51,7 +47,7 @@ import { pageFileUrl } from "./build-id";
 import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
 import { browserConsoleWriter } from "./browser-log";
 import { loadDebugMemory } from "./debug-memory-loader";
-import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
+import { createPlayerWorkerHost, GAME_WORKER_UNAVAILABLE, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
 import { manifestConsoleCommands } from "./console-catalog";
 import {
@@ -289,21 +285,17 @@ function initializePlayer(
   const fontCss = packedFontCssStacks(game.fontFamilies, manifest.globalFallback, manifest.defaultFontGuid, fontFallbacks, fontPixelSizes);
 
   let worker: PlayerWorkerHost | null = null;
-  let runtime: RuntimeDriver | null = null;
   let diagnosticListeners: Set<(command: { type: string } & Record<string, unknown>) => void> | undefined;
   const diagnosticSessionId = options.previewDiagnostics ? newGuid() : "";
   let input: ReturnType<typeof attachInputCapture> | null = null;
   const resourceFailures = new Set<string>();
   const clearResourceFailures = (ids: Iterable<string>) => { for (const id of ids) resourceFailures.delete(id); };
   const consoleHost = createPlayerConsoleHost({
-    execute: () =>
-      runtime ? (line) => runtime!.executeConsoleCommandAsync(line) : undefined,
-    inspect: () => (runtime ? () => runtime!.inspectWorld() : undefined),
     post: (command) => worker?.postControl(command),
   });
 
   own(() => consoleHost.dispose());
-  const port = runtimePort(() => worker, () => runtime);
+  const port: RuntimePort = { send: (control) => worker?.postControl(control) };
   let runtimeOutput = manifest.render;
   const sessionFrameCap = resolvePlayFrameCap(manifest.playFrameCap);
   /** Set once the view exists: a runtime output change that extends the framebuffer resizes it. */
@@ -476,8 +468,7 @@ function initializePlayer(
   const releaseConsoleCapture = captureConsoleLogs(
     console,
     (message, severity) => {
-      if (runtime) runtime.reportLog(message, severity);
-      else options.onConsoleEvent?.({ type: "log", message, severity, native: true });
+      options.onConsoleEvent?.({ type: "log", message, severity, native: true });
     },
   );
   const onWindowError = (event: ErrorEvent) =>
@@ -552,7 +543,7 @@ function initializePlayer(
     sessionGeneration: 0,
     frameCap: sessionFrameCap.frameCap,
     frameCapAutomatic: sessionFrameCap.frameCapAutomatic,
-    // The view's game-frame cadence paces the worker (`HostFrameDriver`); in-process ignores it.
+    // The view's game-frame cadence paces the worker (`HostFrameDriver`).
     frameSource: "host",
     garbageCollectionIntervalSeconds: manifest.garbageCollectionIntervalSeconds,
     physicsRate: manifest.physicsRate,
@@ -634,7 +625,6 @@ function initializePlayer(
   const frames = createGameFramePump({
     view: handle,
     worker: () => worker,
-    runtime: () => runtime,
     input: () => input,
     snapshots: { showFrame: (source) => snapshots.showFrame(source) },
     stopped: () => halted,
@@ -652,7 +642,6 @@ function initializePlayer(
   const boundaryClient = options.previewDiagnostics ? createSessionBoundaryClient(0, request => {
     if (halted) throw new Error("Preview has stopped.");
     if (worker) worker.postControl({ type: "sessionBoundary", ...request });
-    else if (runtime) void runtime.requestSessionBoundary(request).then(result => boundaryClient?.receive(result));
     else throw new Error("Preview runtime is unavailable.");
   }, 3000) : undefined;
   own(() => boundaryClient?.dispose());
@@ -709,10 +698,8 @@ function initializePlayer(
   };
   const pauseState = createPlayerPauseState();
   let detachLifecycle = () => {};
-  let pauseGate: ReturnType<typeof bootRuntimeInProcess>["pauseGate"] | null = null;
-  let resetBoot = () => {};
   let hudStats: PlayerHudStats | undefined;
-  /** What the game shows: every snapshot goes to the view, and an in-process load is ready with the pose that shows it. */
+  /** What the game shows: every snapshot goes to the view. */
   const snapshots = createGameSnapshots<{ type: string } & Record<string, unknown>>({
     view: handle,
     deliver: (command) => {
@@ -721,8 +708,6 @@ function initializePlayer(
     },
   });
   own(() => { halted = true; frames.stop(); });
-  own(() => resetBoot());
-  own(() => pauseGate?.reset());
   own(() => detachLifecycle());
 
   const bridgeRate = createMessageRateMeter(() => performance.now());
@@ -897,7 +882,7 @@ function initializePlayer(
               try { worker!.postControl({ ...delta, requestId }); }
               catch (error) { pendingSourceRequests.delete(requestId); reject(error); }
             });
-          } else if (runtime) await applyRuntimeSourceControl(runtime, delta);
+          }
           scriptUnion.delivered(union);
         });
         // Acquisition paths await this same promise; eviction-only refreshes
@@ -909,8 +894,7 @@ function initializePlayer(
         });
         continue;
       }
-      if (worker) worker.postControl(control);
-      else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
+      worker?.postControl(control);
     }
     return sourcePublication;
   };
@@ -939,8 +923,7 @@ function initializePlayer(
       });
       if (halted) return;
       if (fonts) (game.text2dLayoutFonts ??= new Map()).set(`${measuredFonts.size}`, fonts);
-      if (worker) worker.postControl({ type: "loadText2DLayoutFonts", fonts });
-      else runtime?.addText2DLayoutFonts(fonts);
+      worker?.postControl({ type: "loadText2DLayoutFonts", fonts });
     });
   };
   const renderSources = (sources: GameSourceContent) => {
@@ -1049,7 +1032,7 @@ function initializePlayer(
   const preparingPreloads = new Map<string, Set<string>>();
   const catalogGuids = manifest.assets.map(entry => entry.guid);
   // Every Audio voice publishes its own assets' states, every command load all of them.
-  const assetStates = createAssetStatePublisher({ worker: () => worker, runtime: () => runtime, catalog: catalogGuids });
+  const assetStates = createAssetStatePublisher({ worker: () => worker, catalog: catalogGuids });
   /** Of `changed`, the assets a load or release touched, else of the whole catalog. */
   const publishAssetStates = (changed: Iterable<string> = catalogGuids) => {
     const preparing = new Set([...preparingPreloads.values()].flatMap(ids => [...ids]));
@@ -1066,7 +1049,6 @@ function initializePlayer(
   if (game.onSourcesChanged) own(game.onSourcesChanged(() => { if (!halted) { refreshSourceContent(); publishAssetStates(); } }));
   const preloads = createAssetPreloadHost({
     worker: () => worker,
-    runtime: () => runtime,
     ready: (guid) => assetStates.told(guid) === "ready",
     unavailable: "This player does not provide demand-driven asset loading.",
     load: game.acquireAssets ? async ({ assetGuids, signal, priority, filesRead, prepared }) => {
@@ -1124,8 +1106,7 @@ function initializePlayer(
     const control: import("@haptic/bridge").ControlMessage = mesh
       ? { type: "loadComplexCollision", meshes: [{ guid, positions: mesh.positions, indices: mesh.indices }] }
       : { type: "loadComplexCollision", meshes: [], unavailable: [guid] };
-    if (worker) worker.postControl(control);
-    else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
+    worker?.postControl(control);
   })());
   // Glyphs Scene Layer text met that the layout fonts lack: measured after the requesting tick, as this page draws them.
   const answerText2DGlyphs = (requests: import("@haptic/core").Text2DGlyphRequest[]) => void Promise.resolve().then(() => {
@@ -1133,8 +1114,7 @@ function initializePlayer(
     const table = measureText2DGlyphs(requests);
     if (!table) return;
     const control: import("@haptic/bridge").ControlMessage = { type: "loadText2DGlyphs", table };
-    if (worker) worker.postControl(control);
-    else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
+    worker?.postControl(control);
   });
   /** Records a diagnostic the game reported, and returns its stack. */
   const receiveDiagnostic = (command: Record<string, unknown>): string | undefined => {
@@ -1194,7 +1174,6 @@ function initializePlayer(
         const paused = pauseState.setConsolePaused(consolePaused);
         handle.setPaused(pauseState.viewPaused());
         // The game's own pause alone: the runtime holds a hidden page's under its own reason.
-        pauseGate?.setPaused(consolePaused);
         worker?.postControl({ type: "setPaused", paused: consolePaused });
         if (!paused) {
           // The pause reset the runtime's input: send the pads again, so a held stick moves the game at once.
@@ -1206,17 +1185,11 @@ function initializePlayer(
     }
     consoleHost.receive(command);
     options.onConsoleEvent?.(command);
-    if (command.type === "snapshotLayout" && runtime) snapshots.resize(Number(command.capacity));
     if (command.type === "snapshotLayout")
       handle.applyCommand(command as never);
     applyPlayerEngineCommand(handle, command);
-    const realized = (command.type === "sceneRealized" || command.type === "sceneLayerRealized" || command.type === "sceneStreamRealized" ||
-      command.type === "sceneBegan" || command.type === "sceneStreamBegan") && runtime;
-    if (realized) snapshots.mark(runtime!, command);
-    else {
-      sceneReadiness.receive(command);
-      streamReadiness.receive(command);
-    }
+    sceneReadiness.receive(command);
+    streamReadiness.receive(command);
     if (command.type === "print") {
       printHud.applyPrint({
         message: command.message,
@@ -1288,19 +1261,10 @@ function initializePlayer(
     }
   } catch (error) {
     worker = null;
-    const failures: unknown[] = [error];
-    try { releaseWorker(); } catch (cleanupError) { failures.push(cleanupError); }
-    if (failures.length > 1)
-      throw new AggregateError(failures, "Player worker startup and termination failed.", { cause: error });
-    const inProcess = createRuntimeFromLoad(loadControl, (command) =>
-      onCommand(command as never),
-      saveStorage,
-      acquireScene ? { acquireScene } : undefined,
-    );
-    runtime = inProcess;
-    publishAssetStates();
-    own(() => inProcess.stop());
-    ({ pauseGate, resetBoot } = bootRuntimeInProcess(inProcess, packedBootControls(content, game.scripts), () => halted));
+    const unavailable = new Error(GAME_WORKER_UNAVAILABLE, { cause: error });
+    try { releaseWorker(); }
+    catch (cleanupError) { throw new AggregateError([unavailable, cleanupError], GAME_WORKER_UNAVAILABLE, { cause: cleanupError }); }
+    throw unavailable;
   }
   // The load is marked `text2dLayoutFontsPending`, so no layer is ready before the first measure arrives.
   void measureLayoutFonts();
@@ -1344,7 +1308,6 @@ function initializePlayer(
       } else {
         const effectivePaused = pauseState.setLifecyclePaused(paused);
         handle.setPaused(pauseState.viewPaused());
-        if (paused) runtime?.pause("lifecycle"); else runtime?.resume("lifecycle");
         worker?.postControl({ type: "setPaused", paused, reason: "lifecycle" });
         if (!effectivePaused) input?.resyncGamepads();
       }
@@ -1359,7 +1322,6 @@ function initializePlayer(
       void requestBoundary({ kind: "pause", reason: "rendering", paused: held });
       return;
     }
-    if (held) runtime?.pause("rendering"); else runtime?.resume("rendering");
     worker?.postControl({ type: "setPaused", paused: held, reason: "rendering" });
     if (!held) frames.resetClock();
   };
@@ -1375,17 +1337,12 @@ function initializePlayer(
         const stop = endGameWorker(worker, () => { finishWorkerStop = undefined; worker = null; saveServer.dispose(); });
         finishWorkerStop = stop.finish;
         gameEnded = stop.ended;
-      } else if (runtime) {
-        // Stopped by its own release, below: its last saves go straight to the storage.
-        const stopping = runtime;
-        gameEnded = Promise.resolve().then(() => stopping.savesSettled()).then(() => {}, () => {});
       }
       onGameEnding(gameEnded);
     }
     halted = true;
     const errors = releaseAll();
     if (!finishWorkerStop) worker = null;
-    runtime = null;
     input = null;
     if (errors.length) {
       recordDiagnostic({ code: "player.cleanup.failed", severity: "error",
@@ -1404,7 +1361,7 @@ function initializePlayer(
           const frameCap = handle.scheduler.gateState().frameCap;
           return { sessionId: diagnosticSessionId, mode: "preview" as const,
             sourceSha: null, buildId: null, sceneId: hostSceneGuid ?? startup,
-            runtimeHost: worker ? "worker" as const : "in-process" as const,
+            runtimeHost: "worker" as const,
             quality: JSON.stringify(render), frameCap: Number.isFinite(frameCap) ? frameCap : null,
             frameIntervalMs: handle.scheduler.gameFrameIntervalMs() || null,
             enabledDiagnostics: ["performance"], gpuTiming: "unavailable" as const };
@@ -1421,9 +1378,8 @@ function initializePlayer(
         },
         send: async (request) => {
           if (halted) throw new Error("Preview has stopped.");
-          if (worker) { worker.postControl({ type: "diagnosticOperation", ...request }); return; }
-          if (!runtime) throw new Error("Preview runtime is unavailable.");
-          return runtime.requestDiagnosticOperation(request);
+          if (!worker) throw new Error("Preview runtime is unavailable.");
+          worker.postControl({ type: "diagnosticOperation", ...request });
         },
         subscribe: (receive) => {
           (diagnosticListeners ??= new Set()).add(receive);

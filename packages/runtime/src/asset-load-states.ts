@@ -5,7 +5,7 @@ import type { RuntimeDriver } from "./driver";
 
 export interface AssetStatePublisherOptions {
   worker(): { postControl(control: ControlMessage): void } | null;
-  runtime(): Pick<RuntimeDriver, "setAssetLoadStates"> | null;
+  runtime?(): Pick<RuntimeDriver, "setAssetLoadStates"> | null;
   /** Every asset a game that has heard nothing yet is told about, whatever changed; without it, only what changed. */
   catalog?: Iterable<string>;
 }
@@ -22,7 +22,7 @@ export function createAssetStatePublisher({ worker, runtime, catalog }: AssetSta
     told: (guid: string): RuntimeAssetLoadState | undefined => posted.get(guid),
     publish(guids: Iterable<string>, stateOf: (guid: string) => RuntimeAssetLoadState): void {
       const thread = worker();
-      const target = thread ?? runtime();
+      const target = thread ?? runtime?.();
       if (!target) return;
       if (target !== postedTo) { postedTo = target; posted = new Map(); guids = catalog ?? guids; }
       const states: Array<{ guid: string; state: RuntimeAssetLoadState }> = [];
@@ -32,7 +32,7 @@ export function createAssetStatePublisher({ worker, runtime, catalog }: AssetSta
       }
       if (!states.length) return;
       if (thread) thread.postControl({ type: "assetLoadStates", states });
-      else runtime()?.setAssetLoadStates(states);
+      else runtime?.()?.setAssetLoadStates(states);
       for (const { guid, state } of states) posted.set(guid, state);
     },
   };

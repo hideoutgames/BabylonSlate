@@ -1,6 +1,6 @@
 /** The compiled scripts a page has given its running game, for Play in the editor and the player alike. */
 import type { ControlMessage, ScriptBundleEntry } from "@haptic/bridge";
-import { compiledScriptKey } from "./script-host";
+import { compiledScriptKey } from "./compiled-script-key";
 
 type LoadScripts = Extract<ControlMessage, { type: "loadScripts" }>;
 

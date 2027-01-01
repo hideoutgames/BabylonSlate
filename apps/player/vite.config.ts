@@ -12,7 +12,7 @@ import {
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
 import { inertCameraInputs } from "./vite-inert-camera-inputs";
-import { nothingOfTheEditor } from "./vite-left-out-modules";
+import { nothingLeftOut } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
 import { isolatedEntry } from "./vite-isolated-entry";
 
@@ -100,13 +100,14 @@ function nothingImportsPlayerBack(): Plugin {
   };
 }
 
-/** Wasm runtimes the player page imports only on demand; everything else is in `player.js`. */
-const PAGE_ON_DEMAND_RUNTIME = /node_modules[\\/](@dimforge[\\/]rapier2d[^\\/]*|@babylonjs[\\/]havok|@recast-navigation[\\/]wasm)[\\/]/;
+/** The wasm runtime the player page imports only on demand; everything else is in `player.js`. */
+const PAGE_ON_DEMAND_RUNTIME = /node_modules[\\/]@recast-navigation[\\/]wasm[\\/]/;
 
 export default defineConfig({
   base: "./",
   plugins: [
     copyRuntimePublic(),
+    // The page runs no physics, yet the build reads those modules, and would add a second copy of each wasm.
     havokHostedWasmVitePlugin(),
     rapierHostedWasmVitePlugin(),
     recastHostedWasmVitePlugin(),
@@ -117,7 +118,7 @@ export default defineConfig({
     leaveOutUnusedBabylonModules({ game: true }),
     inertCameraInputs(),
     nothingImportsPlayerBack(),
-    nothingOfTheEditor(),
+    nothingLeftOut("page"),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -128,10 +129,8 @@ export default defineConfig({
         format: "es",
         // One player bundle. `player.js` holds every module a game runs, Babylon's lazily imported
         // shaders and loaders included; the ones no game runs are left out (`leaveOutUnusedBabylonModules`).
-        // The wasm runtimes the page itself loads on demand (Rapier 2D, Havok and Recast for the
-        // in-process fallback and navigation debug) stay separate files, so a game that never needs
-        // them never downloads them. Their names keep `rapier` / `havok`, which
-        // `selectPlayerRuntimeFiles` uses to leave an unused engine out of an export. Each platform module's
+        // The wasm runtime the page itself loads on demand (Recast, for the navigation debug overlay) stays a
+        // file of its own, so a game that never needs it never downloads it. Each platform module's
         // condition gets a file of its own (`platform-modules.json`), which packaging leaves out for other platforms.
         codeSplitting: {
           groups: [
@@ -153,7 +152,7 @@ export default defineConfig({
     plugins: () => [
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
-      nothingOfTheEditor(),
+      nothingLeftOut("worker"),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {
