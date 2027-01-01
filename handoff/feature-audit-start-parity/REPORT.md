@@ -1,6 +1,6 @@
 # Audit: the first hour, and the hosts against each other
 
-**State: part 1, the first hour, is done and can be reviewed. Part 2, the hosts, is under way.**
+**State: part 1 is reviewed and on the clean branch `agent/start-audit-clean-s15t`: see "After the review" at the end of part 1. Part 2, the hosts, is under way.**
 
 Branch: `agent/feature-audit-start-parity-s15o`, cut from `main` at `0434b61e37`.
 
@@ -42,10 +42,24 @@ They wait on states, never on a time.
 
 **Not covered:** the iPad, iPhone, Android and desktop apps (signing in, updates, folders, Remote projects). Nor what needs an account: subscribing, changing a profile, deleting an account. The dialog here shows **Hosting** in the browser, because test builds allow source control there.
 
-## Question for the owner
+## After the review
 
-1. **Should the 2D starter's Class be named Robot?** Its Class and its Scene are both called **main**. "Double-tap the main scene" therefore has two tiles to choose from, told apart only by the small word under the name. In Basic 3D the Class is called **Mannequin**.
-   - *Recommended:* name it **Robot**, like its Sprite and its folder.
-   - Leave it. The page names the Class now.
+Branch to take: `agent/start-audit-clean-s15t`, head `87b701f5eb`, cut from `main` at `6f16bc89bb`. It has the four commits of this part and the four below, and nothing under `handoff/`.
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| The Robot | `3be7fe5d44` | Basic 2D's Class is named **Robot** from the start: `assets/Robot.class.hasset`. Your First Project names it. The Feature Test rule does not, and no picture shows the tile. The test failed first. Seven test files that opened the old name open the new one |
+| 6 | `f71280217d` | The actor first stands there as an empty stand-in. The test waits until the Model has taken its place and two more frames are drawn, and then clicks. Blank has to tick and to present a frame that is all black. A game that draws nothing gives no frame, so it fails now |
+| 7 | `4cfe640a9d` | Each menu is waited for until it has the items of the page, and after Esc until it is gone |
+| The two wordings | `87b701f5eb` | The comment on `settle`, and the Destroy Actor page with the 12 degrees |
+
+**Five runs in a row** of `e2e/docs-first-project.spec.ts` and `e2e/docs-editor-tour.spec.ts` together: 5 of 5 passed, 6 tests each time.
+
+| Check at `87b701f5eb` | Result |
+| --- | --- |
+| Every test of a 2D starter, the project service, scaffolds, docs, and those on parents and destroyed actors | 57 files, 1,213 passed, 1 skipped |
+| Tooling | 316 of 316 |
+| Browser: install and units, the built-in Fonts | 4 of 4 |
+| Types of the runtime, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 Skills used: writing-tests, editor-ui-components, wait-efficiently.
