@@ -14,7 +14,7 @@ Returns the scale of the mesh in the world along its own X, Y and Z axes.
 
 ## Notes
 
-- Includes the scale of the actor, its parents and the component. Never negative, on a mirrored mesh either.
+- Includes the scale of the actor, its parents and the component, not the **Import Scale** of a Model or the sizes inside its file. Never negative, on a mirrored mesh either.
 - [**Multiply**](multiply.md) a UV or [**Vertex Position (Local)**](vertex-position-local.md) by it to keep a pattern the same size on scaled meshes.
 - The same for every pixel of one mesh, and separate for each instance.
 - Only in Surface and Landscape materials.

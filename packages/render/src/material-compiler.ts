@@ -79,6 +79,7 @@ import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
+import { MeshAxesBlock } from "./mesh-frame-blocks";
 import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
@@ -1285,11 +1286,11 @@ export function compileMaterialPlan(
   // Frozen NodeMaterials skip forced bindings when another mesh shared the effect.
   // Bone palettes, morph weights and text atlases belong to each mesh, even
   // when their material is static.
-  // So do Cast Shadows (the geometry pass's caster mark) and, below, Receive Shadows and what the water nodes read of
+  // So do Cast Shadows (the geometry pass's caster mark), an imported model's own axes (Object Orientation and Scale) and, below, Receive Shadows and what the water nodes read of
   // the body they draw (its fields, cut and colours).
   const perMeshBlocks = created.filter(
-    (block): block is BonesBlock | MorphTargetsBlock | TextMaterialBlock | LatticeDeformerBlock | OverlayStyleBlock | WaterWavesBlock | GeometrySurfaceOutputBlock =>
-      block instanceof BonesBlock || block instanceof MorphTargetsBlock || block instanceof TextMaterialBlock || block instanceof LatticeDeformerBlock || block instanceof OverlayStyleBlock || block instanceof WaterWavesBlock || block instanceof GeometrySurfaceOutputBlock,
+    (block): block is BonesBlock | MorphTargetsBlock | TextMaterialBlock | LatticeDeformerBlock | OverlayStyleBlock | WaterWavesBlock | GeometrySurfaceOutputBlock | MeshAxesBlock =>
+      block instanceof BonesBlock || block instanceof MorphTargetsBlock || block instanceof TextMaterialBlock || block instanceof LatticeDeformerBlock || block instanceof OverlayStyleBlock || block instanceof WaterWavesBlock || block instanceof GeometrySurfaceOutputBlock || block instanceof MeshAxesBlock,
   );
   // The stock vertex stage keeps a surface's, a text's or a User Interface Material's vertices on its mesh: no custom
   // blocks, and no World Position Offset (which is also how a graph's water waves move them).
