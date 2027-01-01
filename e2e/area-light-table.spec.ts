@@ -90,10 +90,13 @@ test("an exported game shows nothing of a Scene with a rectangular light before 
 test("an exported game whose host lacks the table draws on as later rectangular lights spawn and ask for it again, and lights once it comes", async ({ page, baseURL }) => {
   test.setTimeout(120_000);
   const registry = createDefaultNodeRegistry(), json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
-  // Spawns a Panel, a Class that holds the light, for each press of L.
+  // Spawns a Panel, a Class that holds the light, for each press of L. One shape turns all the while: of a still Scene the
+  // view repeats its last picture, so nothing would be drawn to count.
   const data = { async: true, body: `
+const shape = ctx.getActorOfClass("Actor");
 for (let down = false; ; down = ctx.isKeyDown("KeyL")) {
   await ctx.delay(0);
+  ctx.addActorWorldRotation(shape, { pitch: 0, yaw: 2, roll: 0 });
   if (!down && ctx.isKeyDown("KeyL")) {
     await ctx.spawnActorAsync("Panel", { position: { x: 0, y: 100, z: -400 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
   }
