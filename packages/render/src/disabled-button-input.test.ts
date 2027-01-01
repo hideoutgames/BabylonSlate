@@ -101,6 +101,18 @@ describe("what a 2D Button that is off turns off in a running game", () => {
     expect(game.part("volume").getVariable("value")).toBe(0);
   });
 
+  it("is the wheel over a Scroll Box of its own or of a child actor", async () => {
+    const list = (parentId: string | null) => [layerPart("list", "2DScrollBoxComponent", { width: 100, height: 100 }, { parentId }), layerPart("content", "2DPanelComponent", { layoutSize: { minWidth: 100, minHeight: 600 } }, { parentId: "list" })];
+    for (const game of [await play([holder(200)], child("card", "form", ...list(null), slider(null, 200))), await play([holder(200), ...list("outer"), slider(null, 200)])]) {
+      const scrolled = () => { const before = Number(game.part("list").getVariable("scrollY") ?? 0); game.wheel(0, 0, 20); game.settle(); return Number(game.part("list").getVariable("scrollY") ?? 0) > before; };
+      expect(scrolled()).toBe(true);
+      game.run("Off");
+      expect(scrolled()).toBe(false);
+      game.run("On");
+      expect(scrolled()).toBe(true);
+    }
+  });
+
   it("gives up a stick, a slider and a press that the player holds", async () => {
     const stick = await play([holder(200)], child("card", "form", layerPart("stick", "2DJoystickComponent", { radius: 40, joystickRadius: 10, deadZone: 0 })));
     stick.press(15);
