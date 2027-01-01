@@ -3,6 +3,7 @@ import type { Plugin, Rolldown } from "vite";
 /** Code only the editor runs, which the shared packages must not bring into a game: a pattern of module paths, and what it is. */
 const LEFT_OUT: readonly (readonly [RegExp, string])[] = [
   [/@babylonjs\/core\/Cameras\/(arcRotateCamera|Inputs\/(arcRotateCamera|orbitCamera))/, "Babylon's orbit camera, which only the editor's viewports use"],
+  [/@babylonjs\/core\/Cameras\/Inputs\/(freeCamera|BaseCamera)/, "the inputs of Babylon's free camera, which a game attaches to nothing"],
   [/packages\/runtime\/src\/simulation-(scene-capture|capture-transport)\.ts$/, "the capture of a Simulation, which only the editor keeps changes from"],
 ];
 

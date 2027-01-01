@@ -12,6 +12,7 @@ describe("leftOutModules", () => {
   it.each([
     `${BABYLON}/Cameras/arcRotateCamera.pure.js`, `${BABYLON}/Cameras/Inputs/arcRotateCameraPointersInput.js`,
     `${BABYLON}/Cameras/Inputs/orbitCameraPointersInput.js`,
+    `${BABYLON}/Cameras/Inputs/freeCameraMouseInput.js`, `${BABYLON}/Cameras/Inputs/BaseCameraPointersInput.js`,
     "/repo/packages/runtime/src/simulation-scene-capture.ts", "/repo/packages/runtime/src/simulation-capture-transport.ts",
   ])("finds %s in a file of the player", (id) => {
     expect(leftOutModules(bundle({ [id]: "code" }, "assets/worker-start.js"))).toEqual([expect.stringContaining("in assets/worker-start.js (")]);

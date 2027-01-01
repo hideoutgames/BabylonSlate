@@ -11,6 +11,7 @@ import {
   workerCodeSplitting,
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
+import { inertCameraInputs } from "./vite-inert-camera-inputs";
 import { nothingOfTheEditor } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
 import { previewDiagnosticsEntry } from "./vite-preview-diagnostics";
@@ -113,6 +114,7 @@ export default defineConfig({
     bundledPackages.main,
     writePlayerFileList(),
     leaveOutUnusedBabylonModules({ game: true }),
+    inertCameraInputs(),
     nothingImportsPlayerBack(),
     nothingOfTheEditor(),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
