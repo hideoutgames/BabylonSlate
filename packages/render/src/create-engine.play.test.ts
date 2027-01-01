@@ -1,3 +1,5 @@
+import { existingGpuProbe } from "./gpu-probe-engine";
+import { discardsSamples } from "./sample-discard";
 import { ktx2HeaderBytes, mockCubeTextureIO } from "./texture-test-fixtures";
 import { isRevealPending } from "./reveal-pending";
 import { overlayHardCutouts } from "./overlay-paint-order";
@@ -301,6 +303,18 @@ describe("Play createEngine view", () => {
     while (engines.length > 0) {
       engines.pop()?.dispose();
     }
+  });
+
+  it("leaves the project's Engine as it was when the game ends: what the console changed on it lasts for the session", () => {
+    const engine = sharedEngine(), handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: engine, playMode: true });
+    const state = () => ({ framesInFlight: engineFrameBackpressure(engine).stats().mode, discards: discardsSamples(engine), probing: existingGpuProbe(engine)?.active ?? false });
+    const before = state();
+    for (const command of [
+      { type: "setFramesInFlightDebug", mode: "off" }, { type: "setDiscardSamplesDebug", enabled: false }, { type: "setGpuLoadDebug", units: 8 },
+    ] satisfies CommandMessage[]) handle.applyCommand(command);
+    expect(state()).toEqual({ framesInFlight: "off", discards: false, probing: true });
+    handle.dispose();
+    expect(state()).toEqual(before);
   });
 
   it("shares prepared models, textures and environment cubes until the final source scope releases", async () => {
