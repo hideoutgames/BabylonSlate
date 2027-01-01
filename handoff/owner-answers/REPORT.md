@@ -128,4 +128,64 @@ So there was nothing to turn around at the end. A test holds that order now.
 | Browser: this one, the Feature Test, Simulation, streaming, saves, Scene Layers, Mouse look | 21 passed, none failed, 1 did not run: the 20 Simulations in a row |
 | Types of both packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
+# 4. The node Is Loading
+
+**State: done and can be reviewed.** Branch `agent/is-loading-game-s15ag`, head `197247277f`, two commits. **Its base is the head of `agent/saves-skip-class-s15x`, `241329d0f8`**, so take that one first. The old name was never committed.
+
+**Please read first: in an actor's own Event Begin Play, True hardly ever runs yet.** Load Game does not run Begin Play again on the actors of a save. When a new session loads a save, the placed actors have begun play before the load, so they get False. In the case the owner described, the result is right all the same, as the table below shows. But it is Load Game that makes it right, and not the node. Persistent State changes this, since a kept room does run Begin Play again. See the question.
+
+## What it does
+
+| | |
+| --- | --- |
+| Shape | One execution input. **False** above **True**. No data pins |
+| Where | The Save Games group. Found by "loading", "save" and "load game", while Save Game and Load Game stay first for their own names |
+| In code | `Engine.SaveGame.isLoading()` |
+| True | While Load Game applies the save, in Event On Game Loaded, and in the Begin Play of what the load makes new: items of a virtualized list, and the content of a Layer Component |
+| False | At the start, after Change Scene, in a level that streams in, after New Game and Save Game, past a Delay or any wait, and on **Completed** of Load Game |
+| An actor that a script spawns in On Game Loaded | False. The save does not hold it. This does not depend on whether its Class had loaded |
+
+**The flag** is one small class, `GameLoading`, with two calls: one for what a restore does itself, one for each event. A streamed Scene can raise it in the same way. The page says that this second case comes with Persistent State.
+
+**No load starts another Scene today.** Load Game loads the fields alone in another Scene, and the game changes the Scene and loads again. That Change Scene gives False.
+
+## What Load Game does with helpers that a Begin Play spawned
+
+Unchanged, and measured:
+
+| | Helper with a Save Game component | Without one |
+| --- | --- | --- |
+| At the start | 1 | 1 |
+| After Load Game in the same session | 1 | 1 |
+| After Load Game in a new session | 1: the one that Begin Play spawned is removed, and the saved one is made | 1: the one that Begin Play spawned stays |
+| After New Game | **0**: New Game removes spawned actors, and no Begin Play runs | 1 |
+
+The order asks for one helper after New Game. With a Save Game component it is none today. I kept it as it is, and the Save Games page says so.
+
+## A fault, fixed in its own commit
+
+`197247277f`: when a load showed another Scene Layer Actor in a Layer Component, that actor was made without its Event Begin Play, so what it sets up there was missing. It runs now, with True. Its test failed first. The actor that it replaces still goes without Event On Actor Destroyed. I left that.
+
+## Tests
+
+Seven in the runtime, one for the pins, three for the search, one in code. The browser test `e2e/hosts-is-loading.spec.ts` covers all four hosts, and in both packages a new session too. It passed 5 of 5 runs in a row.
+
+**Feature Test:** not changed. Its rule leaves out a node that joins a family it already shows.
+
+| Check at `197247277f` | Result |
+| --- | --- |
+| Tests of every changed file and its packages | 99 files, 3,467 passed |
+| All tests of the runtime | 284 files, 4,222 passed, 31 skipped |
+| Eleven more packages, or the parts of them that concern games | 380 files, 6,088 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 160 files, 2,538 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: this one, saves, Layer Components | 9 of 9 |
+| The documentation site builds. Types, eslint, public hygiene, import cycles | Clean |
+
+## Question for the owner
+
+1. **Should the spawned actors that Load Game makes run Event Begin Play, with Is Loading on True?** Today they don't, as the Save Games page says. So an enemy that equips itself in Begin Play comes back from a save without its weapon, if the weapon has no Save Game component.
+   - *Recommended:* yes, and the saved values are put back after it, just as for a kept room. Then both ways of restoring follow one rule, and the node does in Begin Play what its name promises. It changes what existing graphs do on a load.
+   - No, leave it. On Game Loaded and an Event Dispatcher do the same by hand.
+
 Skills used: writing-tests, wait-efficiently.
