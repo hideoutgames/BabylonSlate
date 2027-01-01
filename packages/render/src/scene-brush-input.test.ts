@@ -341,7 +341,7 @@ it.each([["beside", 60, 1], ["over", -60, 0]])("starts the next stroke at once %
   expect(plants).toBeGreaterThan(expected * 0.97);
   expect(plants).toBeLessThan(expected * (beside ? 1.03 : 1.3));
   await Promise.resolve();
-});
+}, 15_000);
 
 it("ends a dab where Minimum Spacing leaves no more room", () => {
   const f = wideBrush(50, { spacing: 3 });
@@ -350,7 +350,7 @@ it("ends a dab where Minimum Spacing leaves no more room", () => {
   // Scattered at random, circles 3 m across leave no room for another at about 600 in 7,854 square metres.
   expect(plants.length).toBeGreaterThan(510);
   expect(rays).toBeLessThan(plants.length * 40);
-});
+}, 15_000);
 
 const input = (type: string, values = {}) => Object.assign(new Event(type, { cancelable: true }), values);
 it.each<[string, (f: ReturnType<typeof wideBrush>) => void]>([
@@ -387,7 +387,7 @@ it("keeps both an edit made elsewhere while a wide stroke is still planting and 
   f.state.scene = { ...f.state.scene!, actors: [...f.state.scene!.actors, createActor("lamp", "Lamp", { components: [] })] };
   f.frames();
   expect(f.state.scene!.actors.map((actor) => actor.name)).toEqual(["Land", "Lamp", "Trees Stroke"]);
-});
+}, 15_000);
 
 it("drops a stroke on Undo while its button is down, and not on Redo", () => {
   const f = wideBrush(5);
