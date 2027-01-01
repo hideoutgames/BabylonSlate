@@ -1106,6 +1106,14 @@ describe("runtime Save Game", () => {
             ...["chest", "chests"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
         });
 
+        it("keeps an actor's present parent where the saved one is of another Class now and hangs on that actor itself", async () => {
+          const { result, again, state, warnings } = await load([placed("guard", 100), placed("rider", 30), placed("chest", 200, { classId: "Crate", parentId: "rider" })], undefined, { next: [guard, crate] });
+          expect([result, again]).toMatchObject([{ ok: true, value: { actorsRestored: true } }, { ok: true }]);
+          expect([state("guard"), state("rider"), state("chest")]).toEqual([[40, 107, null], [40, 30, null], [100, 200, "rider"]]);
+          expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored.",
+            "rider (Guard) was attached to an actor that is attached to it now; it keeps its present parent and place."));
+        });
+
         it("keeps a placed actor of another Class that the save holds as destroyed", async () => {
           const { result, state, warnings } = await load([...others, placed("chest", 200, { classId: "Crate" })], ({ destroy }) => { destroy("rider"); destroy("chest"); }, { next: [guard, crate] });
           expect([result, state("guard"), state("chest")]).toMatchObject([{ ok: true }, [40, 107, null], [100, 200, null]]);

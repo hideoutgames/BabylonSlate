@@ -602,11 +602,7 @@ export class SaveGameWorld {
         visited.add(id);
         const row = byId.get(id);
         if (row?.parent !== undefined) id = row.parent;
-        else {
-          const parentGuid: unknown = targets.get(id)?.getVariable("parentId");
-          const parent: Actor | undefined = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
-          id = parent && this.nameable(parent) ? this.persistentId(parent) : null;
-        }
+        else id = this.presentParent(targets.get(id));
       }
     }
   }
@@ -731,6 +727,7 @@ export class SaveGameWorld {
     const rows = new Map(snapshot.actors.map((saved) => [saved.id, saved]));
     snapshot.actors = snapshot.actors.filter((saved) => !skipped.has(saved.id));
     for (const saved of snapshot.actors) if (!saved.destroyed) this.releaseGone(saved, plans.get(saved.id)!, targets, rows, problems);
+    this.keepPresentParents(snapshot, targets, skipped, problems);
     this.validateReferences(snapshot, targets);
     return { snapshot, restores: true, prepared, targets, plans, problems, skipped };
   }
@@ -766,6 +763,36 @@ export class SaveGameWorld {
       delete saved.transform;
       delete saved.parent;
     }
+  }
+
+  /**
+   * An actor that is skipped stays attached where it is now. Where that leads back to an actor the save attached to it,
+   * the saved parent cannot come back: that actor keeps the parent and the place it has.
+   */
+  private keepPresentParents(snapshot: WorldSave, targets: ReadonlyMap<string, Actor>, skipped: ReadonlySet<string>, problems: string[]): void {
+    if (!skipped.size) return;
+    const rows = new Map(snapshot.actors.map((saved) => [saved.id, saved]));
+    for (const saved of snapshot.actors) {
+      if (!saved.parent || !skipped.has(saved.parent)) continue;
+      const seen = new Set<string>();
+      let id: string | null | undefined = saved.parent;
+      while (id && id !== saved.id && !seen.has(id)) {
+        seen.add(id);
+        const row = rows.get(id);
+        id = row?.parent !== undefined ? row.parent : this.presentParent(targets.get(id));
+      }
+      if (id !== saved.id) continue;
+      delete saved.parent;
+      delete saved.transform;
+      problems.push(`${reportName(targets.get(saved.id)!)} was attached to an actor that is attached to it now; it keeps its present parent and place.`);
+    }
+  }
+
+  /** The identity of the actor that `actor` is attached to now. */
+  private presentParent(actor: Actor | undefined): string | null {
+    const guid: unknown = actor?.getVariable("parentId");
+    const parent = typeof guid === "string" ? this.host.world.findActor(guid) : undefined;
+    return parent && this.nameable(parent) ? this.persistentId(parent) : null;
   }
 
   /** Where an actor stood in the world when it was saved, through the saved places of its parents; null when one is not in the save. */
