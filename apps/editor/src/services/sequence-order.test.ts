@@ -4,77 +4,11 @@
  * function's caller) waits for all of them.
  */
 import { describe, expect, it } from "vitest";
-import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, type GraphClassMember } from "@haptic/core";
+import type { GraphClassMember } from "@haptic/core";
 import { encodeInputEvents } from "@haptic/input";
-import { createInProcessRuntime } from "@haptic/runtime";
-import {
-  beginPlay, callFn, compileDocs, customEvent, exec, fnGraph, fnMember, getVar, link, node, setVar, type ClassDoc, type KitEdge, type KitNode,
-} from "../testing/class-model-kit";
+import { beginPlay, callFn, compileDocs, customEvent, fnGraph, fnMember, getVar, link, node, setVar, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
+import { COMPILE_MODES, flowGraph, ticks } from "../testing/flow-graph-kit";
 
-const MODES = [["Play", {}], ["a release export", { stripDevelopmentOnly: true }], ["the debugger's trace", { instrumentExecutionTrace: true }]] as const;
-const TICK = 0.1;
-
-/**
- * A graph from its wires: one line is a path of node names, each made by its name the first time it is used. `seq…` is a
- * Sequence, `d<n>…` a Delay that ends in the n-th tick after it started, `loop<n>…` a For Loop of n passes, `break…` a
- * Break and a name in capitals a Log of that name; `a:pin` leaves `a` by that output. Others are given in `nodes`.
- */
-function graph(lines: readonly string[], nodes: readonly KitNode[] = [], more: readonly KitEdge[] = []): { nodes: KitNode[]; edges: KitEdge[] } {
-  const made = new Map(nodes.map((entry) => [entry.id, entry]));
-  const named = (name: string): KitNode => {
-    const found = made.get(name);
-    if (found) return found;
-    const count = Number(/^[a-z]+(\d+)/.exec(name)?.[1]);
-    const fresh = name.startsWith("seq") ? node(name, "flow.sequence", { count: 4 })
-      : name.startsWith("loop") ? node(name, "flow.forLoop", { "default:firstIndex": 1, "default:lastIndex": count })
-      : name.startsWith("break") ? node(name, "flow.break")
-      : /^d\d/.test(name) ? node(name, "timers.delay", { "default:duration": count * TICK - TICK / 2 })
-      : node(name, "debug.log", { "default:message": name, category: "Kit" });
-    made.set(name, fresh);
-    return fresh;
-  };
-  const edges: KitEdge[] = [...more];
-  for (const line of lines) {
-    const steps = line.split(" ");
-    for (let index = 1; index < steps.length; index++) {
-      const [from, pin] = steps[index - 1]!.split(":"), to = steps[index]!.split(":")[0]!;
-      edges.push(exec(named(from!), named(to), pin === undefined ? undefined : /^\d$/.test(pin) ? `then${pin}` : pin));
-    }
-  }
-  return { nodes: [...made.values()], edges };
-}
-
-/** Runs `docs` and returns what each tick logged, tick 0 being Begin Play: `"0 A B"`. */
-async function ticks(docs: readonly ClassDoc[], count: number, compile: object = {}, each?: (tick: number, runtime: ReturnType<typeof createInProcessRuntime>) => void) {
-  const commands: CommandMessage[] = [];
-  const runtime = createInProcessRuntime({
-    seed: 1, preferSoftwarePhysics: true, dt: TICK, playSceneGuid: "sequence", onCommand: (command) => commands.push(command),
-    playScene: { ...createDefaultScene(), actors: [createActor("main", "Main", { classId: "Main" })] },
-  });
-  await runtime.loadScripts(compileDocs(docs, compile));
-  await runtime.realizePlayWorld();
-  const settle = async () => { for (let turn = 0; turn < 12; turn++) await Promise.resolve(); };
-  const lines: string[] = [];
-  let read = 0;
-  const take = (tick: number) => {
-    const logs = commands.slice(read).flatMap((command) => command.type === "log" && command.category === "Kit" ? [command.message] : []);
-    read = commands.length;
-    if (logs.length > 0) lines.push(`${tick} ${logs.join(" ")}`);
-  };
-  runtime.start();
-  await settle();
-  take(0);
-  for (let tick = 1; tick <= count; tick++) {
-    each?.(tick, runtime);
-    runtime.tick();
-    await settle();
-    take(tick);
-  }
-  const held = (runtime as unknown as { scriptHost: { latentFrames: { size: number } } }).scriptHost.latentFrames.size;
-  runtime.stop();
-  return { lines, held, problems: commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []) };
-}
 const main = (made: { nodes: KitNode[]; edges: KitEdge[] }, members: GraphClassMember[] = [], functionGraphs?: ClassDoc["graph"]["functionGraphs"]): ClassDoc =>
   ({ name: "Main", parent: "Actor", graph: { ...made, members, ...(functionGraphs ? { functionGraphs } : {}) } });
 
@@ -97,9 +31,9 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
 ];
 
 describe("Sequence", () => {
-  describe.each(MODES)("in %s", (_mode, compile) => {
+  describe.each(COMPILE_MODES)("in %s", (_mode, compile) => {
     it.each(CASES)("%s", async (_title, lines, expected) => {
-      const result = await ticks([main(graph(lines, [beginPlay()]))], 7, compile);
+      const result = await ticks([main(flowGraph(lines, [beginPlay()]))], 7, compile);
       expect(result.problems).toEqual([]);
       if (_title.startsWith("keeps both")) {
         // Chains that end in one tick run in the order they began; what matters is how many there are.
@@ -112,9 +46,9 @@ describe("Sequence", () => {
       const result = (id: string, value: number): KitNode => node(id, "flow.function.output", { pins: ANSWER.pins, "default:pin-value": value });
       const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]);
       const fn = fnGraph(ANSWER), first = result("first", 7), second = result("second", 8);
-      const body = graph(["fn-in seq", "seq:0 d2 A first", "seq:1 d4 B second", "seq:2 C"], [fn.input, first, second]);
+      const body = flowGraph(["fn-in seq", "seq:0 d2 A first", "seq:1 d4 B second", "seq:2 C"], [fn.input, first, second]);
       const call = callFn("call", ANSWER, "Main"), told = node("told", "debug.log", { category: "Kit" });
-      const made = graph(["begin call told"], [beginPlay(), call, told]);
+      const made = flowGraph(["begin call told"], [beginPlay(), call, told]);
       made.edges.push(link(call, "Value", told, "message"));
       const run = await ticks([main(made, [ANSWER], { [ANSWER.id]: body })], 6, compile);
       expect(run.problems).toEqual([]);
@@ -124,14 +58,14 @@ describe("Sequence", () => {
 
     it("returns to a function's caller once every output is over when none returns", async () => {
       const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
-      const body = graph(["fn-in seq", "seq:0 d3 A", "seq:1 d1 B"], [fn.input]);
-      const made = graph(["begin call DONE"], [beginPlay(), callFn("call", WORK, "Main")]);
+      const body = flowGraph(["fn-in seq", "seq:0 d3 A", "seq:1 d1 B"], [fn.input]);
+      const made = flowGraph(["begin call DONE"], [beginPlay(), callFn("call", WORK, "Main")]);
       expect((await ticks([main(made, [WORK], { [WORK.id]: body })], 5, compile)).lines).toEqual(["1 B", "3 A DONE"]);
     });
 
     it("reports an output that fails after its wait, and the others go on", async () => {
       const fail = node("fail", "debug.executeScript", { inputs: [], outputs: [], body: 'throw new Error("broken");' });
-      const run = await ticks([main(graph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 d1 fail", "seq:1 d2 B"], [beginPlay(), fail]))], 6, compile);
+      const run = await ticks([main(flowGraph(["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 d1 fail", "seq:1 d2 B"], [beginPlay(), fail]))], 6, compile);
       expect(run.lines).toEqual(["2 B"]);
       expect(run.problems).toEqual(["broken"]);
       expect(run.held).toBe(0);
@@ -140,7 +74,7 @@ describe("Sequence", () => {
     it("stops the Sequence for an output that fails before any wait, as without a Delay", async () => {
       const fail = node("fail", "debug.executeScript", { inputs: [], outputs: [], body: 'throw new Error("broken");' });
       const branch = node("branch", "flow.branch", { "default:condition": true });
-      const run = await ticks([main(graph(["begin seq", "seq:0 A d2 B", "seq:1 C branch", "branch:true fail", "branch:false d1 X", "seq:2 D"], [beginPlay(), fail, branch]))], 4, compile);
+      const run = await ticks([main(flowGraph(["begin seq", "seq:0 A d2 B", "seq:1 C branch", "branch:true fail", "branch:false d1 X", "seq:2 D"], [beginPlay(), fail, branch]))], 4, compile);
       expect(run.lines).toEqual(["0 A C", "2 B"]);
       expect(run.problems).toEqual(["broken"]);
     });
@@ -148,7 +82,7 @@ describe("Sequence", () => {
     it("gives each key an input event runs for its own outputs", async () => {
       const key = node("key", "input.onAnyKeyPressed"), show = (id: string) => node(id, "debug.log", { category: "Kit" });
       const first = show("first"), later = show("later");
-      const made = graph(["key seq", "seq:0 d2 later", "seq:1 first"], [key, first, later]);
+      const made = flowGraph(["key seq", "seq:0 d2 later", "seq:1 first"], [key, first, later]);
       made.edges.push(link(key, "key", first, "message"), link(key, "key", later, "message"));
       const run = await ticks([main(made)], 4, compile, (tick, runtime) => {
         if (tick === 1) runtime.pushInputBuffer(encodeInputEvents(["KeyJ", "KeyK"].map((code) => ({ kind: "key" as const, tick: 0, phase: "down" as const, code }))));
@@ -163,7 +97,7 @@ describe("Sequence", () => {
       const MEMO = { id: "v-n", kind: "variable", name: "Number", typeId: "int", defaultValue: 5, exposeOnSpawn: true } as GraphClassMember;
       const create = node("create", "object.create", { "default:class": "Memo", spawnVariables: [MEMO] }), read = getVar("read", MEMO, "Memo", { implicitSelf: false });
       const told = node("told", "debug.log", { category: "Kit" });
-      const made = graph(["begin create seq", "seq:0 d30 told", "seq:1 A"], [beginPlay(), create, read, told]);
+      const made = flowGraph(["begin create seq", "seq:0 d30 told", "seq:1 A"], [beginPlay(), create, read, told]);
       made.edges.push(link(create, "Object", read, "target"), link(read, "Number", told, "message"));
       const run = await ticks([main(made), { name: "Memo", parent: "Object", graph: { nodes: [], edges: [], members: [MEMO] } }], 32, compile);
       expect(run.problems).toEqual([]);
@@ -176,14 +110,14 @@ describe("Sequence", () => {
       const set = (id: string, value: number) => setVar(id, COUNT, "Main", { "default:value": value });
       const shown = (id: string): [KitNode, KitNode] => [node(id, "debug.log", { category: "Kit" }), getVar(`${id}-get`, COUNT, "Main")];
       const [one, oneGet] = shown("one"), [two, twoGet] = shown("two");
-      const made = graph(["begin seq", "seq:0 set1 d2 one", "seq:1 two d1 set2"], [beginPlay(), set("set1", 1), set("set2", 2), one, oneGet, two, twoGet]);
+      const made = flowGraph(["begin seq", "seq:0 set1 d2 one", "seq:1 two d1 set2"], [beginPlay(), set("set1", 1), set("set2", 2), one, oneGet, two, twoGet]);
       made.edges.push(link(oneGet, "Count", one, "message"), link(twoGet, "Count", two, "message"));
       expect((await ticks([main(made, [COUNT])], 3, compile)).lines).toEqual(["0 1", "2 2"]);
     });
   });
 
   it("compiles to plain statements while no output but the last waits", () => {
-    const source = (lines: string[]) => compileDocs([main(graph(lines, [beginPlay(), customEvent("other", "Other")]))])[0]!.source;
+    const source = (lines: string[]) => compileDocs([main(flowGraph(lines, [beginPlay(), customEvent("other", "Other")]))])[0]!.source;
     expect(source(["begin seq", "seq:0 A", "seq:1 B"])).not.toMatch(/function\*|__chains/);
     expect(source(["begin seq", "seq:0 A", "seq:1 B d1 C"])).not.toContain("__chains");
     expect(source(["begin seq", "seq:0 A d1 C", "seq:1 B"])).toContain("__chains");
