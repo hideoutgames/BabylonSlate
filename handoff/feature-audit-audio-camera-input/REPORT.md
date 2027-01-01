@@ -1,6 +1,6 @@
 # Audit of audio, cameras and input at run time
 
-**State: parts 1 (audio) and 2 (cameras) are done. Part 3 (input) is to come.**
+**State: all three parts are measured and their faults fixed. Still to come: the merge of `main`, the second leftover of the review (an emptied Actor Reference field is reported before the save succeeded), which needs code that is not on this branch yet, and the final checks.**
 
 Branch: `agent/feature-audit-audio-camera-input-s13b`. It had no commit of its own yet when the clean gameplay branch was ready, so I cut it anew from `agent/gameplay-decisions-clean-s13d`. Its own commits begin after that branch's head `8c2247a333`.
 
@@ -14,6 +14,9 @@ How I measured: a game runs in the editor's Play, in the browser, and code in it
 | `a08d13527a` | The Play Sound page did not say what happens to the sound when its actor is destroyed | The page says that it plays on where the actor was, and that an Audio component's stops. Unreal Engine does the same | Page only |
 | `b318972081`, `2d76adf677` | No test heard a game. All of them read calls | A browser test (10 s) listens to the output | |
 | `569001c6e1` | **Possess** on a Camera component showed the actor's first camera, so a second camera on an actor could never be seen. An actor whose second camera has Attempt Possess View Target started through its first | The view looks through the component it is called on, or through the one that opted in. Get Camera Component names it, cursor and touch rays go through it, a blend to it works, and the first takes over when it is removed | Four tests: the first camera instead of the chosen one, in the game and in the renderer |
+| `3ae7bc15bd` | A tap shorter than a tick ran **Started** with Value false or 0, so a menu that moves by the Value of Started missed it. A release and a new press in one tick ran **Released** with the new press's Value | Started gives the value that started it, Released the one at rest, in graphs and in Code | `started false` and `released true`, in the running game and in the test |
+| `df90ad4441` | **Last Held Seconds** was one tick short. A key held for 80 ms on a slow frame read 0 | It counts from Started to Released | 0.25 instead of 0.5. Nine older expectations held the short count and changed with it |
+| `8c88a21436` | Leftover of the review: the cases at 144 frames of a body that is moved and let go passed with a speed of 0 | They check the speed | With the speed taken away on purpose, the old test passed 16 of 48 cases, the new one none |
 | `0b14de7f43` | The Set Orthographic Size page named no limit | It says that a size below 10 sets 10, and that a script can go beyond the 5,000 the Inspector ends at | Page only |
 
 ## Ledger of audio
@@ -67,10 +70,40 @@ Everything was measured in the running game. Where nothing else is said, the pic
 
 There is no Set View Target node. Possess Camera does its work.
 
+## Ledger of input
+
+Measured with real keys, mouse and fingers of the browser. Gamepads, motion sensors and the movements of a locked mouse are made up in the page, as no such device is at hand. An actor, an actor with Tick on Pause and an actor of a Scene Layer listen at the same time.
+
+| Page or nodes | Result |
+| --- | --- |
+| Event Input Action, Event Input Axis: Started, Held, Released, Held Seconds | As the pages say, but for the two faults above. Held Seconds follow slow motion |
+| How controls combine | Opposite keys cancel, W and D give 0.71 and 0.71, Shift and W switches from Walk to Sprint and back in one tick, Shift with a key that nothing needs it for changes nothing |
+| Mouse buttons, Event On Any Key Pressed | Each press once, also a second button while the first is held |
+| Mouse Axis, mouse lock, Set Mouse Lock, Is Mouse Locked, Show and Hide Cursor | Pixels exact. The first press locks, buttons hold while the mouse looks around, Show Cursor and Set Mouse Lock let it go, Change Scene keeps it |
+| Touch events, Get Touches, finger numbers | Right with up to five fingers. A new one takes the lowest free number. A touch the device takes away ends as Cancelled |
+| Tap, Double Tap, Long Press, Swipe, Pinch, Two-Finger Drag | As the page says, timed in real time also in slow motion. Two-Finger Rotate by its tests alone |
+| Gamepads: connect, disconnect, several, dead zone, rumble | The dead zone of a stick is round. Four numbers apart. A pad that goes while a button is held releases it. Rumble clamps to 1 and 5 seconds |
+| Get Device Motion, Calibrate Tilt, Tilt, Shake | 15 degrees give 0.5, more than 30 give 1, a second shake within 0.75 seconds does not count |
+| The window loses focus | Everything held is released once, and counts again only when pressed anew |
+| A key held over Change Scene | The actors of the new scene get Held and Released, and no Started, as it began before them |
+| Scene Layer controls | A slider and a 2D Joystick keep their finger from the game, a second finger beside them plays on. A 2D Button's press reaches both, as the page says |
+| Set Input Mode, Scene Only | The controls are silent, the press goes to the game, and a joystick that is held returns to the middle |
+| Rebinding nodes | Set, add with Shift, remove while held, reset one and all, export and import. They last over Change Scene |
+| Project Cursor to Scene, Project Touch to Scene | Hit what is under the point in 3D and 2D, through a perspective, an orthographic and the Layer Camera |
+
+There are no mapping contexts and no priorities between inputs. Released at a pause and Layers Only were left out, as asked.
+
 ## Questions for the owner
 
 1. **The Z-Order of a 2D scene counts as distance for a 3D sound.** A sprite 500 units to the right is heard at 0.48. With a Z-Order of 900 it is almost silent (0.05), because the listener is at a depth of 0. Physics in a 2D scene knows no depth.
    - The distance and the side in a 2D scene take X and Y alone (my recommendation: the Z-Order is there to say what is drawn in front).
    - It stays, and the page says so.
 
-The four questions that you hold already are not repeated here.
+2. **A 3D sound played by an actor of a Scene Layer sounds from a place in the world.** Its layer coordinates count as world units: at 600 it is heard on the right at half, at 2,000 not at all, wherever the player's camera is.
+   - It plays without a place, at full volume, as the Game Instance's sounds do and as Unreal Engine's interface sounds do (my recommendation). On a Layer Component in the world it could take the panel's place.
+   - It stays, and the page says so.
+3. **A gamepad's triggers are only on or off.** A throttle or a brake cannot be pressed halfway.
+   - Left Trigger and Right Trigger become Gamepad Axis controls too, as in Unreal Engine (my recommendation).
+   - They stay buttons.
+
+The reviewer's point on Move to is answered already and is built on its own branch.
