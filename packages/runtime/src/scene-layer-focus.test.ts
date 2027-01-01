@@ -301,6 +301,35 @@ describe("SceneLayer focus navigation", () => {
     expect(f.navigation.getFocused()).toBe(beside.component);
   });
 
+  it("keeps the focus a script gives to a menu on another layer while a direction is held, also where a HUD button had it", () => {
+    const f = fixture();
+    const pause = f.add("pause", 0, 0);
+    f.tick();
+    f.navigation.setFocus(pause.actor);
+    f.tick([key("KeyD", "down")]);
+    const menu = f.world.createSceneLayer({ assetGuid: "menu", zOrder: 5 });
+    const resume = f.add("resume", 0, 0, {}, menu.guid), quit = f.add("quit", 3, 0, {}, menu.guid);
+    f.navigation.setFocus(resume.actor);
+    for (let step = 0; step < 10; step++) { f.tick(); expect(f.navigation.getFocused()).toBe(resume.component); }
+    f.tick([key("KeyD", "up")]); f.tick([key("KeyD", "down")]);
+    expect(f.navigation.getFocused()).toBe(quit.component);
+  });
+
+  it("counts a stick that rests off its middle as let go, on a Navigation Input without a dead zone", () => {
+    const f = fixture({ navigationInputGuid: "nav" }, { actions: [], axes: [{ name: "nav", kind: "2d", bindings: [
+      { device: "gamepadAxis", code: "0:0", component: "x" }, { device: "gamepadAxis", code: "0:1", component: "y" }, { device: "key", code: "ArrowRight", component: "x", digitalValue: 1 }] }] });
+    const stick = (x: number): RawInputEvent => ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [x, 0], buttons: [] });
+    const first = f.add("first", 0, 0), second = f.add("second", 3, 0), third = f.add("third", 6, 0);
+    f.tick([stick(0.02)]);
+    f.navigation.setFocus(first.actor);
+    f.tick();
+    f.tick([stick(1)]);
+    expect(f.navigation.getFocused()).toBe(second.component);
+    f.tick([stick(0.02)]);
+    f.tick([key("ArrowRight", "down")]);
+    expect(f.navigation.getFocused()).toBe(third.component);
+  });
+
   it("moves at once with a direction pushed after something got the focus, also in the next tick", () => {
     const f = fixture();
     const first = f.add("first", 0, 0), second = f.add("second", 3, 0);

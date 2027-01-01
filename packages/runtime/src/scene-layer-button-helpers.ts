@@ -105,7 +105,7 @@ export class SceneLayerButtonHelpers {
    * everything under it inherits of Visibility.
    */
   private follow({ actors, parents }: SceneLayerStructureChange, affected: Set<Actor>): void {
-    if (this.helpers.size === 0 && this.off.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent"))) return;
+    if (this.helpers.size === 0 && this.off.size === 0 && ![...actors].some((actor) => actor.components.some((component) => component.classId === "2DButtonComponent" || isOverlayControlOff(component)))) return;
     const { world } = this.host;
     const near = new Set<Actor>();
     const under = (actor: Actor) => {

@@ -752,9 +752,12 @@ export function overlayButtonHelpers(world: World, actor: Actor): ActorComponent
 
 const isTurnedOff = (component: ActorComponent | undefined): boolean => component?.getVariable("enabled") === false;
 
+/** A form control or joystick, which takes its own taps while it is on, whatever holds it. */
+const takesOwnTaps = (component: ActorComponent): boolean => component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId);
+
 /** A form control, joystick or 2D Button, which Enabled turns off: inside a button it then leaves the tap to that one. */
 export const isOverlayControlOff = (component: ActorComponent): boolean => !component.destroyed && isTurnedOff(component) &&
-  (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent" || isInteractiveUIControl2DClass(component.classId));
+  (component.classId === "2DButtonComponent" || takesOwnTaps(component));
 
 /**
  * The 2D Buttons that are on and a click on what holds child actor `actor` goes to, and the actor that draws it: those of
@@ -792,15 +795,28 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
     (id) => isTurnedOff(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
+  // A control takes no input in a disabled button either: it is off with what holds it.
+  const isOff = (component: ActorComponent): boolean => {
+    if (isOverlayControlOff(component)) return true;
+    const seen = new Set<string>();
+    for (let parentId = takesOwnTaps(component) ? component.parentId : null; parentId && !seen.has(parentId);) {
+      seen.add(parentId);
+      const parent = actor.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);
+      if (parent?.classId === "2DButtonComponent" && isTurnedOff(parent)) return true;
+      parentId = parent?.parentId ?? null;
+    }
+    return false;
+  };
   const pickOf = (component: ActorComponent | undefined): OverlayPick => {
     const click = component && clicked(component), ownList = own.filter((button) => click?.buttons.includes(button.guid));
     // What is off and has no button of its own actor that is on goes to the button that holds its actor.
-    const holder = component && (ownList.length ? ownList.every(isTurnedOff) : isOverlayControlOff(component)) ? overlayButtonsHolding(actor, world) : undefined;
+    const off = !!component && isOff(component), leaves = !!component && (off || !takesOwnTaps(component)) && (ownList.length ? ownList.every(isTurnedOff) : off);
+    const holder = leaves ? overlayButtonsHolding(actor, world) : undefined;
     // Own buttons take precedence over child actors'.
     const list = holder?.buttons ?? (ownList.length ? ownList : overlayButtonHelpers(world, actor));
     const takes = takesPointer && (!list[0] || list[0].owner !== actor || layerComponentTakesInput(list[0]));
     // A disabled control in a button is one with it for the pointer.
-    const disabledInButton = !!component && component.classId !== "2DButtonComponent" && isOverlayControlOff(component) && (!!holder || !!ownList.length && click?.holds === true);
+    const disabledInButton = off && component.classId !== "2DButtonComponent" && (!!holder || !!ownList.length && click?.holds === true);
     // Beside buttons, a visual none makes clickable, or one in front of its button, takes a hit only as its own Hit Test says.
     const visualHitTest = component && click && !disabledInButton && (!list.length || click.behind) ? parseSceneLayerHitTest(component.getVariable("hitTest"), "ignore") : undefined;
     return {

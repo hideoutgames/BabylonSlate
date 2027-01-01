@@ -411,7 +411,7 @@ In these cases nothing has the focus, so a keyboard or gamepad cannot reach the 
 - The element with the focus is turned off, hidden or destroyed while its menu stays open. Set the focus on another element.
 - A dialog on a layer above closes. The menu under it gets its focus back only through **Initial Focus**. If you opened the menu with **Set Focus**, call it again as the dialog closes.
 - You show a menu in a layer that already shows something that can take focus, such as a panel in the HUD's layer. **Initial Focus** works only as a layer becomes active. Call **Set Focus** as you show the menu.
-- The element with **Initial Focus** is turned off as its layer becomes active, such as a Continue button without a saved game. No other element gets the focus, and neither does this one when you turn it on later. Set the focus on an element that is on.
+- The element with **Initial Focus** is turned off as its layer becomes active, such as a Continue button without a saved game. No other element gets the focus. Turning this one on later gives it none either, unless nothing else in the layer can take focus. Set the focus on an element that is on.
 
 <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> move the focus to the next and the previous element in order, so the game does not receive <kbd>Tab</kbd> while something has the focus. At any other time you can bind it like any other key.
 

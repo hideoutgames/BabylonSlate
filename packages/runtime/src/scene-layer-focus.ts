@@ -101,10 +101,11 @@ export class SceneLayerFocusNavigation {
   private pressed: Candidate | null = null;
   /** Counts the `setFocus` calls that found their target: one made by an event of a running transition replaces it. */
   private requests = 0;
+  /** The direction held at the last tick, whether or not something had the focus. */
   private direction: FocusDirection | null = null;
   /**
-   * A direction held as something gets the focus from nothing is the game's: the player walks as a menu opens. It moves
-   * nothing until it is let go and pushed again.
+   * A direction held as something gets the focus from nothing, or from another layer, is the game's: the player walks as a
+   * menu opens. It moves nothing until it is let go and pushed again.
    */
   private awaitsRelease = false;
   private repeatRemaining = 0;
@@ -333,7 +334,7 @@ export class SceneLayerFocusNavigation {
     const live = this.candidates(this.hidden(target)).find((entry) => entry.component === target.component);
     if (!live) return;
     this.focused = live;
-    if (!previous) this.awaitsRelease = true;
+    if (previous?.actor.sceneLayerId !== live.actor.sceneLayerId) this.awaitsRelease = this.direction !== null;
     live.component.setVariable("focused", true);
     this.host.onFocusChange?.(live.actor, live.component);
     this.emit(live, "onFocusEnter");
@@ -385,7 +386,6 @@ export class SceneLayerFocusNavigation {
   clearFocus(target?: unknown): void {
     if (target !== undefined && target !== this.focused?.component && target !== this.focused?.actor) return;
     this.transition(null);
-    this.direction = null;
   }
 
   /**
@@ -464,7 +464,8 @@ export class SceneLayerFocusNavigation {
       !activate?.started && !activate?.released;
     // Without a focus no input does anything here, so such a tick is as cheap while the player walks and jumps.
     if (idle && this.revalidateFocusedAlone()) return;
-    if (this.unfocusedOwnerHolds()) { this.direction = null; return; }
+    const direction = directionOf(navigate?.held ? navigate.value : undefined);
+    if (this.unfocusedOwnerHolds()) { this.direction = direction; return; }
     const candidates = this.refreshed();
     const layer = candidates[0]?.actor.sceneLayerId ?? null;
     if (layer !== this.initialLayer) {
@@ -472,9 +473,9 @@ export class SceneLayerFocusNavigation {
       const initial = candidates.find((entry) => entry.properties.focusInitial);
       if (initial) this.transition(initial);
     }
-    const direction = directionOf(navigate?.held ? navigate.value : undefined);
     const pulse = !navigate?.held && navigate?.started ? directionOf(navigate.activeValue) : null;
-    if (!navigate?.held || navigate.started) this.awaitsRelease = false;
+    // Let go is no direction: a worn stick rests a little off its middle, which an input without a dead zone reports for good.
+    if (!direction || navigate?.started) this.awaitsRelease = false;
     if (pulse) this.move(pulse);
     if (this.awaitsRelease) this.direction = direction;
     else if (direction !== this.direction || direction !== null && navigate?.started) {

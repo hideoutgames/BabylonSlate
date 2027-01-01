@@ -36,7 +36,8 @@ export class Joystick2DInput {
   down(pointerId: number, hits: readonly OverlayPointerHit[], x: number, y: number): boolean {
     if (this.captures.has(pointerId)) return true;
     for (const hit of hits) {
-      if (!hit.joystickMeshName) continue;
+      // One that is off, or that a disabled button holds, is part of the button that takes its taps.
+      if (!hit.joystickMeshName || hit.hasButton) continue;
       const layer = this.layerFor(hit.layerId);
       const mesh = layer?.scene.getMeshByName(hit.joystickMeshName);
       const visual = mesh ? joystick2DMesh(mesh) : undefined;
