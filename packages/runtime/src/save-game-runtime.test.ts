@@ -1131,6 +1131,20 @@ describe("runtime Save Game", () => {
       } finally { next.runtime.stop(); }
     });
 
+    it("loads an actor that was on a bone of an actor the save holds at that actor's origin in a new session, off the bone", async () => {
+      const storage = new MemoryStorage(), save = actorSaving({ transform: true });
+      const actors = () => [createActor("rack", "Rack", { classId: "Rack", ...save }), createActor("shield", "Shield", { classId: "Shield", transform: { position: [70, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, ...save })];
+      const first = await level(actors(), [beginning("Rack", ""), beginning("Shield", `ctx.attachToBone(ctx.self, ctx.getAllActorsOfClass("Rack")[0], "hook");`)], storage);
+      try { expect(await first.service.saveGame()).toMatchObject({ ok: true }); } finally { first.runtime.stop(); }
+      const next = await level(actors(), [beginning("Rack", ""), beginning("Shield", "")], storage);
+      try {
+        expect(await next.service.loadGame()).toMatchObject({ ok: true });
+        const shield = next.runtime.getWorld().findActor("shield")!;
+        expect([shield.getVariable("parentId"), { ...shield.transform.position }]).toEqual(["rack", { x: 0, y: 0, z: 0 }]);
+        expect(next.commands.filter((command) => command.type === "attachToBone" && command.targetSlotId !== null)).toEqual([]);
+      } finally { next.runtime.stop(); }
+    });
+
     it("lets go of the bone that a loaded actor was attached to when the save holds it without that parent", async () => {
       const mesh = [{ id: "mesh", classId: "MeshComponent", properties: { meshKind: "box" } }] as SerializedComponent[];
       const { runtime, service, commands } = await level(
