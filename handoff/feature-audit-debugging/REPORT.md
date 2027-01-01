@@ -1,6 +1,6 @@
 # Audit: debugging
 
-**State: reviewed. Everything is on the clean branch `agent/debugging-audit-clean-s15q`: see "After the review" at the end.**
+**State: reviewed. Everything is on the clean branch `agent/debugging-audit-clean-s15q`: see "After the second review" at the end for the newest state.**
 
 Branch: `agent/feature-audit-debugging-s15j`, cut from `main` at `5ab9b56261`. It changes nothing that the clean physics and Scenes branches fix.
 
@@ -153,8 +153,7 @@ Every name in bold in `docs/debugging` exists in the editor: 301 names, of which
 | Profiler: frame capture | A browser test. That its stages are complete and in order is not checked |
 | Traces: recording, budget, ticks dropped, kept traces, the three windows | Tests of the recorder, the editor and the list |
 | Debugging: Esc, breakpoints, Debug Instance, Watches, stepping, stopping in Play, the Session Report | Tests, many in the browser |
-| Debugging: the toolbar and hiding it, double-tap to stop, the debug tools' height | **Not covered by me.** I did not look for their tests |
-| Debugging: the Simulation Inspector (Pending, Applied, Restart Required) | **Not covered by me** |
+| Debugging: the toolbar, the Debug menu, Simulate, both Inspectors, Print, Draw Debug | See "After the second review" |
 | Debugging: Stats in the iOS, Android and desktop apps | **Not covered:** it needs the apps |
 | Profiler: GPU Timing, Long Tasks | **Not covered:** the software GPU here has no timers |
 
@@ -175,3 +174,52 @@ Every name in bold in `docs/debugging` exists in the editor: 301 names, of which
 | Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
 Skills used: writing-tests, babylonjs, wait-efficiently.
+
+# After the second review
+
+Branch to take: `agent/debugging-audit-clean-s15q`, head `69816986cb`. It has four commits more than `6cfd44b027`.
+
+| Point | Commit | Result |
+| --- | --- | --- |
+| 1 | `2928f83477` | The game says which step it waits for. The test then holds the key until what the step does is seen, and presses the next one only after the game has seen the release. No press has a length any more |
+| 2 | `89f372ca97` | The first picture waits until the view loads no Scene and has presented four frames in a row without holding one. Every build reports both |
+| 3 | `1ec71919dd` | The counters' file is asked for by the game's build, like its other files. The test failed first |
+| 4 | `69816986cb` | The reference says that the player's page counts too, and where that code is |
+| 5 | none | The parts that were missing are below. I found no fault in them |
+
+**Five runs in a row** of `e2e/console-commands-hosts.spec.ts`: 5 of 5 passed, 34 to 37 seconds each.
+
+## The parts that were missing
+
+"Measured" means once, by a test that I did not keep.
+
+| Part | Held by |
+| --- | --- |
+| The Debug menu: items and defaults | Measured: **Play**, **Preview Build**, **Simulate**; **Start in Open Scene** on, **Start Paused** off; **Profiler…**, **Recent Traces** |
+| **Start in Open Scene** off | A browser test, for a Preview Build. **Not covered** for Play |
+| **Start Paused** | A test of the session. **Not covered** from the menu |
+| **Run Git Benchmark…** | A test that the menu opens its dialog. The benchmark itself is **not covered** |
+| The Play toolbar, hiding it, Esc, double tap | Browser tests, one on an iPad's layout too |
+| The debug tools' height | **Not covered.** I saw only that the panel opens at half height |
+| Simulate: Pause, Stop, Game and Edit, Tab, Return to Scene, Next Frame, Step Back and Forward | Tests, 11 of them in the browser |
+| **Keep Simulation Changes** | Tests of the setting, of Undo and of the stored values. That the dialog lets you retry is **not covered** |
+| The Simulation Inspector: edits, **Applied**, lists, search, pages | Tests, one in the browser |
+| The Simulation Inspector: **Pending…**, **Restart Required**, why an edit failed | **Not covered** |
+| The Play Inspector: values follow the game, and are read-only | Measured: the position and the tick in the title go on, stand still while paused, and go on by one tick with **Step One Tick** |
+| The Play Inspector: **Use Camera**, **Destroy Actor** | A browser test |
+| **Print**, **Print String** | Measured in Play, a Preview Build and both packages: a **Key** replaces its line, the newest is first, a color without alpha is solid, a **Duration** of 0 goes at once |
+| **Draw Debug Box** and **Sphere** | Measured in the same four: each shows for its **Duration**. The other ten shapes: **not covered** by me, apart from a test of Line |
+| **Node State** of both | Measured: **Development Only** is left out of a plain package alone, **Enabled** stays everywhere, **Disabled** runs nowhere |
+
+## Checks at `69816986cb`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 283 files, 4,197 passed, 31 skipped |
+| Debugger, exporter, physics, much of the renderer, and seven more packages | 411 files, 6,543 passed, 8 skipped |
+| Editor (Play, diagnostics, console, Stats and more), Feature Test, docs, player | 229 files, 3,143 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: those of the last round, with four files on Simulate and the Play toolbar | 38 passed, none failed, 1 did not run: the 20 Simulations in a row |
+| Types of eleven packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+Skills used: writing-tests, wait-efficiently.
