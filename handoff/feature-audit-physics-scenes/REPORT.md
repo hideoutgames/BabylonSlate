@@ -1,6 +1,6 @@
 # Audit of physics, Scenes and projects at run time
 
-**State: both parts are done. Part 1 (physics) is reviewed, and its fixes are on the clean branch `agent/physics-audit-clean-s15g`. Part 2 (Scenes and projects) is at the end of this report and can be reviewed. Its complete checks are running, and their counts follow.**
+**State: both parts are done. Part 1 (physics) is reviewed, and its fixes are on the clean branch `agent/physics-audit-clean-s15g`. Part 2 (Scenes and projects) is at the end of this report and can be reviewed. Its checks are there too.**
 
 Branch: `agent/feature-audit-physics-scenes-s15a`, cut from `main` at `f78f036949`. It touches nothing that `agent/gameplay-audio-clean-s15b` fixes.
 
@@ -140,13 +140,28 @@ How I measured the life cycle: two Scenes, a streamed one, a Game Instance, two 
 | Destroy Actor | Components first, then the actor, once, also when asked twice. In its own Begin Play too. What it spawns in its Destroyed event begins as usual |
 | Deferred spawn | Not found before it is finished. Finished twice: one error |
 | References and attached actors | A child of a destroyed actor has no parent any more, and Get Parent says so |
-| Project settings | 20 settings at other values than their defaults reach a package and a Preview Build as Play takes them: frame cap, physics, collision presets, 2D, audio, palettes, focus, fonts, loop detection and touch size |
+| Project settings | 18 settings at other values than their defaults reach a package and a Preview Build as Play takes them: frame cap, physics, collision presets, 2D, audio, palettes, focus, fonts, loop detection and touch size |
 | Scene settings | By reading: Play and the player give each Scene to the same function of the renderer and to the same runtime. What starts a game is one typed list in which every host has to name every field |
 | Preview Build against export | By reading: one player and one exporter. They differ only in the debug tools |
 
 Not measured again, since tests hold them: Actor Tags, destroyed references, collection of created objects, streaming that fails or is cancelled, and plugins that a preset leaves out. Haptic has no Game Mode and no child actors inside a Class.
 
 Of `docs/projects`, most pages are about the editor. I checked what they say about Play and export only.
+
+## Checks of Part 2 at `fdde98b903`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 280 files, 4,101 passed, 31 skipped |
+| Physics, animation graph, core, nodes, compiler, object model, bridge, input, and the renderer's audio and animation | 341 files, 5,268 passed, 8 skipped |
+| Editor, Feature Test, docs, player | 145 files, 2,191 passed, 1 skipped, **1 failed** |
+| Tooling | 315 of 315 |
+| Browser: Preview Build, settings in an export, saves and Change Scene, Scene modes | 25 of 25 |
+| Types of nine packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+The test that failed is the one that expects a Collider to begin twice for an actor with two Colliders. `7f3435719f` on the clean physics branch corrects it. This audit branch has the physics commits as they were before the review, without that correction.
+
+**To take Part 2:** its four commits (`4e3bc70363`, `096c1ee71a`, `dc27bbeba6`, `fdde98b903`) apply without a conflict on `agent/physics-audit-clean-s15g` at `7f3435719f`. I tried it: the tests of Begin Play, Change Scene, streaming, the export and Code events pass there, 114 of 114, the one above among them.
 
 ## Questions for the owner
 
