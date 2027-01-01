@@ -15,6 +15,7 @@ import {
   transformOutlines2D,
   type LineTraceOptions,
   type MotionType,
+  type MovementCapsule,
   type PhysicsBackend,
   type PhysicsTransform,
   type Vec3,
@@ -83,6 +84,18 @@ class KinematicMove {
   /** The place the actor was last given by the move, and where it holds now unless something else wrote it. */
   readonly at = new KeptPose();
   readonly goal = new KeptPose();
+}
+
+/** The capsule Move Character moves an actor as, and what it follows from. */
+interface CharacterShape {
+  named: ActorComponent | null;
+  scale: Vec3;
+  /** The actor's solid capsule Colliders. */
+  capsules: readonly ActorComponent[];
+  /** The one of them it is, and null for the default capsule. */
+  taken: ActorComponent | null;
+  capsule: MovementCapsule | null;
+  descriptor: readonly unknown[];
 }
 
 /** A kinematic body that this step's pass sent on its way, from `standing`. */
@@ -154,7 +167,9 @@ export class PhysicsWorldSync {
   private readonly linearVelocityScratch: Vec3 = new KeptVector();
   private readonly characterByActor = new Map<string, string>();
   /** The controllers of `characterByActor` that Move Character made: the gap each keeps, and the capsule it moves. */
-  private readonly scriptedCharacters = new Map<string, { skin: number; descriptor: readonly unknown[] }>();
+  private readonly scriptedCharacters = new Map<string, { skin: number; shape: CharacterShape | null }>();
+  /** What Move Character moved each actor as, until a component of it changes (`characterShape`). */
+  private readonly characterShapes = new WeakMap<Actor, CharacterShape>();
   private readonly movementControllerDescriptors = new Map<string, readonly unknown[]>();
   private readonly bodyOwnerByActor = new Map<string, Actor>();
   private readonly appliedBodyProperties = new Map<
@@ -357,6 +372,7 @@ export class PhysicsWorldSync {
       this.dirtyProperties.add(actor);
     },
     onActorComponentChanged: (actor, component, kind) => {
+      this.characterShapes.delete(actor);
       if (
         this.observedLayerId !== undefined &&
         actor.sceneLayerId !== this.observedLayerId &&
@@ -2252,20 +2268,17 @@ export class PhysicsWorldSync {
     // Movement's controller, where the actor has one, stays Movement's.
     const scripted = this.scriptedCharacters.get(actor.guid);
     if (scripted || !this.characterByActor.has(actor.guid)) {
-      const capsules = this.backend.kind === "3d" ? this.colliders.capsuleColliders(actor) : [];
-      const taken = collider && capsules.includes(collider) ? collider : capsules.length === 1 ? capsules[0]! : null;
-      const capsule = taken && this.colliders.colliderCapsule(taken, current().get(actor.guid)!.scale);
-      const descriptor = capsule ? [taken.guid, capsule.radius, capsule.height, capsule.center.x, capsule.center.y, capsule.center.z] : [];
-      if (!scripted || !sameDescriptor(scripted.descriptor, descriptor)) {
+      const shape = this.backend.kind === "3d" ? this.characterShape(actor, collider, current().get(actor.guid)!.scale) : null, { taken = null, capsule = null } = shape ?? {};
+      if (!scripted || (scripted.shape !== shape && !sameDescriptor(scripted.shape?.descriptor, shape?.descriptor ?? []))) {
         const skin = scripted?.skin ?? (offset != null && offset > 0 ? offset : CHARACTER_SKIN);
         this.backend.createCharacterController({
           id: actor.guid,
           bodyId,
           offset: skin,
           groundSnapDistance: CHARACTER_GROUND_SNAP,
-          ...(capsule ? { ...capsule, filterColliderId: componentColliderPhysicsId(actor.guid, taken.guid) } : {}),
+          ...(taken && capsule ? { ...capsule, filterColliderId: componentColliderPhysicsId(actor.guid, taken.guid) } : {}),
         });
-        this.scriptedCharacters.set(actor.guid, { skin, descriptor });
+        this.scriptedCharacters.set(actor.guid, { skin, shape });
         this.characterByActor.set(actor.guid, actor.guid);
       }
     }
@@ -2291,7 +2304,20 @@ export class PhysicsWorldSync {
 
   /** Whether Move Character can move `actor` as `collider`: in 3D a solid capsule of its own. In 2D its body's shape moves anyway. */
   movesAsCollider(actor: Actor, collider: ActorComponent): boolean {
-    return this.backend.kind === "2d" || this.colliders.capsuleColliders(actor).includes(collider);
+    return this.backend.kind === "2d" || this.characterShape(actor, collider, this.characterShapes.get(actor)?.scale ?? actor.transform.scale).capsules.includes(collider);
+  }
+
+  /** What Move Character moves `actor`, of world scale `scale`, as in 3D, with `named` on its Collider pin. */
+  private characterShape(actor: Actor, named: ActorComponent | null, scale: Vec3): CharacterShape {
+    const known = this.characterShapes.get(actor), sameScale = known && known.scale.x === scale.x && known.scale.y === scale.y && known.scale.z === scale.z;
+    if (known && sameScale && known.named === named) return known;
+    const capsules = known?.capsules ?? this.colliders.capsuleColliders(actor);
+    const taken = named && capsules.includes(named) ? named : capsules.length === 1 ? capsules[0]! : null;
+    const capsule = taken && this.colliders.colliderCapsule(taken, scale);
+    const shape = { named, scale: { ...scale }, capsules, taken, capsule,
+      descriptor: taken && capsule ? [taken.guid, capsule.radius, capsule.height, capsule.center.x, capsule.center.y, capsule.center.z] : [] };
+    this.characterShapes.set(actor, shape);
+    return shape;
   }
 
   /** The backend's character solve from `startPose`, whose depth (an actor's Z-Order) a 2D world's result keeps. */

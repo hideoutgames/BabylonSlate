@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createActor, createDefaultSceneSettings, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
+import type { PhysicsColliderSets } from "./physics-collider-sets";
 import { compileClassScript, graphNode, wire } from "./testing/graph-scenario";
 
 /** Move Character moves an actor of a 3D Scene as the capsule Collider its Collider pin names, or as the only one it has. */
@@ -91,4 +92,35 @@ describe("the capsule Move Character moves in 3D", () => {
     const parts: Part[] = [{ id: "crate", shape: { kind: "box2d", halfExtents: { x: 100, y: 20 } } }, { id: "small", shape: { kind: "capsule2d", radius: 20, halfHeight: 30 } }];
     for (const named of [undefined, "small"]) expect((await walk(parts, named, { kind: "2d" })).x).toBeCloseTo(199, 0);
   });
+});
+
+it("looks for an actor's capsules once, and again only when one of its components changed", async () => {
+  const runtime = createInProcessRuntime({
+    seed: 1, physicsWorld: "3d", dt: 1 / 60, playSceneGuid: "scene",
+    playScene: { name: "Walk", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [], actors: [createActor("mover", "Mover", { components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "kinematic" } },
+      ...[capsule("slim", 20, 40), capsule("wide", 60, 20)].map(({ id, shape }) => ({ id, classId: "ColliderComponent", properties: { shape } })),
+    ] as SerializedComponent[] })] },
+  });
+  await runtime.realizePlayWorld();
+  await runtime.loadPhysics();
+  runtime.start();
+  try {
+    const mover = runtime.getWorld().findActor("mover")!, slim = mover.components.find((component) => component.guid === "slim")!;
+    const sync = runtime.getPhysicsSync()!, sets = (sync as unknown as { colliders: PhysicsColliderSets }).colliders, { capsuleColliders } = sets;
+    let looked = 0;
+    sets.capsuleColliders = (actor) => { looked++; return capsuleColliders.call(sets, actor); };
+    const moves = () => { looked = 0; for (let tick = 0; tick < 5; tick++) { expect(sync.movesAsCollider(mover, slim)).toBe(true); sync.moveCharacter(mover, { x: 1, y: 0, z: 0 }, 1 / 60, undefined, slim); runtime.tick(); } return looked; };
+    expect(moves()).toBe(1);
+    expect(moves()).toBe(0);
+    slim.setVariable("shape", { kind: "capsule", radius: 30, halfHeight: 40 });
+    expect(moves()).toBe(1);
+    slim.transform.position.y = 5;
+    expect(moves()).toBe(1);
+    // Its scale changes their size, not which they are.
+    mover.transform.scale.y = 2;
+    expect(moves()).toBe(0);
+    slim.setVariable("isTrigger", true);
+    expect(sync.movesAsCollider(mover, slim)).toBe(false);
+  } finally { runtime.stop(); }
 });
