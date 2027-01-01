@@ -122,7 +122,7 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
       if (!gpu) {
         const { position, age, lifeTime, size, scale, metadata } = (system as unknown as { particles: Particle[] }).particles[0]!;
         return { position: position.clone(), age, life: lifeTime, size: [size * scale.x, size * scale.y],
-          randoms: ((metadata as Map<string, unknown> | null)?.get("hapticParticleDynamic") as number[] | undefined) ?? [] };
+          randoms: [127.1, 1031.7, 2749.3, 7919.9].map((share) => Number(metadata) * share % 1) };
       }
       const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
       for (let at = 0; at < data.length; at += stride) {

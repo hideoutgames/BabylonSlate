@@ -147,6 +147,24 @@ describe("particle values for a Material", () => {
     expect(values(2)[0]).toBeCloseTo(3.5, 5);
   });
 
+  it("calls no function of its own for a CPU particle's Dynamic Parameters, which it writes in every frame", async () => {
+    const { scene, material } = await host();
+    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({ overLife: { dynamicParameters: { enabled: true, param2: { mode: "range", min: 0, max: 1 } } } }), { backend: "cpu", space: "world" });
+    const system = new ParticleSystem("sparks", 8, scene);
+    Object.assign(system, { emitter: Vector3.Zero(), manualEmitCount: 8 });
+    applyBasicEmitterPlan(system, plan, "create");
+    await bindParticleMaterial(system, await material("input.dynamicParameter"));
+    const step = stepper(scene, system);
+    const walked = (["forEach", "map", "entries"] as const).map((method) => vi.spyOn(plan.dynamicParameters!, method));
+    system.start(0);
+    step();
+    step();
+    expect(system.particles).toHaveLength(8);
+    for (const method of walked) expect(method).not.toHaveBeenCalled();
+    // Nor does a birth make an object to keep its random number in.
+    for (const particle of system.particles) expect(particle.metadata).toBeTypeOf("number");
+  });
+
   it("leaves a Material its own Default Value where the emitter sets no Dynamic Parameters", async () => {
     const { scene, material } = await host();
     const system = new ParticleSystem("sparks", 8, scene);

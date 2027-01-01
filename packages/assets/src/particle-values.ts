@@ -367,29 +367,19 @@ export function normalizeColorValue(
   };
 }
 
-/** Index of the segment containing x and the ratio inside it (Babylon `GradientHelper`). */
-function curveSegment(
-  keys: readonly { t: number }[],
-  x: number,
-): { from: number; to: number; ratio: number } {
-  const last = keys.length - 1;
-  if (x <= keys[0]!.t) return { from: 0, to: 0, ratio: 0 };
-  if (x >= keys[last]!.t) return { from: last, to: last, ratio: 0 };
-  let i = 0;
-  while (i < last - 1 && x > keys[i + 1]!.t) i += 1;
-  const span = keys[i + 1]!.t - keys[i]!.t;
-  return { from: i, to: i + 1, ratio: span > 0 ? (x - keys[i]!.t) / span : 0 };
-}
-
-/** Piecewise linear, clamped to the end keys outside [0, 1]. Empty curves read 0. */
+/** Piecewise linear, clamped to the end keys outside [0, 1]. Empty curves read 0. Runs for each particle and allocates nothing. */
 export function sampleScalarCurve(
   keys: readonly ParticleScalarKey[],
   x: number,
 ): number {
-  if (keys.length === 0) return 0;
-  const { from, to, ratio } = curveSegment(keys, x);
-  const a = keys[from]!.value;
-  return a + (keys[to]!.value - a) * ratio;
+  const last = keys.length - 1;
+  if (last < 0) return 0;
+  if (x <= keys[0]!.t) return keys[0]!.value;
+  if (x >= keys[last]!.t) return keys[last]!.value;
+  let i = 0;
+  while (i < last - 1 && x > keys[i + 1]!.t) i += 1;
+  const from = keys[i]!, to = keys[i + 1]!, span = to.t - from.t;
+  return span > 0 ? from.value + (to.value - from.value) * ((x - from.t) / span) : from.value;
 }
 
 /** Smallest and largest value the property can produce (a curve spans its keys). */

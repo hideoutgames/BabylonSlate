@@ -10,7 +10,6 @@ import type { Particle } from "@babylonjs/core/Particles/particle";
 import { sampleScalarCurve, type BasicPlanDynamicParameter } from "@haptic/assets";
 import { PARTICLE_CURVE_MAX_KEYS } from "@haptic/core";
 import { checkedShader } from "./checked-shader";
-import { particleOwnValues } from "./particle-own-values";
 import { PARTICLE_DYNAMIC_DEFINE, type ParticleReads } from "./particle-read-blocks";
 
 /**
@@ -225,7 +224,8 @@ function gpuProvider(system: GPUParticleSystem): Provider {
     if (!dynamic) return;
     effect.setArray4("hapticDynamicTimes", dynamic.times);
     effect.setArray4("hapticDynamicValues", dynamic.values);
-    effect.setFloat4("hapticDynamicSpread", ...dynamic.spread);
+    const { spread } = dynamic;
+    effect.setFloat4("hapticDynamicSpread", spread[0], spread[1], spread[2], spread[3]);
   });
   return (next) => {
     reads = next;
@@ -243,12 +243,14 @@ function factorAt(gradients: readonly FactorGradient[] | null, ratio: number): n
   return last.factor1 + (next.factor1 - last.factor1) * (ratio - last.gradient) / (next.gradient - last.gradient);
 }
 
-/** Four random numbers a CPU particle keeps for its life. */
-function dynamicRandoms(particle: Particle): number[] {
-  const own = particleOwnValues(particle);
-  let randoms = own.get(DYNAMIC) as number[] | undefined;
-  if (!randoms) own.set(DYNAMIC, (randoms = [Math.random(), Math.random(), Math.random(), Math.random()]));
-  return randoms;
+/** What each Dynamic Parameter makes of a particle's one random number: a share of its range that looks nothing like the others'. */
+const SHARES = [127.1, 1031.7, 2749.3, 7919.9] as const;
+/**
+ * A random number a Basic emitter's CPU particle keeps for its life. Alone in `metadata`, the field that stays with a
+ * particle and is empty at each birth (`particleOwnValues`, whose Map only a graph's particles need), it costs no object.
+ */
+function particleRandom(particle: Particle): number {
+  return (particle.metadata as number | null) ?? (particle.metadata = Math.random());
 }
 
 function cpuProvider(system: IParticleSystem): Provider {
@@ -269,9 +271,11 @@ function cpuProvider(system: IParticleSystem): Provider {
     const source = given()?.source;
     if (source && "of" in source) data.set(source.of(particle), at + 4);
     else if (source) {
-      source.parameters.forEach(({ keys, spread }, parameter) => {
-        data[at + 4 + parameter] = sampleScalarCurve(keys, lived) + (spread ? spread * dynamicRandoms(particle)[parameter]! : 0);
-      });
+      // Runs for every particle in every frame: a plain loop.
+      for (let parameter = 0; parameter < 4; parameter += 1) {
+        const { keys, spread } = source.parameters[parameter]!;
+        data[at + 4 + parameter] = sampleScalarCurve(keys, lived) + (spread ? spread * (particleRandom(particle) * SHARES[parameter]! % 1) : 0);
+      }
     }
     stale = true;
   };
