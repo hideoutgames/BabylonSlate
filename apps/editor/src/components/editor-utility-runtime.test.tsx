@@ -32,7 +32,7 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
     openDocuments: [] as Array<{ ref: { kind: string; path?: string }; content?: unknown }>,
-    compileEditorUtilityScripts: vi.fn<(options?: { check?: boolean }) => Promise<{ scripts: Array<{ classId: string; source?: string }>; sources: string[]; failures: Map<string, string> }>>(async () => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
+    compileEditorUtilityScripts: vi.fn<(options?: { check?: boolean }) => Promise<{ scripts: Array<{ classId: string; source?: string; parentClassId?: string }>; sources: string[]; failures: Map<string, string> }>>(async () => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
     registryEpoch: 0,
     documentRevisions: {} as Record<string, number>,
     pluginDescriptors: [] as Array<{
@@ -513,6 +513,59 @@ describe("EditorUtilityRuntime", () => {
         expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
         expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Tools does not compile: Gone is no function"]);
         expect(button()).toBeNull();
+      });
+
+      it("is offered again once a tool it left off compiles, though the repair changed no code", async () => {
+        docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "More"] } };
+        const first = await start();
+        first.view.unmount();
+        // Its graph gives the same script with the error and without it.
+        compile({ Tools: "1", More: "1" }, { Tools: "Gone is no function" });
+        const view = render(editor());
+        await settle(0);
+        expect(trust.appendLog).toHaveBeenCalledWith(editorUtilityNotStartedMessage("Tools"));
+        invokeEvent.mockClear();
+        const edit = async () => {
+          docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === TOOLS ? { ...doc, content: {} } : doc);
+          docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+          view.rerender(editor());
+          await settle(1000);
+        };
+        await edit();
+        expect(button()).toBeNull();
+        compile({ Tools: "1", More: "1" });
+        await edit();
+        fireEvent.click(button()!);
+        await settle(0);
+        expect(calls().filter((call) => call.startsWith("Tools"))).toEqual(START.map((event) => `Tools ${event}`));
+        expect(button()).toBeNull();
+      });
+
+      it("is offered for a tool it kept running once the code that failed compiles as it is, and not when it runs that code", async () => {
+        const { edit, press } = await both();
+        compile({ Tools: "2", More: "1" }, { Tools: "Gone is no function" });
+        await edit();
+        await press();
+        expect(button()).toBeNull();
+        // Undone: Tools still runs this.
+        compile({ Tools: "1", More: "1" });
+        await edit();
+        expect(button()).toBeNull();
+        compile({ Tools: "2", More: "1" });
+        await edit();
+        expect(button()).toBeTruthy();
+      });
+
+      it("keeps a tool running whose parent has errors, though its own code has none", async () => {
+        const { edit, press } = await both();
+        docs.compileEditorUtilityScripts.mockImplementation(async () => ({
+          scripts: [{ classId: "Base", source: "2" }, { classId: "Tools", source: "2", parentClassId: "Base" }, { classId: "More", source: "2" }],
+          sources: [TOOLS], failures: new Map([["Base", "Gone is no function"]]),
+        }));
+        await edit();
+        await press();
+        expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
+        expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Base does not compile: Gone is no function"]);
       });
 
       it("starts each tool once when it is chosen again while it restarts them", async () => {
