@@ -34,7 +34,7 @@ Play keeps the shaders it compiled when you stop it, so the next Play in the sam
 
 ## Scalability
 
-**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
+**Scalability** sets quality per group: **Shadows**, **Resolution**, **Textures**, **Materials**, **Geometry**, **Water**, **Post-Processing** and **Lighting**. Pick a level for all groups with **Overall Quality**, or set groups individually. When groups differ, Overall Quality shows **Custom**.
 
 Scalability belongs to the device, not the project: set it in **Engine Settings > Scalability**. Every device starts at Medium. The editor and Play use this device's Scalability. A game you package, and a Preview Build, starts with the Scalability of the device that made it, except the groups the project sets in its **Packaged Scalability**, on every device that runs it: see [Quality in the packaged game](../publishing/index.md#quality-in-the-packaged-game). The project decides methods and values that depend on its content (its **Anti-Aliasing Method**, shadow look and **Occlusion Culling**, in **Project Settings > Rendering**); the device decides quality and cost. See [Scalability](../editor/settings.md#scalability) in Settings.
 
@@ -52,6 +52,7 @@ Targets are guides, not guarantees. Profile on the devices you ship to.
 - **Resolution Scale** trades sharpness for frame rate: the world draws at that fraction of the output's width and height. It stays fixed while the game runs, so pick the scale your target device holds its frame rate at. It scales the world only, never [Scene Layers](../scenes/scene-layers.md).
 - Scalability never lowers Scene Layers: on every level they keep full quality and their full resolution, which is the screen's, or the design size with some [Custom Resolution](#resolution-and-frame-rate) settings.
 - **Texture LOD Bias**, **Texture Anisotropy** and **Texture Budget (MiB)** control texture detail and memory. Unused textures are released above the budget. On phones and tablets the budget is never more than 768 MiB, whatever you set.
+- **Quality Switch**, in the **Materials** group, is the input that every [Quality Switch](../scripting/material/quality-switch.md) node takes, so it decides how detailed those materials are. Lowering **Textures** to save memory does not change it.
 - **Auto LOD** and **LOD Distance Scale** control simplified model levels. See [Models](models.md#automatic-lod).
 - **Mirror Reflections** caps what every [Mirror](../components/mirror.md#cheaper-reflections) draws live: **Everything** (no cap, the default at every level), **Moving Actors** or **Environment**. A Mirror whose own **Reflects** already draws less keeps its setting. In Play, `quality geometry mirrors everything`, `movingActors` or `environment` switches it for the session.
 - Water and post-processing groups are covered in [Water](water.md#water-quality) and [Post-Processing](post-processing.md#quality).
@@ -133,7 +134,7 @@ Scripts can change rendering for the current session without editing project set
 - [Get Effective Scalability](../scripting/class/get-effective-scalability.md) reads what the renderer applied, and [Event On Scalability Changed](../scripting/class/event-on-scalability-changed.md) runs when a request is confirmed or rejected.
 - [Reset Scalability to Defaults](../scripting/class/reset-scalability-to-defaults.md) clears session changes.
 
-Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md) and [Set Texture Quality](../scripting/class/set-texture-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
+Other Scalability nodes cover each group, such as [Set Shadow Quality](../scripting/class/set-shadow-quality.md), [Set Texture Quality](../scripting/class/set-texture-quality.md) and [Set Material Quality](../scripting/class/set-material-quality.md). During Play you can also use the `quality` console command; see [Console](../debugging/console.md).
 
 ## In this section
 

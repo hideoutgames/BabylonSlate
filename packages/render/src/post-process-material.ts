@@ -92,6 +92,8 @@ export interface AttachedPostProcessStack {
   setParameter: (entryId: string, name: string, value: MaterialParameterValue) => boolean;
   getParameter: (entryId: string, name: string) => MaterialParameterValue | null;
   resetParameter: (entryId: string, name: string) => boolean;
+  /** Has the passes' Materials follow the Scene's quality level; false where the stack has to be attached anew for it. */
+  refreshMaterials: () => boolean;
   dispose: () => void;
   /** Bounded cleanup/reporting; rejection never grants permission to release sources. */
   whenDisposed: () => Promise<void>;

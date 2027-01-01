@@ -1,6 +1,7 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Camera } from "@babylonjs/core/Cameras/camera";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
+import { Frustum } from "@babylonjs/core/Maths/math.frustum";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Viewport } from "@babylonjs/core/Maths/math.viewport";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -254,6 +255,15 @@ describe("SceneLayerCompositor Layer Component hosts", () => {
     expect([draws(), draws()]).toEqual([0, 0]);
     compositor.requestRedraw("sign");
     expect(draws()).toBe(1);
+  });
+
+  it("asks each frame whether a World host is seen without making the view's planes again", () => {
+    const { compositor, create } = compositorWithWorld();
+    create("sign", host({ manualRedraw: true }));
+    const made = vi.spyOn(Frustum, "GetPlanes");
+    for (let frame = 0; frame < 4; frame += 1) compositor.beforeWorld();
+    expect(compositor.worldHostDrawCount).toBe(0);
+    expect(made).not.toHaveBeenCalled();
   });
 
   it("hides a World host's quad past its Max Draw Distance, and draws its target no more there", () => {

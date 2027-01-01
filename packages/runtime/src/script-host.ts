@@ -1592,13 +1592,12 @@ export class ScriptHost {
     try {
       const result = ctx.invokeFunction(target, member.exportName, fnArgs);
       if (!isThenable(result)) return graphFunctionResult(member.outputs, copyValue(result));
-      const outputs = new Promise((resolve, reject) => {
+      // It rejects as a wait in the function was replaced or cancelled, which ends Code that awaits it, and which hosts say
+      // nothing of when none does (`tellsRejection`); or with an endless loop, which nobody has reported yet. The
+      // function's other errors were reported where they happened.
+      return new Promise((resolve, reject) => {
         result.then((settled) => resolve(graphFunctionResult(member.outputs, copyValue(settled))), reject);
       });
-      // It rejects only as a wait in the function was replaced or cancelled, which ends Code that awaits it, quietly; Code
-      // that never awaits it hears nothing. The function's own errors were reported where they happened.
-      void outputs.catch(() => undefined);
-      return outputs;
     } finally {
       if (!caller) this.releaseContext(ctx as PooledScriptContext);
     }

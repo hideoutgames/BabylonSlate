@@ -78,6 +78,7 @@ import { requiredGameAssets, type GameManifest } from "@haptic/exporter";
 import { FEATURE_TEST_CHECK_SCENES } from "./feature-test-check-scenes";
 import {
   lowerMaterialDocument,
+  usesMaterialAttributes,
   validateMaterialDocument,
   materializeMaterialInstances,
   normalizeMaterialDocument,
@@ -238,12 +239,12 @@ describe("FeatureTest starter", () => {
     expect(ENGINE_BASE_CLASSES.filter((base) => !parents.has(base))).toEqual([]);
   });
 
-  it("smooths a Texture its model's file asks to keep hard-edged, and draws the trees' colour ramps filtered and even", () => {
+  it("smooths a Texture its model's file asks to keep hard-edged, draws the trees' colour ramps filtered and even, and turns the green of a dx normal map round", () => {
     const textures = reopened.registry!.list().filter((asset) => asset.header.type === "Texture" && asset.path.startsWith("assets/"));
     const settings = textures.map(({ header: { payload } }) => `${String(payload.usage)} ${String(payload.smoothFiltering ?? false)} ${String(payload.downsample ?? 1)}`);
     expect(settings).toContain("pixelArt true 1");
     expect(settings).toContain("albedo false 8");
-    expect([...textureSamplers(textures).values()]).toEqual(expect.arrayContaining([{ wrapU: "mirror", wrapV: "mirror" }, { smoothFiltering: true, mipmaps: "off" }]));
+    expect([...textureSamplers(textures).values()]).toEqual(expect.arrayContaining([{ wrapU: "mirror", wrapV: "mirror" }, { smoothFiltering: true, mipmaps: "off" }, { flipGreenChannel: true }]));
   });
 
   it("reopens an Animation whose authored Duration differs from its clip length", () => {
@@ -1063,6 +1064,14 @@ describe("FeatureTest starter", () => {
         .filter((row) => row.code === "material.ignoredInput")
         .map((row) => `${registry.getByGuid(guid)?.path}: ${row.message}`));
     expect(ignoredInputs).toEqual([]);
+    // Material Attributes: each of their nodes, on a Material in view whose function takes a surface and returns one.
+    const attributes = [...materials].filter(([, material]) => usesMaterialAttributes(material)), used = attributes.flatMap(([, material]) => material.nodes);
+    const called = used.flatMap(({ properties }) => typeof properties.functionGuid === "string" ? [functions[properties.functionGuid]!] : []);
+    expect([...new Set([...used, ...called.flatMap(({ nodes }) => nodes)].map(({ type }) => type).filter((type) => type.startsWith("attributes.")))].sort())
+      .toEqual(["attributes.blend", "attributes.break", "attributes.make", "attributes.set"]);
+    expect(called.some(({ inputs, outputs }) => [inputs, outputs].every((pins) => pins.some(({ type }) => type === "attributes")))).toBe(true);
+    const meshMaterials = new Set((await sceneDocuments()).flatMap(({ actors }) => actors).flatMap(({ components }) => components.map(({ properties }) => properties.materialGuid)));
+    expect(attributes.some(([guid]) => meshMaterials.has(guid))).toBe(true);
     // Every Material domain is showcased, and the Decal domain in every Blend Mode, lit and unlit.
     expect([...new Set([...materials.values()].map((material) => material.domain))].sort())
       .toEqual(["decal", "landscape", "particle", "portal", "postProcess", "surface", "text", "ui"]);
@@ -1159,6 +1168,18 @@ describe("FeatureTest starter", () => {
     expect(overallQualityLabel(resolveRenderingQuality(packagedScalability(document.settings.exportScalability, device)))).toBe("medium");
   });
 
+  it("shows Scalability's Materials group: a Material in view draws less at Low", async () => {
+    const asset = reopened.registry!.list().find(({ header }) => header.type === "Material" && header.name === "FT_MatNoiseMasked")!;
+    const material = normalizeMaterialDocument(await reopened.loadDocument("material", asset.path));
+    const nodesAt = (quality: "low" | "medium") => {
+      const lowered = lowerMaterialDocument(material, { quality });
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      return lowered.plan.operations.map(({ nodeType }) => nodeType);
+    };
+    expect(nodesAt("medium")).toContain("color.gradient");
+    expect(nodesAt("low")).not.toContain("color.gradient");
+  });
+
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {
     expect(document.settings.render).toMatchObject({
       antiAliasing: { method: "msaa" },
@@ -1195,6 +1216,31 @@ describe("FeatureTest starter", () => {
     const loaded = requiredGameAssets({ assets: assetsFromIndexed(registry.list()) } as unknown as GameManifest, [main, command.header.guid]);
     expect(loaded.has(command.header.guid)).toBe(true);
     expect(loaded.has(twoD)).toBe(false);
+  });
+
+  it("spawns the crowd of ft_sprites over the view of FT_Sprites, with see-through Sprites right under as many as asked for, five of which circle with what covers them", async () => {
+    const path = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_Sprites")!.path, problems: string[] = [];
+    let answer: { success: boolean; output: string } | null = null, crowd: Array<{ classId: string; place: string }> = [];
+    const turns = new Set<number>();
+    await runProjectScene({ project: reopened, document, scenePath: path, ticks: 12, observe: {
+      command: (command) => { if (command.type === "diagnostic") problems.push(command.message); },
+      ticked: (tick, _ms, runtime) => {
+        // The second takes the place of the first.
+        if (tick === 2) void runtime.executeConsoleCommandAsync("ft_sprites 120 20");
+        if (tick === 5) void runtime.executeConsoleCommandAsync("ft_sprites 90 7").then((result) => { answer = result; });
+        const actors = runtime.getWorld().getActors().filter((entry) => !entry.destroyed);
+        for (const { classId, transform } of actors) if (classId === "FT_SpritesWalker") turns.add(transform.rotation.z);
+        crowd = actors.filter((entry) => ["FT_SpritesSolid", "FT_SpritesShade", "FT_SpritesWalker"].includes(entry.classId))
+          .map((entry) => ({ classId: entry.classId, place: `${entry.transform.position.x},${entry.transform.position.y}` }));
+      },
+    } });
+    expect([problems, answer]).toEqual([[], { success: true, output: "The crowd stands" }]);
+    const places = (classId: string) => crowd.filter((entry) => entry.classId === classId).map(({ place }) => place);
+    const walking = places("FT_SpritesWalker"), solid = [...walking, ...places("FT_SpritesSolid")];
+    expect([walking.length, solid.length, new Set(solid).size, turns.size > 5]).toEqual([5, 90, 90, true]);
+    expect(places("FT_SpritesShade")).toEqual(solid.slice(5, 7));
+    // All of it in the view of 1,600 by 900.
+    expect(solid.every((place) => { const [x, y] = place.split(",").map(Number) as [number, number]; return Math.abs(x) < 780 && Math.abs(y) < 430; })).toBe(true);
   });
 
   it("authors physics without pairing problems", async () => {

@@ -119,6 +119,8 @@ export async function importFeatureTestContent(ctx: FeatureTestContext): Promise
     await ctx.importFile(TEXTURES, "FT_Colormap_tileset.png", colormap),
     "Texture",
   ).header.guid;
+  // A normal map marked `dx`: Import turns Flip Green Channel on.
+  assets.textures.colormapNormal = single(await ctx.importFile(TEXTURES, "FT_Colormap_normal_dx.png", colormap), "Texture").header.guid;
   // `_tileset` / `_sprite` names select uncompressed Pixel Art usage.
   assets.textures.platformerTiles = single(
     await ctx.importFile(TEXTURES, "FT_PlatformerTiles_tileset.png", await host.loadBytes(PLATFORMER_TILESHEET_PATH)),

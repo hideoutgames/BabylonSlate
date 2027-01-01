@@ -210,7 +210,7 @@ export function onTick(ctx) {
     beforeAll(async () => {
       dynamic = await generateNavMesh({
         positions: [-10, 0, -10, 10, 0, -10, 10, 0, 10, -10, 0, 10].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1],
-        settings: { supportDynamicObstacles: true },
+        settings: { type: "dynamicObstacles" },
       });
     });
     const AWAY = 100 * M;
@@ -275,7 +275,7 @@ export function onTick(ctx) {
       // A corridor 1.2 m wide in which someone stands.
       const corridor = await generateNavMesh({
         positions: [-10, 0, -0.6, 10, 0, -0.6, 10, 0, 0.6, -10, 0, 0.6, -10, 0, 5, 10, 0, 5, 10, 0, 9, -10, 0, 9].map((value) => value * M),
-        indices: [0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5], settings: { supportDynamicObstacles: true, walkableRadius: 0 },
+        indices: [0, 3, 2, 0, 2, 1, 4, 7, 6, 4, 6, 5], settings: { type: "dynamicObstacles", walkableRadius: 0 },
       });
       const guard = createActor("guard", "Guard", {
         transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },

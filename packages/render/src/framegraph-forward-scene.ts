@@ -35,7 +35,8 @@ import {
   gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
 } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
-import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneWaterSamplesCopy, WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneHasColorMaterials } from "./material-scene-color";
 import { LateSurfaces, sceneHasDepthMaterials } from "./material-scene-depth";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
 import { MultisamplePresentTask, presentsMultisampleByBlit } from "./multisample-present";
@@ -524,6 +525,16 @@ class CameraOutputCullTask extends FrameGraphCullObjectsTask {
 }
 
 /**
+ * Gives `scene` the camera list it had before Babylon's render or readiness check took it. Babylon observes a list afresh
+ * at each write, the same one too, by wrapping its methods; so an empty list, which Babylon reads as it reads none and
+ * every Scene starts with, stays away: a Scene Layer would otherwise wrap and unwrap one in every frame.
+ */
+function restoreCameras(scene: Scene, cameras: Scene["activeCameras"]): void {
+  const kept = cameras?.length ? cameras : null;
+  if (scene.activeCameras !== kept) scene.activeCameras = kept;
+}
+
+/**
  * The scene renderer: a Forward FrameGraph drawing to the backbuffer or an
  * explicit 2D color target (with or without depth). The caller retains its existing frame
  * scheduler and calls render instead of Scene.render, exactly once per frame.
@@ -901,6 +912,7 @@ export class ForwardSceneFrameGraph {
       setParameter: (id, name, value) => current() && owner.setParameter(id, name, value),
       getParameter: (id, name) => current() ? owner.getParameter(id, name) : null,
       resetParameter: (id, name) => current() && owner.resetParameter(id, name),
+      refreshMaterials: () => !current() || owner.refreshMaterials(),
       dispose: () => {
         if (!current()) return;
         this.releasePostProcessOwner();
@@ -1688,8 +1700,7 @@ export class ForwardSceneFrameGraph {
     } finally {
       if (!this.auxiliary) this.scene.frameGraph = null;
       this.scene.activeCamera = this.auxiliary ? previousCamera : camera;
-      // Babylon observes a list afresh at each write, the same one too.
-      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
+      restoreCameras(this.scene, cameras);
       this.scene.setSceneUniformBuffer(ubo);
       this.scene._depthPeelingRenderer = oit;
       this.scene._intermediateRendering = intermediate;
@@ -2132,8 +2143,6 @@ export class ForwardSceneFrameGraph {
         const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
         if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
-        // The water scene copy samples the scene depth after this pass: resolve it too.
-        if (waterDemand > 0 && samples > 1) this.objects.resolveMSAADepth = true;
         if (depthDemand) {
           this.late = LateSurfaces.create({
             frameGraph: this.graph, objects: this.objects, depth: drawDepth, samples, width: renderSize.width, height: renderSize.height,
@@ -2163,12 +2172,13 @@ export class ForwardSceneFrameGraph {
             };
           }
           this.water = WaterSceneCopyGraph.create({
+            multisampled: samples > 1,
             frameGraph: this.graph, camera, scale: waterDemand, width: renderSize.width, height: renderSize.height,
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
             late: this.late,
-          }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
+          }, (bytes, free) => shortfalls.push({ features: [...sceneWaterSamplesCopy(scene) ? ["waterSceneCopy"] as const : [], ...sceneHasColorMaterials(scene) ? ["sceneColor"] as const : []], bytes, free }));
         }
         if ((decalDemand || this.late) && !this.water) {
           // No water to split for, or its copy was refused: the decals and late Materials split the objects by themselves.
@@ -2776,8 +2786,7 @@ export class ForwardSceneFrameGraph {
       if (spatial && spatialObjects) spatial.objectList = spatialObjects;
       // ObjectRenderer's shadow toggles also lack finally around readiness
       // hooks. The common guard owns camera/matrices/UBO/Engine state.
-      // Babylon observes a list afresh at each write, the same one too.
-      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
+      restoreCameras(this.scene, cameras);
       for (let index = 0; index < probeLights.length; index += 1)
         probeLights[index]!.shadowEnabled = probeFlags[index]!;
       probeLights.length = probeFlags.length = 0;
@@ -2874,8 +2883,7 @@ export class ForwardSceneFrameGraph {
       return ready;
     } finally {
       // Same guard as isReady: readiness hooks must not leak camera or light state.
-      // Babylon observes a list afresh at each write, the same one too.
-      if (this.scene.activeCameras !== cameras) this.scene.activeCameras = cameras;
+      restoreCameras(this.scene, cameras);
       for (let index = 0; index < probeLights.length; index += 1)
         probeLights[index]!.shadowEnabled = probeFlags[index]!;
       probeLights.length = probeFlags.length = 0;

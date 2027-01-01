@@ -15,7 +15,8 @@ import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
 import { animGraphDocumentEvents } from "../lib/anim-graph-events";
 import { asRecord } from "../lib/as-record";
 import { assetGraphDiagnostics } from "../lib/asset-graph-rows";
-import { classAssetLabels, classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classAssetLabels, classParentLookup } from "../lib/class-asset-lookup";
 import { collectDataGraphAssets } from "../lib/data-graph";
 import { logicGraphHostClass } from "../lib/embedded-script";
 import { findExtensionAssetType } from "../lib/extension-asset-types";
@@ -158,7 +159,7 @@ async function assetGraphDocumentDiagnostics(doc: OpenDocument, assets: readonly
   if (kind === "behaviour-tree") {
     const read = async (readKind: "behaviour-tree" | "blackboard", readPath: string) =>
       open.find((entry) => entry.ref.kind === readKind && entry.ref.path === readPath)?.content ?? project.loadDocument(readKind, readPath);
-    return behaviourTreeGameDiagnostics(assets.filter((asset) => asset.header.type !== "BehaviourTree" || asset.path === path), read, knownClassLookup(assets));
+    return behaviourTreeGameDiagnostics(assets.filter((asset) => asset.header.type !== "BehaviourTree" || asset.path === path), read, behaviourTreeClasses(assets));
   }
   if (kind === "material" || kind === "material-function") {
     const material = kind === "material" ? normalizeMaterialDocument(doc.content ?? {}) : null;

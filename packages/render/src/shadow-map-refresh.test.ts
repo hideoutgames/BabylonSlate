@@ -2239,8 +2239,9 @@ describe("cutout casters", () => {
    * The sun fixture's near caster drawn with a compiled cutout, its depth program ready and the map settled. `textures`
    * are what the Material's texture guids resolve to.
    */
-  async function cutoutSun(document: MaterialDocument, makeTextures: (scene: Scene) => Record<string, Texture> = () => ({})) {
+  async function cutoutSun(document: MaterialDocument, makeTextures: (scene: Scene) => Record<string, Texture> = () => ({}), shape: (near: Mesh) => void = () => {}) {
     const sun = await cascadedTiles();
+    shape(sun.near);
     const textures = makeTextures(sun.scene);
     const lowered = lowerMaterialDocument(document);
     if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
@@ -2263,6 +2264,17 @@ describe("cutout casters", () => {
     const animated = await cutoutSun(byTime());
     // The near caster reaches both cascades: each frame clears and draws both tiles.
     expect([animated.tiles(), animated.tiles(), animated.tiles()]).toEqual([2, 2, 2]);
+  });
+
+  it("keeps the cascades of plants with a Per Instance value and a number of their own, and draws them once more when the value changes", async () => {
+    const document = cutoutDocument(node("own", "input.perInstanceRandom"), "random", [node("shade", "param.float", { name: "Shade", value: [0.7], perInstance: true })],
+      [{ id: "shade-metal", sourceNodeId: "shade", sourcePinId: "out", targetNodeId: "output", targetPinId: "metallic" }]);
+    const sun = await cutoutSun(document, () => ({}), (near) =>
+      near.thinInstanceSetBuffer("matrix", Float32Array.from([...Matrix.Identity().m, ...Matrix.Translation(1, 0, 0).m]), 16, true));
+    sun.settleTiles();
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([0, 0, 0]);
+    sun.compiled.setParameter("Shade", { kind: "float", value: 0.9 });
+    expect([sun.tiles(), sun.tiles(), sun.tiles()]).toEqual([2, 0, 0]);
   });
 
   it("redraws a cutout cut by Time in the part of each cascade it covers, with the casters there, and every cascade whole once the view moves, or on a tile-based GPU a caster", async () => {

@@ -964,14 +964,24 @@ describe("shared shadow lifecycle", () => {
     for (let index = 0; index < 3; index++) frame();
     expect(sync).not.toHaveBeenCalled();
     for (const spy of read) expect(spy).not.toHaveBeenCalled();
-    // A visual that joins is taken in, and a light is admitted in the frame it appears.
+    // Visuals that join are taken in, and no other is asked whether it casts.
     MeshBuilder.CreateBox("joined", {}, scene);
+    const fading = MeshBuilder.CreateBox("fading", {}, scene);
+    fading.visibility = 0.5;
     frame();
     expect(sync).toHaveBeenCalledOnce();
+    for (const spy of read) expect(spy).not.toHaveBeenCalled();
+    // A light is admitted in the frame it appears, with the casters as they are by then: one that came to blend since it
+    // joined (casting nothing), one that stopped blending, and one that left.
+    visuals[0]!.visibility = 0.5;
+    visuals[1]!.dispose();
+    fading.visibility = 1;
     const sun = new DirectionalLight("sun", new Vector3(0, -1, 0), scene);
     controller.register(sun, true);
     frame();
-    expect(controller.generator(sun)).not.toBeNull();
+    const map = controller.generator(sun)!.getShadowMap()!;
+    const cast = map.getCustomRenderList!(0, map.renderList, map.renderList!.length) ?? [];
+    expect([...cast].map((mesh) => mesh.name).sort()).toEqual(["fading", "joined", "visual 2"]);
   });
 
   it("registers meshes created in the same task as the frame, before Babylon's deferred notification", async () => {

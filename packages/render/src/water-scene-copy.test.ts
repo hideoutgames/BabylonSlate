@@ -211,12 +211,12 @@ it("copies a multisampled world view's resolved scene, depth included, and draws
   engine.getCaps().maxMSAASamples = 4;
   // A world view at the default Medium tier: MSAA 2x.
   allowSceneScreenShadows(scene, () => false);
-  lake(scene);
-  const renderers = new Map<string, { resolveDepth: boolean; samples: number | undefined }>();
+  const water = lake(scene);
+  const samples = new Map<string, number | undefined>();
   const record = FrameGraphObjectRendererTask.prototype.record;
   vi.spyOn(FrameGraphObjectRendererTask.prototype, "record").mockImplementation(function (this: FrameGraphObjectRendererTask, ...args) {
     const description = this._frameGraph.textureManager.getTextureDescription(this.targetTexture as number);
-    renderers.set(this.name, { resolveDepth: this.resolveMSAADepth, samples: description.options.samples });
+    samples.set(this.name, description.options.samples);
     return record.apply(this, args);
   });
   const graph = new ForwardSceneFrameGraph(scene);
@@ -226,10 +226,7 @@ it("copies a multisampled world view's resolved scene, depth included, and draws
     "Forward admitted shadows", "Forward cull", "Water split", "Forward objects", "Water scene copy",
     "Forward transparent", "Multisample output",
   ]);
-  expect(Object.fromEntries(renderers)).toEqual({
-    "Forward objects": { resolveDepth: true, samples: 2 },
-    "Forward transparent": { resolveDepth: false, samples: 2 },
-  });
+  expect(Object.fromEntries(samples)).toEqual({ "Forward objects": 2, "Forward transparent": 2 });
   await settle(graph, camera);
   // The objects pass clears the scene targets as it starts; the transparent pass draws over what it left.
   const clears: (string | undefined)[] = [];
@@ -241,6 +238,12 @@ it("copies a multisampled world view's resolved scene, depth included, and draws
   });
   expect(work).toEqual({ frames: 2, visibleFrames: 2, copies: 2 });
   expect(clears).toEqual(["Forward objects", "Forward objects"]);
+  // The depth resolves for the copy, and not in a frame without one.
+  const resolvesDepth = () => (graph as unknown as { graph: FrameGraph }).graph.tasks.flatMap((task) => task instanceof FrameGraphObjectRendererTask && task.resolveMSAADepth ? [task.name] : []);
+  expect(resolvesDepth()).toEqual(["Forward objects"]);
+  water.isVisible = false;
+  expect(graph.render(camera)).toEqual({ path: "frameGraph", drewOutput: true });
+  expect(resolvesDepth()).toEqual([]);
   graph.dispose();
 });
 

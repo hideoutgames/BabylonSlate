@@ -1,3 +1,4 @@
+import type { QualityLevel } from "@haptic/core";
 import type { MaterialDocument, MaterialFunctionDocument } from "./document";
 import { lowerMaterialDocument, type MaterialLowerResult } from "./lower";
 
@@ -29,7 +30,8 @@ type Reads = unknown[];
 interface Slot { reads: Reads; result: MaterialLowerResult }
 
 const NO_FUNCTIONS: FunctionRecord = Object.freeze({}) as FunctionRecord;
-const byDocument = new WeakMap<MaterialDocument, { lit?: Slot; unlit?: Slot }>();
+/** By shading variant, and the quality level for a Material whose plan follows it. */
+const byDocument = new WeakMap<MaterialDocument, Map<string, Slot>>();
 /** Least recently used first. */
 const byContent = new Map<string, MaterialLowerResult>();
 const functionContent = new WeakMap<object, { json: string; calls: readonly string[] }>();
@@ -87,20 +89,30 @@ function documentForVariant(doc: MaterialDocument, unlit: boolean): MaterialDocu
   return { ...doc, shadingModel: "unlit" };
 }
 
-/** `lowerMaterialDocument(doc, { functions })` for the shading variant, shared by every caller in the realm. */
+/**
+ * `lowerMaterialDocument(doc, { functions, quality })` for the shading variant, shared by every caller in the realm. Only
+ * a Material whose plan passes a Quality Switch is lowered per level: every other gives all of them one plan.
+ */
 export function lowerMaterialDocumentCached(
   doc: MaterialDocument,
   functions: FunctionRecord = NO_FUNCTIONS,
   unlit = false,
+  quality: QualityLevel | null = null,
 ): MaterialLowerResult {
+  const result = lowerVariant(doc, functions, unlit, null);
+  return quality && result.ok && result.plan.followsQuality ? lowerVariant(doc, functions, unlit, quality) : result;
+}
+
+function lowerVariant(doc: MaterialDocument, functions: FunctionRecord, unlit: boolean, quality: QualityLevel | null): MaterialLowerResult {
+  const variant = `${unlit ? "unlit" : "lit"}${quality ? `:${quality}` : ""}`;
   let slots = byDocument.get(doc);
-  const known = unlit ? slots?.unlit : slots?.lit;
+  const known = slots?.get(variant);
   if (known && readsStill(known.reads, functions)) return known.result;
   const reached = reachedFunctions(doc, functions);
-  if (!reached) return lowerMaterialDocument(documentForVariant(doc, unlit), { functions });
+  if (!reached) return lowerMaterialDocument(documentForVariant(doc, unlit), { functions, quality });
   const guids = [...reached.keys()].sort();
   const reads: Reads = [];
-  let key = unlit ? "unlit" : "lit";
+  let key = variant;
   for (const guid of guids) {
     const value = reached.get(guid);
     reads.push(guid, value);
@@ -110,13 +122,13 @@ export function lowerMaterialDocumentCached(
   let result = byContent.get(key);
   if (result) byContent.delete(key);
   else {
-    result = lowerMaterialDocument(documentForVariant(doc, unlit), { functions });
+    result = lowerMaterialDocument(documentForVariant(doc, unlit), { functions, quality });
     if (FREEZE_RESULTS) deepFreeze(result);
     if (byContent.size >= MATERIAL_PLAN_CACHE_ENTRIES) byContent.delete(byContent.keys().next().value!);
   }
   byContent.set(key, result);
-  if (!slots) byDocument.set(doc, (slots = {}));
-  slots[unlit ? "unlit" : "lit"] = { reads, result };
+  if (!slots) byDocument.set(doc, (slots = new Map()));
+  slots.set(variant, { reads, result });
   return result;
 }
 

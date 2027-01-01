@@ -128,7 +128,7 @@ import { SpriteClipTrace, type SpriteClipState } from "./sprite-clip-trace";
 import { WaterClock } from "./water-world";
 import { componentOwners } from "./world-component-index";
 import { indexSceneLibrary, registerSceneAssetClasses } from "./scene-library";
-import type { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf, type RuntimeNavigation } from "./runtime-navigation";
 import type { SceneStreams } from "./scene-streams";
 import type { SceneLayers } from "./scene-layers";
 import { registerScenePostProcess, unregisterScenePostProcess, type RegisteredPostProcess, type ScenePostProcessHost } from "./scene-post-process";
@@ -511,7 +511,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.inspector = createInspector(this, options);
 
     // 3. Render and physics settings, physics worlds and the Scene library.
-    this.materialParameters = new RuntimeMaterialParameters(options.materialParameterCatalog, options.materialTextureAssetGuids);
+    this.materialParameters = new RuntimeMaterialParameters(options.materialParameterCatalog, options.materialTextureAssetGuids, options.materialCubeTextureAssetGuids);
     this.particles.replaceCatalog(options.particleParameterCatalog);
     this.globalParameters.replaceCatalog(options.globalParameterCatalog);
     this.propertyWrites = createPropertyWrites(this, options);
@@ -1111,7 +1111,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     for (const [guid, value] of Object.entries(content.renderTargets ?? {})) this.sourceRenderTargets.set(guid, value);
     this.sourceRenderTargetTextures.clear();
     for (const [guid, value] of Object.entries(content.renderTargetTextures ?? {})) this.sourceRenderTargetTextures.set(guid, value);
-    this.materialParameters.replaceCatalog(content.materialParameterCatalog, content.materialTextureAssetGuids);
+    this.materialParameters.replaceCatalog(content.materialParameterCatalog, content.materialTextureAssetGuids, content.materialCubeTextureAssetGuids);
     this.particles.replaceCatalog(content.particleParameterCatalog);
     // A Scene change keeps the session's global values; only a new catalog replaces them.
     if (content.globalParameterCatalog) this.globalParameters.mergeCatalog(content.globalParameterCatalog);
@@ -1183,6 +1183,8 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   async loadNavMesh(bytes?: Uint8Array): Promise<void> {
     const lifecycleId = this.lifecycleId;
     const sceneGuid = this.playSceneGuid;
+    // A Dynamic NavMesh is built with its Scene, whose realization loads what that needs.
+    if (dynamicNavMeshOf(this.playScene)) return;
     // A host that already sent `sceneNavmeshBytes` omits the startup mesh here instead of sending it twice.
     const navmesh = bytes ?? this.navigation.sceneNavMesh(sceneGuid);
     if (!navmesh) return;

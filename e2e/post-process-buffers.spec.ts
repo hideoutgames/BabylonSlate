@@ -36,6 +36,13 @@ test("a Post-Process Material reads the distance and depth of each point of a su
   }
 });
 
+test("a Post-Process Material turns a surface's normal into the view of a rolled camera", async ({ page }) => {
+  test.setTimeout(120_000);
+  const at = await draw(page, "viewNormal");
+  // Up, seen by a camera rolled by 30 degrees: half to its right, the rest up.
+  for (const [axis, value] of [0.75, 0.5 + Math.cos(Math.PI / 6) / 2, 0.5].entries()) expect(Math.abs(at(GROUND_ROWS[1]!)[axis]! - value), `axis ${axis}`).toBeLessThan(0.02);
+});
+
 test("a Post-Process Material reads a surface's world normal, and none in the sky", async ({ page }) => {
   test.setTimeout(120_000);
   const at = await draw(page, "normal");

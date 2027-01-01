@@ -17,7 +17,7 @@ Or select Textures, right-click one and choose **Create Material**. Textures nam
 Double-tap a Material to open it.
 
 - **Graph**: place nodes with **Add Node** and wire them into the output node for the Material's domain. **Format** in the graph toolbar lays out what feeds the output, flowing in from the left ([Format](../scripting/index.md#format)).
-- **Preview**: the Material on a shape. Pick **Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane** or **Custom** to preview on one of your Models. **2D** shows the Material flat and facing you, stretched to fill the whole window as a User Interface Material is, lit by the same lights, with no orbit or zoom; Text, Decal, Particle and Post-Process Materials keep their own previews. A key light from the upper right and a soft fill light the shape, as they light thumbnails. The default sky behind the shape also lights it, so metallic and glossy Materials reflect it. A User Interface Material instead fills the whole Preview window as one flat element over a plain dark background, with no shape to pick and no orbit or zoom ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
+- **Preview**: the Material on a shape. Pick **Cube**, **Sphere**, **Cylinder**, **Cone**, **Plane** or **Custom** to preview on one of your Models, which shows in the size it has in a game, with the camera as far away as it needs. **2D** shows the Material flat and facing you, stretched to fill the whole window as a User Interface Material is, lit by the same lights, with no orbit or zoom; Text, Decal, Particle and Post-Process Materials keep their own previews. A key light from the upper right and a soft fill light the shape, as they light thumbnails. The default sky behind the shape also lights it, so metallic and glossy Materials reflect it. A User Interface Material instead fills the whole Preview window as one flat element over a plain dark background, with no shape to pick and no orbit or zoom ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
 - **Inspector**: the Material's settings, or the selected node's properties. With several nodes selected, it shows the properties and input defaults they all have, such as **A** and **B** for an **Add** and a **Multiply**, with **Mixed Values** where they differ. An edit changes every selected node, and typing a sum such as `Mixed Values+4` changes each from its own value ([multi-selection](../start/editor-tour.md#scene-panels)).
 - **Compiler Results**: problems with the graph, once you [compile](../scripting/index.md#compile-and-play) it. Tap one to jump to its node, or double-tap it to also bring **Graph** forward. Right-click or hold one to copy it.
 
@@ -41,7 +41,7 @@ To return to the Material, choose **Stop Previewing** in the bar, or **Stop Prev
 
 ## Pin types
 
-Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4** or **Texture**. Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
+Each pin is colored and labelled by the type of value it carries: **Float**, **Vector2**, **Vector3**, **Vector4**, **Texture**, **Cube Texture** or **Material Attributes** (a whole surface on one wire). Right-click a pin (hold it on touch) to see its type in full at the top of its menu.
 
 - Math nodes such as **Add**, **Multiply**, **Mix** and **Degrees to Radians** work at the widest type among their inputs: the types wired in and the types of their unconnected inputs. Their output and connected inputs show that type.
 - Any number connects to any numeric pin, and the value is widened or narrowed to fit. One rule applies everywhere a value changes width: on wires, to unconnected inputs' values, to Parameters whose type changes and in previews.
@@ -80,6 +80,7 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 | Alpha Cutoff | Masked only. Pixels with lower opacity are cut out. Under [MSAA](../graphics/post-processing.md#anti-aliasing) the cut-out edges are smoothed (not on decals). |
 | Two Sided | Draws back faces too. Surface and Landscape. |
 | Default Normals | **Model Normals** or **Flat Normals**, used when the Normal input is unconnected. Surface and Landscape. |
+| Use Material Attributes | The output node takes one wire with the whole surface in place of an input for each value. See [**Make Material Attributes**](../scripting/material/make-material-attributes.md). What was connected moves to one, and comes back when you turn it off: behind any other node, such as a blend, through a [**Break Material Attributes**](../scripting/material/break-material-attributes.md). Surface, Landscape and Decal. |
 | Bounds Padding (Local) | Enlarges culling bounds for Materials that move vertices, so displaced meshes do not vanish at screen edges. Surface and Landscape. |
 
 Each domain has its own output node: [Material Output](../scripting/material/material-output.md) for Surface and Landscape, [Post-Process Output](../scripting/material/post-process-output.md), [Particle Output](../scripting/material/particle-output.md), [Text Output](../scripting/material/text-output.md), [Decal Output](../scripting/material/decal-output.md) and [User Interface Output](../scripting/material/user-interface-output.md).
@@ -118,7 +119,7 @@ Every Material field takes Materials of one domain, and its picker lists only th
 
 ## Notes
 
-- Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md) or [Texture Parameter](../scripting/material/texture-parameter.md) to expose a value to Material Instances and scripts.
+- Add a [Float Parameter](../scripting/material/float-parameter.md), [Vector2 Parameter](../scripting/material/vector2-parameter.md), [Vector3 Parameter](../scripting/material/vector3-parameter.md), [Vector4 Parameter](../scripting/material/vector4-parameter.md), [Color Parameter](../scripting/material/color-parameter.md), [Texture Parameter](../scripting/material/texture-parameter.md) or [Cube Texture Parameter](../scripting/material/cube-texture-parameter.md) to expose a value to Material Instances and scripts.
 - Assign a Material to a [Mesh component's](../components/mesh.md) **Material** field. 2D components in Scene Layers take a User Interface Material instead ([User Interface Materials](../graphics/materials.md#user-interface-materials)).
 - In CEL projects, lit Surface Materials switch to CEL lighting automatically.
 

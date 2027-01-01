@@ -204,7 +204,8 @@ function hasClipPlane(material: Material): boolean {
 
 /**
  * Plan nodes a static cutout may be built from: each a pure function of its operands, the mesh's own vertex
- * attributes (static once the caster's geometry is, which the refresh scheduler tracks) and the Material's parameters
+ * attributes (static once the caster's geometry is, which the refresh scheduler tracks), the number each object keeps for
+ * its life (Per Instance Random) and the Material's parameters
  * and textures, which the scheduler observes (`writeCutoutShadowState`). Time (`input.time`, and Panner, which reads
  * the game's clock when its Time is unwired), world and view inputs (World Position, Object Position, Triplanar, camera
  * and screen nodes, scene buffers), water inputs, Global Parameters, shading nodes, Custom GLSL and any node not listed
@@ -212,8 +213,8 @@ function hasClipPlane(material: Material): boolean {
  */
 const STATIC_CUTOUT_NODES = new Set([
   "param.float", "param.vec2", "param.vec3", "param.vec4", "param.color", "param.texture",
-  "input.uv", "input.vertexPosition", "input.vertexNormal", "input.vertexColor",
-  "texture.sample", "texture.sampleLod", "texture.transformUv", "texture.rotator", "texture.flipbook",
+  "input.uv", "input.vertexPosition", "input.vertexNormal", "input.vertexColor", "input.perInstanceRandom",
+  "texture.sample", "texture.sampleLod", "texture.sampleBias", "texture.sampleDerivatives", "texture.size", "texture.transformUv", "texture.rotator", "texture.flipbook",
   "logic.select", "derivative.ddx", "derivative.ddy", "derivative.fwidth",
 ]);
 const STATIC_CUTOUT_FAMILIES = ["const.", "math.", "vector.", "color.", "noise."];

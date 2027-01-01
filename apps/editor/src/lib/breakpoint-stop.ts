@@ -10,6 +10,7 @@ import { documentId, documentKindForAssetType } from "@haptic/core";
 import { useBreakpointStore } from "../context/breakpoints-context";
 import { useOpenDocument, useRegistryState } from "../context/document-context";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { behaviourTreeClassTitles } from "./behaviour-tree-classes";
 import { sessionReportNodeTitle } from "./session-report-locations";
 
 /** Where a session stopped, named for the toolbar: asset, event or function, node and object. */
@@ -76,7 +77,7 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
     if (byGuid) {
       // A tree node's title comes from its document; a state's or transition's name is the one it was set with.
       const title = content && graphId === BT_DEBUG_GRAPH_ID
-        ? sessionReportNodeTitle("BehaviourTree", content, nodeId!) ?? undefined
+        ? sessionReportNodeTitle("BehaviourTree", content, nodeId!, behaviourTreeClassTitles(assetRegistry?.list() ?? [])) ?? undefined
         : undefined;
       return {
         className: asset?.header.name ?? entry?.label.className ?? assetGuid!,
@@ -97,7 +98,7 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
       nodeTitle: titleOf(nodeId) ?? entry?.label.nodeTitle ?? nodeId!,
       ...objectName,
     };
-  }, [asset, byGuid, cause, doc?.content, isStop, script, store]);
+  }, [asset, assetRegistry, byGuid, cause, doc?.content, isStop, script, store]);
 }
 
 /** The error a session paused on (Pause on Errors). Null for any other pause. */

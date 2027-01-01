@@ -78,6 +78,8 @@ describe("ParticleService", () => {
     gpu?: boolean;
     programsDrawn?: (system: unknown) => boolean;
     assetName?: (guid: string) => string | undefined;
+    /** Which generation of a Material a lease is of (default 0). */
+    generation?: () => number;
   } = {}) {
     const handle = createTestEngine();
     handles.push(handle);
@@ -98,7 +100,7 @@ describe("ParticleService", () => {
       leases.acquired += 1;
       let onRelease!: () => void;
       const released = new Promise<void>((resolve) => { onRelease = resolve; });
-      return { key: owner.instanceKey, resource, ready: options.ready?.(guid, released),
+      return { key: `${owner.instanceKey}:${guid}:${options.generation?.() ?? 0}`, resource, ready: options.ready?.(guid, released),
         release: () => { leases.released += 1; onRelease(); resource.dispose(); } };
     };
     const service = new ParticleService({
@@ -866,6 +868,90 @@ describe("ParticleService", () => {
     expect(system.isStarted()).toBe(true);
     service.dispose();
     expect(leases.released).toBe(2);
+  });
+
+  it("gives running emitters of both kinds another level's Material, one a call, once its programs have drawn beside them", async () => {
+    let generation = 0;
+    const drawn = new Set<unknown>();
+    const { scene, service, leases, bound, assign, frame } = host({ generation: () => generation, programsDrawn: (system) => drawn.has(system) });
+    scene.onBeforeRenderObservable.add(() => { for (const system of scene.particleSystems) if (system.isStarted()) drawn.add(system); });
+    service.updateLibrary(library({ "fx-graph": graph("mat"), "em-1": basic() }));
+    assign();
+    const systems = [...scene.particleSystems] as ParticleSystem[];
+    await vi.waitFor(() => { frame(); expect(systems.every(started)).toBe(true); });
+    expect(service.refreshMaterials("low")).toBe(false);
+    generation = 1;
+    const starts = systems.map((system) => vi.spyOn(system, "start")), count = bound.length, kept = leases.acquired - leases.released;
+    // Asked again each frame, as the engine does: nothing running changes before the hidden systems have drawn.
+    expect(service.refreshMaterials("low")).toBe(true);
+    const hidden = scene.particleSystems.filter((system) => !systems.includes(system as ParticleSystem));
+    expect(hidden).toHaveLength(2);
+    expect(service.refreshMaterials("low")).toBe(true);
+    expect(scene.particleSystems).toHaveLength(4);
+    await vi.waitFor(() => expect(service.spawnableSystemsPending()).toBe(false));
+    expect(service.refreshMaterials("low")).toBe(true);
+    expect(systems.every(started)).toBe(true);
+    expect(bound).toHaveLength(count + 2);
+    for (let drawing = 0; drawing < 2; drawing++) frame();
+    expect(hidden.every((system) => drawn.has(system))).toBe(true);
+    expect(scene.particleSystems).toEqual(systems);
+    // Then the running ones, one a call, going on as they were.
+    expect(service.refreshMaterials("low")).toBe(true);
+    expect(service.refreshMaterials("low")).toBe(true);
+    expect(service.refreshMaterials("low")).toBe(false);
+    await vi.waitFor(() => expect(bound).toHaveLength(count + 4));
+    await vi.waitFor(() => expect(leases.acquired - leases.released).toBe(kept));
+    for (const start of starts) expect(start).not.toHaveBeenCalled();
+    service.dispose();
+    expect(leases.released).toBe(leases.acquired);
+  });
+
+  it("gives emitters that have not started yet another level's Material at once", async () => {
+    let generation = 0;
+    const { scene, service, leases, bound, assign } = host({ generation: () => generation });
+    service.updateLibrary(library({ "fx-graph": graph("mat"), "em-1": basic() }));
+    service.setPaused(true);
+    assign();
+    const systems = [...scene.particleSystems] as ParticleSystem[];
+    await vi.waitFor(() => expect(bound).toHaveLength(2));
+    expect(systems.some(started)).toBe(false);
+    generation = 1;
+    expect(service.refreshMaterials("low")).toBe(false);
+    expect(scene.particleSystems).toEqual(systems);
+    await vi.waitFor(() => expect(bound).toHaveLength(4));
+    await vi.waitFor(() => expect(leases.acquired - leases.released).toBe(2));
+    service.setPaused(false);
+    await vi.waitFor(() => expect(systems.every(started)).toBe(true));
+    service.dispose();
+    expect(leases.released).toBe(leases.acquired);
+  });
+
+  it("draws a running system with the Material it has until another's Textures have loaded, which are black before", async () => {
+    const loads = new Map<string, () => void>();
+    const { service, leases, bound, assign, scene } = host({ ready: (guid) => guid === "mat" ? undefined : new Promise<void>((resolve) => { loads.set(guid, resolve); }) });
+    const source = (materialGuid: string) => library({ "fx-graph": graph(materialGuid) });
+    service.updateLibrary(source("mat"));
+    assign();
+    await vi.waitFor(() => expect(started(scene.particleSystems[0])).toBe(true));
+    const [system] = scene.particleSystems, drawn = () => [...new Set(bound)];
+    service.updateLibrary(source("mat-slow"));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([drawn(), leases.released, started(system)]).toEqual([["mat"], 0, true]);
+    // A third before the second is there: that one is never drawn, and the first stays until the third is.
+    service.updateLibrary(source("mat-third"));
+    loads.get("mat-slow")!();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect([drawn(), leases.released]).toEqual([["mat"], 0]);
+    loads.get("mat-third")!();
+    await vi.waitFor(() => expect(leases.released).toBe(2));
+    expect([drawn(), scene.particleSystems]).toEqual([["mat", "mat-third"], [system]]);
+    // One that goes while its next Material loads gives back both.
+    service.updateLibrary(source("mat-late"));
+    service.handleCommand({ type: "despawn", slotId: 1, actorGuid: "fx" });
+    loads.get("mat-late")!();
+    await vi.waitFor(() => expect(leases.released).toBe(leases.acquired));
+    expect(drawn()).toEqual(["mat", "mat-third"]);
+    service.dispose();
   });
 
   it("keeps the drawn Material leased until the rebind that supersedes a pending one binds", async () => {

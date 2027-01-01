@@ -5,7 +5,7 @@ import { carriesLoadingPolicy } from "@haptic/core";
 import { reconcileDataDefinitionDefault, structFieldKey } from "@haptic/scripting";
 import {
   AssetLoadingField, AssetPicker, ClassPicker, PanelFrame, PinListEditor,
-  PropertyGrid, PropertySectionTitle, TypeColorMark, VariableTypeFields, assetRowIdentity, classRowIdentity,
+  PropertyGrid, PropertySectionTitle, TypeColorMark, VariableTypeFields, assetRowIdentity, pickedClassIdentity,
   humanizePropertyLabel, pinPickerColorVar, pinPickerLabel, type PinListRow, type PropertyRow,
 } from "@haptic/editor-kit";
 import { Alert, AlertDescription } from "@haptic/ui/components/alert";
@@ -84,7 +84,7 @@ function SelectedFieldDetails() {
   if (selected.typeId === "class") {
     const classId = selected.typeClassId?.trim() || "Object";
     constraints.push({ id: `${controlId}:class-type`, kind: "asset", label: "Class Type", value: classId,
-      ...classRowIdentity(catalog.classEntries.find(entry => entry.id === classId), classId),
+      ...pickedClassIdentity(catalog.classEntries, classId),
       onPick: () => setClassPickerOpen(true), onChange: value => changeSelectedType({ typeClassId: value ?? "Object" }),
     });
   } else if ((selected.typeId === "struct" && selected.typeClassId !== "engine:TagContainer") || selected.typeId === "enum") {

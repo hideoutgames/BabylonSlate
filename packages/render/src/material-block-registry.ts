@@ -1,10 +1,17 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
-import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
+import { NOISE_PINS, noiseHelpers, vectorNoiseHelpers } from "./noise-formulas";
+import { FlatNormalBlock } from "./flat-normal-block";
+import { SurfaceSceneColorBlock } from "./scene-color-block";
+import { QualityImageSourceBlock, QualityTextureBlock, TEXTURE_MIP_PINS, type TextureMips } from "./texture-quality";
+import { TextureSizeBlock } from "./texture-size-block";
+import { CubeTextureSampleBlock, CubeTextureSourceBlock } from "./cube-texture-sample-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
 import { MeshAxesBlock, TwoSidedSignBlock } from "./mesh-frame-blocks";
+import { createBumpOffset, createSpaceTransform, type SpaceSources } from "./space-transform-blocks";
+import { DYNAMIC_PARAMETER_PINS, DynamicParameterBlock, PARTICLE_VALUES, ParticleValueBlock, type ParticleValueNode } from "./particle-read-blocks";
 import { DepthFadeBlock, PixelDepthBlock, SurfaceSceneDepthBlock } from "./scene-depth-blocks";
 import { NormalMapStrengthBlock } from "./normal-map-strength-block";
 import { SceneNormalBlock } from "./scene-normal-block";
@@ -77,7 +84,7 @@ import type {
   MaterialOperation,
   MaterialValueType,
 } from "@haptic/shader-graph";
-import { componentCount, customGlslInterface, MATERIAL_COLOR_TEXTURE_PIN, materialGradientStops, swizzleComponents, vectorMaskChannels, VECTOR_MASK_CHANNELS } from "@haptic/shader-graph";
+import { componentCount, customGlslInterface, MATERIAL_COLOR_TEXTURE_PIN, materialGradientStops, noiseSettings, POSITION_TRANSFORM_TYPE, swizzleComponents, VECTOR_TRANSFORM_TYPE, vectorMaskChannels, VECTOR_MASK_CHANNELS, vectorNoiseSettings, type CustomGlslPin } from "@haptic/shader-graph";
 import { customGlslFunctionName } from "./material-glsl-diagnostics";
 import { UserInterfaceProgressBlock, UserInterfaceShapeBlock, type UserInterfaceShape } from "./user-interface-blocks";
 import { ColorEncodingBlock } from "./color-encoding-block";
@@ -101,7 +108,7 @@ export interface BlockRealization {
   fanIn?: Record<string, NodeMaterialConnectionPoint[]>;
   outputs: Record<string, NodeMaterialConnectionPoint>;
   /** What a texture's source draws from: one for each way it is read (`materialTextureReads`), in that order. */
-  textureSources?: QualityImageSourceBlock[];
+  textureSources?: (QualityImageSourceBlock | CubeTextureSourceBlock)[];
 }
 
 /** The blocks a texture's source draws from, and its texture outputs at `pin` (`MaterialOperation.colorTexture`). */
@@ -119,6 +126,8 @@ export function textureSourceBlocks(operation: MaterialOperation, name: string, 
  */
 export interface MaterialPlumbing {
   logicalSceneBuffers?: boolean;
+  /** The scene's fog takes the finished surface toward the fog's color (`fogTarget`). */
+  fogsTowardFog?: boolean;
   particlePreview?: boolean;
   localNormal?: NodeMaterialConnectionPoint;
   localTangent?: NodeMaterialConnectionPoint;
@@ -127,6 +136,8 @@ export interface MaterialPlumbing {
   world?: NodeMaterialConnectionPoint;
   /** The mesh's (or its instance's) world matrix alone, without its bones. */
   meshWorld?: NodeMaterialConnectionPoint;
+  /** The Material's one reader of the mesh's component, once a node asked for it (`meshAxes`). */
+  meshAxes?: MeshAxesBlock;
   worldPosition?: NodeMaterialConnectionPoint;
   /** The surface's world position before any displacement: the rest point a Water Waves node evaluates at. */
   restWorldPosition?: NodeMaterialConnectionPoint;
@@ -135,6 +146,8 @@ export interface MaterialPlumbing {
   /** Offset used only to restore authored world-space graph input semantics. */
   worldOrigin?: NodeMaterialConnectionPoint;
   view?: NodeMaterialConnectionPoint;
+  /** The matrix of the camera a Post-Process pass works on, whose own draw has none (`VECTOR_TRANSFORM_TYPE`). */
+  sceneView?: NodeMaterialConnectionPoint;
   /** The camera's projection matrix: whether it is orthographic, for the view vector (`view-vector-block.ts`). */
   projection?: NodeMaterialConnectionPoint;
   viewProjection?: NodeMaterialConnectionPoint;
@@ -545,9 +558,9 @@ const blendOverlayAdapter = componentwise(({ name }) => {
 });
 
 /** A node that is one formula over `pins`, each of the type given for it. */
-function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helper?: FormulaHelper): BlockRealization {
+function formulaBlock(name: string, pins: Readonly<Record<string, MaterialValueType>>, output: MaterialValueType, formula: Formula, helpers?: FormulaHelper | readonly FormulaHelper[]): BlockRealization {
   const types = Object.fromEntries(Object.entries(pins).map(([pin, type]) => [pin, babylonTypeFor(type)]));
-  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helper);
+  const block = new FormulaBlock(name, types, babylonTypeFor(output), formula, helpers);
   return single(block, Object.fromEntries(Object.keys(pins).map((pin) => [pin, block.getInputByName(pin)!])), { out: block.output });
 }
 
@@ -699,7 +712,7 @@ const sphereMaskAdapter: BlockAdapter = (context) => {
 };
 
 /**
- * A 3D noise block's realisation. With Coordinates unwired it exposes a `uv` input instead, which
+ * A 3D noise block's realisation. With its place (`pin`) unwired it exposes a `uv` input instead, which
  * the compiler feeds the mesh or screen UV like any unwired UV: the noise then shows its pattern
  * at once, as Voronoi does, where a constant coordinate would give one flat value.
  */
@@ -710,8 +723,9 @@ function noiseCoordinates(
   unwired: boolean,
   inputs: Record<string, NodeMaterialConnectionPoint>,
   outputs: Record<string, NodeMaterialConnectionPoint>,
+  pin = "coordinates",
 ): BlockRealization {
-  if (!unwired) return single(block, { coordinates: seed, ...inputs }, outputs);
+  if (!unwired) return single(block, { [pin]: seed, ...inputs }, outputs);
   // (u, v, 0): what wiring the UV node into Coordinates gives, by the vector widening rule.
   const flat = new VectorMergerBlock(`${name}_uv`);
   const depth = createConstantBlock(`${name}_uvDepth`, "float", [0]);
@@ -809,6 +823,20 @@ const ADAPTERS: Record<string, BlockAdapter> = {
   "noise.perlin": ({ name, operation }) => {
     const block = new SimplexPerlin3DBlock(name);
     return noiseCoordinates(name, block, block.seed, operation.inputs.coordinates === undefined, {}, { out: block.output });
+  },
+  "noise.levels": ({ name, operation }) => {
+    const helpers = noiseHelpers(noiseSettings(operation)), { name: own } = helpers.at(-1)!;
+    const { blocks, inputs, outputs } = formulaBlock(name, NOISE_PINS, "float", (...pins) => `${own}(${pins.join(", ")})`, helpers);
+    const { position, ...rest } = inputs;
+    return noiseCoordinates(name, blocks[0]!, position!, operation.inputs.position === undefined, rest, outputs, "position");
+  },
+  "noise.vector": ({ name, operation }) => {
+    const helpers = vectorNoiseHelpers(vectorNoiseSettings(operation)), { name: own } = helpers.at(-1)!;
+    const { blocks, inputs, outputs } = formulaBlock(name, { position: "vec3" }, "vec4", (position) => `${own}(${position})`, helpers);
+    const split = new VectorSplitterBlock(`${name}_split`);
+    outputs.out!.connectTo(split.xyzw);
+    const made = noiseCoordinates(name, blocks[0]!, inputs.position!, operation.inputs.position === undefined, {}, { xyz: split.xyzOut, w: split.w }, "position");
+    return { ...made, blocks: [...made.blocks, split] };
   },
   "noise.voronoi": ({ name }) => {
     const block = new HapticVoronoiNoiseBlock(name);
@@ -1052,6 +1080,19 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     source.outputs.color!.connectTo(linear.input);
     return colorOutputs(context.name, linear.output, [...source.blocks, linear]);
   },
+  ...Object.fromEntries(Object.entries(PARTICLE_VALUES).map(([type, { pin }]): [string, BlockAdapter] => [type, ({ name, plumbing }) => {
+    const block = new ParticleValueBlock(name, type as ParticleValueNode, plumbing.particlePreview);
+    if (type !== "input.particlePosition" || plumbing.particlePreview) return single(block, {}, { [pin]: block.output });
+    // The vertex program tells it from the eye's origin.
+    const absolute = new AddBlock(`${name}_absolute`);
+    block.output.connectTo(absolute.left);
+    plumbing.worldOrigin!.connectTo(absolute.right);
+    return { blocks: [block, absolute], inputs: {}, outputs: { [pin]: absolute.output } };
+  }])),
+  "input.dynamicParameter": ({ name }) => {
+    const block = new DynamicParameterBlock(name);
+    return single(block, { default: block.default }, Object.fromEntries(DYNAMIC_PARAMETER_PINS.map((pin, index) => [pin, block.outputs[index]!])));
+  },
   "input.time": ({ name }) => {
     const block = new GameTimeInputBlock(name);
     return single(block, {}, { time: block.output });
@@ -1147,7 +1188,14 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     uv.output.connectTo(top.input);
     return { blocks: [pixel, size, uv, ...top.blocks], inputs: {}, outputs: { uv: top.output } };
   },
-  "input.sceneColor": ({ name }) => {
+  "input.sceneColor": ({ name, operation, plumbing }) => {
+    if (plumbing.worldPosition) {
+      const block = new SurfaceSceneColorBlock(name, plumbing.fogsTowardFog === true);
+      plumbing.worldPosition.connectTo(block.worldPosition);
+      plumbing.view?.connectTo(block.view);
+      // Unconnected, it reads behind this pixel, never at the mesh UV the compiler gives a blank UV input.
+      return { blocks: [block], inputs: operation.inputs.uv ? { uv: block.uv } : {}, outputs: { color: block.rgba, rgb: block.rgb, a: block.a } };
+    }
     const block = new CurrentScreenBlock(name);
     return sceneBufferSample(name, block, { color: block.rgba, rgb: block.rgb, a: block.a });
   },
@@ -1212,6 +1260,10 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     };
   },
   "texture.flipbook": flipbookAdapter,
+  "texture.size": ({ name }) => {
+    const block = new TextureSizeBlock(name);
+    return { blocks: [block], inputs: { texture: block.source }, outputs: { size: block.size, texelSize: block.texelSize } };
+  },
   "texture.triplanar": (context) => {
     const { name, operation, plumbing } = context;
     if (!plumbing.worldPosition || !plumbing.worldNormal) throw new Error("Triplanar is only available in a Surface material");
@@ -1400,15 +1452,15 @@ const ADAPTERS: Record<string, BlockAdapter> = {
  * Texture nodes need the resolved asset, so they are built outside the plain
  * adapter table.
  */
-function textureSampleAdapter(lod: boolean): BlockAdapter {
+function textureSampleAdapter(mips: TextureMips): BlockAdapter {
   return ({ name, operation, vertex }) => {
-    const block = new QualityTextureBlock(name, !vertex);
+    const block = new QualityTextureBlock(name, !vertex, mips);
     block.convertToLinearSpace = operation.properties.colorSpace !== "data";
     const inputs: Record<string, NodeMaterialConnectionPoint> = {
       uv: block.uv,
       texture: block.source,
     };
-    if (lod) inputs.lod = block.lod;
+    for (const pin of TEXTURE_MIP_PINS[mips]) inputs[pin] = block.getInputByName(pin)!;
     const outputs: Record<string, NodeMaterialConnectionPoint> = {
       rgba: block.rgba,
       rgb: block.rgb,
@@ -1524,8 +1576,23 @@ ADAPTERS["ui.radialProgress"] = ({ name }) => {
   return single(block, { uv: block.uv, progress: block.progress, startAngle: block.shaping }, { mask: block.mask });
 };
 
-ADAPTERS["texture.sample"] = textureSampleAdapter(false);
-ADAPTERS["texture.sampleLod"] = textureSampleAdapter(true);
+ADAPTERS["texture.sample"] = textureSampleAdapter("automatic");
+ADAPTERS["texture.sampleLod"] = textureSampleAdapter("level");
+ADAPTERS["texture.sampleBias"] = textureSampleAdapter("bias");
+ADAPTERS["texture.sampleDerivatives"] = textureSampleAdapter("derivatives");
+ADAPTERS["texture.sampleCube"] = ({ name, operation, vertex }) => {
+  const block = new CubeTextureSampleBlock(name, vertex === true);
+  const outputs: Record<string, NodeMaterialConnectionPoint> = Object.fromEntries(block.outputs.map((output) => [output.name, output]));
+  const blocks: NodeMaterialBlock[] = [block], textureSources: CubeTextureSourceBlock[] = [];
+  if (!operation.inputs.texture) {
+    const picked = new CubeTextureSourceBlock(`${name}_texture`);
+    picked.source.connectTo(block.source);
+    outputs.textureOut = picked.source;
+    blocks.push(picked);
+    textureSources.push(picked);
+  }
+  return { blocks, inputs: { texture: block.source, direction: block.direction, lod: block.lod }, outputs, textureSources };
+};
 
 /** World-space geometry comes from the compiler's transform chain. */
 ADAPTERS["input.worldPosition"] = ({ name, plumbing }) => {
@@ -1552,19 +1619,53 @@ ADAPTERS["input.worldPosition"] = ({ name, plumbing }) => {
   return { blocks: [split], inputs: {}, outputs: { position: split.xyzOut } };
 };
 
-ADAPTERS["input.vertexPosition"] = ({ name, plumbing }) => {
-  if (plumbing.position) return { blocks: [], inputs: {}, outputs: { position: plumbing.position } };
-  const block = attributeVector(name, "position", 3);
-  return single(block, {}, { position: block.output });
+/** The one block that reads the drawn mesh's component, made by the first node that asks. */
+function meshAxes(plumbing: MaterialPlumbing): { axes: MeshAxesBlock; blocks: NodeMaterialBlock[] } {
+  if (plumbing.meshAxes) return { axes: plumbing.meshAxes, blocks: [] };
+  if (!plumbing.meshWorld || !plumbing.position || !plumbing.localNormal) throw new Error("A mesh's own space is only available in a Surface material");
+  const axes = plumbing.meshAxes = new MeshAxesBlock("materialMeshAxes");
+  plumbing.meshWorld.connectTo(axes.world);
+  plumbing.position.connectTo(axes.position);
+  plumbing.localNormal.connectTo(axes.normal);
+  return { axes, blocks: [axes] };
+}
+/** What the surface, its component and the camera are to a node that goes between spaces. */
+function spaceSources(plumbing: MaterialPlumbing): SpaceSources & Pick<MaterialPlumbing, "viewDirection"> {
+  const { decal } = plumbing;
+  return { ...plumbing, view: plumbing.view ?? plumbing.sceneView ?? decal?.viewMatrix, decal: decal && { tangent: decal.tangent } };
+}
+function componentRows(plumbing: MaterialPlumbing) {
+  if (plumbing.decal) return { rows: plumbing.decal.rows, blocks: [] };
+  const { axes, blocks } = meshAxes(plumbing);
+  return { rows: axes.rows, blocks };
+}
+for (const type of [VECTOR_TRANSFORM_TYPE, POSITION_TRANSFORM_TYPE]) {
+  ADAPTERS[type] = ({ name, operation, plumbing }) => {
+    const { block, blocks } = createSpaceTransform(name, { type, properties: operation.properties }, spaceSources(plumbing), () => componentRows(plumbing));
+    return { blocks, inputs: { value: block.getInputByName("value")! }, outputs: { out: block.output } };
+  };
+}
+ADAPTERS["texture.bumpOffset"] = ({ name, plumbing }) => {
+  const { block, blocks } = createBumpOffset(name, spaceSources(plumbing), () => componentRows(plumbing));
+  return { blocks, inputs: Object.fromEntries(["uv", "height", "heightRatio", "referencePlane"].map((pin) => [pin, block.getInputByName(pin)!])), outputs: { out: block.output } };
 };
-ADAPTERS["input.vertexNormal"] = ({ name, plumbing }) => {
-  if (plumbing.localNormal) return { blocks: [], inputs: {}, outputs: { normal: plumbing.localNormal } };
-  const block = attributeVector(name, "normal", 3);
-  return single(block, {}, { normal: block.output });
-};
+for (const [type, pin, output] of [["input.vertexPosition", "position", "localPosition"], ["input.vertexNormal", "normal", "localNormal"],
+  ["input.objectOrientation", "up", "up"], ["input.objectScale", "scale", "scale"], ["input.objectBounds", "extent", "extent"], ["input.objectRadius", "radius", "radius"]] as const) {
+  ADAPTERS[type] = ({ plumbing }) => {
+    const { axes, blocks } = meshAxes(plumbing);
+    return { blocks, inputs: {}, outputs: { [pin]: axes[output] } };
+  };
+}
 
 /** The surface's world normal at unit length, whatever the mesh's scale and wherever it is read. */
-ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
+ADAPTERS["input.worldNormal"] = ({ name, operation, plumbing, vertex }) => {
+  // Default Normals: Flat, where a blend of Material Attributes reads a surface that sets no Normal. A vertex has no face.
+  if (operation.properties.flat && !vertex && plumbing.worldPosition && plumbing.worldNormal) {
+    const flat = new FlatNormalBlock(name);
+    plumbing.worldPosition.connectTo(flat.worldPosition);
+    plumbing.worldNormal.connectTo(flat.modelNormal);
+    return { blocks: [flat], inputs: {}, outputs: { normal: flat.output } };
+  }
   const unit = new NormalizeBlock(name);
   if (plumbing.worldNormal) {
     plumbing.worldNormal.connectTo(unit.input);
@@ -1575,26 +1676,19 @@ ADAPTERS["input.worldNormal"] = ({ name, plumbing }) => {
   return { blocks: [block, unit], inputs: {}, outputs: { normal: unit.output } };
 };
 
-/** The mesh's own origin in the scene: its world matrix, without its bones, applied to the local origin, the same for every pixel. */
-ADAPTERS["input.objectPosition"] = ({ name, plumbing }) => {
-  if (plumbing.objectPosition) {
-    if (!plumbing.worldOrigin) return { blocks: [], inputs: {}, outputs: { position: plumbing.objectPosition } };
+/**
+ * Object Position: the middle of what the component draws. Object Pivot: where the component itself stands. Both in the
+ * scene, the same for every pixel; a Decal's are the middle of its box.
+ */
+for (const [type, place] of [["input.objectPosition", "center"], ["input.objectPivot", "origin"]] as const) {
+  ADAPTERS[type] = ({ name, plumbing }) => {
+    const { axes, blocks } = plumbing.objectPosition ? { axes: null, blocks: [] } : meshAxes(plumbing);
     const absolute = new AddBlock(`${name}_absolute`);
-    plumbing.objectPosition.connectTo(absolute.left);
-    plumbing.worldOrigin.connectTo(absolute.right);
-    return { blocks: [absolute], inputs: {}, outputs: { position: absolute.output } };
-  }
-  if (!plumbing.meshWorld) throw new Error("Object Position is only available in a Surface material");
-  const origin = createConstantBlock(`${name}_origin`, "vec3", [0, 0, 0]);
-  const world = new TransformBlock(name);
-  origin.output.connectTo(world.vector);
-  plumbing.meshWorld.connectTo(world.transform);
-  if (!plumbing.worldOrigin) return { blocks: [origin, world], inputs: {}, outputs: { position: world.xyz } };
-  const absolute = new AddBlock(`${name}_absolute`);
-  world.xyz.connectTo(absolute.left);
-  plumbing.worldOrigin.connectTo(absolute.right);
-  return { blocks: [origin, world, absolute], inputs: {}, outputs: { position: absolute.output } };
-};
+    (plumbing.objectPosition ?? axes![place]).connectTo(absolute.left);
+    plumbing.worldOrigin!.connectTo(absolute.right);
+    return { blocks: [...blocks, absolute], inputs: {}, outputs: { position: absolute.output } };
+  };
+}
 
 // World X and −Z: seen from above with +Z (north) up, U grows right and V down, as the landscape's own UVs.
 ADAPTERS["landscape.uv"] = (context) => {
@@ -1682,15 +1776,6 @@ ADAPTERS["input.twoSidedSign"] = ({ name }) => {
   const block = new TwoSidedSignBlock(name);
   return single(block, {}, { sign: block.sign });
 };
-
-for (const [type, output] of [["input.objectOrientation", "up"], ["input.objectScale", "scale"]] as const) {
-  ADAPTERS[type] = ({ name, plumbing }) => {
-    if (!plumbing.meshWorld) throw new Error(`${type} is only available in a Surface material`);
-    const block = new MeshAxesBlock(name);
-    plumbing.meshWorld.connectTo(block.world);
-    return single(block, {}, { [output]: block[output] });
-  };
-}
 
 ADAPTERS["input.viewDirection"] = ({ plumbing }) => {
   if (!plumbing.viewDirection) {
@@ -1783,7 +1868,7 @@ ADAPTERS["custom.glsl"] = ({ name, operation }) => {
   const helper = `${functionName}_body`;
   const block = new CustomBlock(name);
   const blockType = { float: "Float", vec2: "Vector2", vec3: "Vector3", vec4: "Vector4", texture: "sampler2D" };
-  const glslType = (type: MaterialValueType) => type === "texture" ? "sampler2D" : type;
+  const glslType = (type: CustomGlslPin["type"]) => type === "texture" ? "sampler2D" : type;
   const parameters = [...pins.inputs.map((pin) => `${glslType(pin.type)} ${pin.name}`), ...additional.map((pin) => `out ${pin.type} ${pin.name}`)];
   const wrapperParameters = [...pins.inputs.map((pin, i) => `${glslType(pin.type)} input${i}`), ...pins.outputs.map((pin, i) => `out ${pin.type} output${i}`)];
   block.options = {

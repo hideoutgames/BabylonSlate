@@ -11,6 +11,7 @@ import {
   componentsForAssets,
   dataDefinitionFromStructure,
   materialTextureGroups,
+  type MaterialTextureGroup,
   textureMaterialDocument,
 } from "./content-browser-create-actions";
 
@@ -83,6 +84,34 @@ describe("Content Browser Create actions", () => {
     ]);
   });
 
+  it("reads the names of downloaded surfaces: a number or a size after the map, and both kinds of normal map", () => {
+    const textures = (...names: string[]) => names.map((name) => ({ guid: name, name }));
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_nor_dx_2k", "brick_nor_gl_2k", "brick_rough_2k"))).toEqual([
+      // Haptic reads green as up, as gl maps have it: that one is taken, whichever comes first.
+      { name: "brick_2k", maps: { baseColor: "brick_diff_2k", normal: "brick_nor_gl_2k", roughness: "brick_rough_2k" }, firstGuid: "brick_diff_2k" },
+    ]);
+    expect(materialTextureGroups(textures("Bricks001_2K_Color", "Bricks001_2K_NormalGL", "Bricks001_2K_NormalDX", "Bricks001_2K_Roughness"))).toEqual([
+      { name: "Bricks001_2K", maps: { baseColor: "Bricks001_2K_Color", normal: "Bricks001_2K_NormalGL", roughness: "Bricks001_2K_Roughness" }, firstGuid: "Bricks001_2K_Color" },
+    ]);
+    expect(materialTextureGroups(textures("Rock_albedo_01", "Rock_Normal_01", "Rock_rough_01", "Rock_rough_02", "slate_nor_dx_1k"))).toEqual([
+      { name: "Rock_01", maps: { baseColor: "Rock_albedo_01", normal: "Rock_Normal_01", roughness: "Rock_rough_01" }, firstGuid: "Rock_albedo_01" },
+      { name: "Rock_02", maps: { roughness: "Rock_rough_02" }, firstGuid: "Rock_rough_02" },
+      // The only normal map of its surface is the one whose green points down: the Material is marked.
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k", greenDown: true },
+    ]);
+    // With Flip Green Channel on, as Import leaves it, that map reads right, and the first of two is taken.
+    expect(materialTextureGroups(textures("slate_nor_dx_1k", "slate_nor_gl_1k").map((texture) => ({ ...texture, flipGreenChannel: true })))).toEqual([
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
+    ]);
+    // Occlusion, roughness and metalness in one image join their surface, and are no picture of it.
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm"))).toEqual([
+      { name: "brick_2k", maps: { baseColor: "brick_diff_2k", orm: "brick_arm_2k" }, firstGuid: "brick_diff_2k" },
+      { name: "slate", maps: { orm: "slate_orm" }, firstGuid: "slate_orm" },
+    ]);
+    // A name that is only a map's word and a number keeps the word: the number alone would name nothing.
+    expect(materialTextureGroups(textures("Color_2", "Normal_2"))).toEqual([{ name: "Color_2", maps: { baseColor: "Color_2", normal: "Normal_2" }, firstGuid: "Color_2" }]);
+  });
+
   it("wires each map into a valid Material, and keeps the default Base Color without a color map", () => {
     const rock = textureMaterialDocument({
       name: "Rock",
@@ -111,6 +140,27 @@ describe("Content Browser Create actions", () => {
 
     expect(buildTextureMaterialAssetResult({ name: "Rock", maps: { baseColor: "ra", normal: "rn" }, firstGuid: "ra" }, "mat", "Rock"))
       .toMatchObject({ type: "Material", name: "Rock", dependencies: expect.arrayContaining(["ra", "rn"]), payload: { name: "Rock" } });
+  });
+
+  it("wires the green and blue of occlusion, roughness and metalness in one image, where the surface has no map of its own for them", () => {
+    /** Each input of Material Output that a Texture's sample reaches, as `pin ← Texture.output`, and how the samples read. */
+    const wired = (maps: MaterialTextureGroup["maps"]) => {
+      const document = textureMaterialDocument({ name: "Rock", maps, firstGuid: "c" });
+      expect(validateMaterialDocument(document).filter((diagnostic) => diagnostic.severity === "error")).toEqual([]);
+      const output = document.nodes.find((node) => node.type === "output.surface")!;
+      const textureOf = (sampleId: string) => {
+        const param = document.edges.find((edge) => edge.targetNodeId === sampleId && edge.targetPinId === "texture")!.sourceNodeId;
+        return document.nodes.find((node) => node.id === param)!.properties.textureGuid;
+      };
+      return {
+        inputs: document.edges.filter((edge) => edge.targetNodeId === output.id && edge.targetPinId !== "normal").map((edge) => `${edge.targetPinId} ← ${textureOf(edge.sourceNodeId)}.${edge.sourcePinId}`).sort(),
+        samples: document.nodes.filter((node) => node.type === "texture.sample").map((node) => `${textureOf(node.id)} ${node.properties.colorSpace ?? "color"}`),
+      };
+    };
+    expect(wired({ baseColor: "c", orm: "arm" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← arm.g"], samples: ["c color", "arm data"] });
+    expect(wired({ baseColor: "c", orm: "arm", roughness: "r" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← arm.b", "roughness ← r.r"], samples: ["c color", "r data", "arm data"] });
+    // With a map of its own for both, the packed one is not sampled: nothing takes its occlusion.
+    expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["baseColor ← c.rgb", "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data"] });
   });
 
   it("makes the component each asset gets when placed, skipping other types", () => {

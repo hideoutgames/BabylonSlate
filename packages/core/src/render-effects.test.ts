@@ -4,6 +4,8 @@ import {
   normalizeRenderEffectsOverrides,
   normalizeRenderEffectsSettings,
   renderEffectsAssetGuids,
+  sceneLut,
+  withoutSceneLut,
   resolveRenderEffectsSettings,
 } from "./render-effects";
 import { normalizeProjectSettings } from "./project";
@@ -192,5 +194,27 @@ describe("Scene Post-Processing overrides", () => {
     expect(settings.effectsOverrides).toEqual({ bloom: { enabled: true } });
     expect(normalizeSceneSettings(JSON.parse(JSON.stringify(settings)))).toEqual(settings);
     expect(normalizeSceneSettings({}).effectsOverrides).toEqual({});
+  });
+});
+
+describe("the LUT a Scene shows", () => {
+  const scene = (colorGrading?: unknown) => ({ actors: [], settings: { effectsOverrides: { ...(colorGrading ? { colorGrading } : {}), bloom: { enabled: true } } } });
+
+  it.each([
+    ["none for a Scene that leaves Color Grading to the project", undefined, null, null],
+    ["the project's, by the Scene's own switch", { enabled: true }, { guid: "project", shown: true }, { guid: "project", shown: true }],
+    ["its own, by its own switch", { enabled: true, lutTextureGuid: "own" }, { guid: "own", shown: true }, { guid: "own", shown: true }],
+    ["its own, by the project's switch", { lutTextureGuid: "own" }, { guid: "own", shown: false }, { guid: "own", shown: true }],
+    ["none while the Scene has it off", { enabled: false, lutTextureGuid: "own" }, { guid: "own", shown: false }, { guid: "own", shown: false }],
+    ["none for a Scene that chose no LUT", { enabled: true, lutTextureGuid: null }, null, null],
+  ])("is %s", (_what, own, whileOff, whileOn) => {
+    expect([false, true].map((enabled) => sceneLut(scene(own), { enabled, lutTextureGuid: "project" }))).toEqual([whileOff, whileOn]);
+  });
+
+  it("is left out of a document alone, and nothing else with it", () => {
+    const authored = scene({ enabled: false, lutTextureGuid: "own" });
+    expect(JSON.parse(JSON.stringify(withoutSceneLut(authored)))).toEqual(scene({ enabled: false }));
+    expect(authored).toEqual(scene({ enabled: false, lutTextureGuid: "own" }));
+    for (const plain of [scene(), {}, null]) expect(withoutSceneLut(plain)).toBe(plain);
   });
 });

@@ -100,6 +100,7 @@ export * from "./texture-map-name";
 export * from "./image-size";
 export * from "./ktx2-info";
 export * from "./resolve-gpu-texture";
+export * from "./shipped-texture-size";
 export * from "./texture-lod";
 export * from "./texture-sampler";
 export * from "./texture-loader";
@@ -117,7 +118,7 @@ export {
   type HdrEnvironmentFaceSize,
 } from "./hdr-environment";
 
-export { materialParameterTextureAssetGuids } from "./material-parameter-textures";
+export { materialParameterTextures } from "./material-parameter-textures";
 export * from "./area-emission";
 export * from "./landscape-chunks";
 export * from "./foliage-chunks";

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { materialParameterTextureAssetGuids } from "./material-parameter-textures";
+import { materialParameterTextures } from "./material-parameter-textures";
 
-it("excludes loaded ENV and DDS cubes from runtime 2D Texture parameter admission", () => {
+it("tells the loaded ENV and DDS cubes from the pictures, among which a Render Target Texture is", () => {
   const textures = new Map([
     ["color", new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
     [
@@ -10,8 +10,8 @@ it("excludes loaded ENV and DDS cubes from runtime 2D Texture parameter admissio
     ],
     ["sky-dds", new Uint8Array([0x44, 0x44, 0x53, 0x20])],
   ]);
-  expect(materialParameterTextureAssetGuids(textures)).toEqual(["color"]);
-  expect(materialParameterTextureAssetGuids(textures, new Map([["capture", { renderTargetGuid: "target" }]])))
-    .toEqual(["color", "capture"]);
+  expect(materialParameterTextures(textures)).toEqual({ materialTextureAssetGuids: ["color"], materialCubeTextureAssetGuids: ["sky-env", "sky-dds"] });
+  expect(materialParameterTextures(textures, new Map([["capture", { renderTargetGuid: "target" }]])).materialTextureAssetGuids).toEqual(["color", "capture"]);
+  expect(materialParameterTextures()).toEqual({ materialTextureAssetGuids: [], materialCubeTextureAssetGuids: [] });
   expect([...textures.keys()]).toEqual(["color", "sky-env", "sky-dds"]);
 });

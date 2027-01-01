@@ -2,7 +2,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { UtilityLayerRenderer } from "@babylonjs/core/Rendering/utilityLayerRenderer";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseDeformerProperties, type DeformerProperties } from "@haptic/core";
+import { parseDeformerProperties, withUsableCage, type DeformerProperties } from "@haptic/core";
 import { latticeFitBounds, setMeshLatticeDeformer } from "./lattice-deformer";
 import { cameraFacingConstraint, createShapeHandles, type ShapeHandlesHost, type ShapeHandlesOptions, type ShapeHandleTarget, type ShapePoint } from "./shape-handles";
 
@@ -32,7 +32,7 @@ interface DeformerHandle {
 
 /** Fit to Mesh uses the target's undeformed bounds; otherwise the authored box. */
 export function deformerHandleBody(properties: unknown, fit: { min: ShapePoint; max: ShapePoint } | null, preview: boolean): DeformerHandleBody {
-  const parsed = parseDeformerProperties(properties);
+  const parsed = withUsableCage(parseDeformerProperties(properties));
   const min: ShapePoint = parsed.fitToMesh && fit ? [...fit.min] : [...parsed.boundsMin];
   const max: ShapePoint = parsed.fitToMesh && fit ? [...fit.max] : [...parsed.boundsMax];
   return { ...parsed, cageMin: min, cageMax: max, preview };
