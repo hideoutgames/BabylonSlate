@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultScene, type SerializedActor } from "@haptic/core";
+import { composeAffineTransform, createActor, createAffineTransform, createDefaultScene, multiplyAffineTransforms, type SerializedActor } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
 import { actorChainWorldTransform } from "./actor-world-transform";
@@ -67,17 +67,44 @@ describe("an actor whose parent is destroyed", () => {
     } finally { runtime.stop(); }
   });
 
-  it("leaves what is attached to it in place too under an unevenly scaled parent, whose slant it cannot keep", async () => {
-    const { runtime, actor, place, destroy } = await ride();
+  /** The ride with a cart three times as long as wide, a rider turned by `rider` degrees and, off its middle, a hat turned by `hat`. */
+  async function longRide(rider: number, hat: number) {
+    const ridden = await ride(), { actor } = ridden;
+    const turn = (id: string, degrees: number) => { const [x, y, z, w] = turned(degrees); Object.assign(actor(id).transform.rotation, { x, y, z, w }); };
+    Object.assign(actor("cart").transform.scale, { x: 3, y: 1, z: 1 });
+    Object.assign(actor("hat").transform.position, { x: 20, y: 30, z: 0 });
+    turn("rider", rider);
+    turn("hat", hat);
+    return ridden;
+  }
+  /** The actor's corners in the world, which a slant moves too. */
+  const corners = ({ world, actor }: Awaited<ReturnType<typeof ride>>, id: string) => {
+    let matrix = createAffineTransform();
+    for (let index = 0; index < 9; index += 4) matrix[index] = 1;
+    for (let current: Actor | undefined = actor(id); current; current = world.findActor(current.getVariable("parentId") as string)) {
+      matrix = multiplyAffineTransforms(matrix, composeAffineTransform(current.transform, createAffineTransform()), createAffineTransform());
+    }
+    return Array.from(matrix, (value) => Number(value.toFixed(3)) + 0);
+  };
+
+  it.each([["an unturned rider", 0, 30], ["a rider turned by a quarter", 90, 30], ["an unturned hat", 0, 0]])("keeps all that is attached to it exactly under an unevenly scaled parent: %s", async (_name, rider, hat) => {
+    const ridden = await longRide(rider, hat), { runtime, actor, destroy } = ridden;
     try {
-      // A turned rider on a cart three times as long as wide is slanted, which no location, rotation and scale can say.
-      Object.assign(actor("cart").transform.scale, { x: 3, y: 1, z: 1 });
-      Object.assign(actor("hat").transform.position, { x: 20, y: 30, z: 0 });
-      const rider = place("rider"), hat = place("hat");
+      const stood = [corners(ridden, "rider"), corners(ridden, "hat")], { position, rotation, scale } = actor("hat").transform;
+      const own = structuredClone({ position: { ...position }, rotation: { ...rotation }, scale: { ...scale } });
       destroy("cart");
-      expect(place("rider")).toEqual(rider);
-      expect(place("hat").position).toEqual(hat.position);
-      expect([place("hat"), actor("hat").getVariable("parentId")]).toEqual([hat, "rider"]);
+      expect([corners(ridden, "rider"), corners(ridden, "hat")]).toEqual(stood);
+      expect({ position: { ...position }, rotation: { ...rotation }, scale: { ...scale } }).toEqual(own);
+    } finally { runtime.stop(); }
+  });
+
+  it.each([[30, 10], [45, 10], [60, 75]])("keeps the places of what is attached to it when the parent had slanted it, turned by %s and %s degrees", async (rider, hat) => {
+    const ridden = await longRide(rider, hat), { runtime, actor, place, destroy } = ridden;
+    try {
+      const stood = [place("rider"), place("hat").position], { rotation, scale } = actor("hat").transform, own = structuredClone([{ ...rotation }, { ...scale }]);
+      destroy("cart");
+      expect([place("rider"), place("hat").position, actor("hat").getVariable("parentId")]).toEqual([...stood, "rider"]);
+      expect([{ ...rotation }, { ...scale }]).toEqual(own);
     } finally { runtime.stop(); }
   });
 

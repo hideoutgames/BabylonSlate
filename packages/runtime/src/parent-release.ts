@@ -1,51 +1,98 @@
-import type { Transform } from "@haptic/core";
+import {
+  AFFINE_SHEAR_TOLERANCE, composeAffineTransform, createAffineTransform, invertAffineTransform, multiplyAffineTransforms,
+  type AffineTransform, type Transform,
+} from "@haptic/core";
 import { writeObservedPosition, writeObservedRotation, writeObservedScale, type Actor, type World } from "@haptic/object-model";
-import { actorLocalPoseForWorld, actorParentGuid, composeTransformChain, copyTransform } from "./actor-world-transform";
+import { actorParentGuid, composeTransformChain, copyTransform } from "./actor-world-transform";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 
 type ShownPoses = Pick<PhysicsInterpolation, "copyTruePose">;
 
-/** An attached actor, its local transform then, where it stood in the world, and what is held under it (`hold`). */
-interface Held { child: Actor; local: Transform; pose: Transform; attached: Held[] }
+/** An actor attached to a slanted one, its local transform then, its exact matrix in the world, and what is attached to it. */
+interface Attached { child: Actor; local: Transform; world: AffineTransform; attached: Attached[] }
+/** A child of the destroyed actor: where it stood in the world, as the location, rotation and scale it keeps. */
+interface Held { child: Actor; local: Transform; pose: Transform; attached: Attached[] }
 
-const isEven = ({ x, y, z }: Transform["scale"]) => x === y && y === z;
-
-/**
- * Where `child` stands. Above it an uneven scale can slant it, and with it all that is attached to it, which a location,
- * rotation and scale of its own cannot say: what is attached is held too then, to be put where it stood.
- */
-function hold(world: World, child: Actor, shown: ShownPoses): Held {
-  const chain: Transform[] = [], visited = new Set<Actor>(), own = copyTransform(child.transform);
-  const body = shown.copyTruePose(child, own) || child.components.some(({ classId }) => classId === "RigidBodyComponent");
-  for (let current: Actor | undefined = child; current && !visited.has(current);) {
+/** The actor's own transform and those above it, each as physics has it where the actor has a body. */
+function chainOf(world: World, actor: Actor, shown: ShownPoses): Transform[] {
+  const chain: Transform[] = [], visited = new Set<Actor>(), own = copyTransform(actor.transform);
+  const body = shown.copyTruePose(actor, own) || actor.components.some(({ classId }) => classId === "RigidBodyComponent");
+  for (let current: Actor | undefined = actor; current && !visited.has(current);) {
     visited.add(current);
-    const pose = current === child ? own : copyTransform(current.transform);
-    if (body && current !== child) shown.copyTruePose(current, pose);
+    const pose = current === actor ? own : copyTransform(current.transform);
+    if (body && current !== actor) shown.copyTruePose(current, pose);
     chain.push(pose);
     const above = actorParentGuid(current);
     current = above === null ? undefined : world.findActor(above);
   }
-  const attached: Held[] = [];
-  if (chain.some(({ scale }, index) => index > 0 && !isEven(scale))) {
-    for (const actor of world.getChildren(child.guid) ?? []) if (!visited.has(actor)) attached.push(hold(world, actor, shown));
-  }
-  return { child, local: copyTransform(child.transform), pose: copyTransform(composeTransformChain(chain)), attached };
+  return chain;
 }
 
-/** Puts `held` where it stood, under the parent it has now or none; a part that a script wrote since stays. */
-function settle(world: World, { child, local, pose, attached }: Held): void {
-  const place = actorLocalPoseForWorld(child, pose, (guid) => world.findActor(guid));
-  if (!place) return;
-  const { position, rotation, scale } = child.transform;
+/** `local` under `parent`, exactly. */
+const under = (local: Transform, parent: AffineTransform) =>
+  multiplyAffineTransforms(composeAffineTransform(local, createAffineTransform()), parent, createAffineTransform());
+
+const matrixOf = (chain: readonly Transform[]) =>
+  chain.slice(0, -1).reduceRight((parent, local) => under(local, parent), composeAffineTransform(chain[chain.length - 1]!, createAffineTransform()));
+
+/** Whether both turn and scale alike. A place is never lost: every location can be said. */
+function sameBasis(a: AffineTransform, b: AffineTransform): boolean {
+  for (let row = 0; row < 9; row += 3) {
+    const length = Math.hypot(a[row]!, a[row + 1]!, a[row + 2]!);
+    for (let index = row; index < row + 3; index++) if (Math.abs(a[index]! - b[index]!) > AFFINE_SHEAR_TOLERANCE * length) return false;
+  }
+  return true;
+}
+
+function holdAttached(world: World, parent: Actor, shown: ShownPoses, visited: Set<Actor>): Attached[] {
+  const attached: Attached[] = [];
+  for (const child of world.getChildren(parent.guid) ?? []) {
+    if (visited.has(child)) continue;
+    visited.add(child);
+    attached.push({ child, local: copyTransform(child.transform), world: matrixOf(chainOf(world, child, shown)), attached: holdAttached(world, child, shown, visited) });
+  }
+  return attached;
+}
+
+/**
+ * Where `child` stands. An uneven scale above it can slant it once it is turned, which a location, rotation and scale
+ * cannot say: then what is attached to it is held too, and put back once the slant is gone. All else keeps its own
+ * transform under it, which stays exact.
+ */
+function hold(world: World, child: Actor, shown: ShownPoses): Held {
+  const chain = chainOf(world, child, shown), pose = copyTransform(composeTransformChain(chain));
+  const slanted = !sameBasis(matrixOf(chain), composeAffineTransform(pose, createAffineTransform()));
+  return { child, local: copyTransform(child.transform), pose, attached: slanted ? holdAttached(world, child, shown, new Set([child])) : [] };
+}
+
+/** Writes `pose` into the actor but for the parts a script wrote since; whether it wrote them all. */
+function place({ transform }: Actor, local: Transform, pose: Transform): boolean {
+  const { position, rotation, scale } = transform;
   const moved = position.x !== local.position.x || position.y !== local.position.y || position.z !== local.position.z;
   const turned = rotation.x !== local.rotation.x || rotation.y !== local.rotation.y || rotation.z !== local.rotation.z || rotation.w !== local.rotation.w;
   const scaled = scale.x !== local.scale.x || scale.y !== local.scale.y || scale.z !== local.scale.z;
-  if (!moved) writeObservedPosition(child.transform, place.position.x, place.position.y, place.position.z);
-  if (!turned) writeObservedRotation(child.transform, place.rotation.x, place.rotation.y, place.rotation.z, place.rotation.w);
-  if (!scaled) writeObservedScale(child.transform, place.scale.x, place.scale.y, place.scale.z);
-  // What a script moved takes along what is attached to it.
-  if (moved || turned || scaled) return;
-  for (const under of attached) if (stillAttached(world, under.child, child)) settle(world, under);
+  if (!moved) writeObservedPosition(transform, pose.position.x, pose.position.y, pose.position.z);
+  if (!turned) writeObservedRotation(transform, pose.rotation.x, pose.rotation.y, pose.rotation.z, pose.rotation.w);
+  if (!scaled) writeObservedScale(transform, pose.scale.x, pose.scale.y, pose.scale.z);
+  return !moved && !turned && !scaled;
+}
+
+/**
+ * Puts what was attached to a slanted actor back at its location, under the matrix that actor has now. Its rotation and
+ * scale stay as they are: the slant they lost is not theirs, and no others come nearer to it. So on for what is attached
+ * to it, unless a script moved it meanwhile, which takes that along.
+ */
+function settle(world: World, parent: Actor, matrix: AffineTransform, attached: readonly Attached[]): void {
+  const inverse = createAffineTransform();
+  if (attached.length === 0 || !invertAffineTransform(matrix, inverse)) return;
+  for (const { child, local, world: stood, attached: below } of attached) {
+    if (!stillAttached(world, child, parent)) continue;
+    const [x, y, z] = multiplyAffineTransforms(stood, inverse, createAffineTransform()).subarray(9);
+    const pose = { ...local, position: { x: x!, y: y!, z: z! } };
+    if (!place(child, local, pose)) continue;
+    const now = under(pose, matrix);
+    if (!sameBasis(stood, now)) settle(world, child, now, below);
+  }
 }
 
 const stillAttached = (world: World, child: Actor, parent: Actor) => !child.destroyed && child.world === world && actorParentGuid(child) === parent.guid;
@@ -70,7 +117,7 @@ export function releaseChildren(world: World, parent: Actor, shown: ShownPoses, 
     for (const entry of held) {
       if (!stillAttached(world, entry.child, parent)) continue;
       entry.child.setVariable("parentId", null);
-      settle(world, entry);
+      if (place(entry.child, entry.local, entry.pose)) settle(world, entry.child, composeAffineTransform(entry.pose, createAffineTransform()), entry.attached);
     }
   };
 }
