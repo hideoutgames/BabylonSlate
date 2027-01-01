@@ -40,10 +40,27 @@ it.each([
 
 it.each([
   ["brick_arm_2k", "brick_2k"], ["brick-arm-4K", "brick-4K"], ["BrickArm_2048", "Brick_2048"], ["brick_arm_2048", "brick_2048"], ["brick_arm_16k", "brick_16k"], ["brick_arm_2048x1024_01", "brick_2048x1024_01"], ["brick_orm", "brick"], ["Brick_ORM", "Brick"], ["BrickORM_2k", "Brick_2k"], ["brick_orm_01", "brick_01"],
+  // Written out, in the order of the channels.
+  ["T_Brick_OcclusionRoughnessMetallic", "T_Brick"], ["brick_occlusion_roughness_metallic", "brick"], ["Brick_OcclusionRoughnessMetalness_2k", "Brick_2k"], ["brick_occlusion-rough-metal", "brick"],
+  ["brick_occlusionroughnessmetal", "brick"], ["Brick_AO_Roughness_Metallic", "Brick"], ["BrickAmbientOcclusionRoughnessMetallic", "Brick"], ["OcclusionRoughnessMetallic", ""],
 ] as const)("reads %s as occlusion, roughness and metalness in one image, which imports as Mask whatever the project's filtering", async (name, stem) => {
   expect(textureMapName(name)).toEqual({ name: stem, map: "orm" });
   expect(await usageOf(name)).toBe("orm");
   expect(await usageOf(name, true)).toBe("orm");
+});
+
+it.each([
+  ["Brick_roughnessMetallic", "Brick"], ["brick_roughness_metallic_2k", "brick_2k"], ["brick_RoughnessMetalness", "brick"], ["brick_roughnessmetallic", "brick"],
+  ["Brick_metallicRoughness", "Brick"], ["brick_metallicroughness_2k", "brick_2k"],
+] as const)("reads %s as roughness and metalness in one image, which imports as Mask whatever the project's filtering", async (name, stem) => {
+  expect(textureMapName(name)).toEqual({ name: stem, map: "rm" });
+  expect(await usageOf(name)).toBe("orm");
+  expect(await usageOf(name, true)).toBe("orm");
+});
+
+// Metal and rough before a map's word are what the surface is, and so is Metallic where it stands apart.
+it.each([["Paint_Metallic_Roughness", "Paint_Metallic", "roughness"], ["brushed_metal_roughness", "brushed_metal", "roughness"], ["BrushedMetalRoughness", "BrushedMetal", "roughness"], ["steel_rough_metallic", "steel_rough", "metallic"], ["Paint_Metallic_AO", "Paint_Metallic", "ao"]] as const)("reads %s as the one map its last word says", (name, stem, map) => {
+  expect(textureMapName(name)).toEqual({ name: stem, map });
 });
 
 it("turns Flip Green Channel on for a dx normal map and says so, and does neither for any other", async () => {

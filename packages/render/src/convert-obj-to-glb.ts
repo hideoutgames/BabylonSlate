@@ -6,6 +6,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { OBJFileLoader } from "@babylonjs/loaders/OBJ/objFileLoader";
 import { GLTF2Export } from "@babylonjs/serializers/glTF/2.0";
 import {
+  CONVERTED_FROM,
   encodeGlbJsonBin,
   formatImportBytes,
   groupObjImportSidecars,
@@ -76,26 +77,27 @@ export async function exportConvertedSceneToGlb(
   if (!glbFile) {
     throw new Error(`${format} conversion did not write a GLB.`);
   }
-  return withoutExporterReflectance(await blobToBytes(glbFile));
+  return asConverted(await blobToBytes(glbFile), format);
 }
 
 /** What Babylon's exporter adds to a material for the shininess of an OBJ or FBX one. No import reads them. */
 const EXPORTER_REFLECTANCE = ["KHR_materials_specular", "KHR_materials_ior"];
 
-/** The GLB without them: the import would tell people about features that their file never named. */
-function withoutExporterReflectance(bytes: Uint8Array): Uint8Array {
+/**
+ * The GLB without them, as the import would tell people about features that their file never named, and marked as made from
+ * a file that is no glTF (`CONVERTED_FROM`), whose normal maps need not follow glTF's rules.
+ */
+function asConverted(bytes: Uint8Array, format: string): Uint8Array {
   const file = splitGlbJsonBin(bytes);
   if (!file) return bytes;
+  const asset = file.json.asset as { extras?: Record<string, unknown> };
+  asset.extras = { ...asset.extras, [CONVERTED_FROM]: format };
   const materials = (file.json.materials ?? []) as Array<{ extensions?: Record<string, unknown> }>;
-  let changed = false;
   for (const { extensions } of materials) {
     for (const name of EXPORTER_REFLECTANCE) {
-      if (!extensions?.[name]) continue;
-      delete extensions[name];
-      changed = true;
+      if (extensions) delete extensions[name];
     }
   }
-  if (!changed) return bytes;
   if (Array.isArray(file.json.extensionsUsed)) file.json.extensionsUsed = file.json.extensionsUsed.filter((name) => !EXPORTER_REFLECTANCE.includes(String(name)));
   return encodeGlbJsonBin(file.json, file.bin);
 }

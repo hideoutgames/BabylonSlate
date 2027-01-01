@@ -84,7 +84,7 @@ describe("Slots", () => {
     const doc = slotted();
     const started = run(doc, [play(1)], 3).state;
     const { slotEvents, state } = run(doc, [{ kind: "stop", slot: "DefaultSlot", blendOutSeconds: 0.2 }], 3, started);
-    expect(slotEvents).toEqual(["0:1:blendOut", "1:1:interrupted"]);
+    expect(slotEvents).toEqual(["0:1:blendOut", "0:1:stopped", "1:1:interrupted"]);
     expect(state.slots).toBeUndefined();
   });
 
@@ -93,7 +93,7 @@ describe("Slots", () => {
     const blending = run(slotted(), [play(1)], 8);
     expect(blending.slotEvents).toEqual(["7:1:blendOut"]);
     const now = run(slotted(), [{ kind: "stop", slot: "DefaultSlot", blendOutSeconds: 0 }], 1, blending.state);
-    expect(now.slotEvents).toEqual(["0:1:interrupted"]);
+    expect(now.slotEvents).toEqual(["0:1:stopped", "0:1:interrupted"]);
     expect(weights(now.state)).toEqual({ idle: 1 });
     const slow = run(slotted(), [{ kind: "stop", slot: "DefaultSlot", blendOutSeconds: 1 }], 1, blending.state);
     // From full weight, a tenth of the stop's second.
@@ -104,7 +104,7 @@ describe("Slots", () => {
     const doc = slotted();
     const started = run(doc, [play(1)], 3).state;
     const replaced = run(doc, [play(2, { clip: { ...swing, assetGuid: "kick", clipName: "kick" } })], 1, started);
-    expect(replaced.slotEvents).toEqual(["0:1:blendOut"]);
+    expect(replaced.slotEvents).toEqual(["0:1:blendOut", "0:1:stopped"]);
     expect(weights(replaced.state)).toEqual({ swing: 0.5, kick: 0.5 });
     const after = run(doc, [], 2, replaced.state);
     expect(after.slotEvents).toEqual(["0:1:interrupted"]);

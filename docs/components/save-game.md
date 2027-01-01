@@ -24,6 +24,7 @@ Select an actor, then choose **Add Component > General > Save Game**.
 - World scenes only.
 - One Save Game per actor: only the first is used.
 - Nothing is saved until a script saves the game. Each save records the selection as it is at that moment. If you turn a checkbox off later, or remove the component, older saves still load; what they hold for it is ignored and reported once as a warning. See [what a load does after the level changed](../scripting/save-games.md#save-actors).
+- The engine's own components have no checkboxes: a save does not hold what a script changed on them, such as a Light's Intensity ([what a save leaves out](../scripting/save-games.md#save-actors)).
 - An actor you spawn in a script is saved too, and a load creates it again. A load removes spawned actors with this component that the save does not hold. [Register Save Actor](../scripting/class/register-save-actor.md) gives a spawned actor an ID that a load finds it by.
 - Actors in streamed scenes and in Scene Layers are not saved. Store progress that spans scenes in the [Save Game](../assets/save-game.md) asset's fields.
 - Saved actors are restored only in the scene the save was made in. Loading it in another scene restores the Save Game's fields and leaves the actors as they are ([Games with several levels](../scripting/save-games.md#games-with-several-levels)).

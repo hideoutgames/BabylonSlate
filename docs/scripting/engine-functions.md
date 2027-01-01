@@ -41,7 +41,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setAnimGraphVariable`](class/set-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String, value: any)` | `void` | Sets a variable on an Animation Graph component. |
 | [`getCurrentState`](class/get-current-state.md)`(target: AnimationGraphComponent)` | `{ name: String, id: String }` | Returns the name and ID of the state an Animation Graph is in. |
 | [`jumpToState`](class/jump-to-state.md)`(target: AnimationGraphComponent, state: String)` | `void` | Switches an Animation Graph to a named state, skipping its transitions. |
-| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed. |
+| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out and On Interrupted, not On Completed. |
 | [`isSlotActive`](class/is-slot-active.md)`(target: AnimationGraphComponent, slotName?: String)` | `Bool` | Whether a slot is playing an Animation, blending out included. |
 | [`getAnimationTickMode`](class/get-animation-tick-mode.md)`(target: AnimationGraphComponent)` | `AnimationTickMode` | Returns when an Animation Graph runs: Always, When Visible or Never. |
 | [`setAnimationTickMode`](class/set-animation-tick-mode.md)`(target: AnimationGraphComponent, tickMode?: AnimationTickMode)` | `void` | Changes when an Animation Graph runs, for example to stop animating characters nobody can see. |

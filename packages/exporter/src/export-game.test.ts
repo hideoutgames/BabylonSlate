@@ -443,40 +443,10 @@ describe("exportGame", () => {
     expect(result.value.manifest.bundleDebugger).toBe(true);
   });
 
-  it("omits infinite loop fields from a release manifest", async () => {
+  it.each([["with the debugger", true], ["of a release", false]])("records the infinite loop settings in the manifest %s, and refuses one without them", async (_build, bundleDebugger) => {
     const result = await exportGame({
       platform: "web",
-      bundleDebugger: false,
-      startupSceneGuid: "scene-1",
-      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
-      scripts: [],
-      assets: [
-        {
-          guid: "scene-1",
-          type: "Scene",
-          sceneGuid: "scene-1",
-          bytes: new Uint8Array([1]),
-        },
-      ],
-      playerFiles: stubPlayer(),
-      infiniteLoopDetection: true,
-      loopCount: 50,
-    });
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.value.manifest.infiniteLoopDetection).toBeUndefined();
-    expect(result.value.manifest.loopCount).toBeUndefined();
-    const json = JSON.parse(
-      new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE)),
-    ) as Record<string, unknown>;
-    expect(json).not.toHaveProperty("infiniteLoopDetection");
-    expect(json).not.toHaveProperty("loopCount");
-  });
-
-  it("records infinite loop settings when the debugger is bundled", async () => {
-    const result = await exportGame({
-      platform: "web",
-      bundleDebugger: true,
+      bundleDebugger,
       startupSceneGuid: "scene-1",
       renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       scripts: [],
@@ -494,8 +464,9 @@ describe("exportGame", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.manifest.infiniteLoopDetection).toBe(false);
-    expect(result.value.manifest.loopCount).toBe(50);
+    const json = new TextDecoder().decode(result.value.files.get(GAME_MANIFEST_FILE));
+    expect(parseGameManifest(json)).toMatchObject({ infiniteLoopDetection: false, loopCount: 50 });
+    expect(() => parseGameManifest(JSON.stringify({ ...JSON.parse(json), infiniteLoopDetection: undefined, loopCount: undefined }))).toThrow("game.json has no infiniteLoopDetection, loopCount");
   });
 
   it("keeps reached scenes independently addressable in packed delivery", async () => {

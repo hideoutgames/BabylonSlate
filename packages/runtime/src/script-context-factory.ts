@@ -511,6 +511,9 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
     if (!services.runOnceSpawned?.(object, () => resolve(true))) resolve(false);
   });
 
+  /** A wait that came to nothing goes on here, never in the step that ended it. */
+  const nextTick = (owner: EngineObject | null): PromiseLike<void> => services.delayOneTick?.(owner) ?? Promise.resolve();
+
   // The handle's Id is the number in the voice id (`script:<Id>`); 0 when no host names voices.
   const writeOnceSpawned = (object: ActorComponent, name: string, value: unknown): void => {
     const given = copyPlainData(value);
@@ -873,7 +876,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         $runs: scriptRuns,
         $chainEndsAlone(error, run) {
           if (!(error instanceof LatentCallAborted || (error instanceof RuntimeContinuationCancelled && error.reason === "retriggered"))) return false;
-          return (error.replacedBy === undefined || startedWithin(error.replacedBy, run)) && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false;
+          return (error instanceof LatentCallAborted || startedWithin(error.replacedBy ?? null, run)) && !this.#owner?.destroyed && services.isTweenSessionActive?.() !== false;
         },
         $chainFailed(error) {
           host.reportLatentError(error, this.self);
@@ -943,11 +946,15 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             (!host.canInvokeOwner(target) && !(await begunPlay(target)))) return null;
           const replacement = host.materials.beginMaterialReplacement(target, "material");
           const guid = typeof materialGuid === "string" ? materialGuid.trim() : "";
-          let preload = "";
+          let preload: string | null = "";
           try {
-            if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, target);
-            if (self?.destroyed || !host.canInvokeOwner(target) || replacement.by !== undefined) {
-              throw new LatentCallAborted("The material replacement was cancelled or superseded", replacement.by);
+            if (guid && services.prepareAssets) preload = await host.materials.prepareReplacement(replacement, guid, target, () => host.canInvokeOwner(target), (error) => host.reportLatentError(error, self));
+            if (self?.destroyed) throw new LatentCallAborted("The caller was destroyed while the material loaded");
+            if (preload === null) {
+              // Replaced, it goes on once the newer one is set, with what the mesh has then: what follows works on that.
+              if (replacement.next) await host.materials.latestSettled(replacement);
+              await nextTick(self);
+              return host.canInvokeOwner(target) ? (target.getVariable("materialObject") as MaterialObject | null) ?? null : null;
             }
             const material = this.setMeshMaterial(target, guid);
             host.materials.retainMaterialPreload(target, "material", { id: preload, guid });
@@ -955,6 +962,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
             return material;
           } finally {
             if (preload) services.releaseAcquiredAssets?.(preload);
+            host.materials.settleReplacement(replacement);
           }
         },
         async setMaterialTextureParameterAsync(material, name, value) {
@@ -964,17 +972,18 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           const key = `texture:${name.trim()}`;
           const replacement = host.materials.beginMaterialReplacement(material, key);
           const guid = typeof value === "string" ? value.trim() : "";
-          let preload = "";
+          let preload: string | null = "";
           try {
-            if (guid && services.prepareAssets) preload = await host.materials.prepareMaterialAsset(guid, material instanceof MaterialObject ? material.component : self);
-            if (self?.destroyed || !host.materials.materialAvailable(material) || replacement.by !== undefined) {
-              throw new LatentCallAborted("The texture replacement was cancelled or superseded", replacement.by);
-            }
+            if (guid && services.prepareAssets) preload = await host.materials.prepareReplacement(replacement, guid, material instanceof MaterialObject ? material.component : self,
+              () => host.materials.materialAvailable(material), (error) => host.reportLatentError(error, self));
+            if (self?.destroyed) throw new LatentCallAborted("The caller was destroyed while the texture loaded");
+            if (preload === null) { await nextTick(self); return; }
             this.setMaterialTextureParameter(material, name, guid || null);
             host.materials.retainMaterialPreload(material, key, { id: preload, guid });
             preload = "";
           } finally {
             if (preload) services.releaseAcquiredAssets?.(preload);
+            host.materials.settleReplacement(replacement);
           }
         },
         destroyActor(actor) {
@@ -1656,8 +1665,8 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
           return layer;
         },
         moveTo(actor, destination, track) {
-          const target = asActor(actor);
-          // An empty Target moves nothing; a tracked Move to still finishes, Failed.
+          const given = asActor(actor), target = given?.destroyed ? null : given;
+          // An empty or destroyed Target moves nothing; a tracked Move to still finishes, Failed.
           if (!target && !track) return 0;
           return services.moveTo?.(target, destination, track) ?? 0;
         },
