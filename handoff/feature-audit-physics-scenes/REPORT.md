@@ -205,6 +205,20 @@ Branch to take: `agent/scenes-audit-clean-s15h`, head `ef7eebcdf4`. It is cut fr
 | Browser: the destroyed parent in all three hosts, Preview Build, saves and Change Scene, settings in an export | 15 of 15 |
 | Types of nine packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
 
+## Follow-ups to the destroyed parent
+
+Branch to take: `agent/scenes-followups-s15l`, head `bbcc5853f2`, cut from `ef7eebcdf4`. It can be merged whole.
+
+| Commit | What | Its test before |
+| --- | --- | --- |
+| `41bac6808d` | Parent and child destroyed in one tick, the parent first: the child's Event On Actor Destroyed reads the place it had. It works for a whole chain, and in either order. The wrong comment on Change Scene is gone with the code it described | 1 of 2 |
+| `8714d89be3` | The page says that actors in a Scene Layer do not keep their place | |
+| `bbcc5853f2` | What is attached to a turned child of an unevenly scaled parent stays in place | 1 |
+
+**The uneven scale was worth it.** The shift was 66 units in my test (a cart three times as long as wide, a rider turned by 45 degrees, a hat 36 units from the rider). Unreal Engine slants nothing, so nothing would move there. Haptic does slant such a child, and the child cannot keep that slant with a location, rotation and scale of its own. So whatever hangs on it, at any depth, is now put back where it stood. Only the slant itself is lost, and the page says so.
+
+Checks at `bbcc5853f2`: the runtime and the object model, 300 files, 4,447 passed, 31 skipped. Types of the runtime, the player and the editor, eslint, tooling (315 of 315), public hygiene and import cycles are clean. The browser tests of a destroyed parent in all three hosts and of Change Scene pass, 2 of 2.
+
 ## Questions for the owner
 
 4. **Should Change Scene end a pause and a time dilation?** Both stay today, and a test holds the pause on purpose. So a "Main Menu" button in a pause menu leads to a Scene that stands still, until the game ends the pause itself. The page says so now.
