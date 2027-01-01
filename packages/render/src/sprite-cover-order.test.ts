@@ -186,14 +186,15 @@ function particles(scene: Scene, name: string, z: number, drawn: string[][]): vo
   vi.spyOn(system, "render").mockImplementation(() => { drawn.push([name]); return 0; });
 }
 
-/** Gives the Sprite `name` a Material of its own whose Blend Mode is Opaque. */
+/** Gives the Sprite or Tilemap `name` a Material of its own whose Blend Mode is Opaque. */
 function opaqueMaterial({ scene, visuals }: ReturnType<typeof world>, name: string): void {
   const lowered = lowerMaterialDocument(createDefaultMaterialDocument(name));
   if (!lowered.ok) throw new Error("The Material did not lower");
   const compiled = compileMaterialPlan(lowered.plan, { scene, name });
   if (!compiled.ok) throw new Error("The Material did not compile");
-  const root = scene.getMeshByName(`actor-${visuals.findIndex((visual) => visual.name === name)}`) as Mesh;
-  (ejectBatchedSprite(root) ?? root).material = compiled.material;
+  const slotId = visuals.findIndex((visual) => visual.name === name), root = scene.getMeshByName(`actor-${slotId}`) as Mesh;
+  const meshes = visuals[slotId]!.map ? scene.meshes.filter((mesh) => mesh.getTotalVertices() > 0 && (mesh === root || mesh.isDescendantOf(root))) : [ejectBatchedSprite(root) ?? root];
+  for (const mesh of meshes) mesh.material = compiled.material;
 }
 
 /** Adds a solid box to the world's side whose Material reads the scene's depth: what blends then draws after that is copied. */
@@ -382,6 +383,16 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     delete game.visuals[0]!.alpha;
     vi.restoreAllMocks();
     expect(await wrongPoints(game)).toEqual([]);
+  });
+
+  it("lies among Tilemaps whose Material is opaque as among others, and those among Sprites", async () => {
+    const pile: Visual[] = [{ name: "ghost", alpha: 0.5, x: 20 }, { name: "base", order: -1 }, { name: "ground", map: "map", order: 1 }, { name: "hero", order: 2, x: 30 }, { name: "roof", map: "map", order: 3, x: 40 }];
+    const stock = await world(batching, pile).draws();
+    dispose!();
+    const game = world(batching, pile);
+    // Made from the front to the back, where the lists for opaque Materials went by when each was made.
+    for (const name of ["roof", "ground"]) opaqueMaterial(game, name);
+    expect([seen(await game.draws()), seen(stock)]).toEqual([["base", "ghost", "ground", "hero", "roof"], ["base", "ghost", "ground", "hero", "roof"]]);
   });
 
   it("keeps its place in a group that draws water, whose surface needs the finished scene behind it", async () => {
