@@ -44,13 +44,14 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
  * wait is thrown into the generator, which ends the entry through its `finally`. The result is a
  * minimal thenable: `then` calls back at once when the entry has finished, else when it does. `entry` is given an `end`
  * before the first step, which finishes the entry with a value while its generator goes on: a function whose Return a
- * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains. Around each step it
+ * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains. An error that ends
+ * the generator after that has no caller left to go to, so it is reported here. Around each step it
  * notes the run in `ctx.$runs`, whose `parent` is the run that started it, so a wait knows which run replaced it.
  * One line, declared with `var`, so concatenated modules may repeat it.
  */
 const LATENT_DRIVER = "var __latent = (ctx, it, entry, parent) => { let state = 0, value, waiting = []; " +
   "const runs = ctx.$runs ?? {}, run = { parent: parent ?? runs.current ?? null }; " +
-  "const settle = (s, v) => { if (state !== 0) return; state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
+  "const settle = (s, v) => { if (state !== 0) { if (s === 2) ctx.$chainFailed?.(v); return; } state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
   "const step = (input, thrown) => { const before = runs.current; let over = 0, result; runs.current = run; try { for (;;) { let r; " +
   "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { over = 2; result = error; break; } " +
   "if (r.done) { over = 1; result = r.value; break; } " +

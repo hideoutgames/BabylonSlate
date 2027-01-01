@@ -91,6 +91,13 @@ describe("Sequence", () => {
       expect(run.held).toBe(0);
     });
 
+    it("reports an error that comes after a function has answered its caller, which goes on all the same", async () => {
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), fail = node("fail", "debug.executeScript", { inputs: [], outputs: [], body: 'throw new Error("broken late");' });
+      const body = flowGraph(["fn-in loop3", "loop3:loopBody seq", "loop3:completed d3 A fail", "seq:0 d1 break", "seq:1 d2 fn-out"], [fn.input, fn.output, fail]);
+      const run = await ticks([main(flowGraph(["begin call AFTER d3b LAST"], [beginPlay(), callFn("call", WORK, "Main")]), [WORK], { [WORK.id]: body })], 7, compile);
+      expect([run.lines, run.problems, run.held]).toEqual([["2 AFTER", "4 A", "5 LAST"], ["broken late"], 0]);
+    });
+
     it("ends only the output whose wait another output replaced, and a loop around them runs on", async () => {
       // Both outputs lead to one Retriggerable Delay: its second call in a pass ends the first one's wait.
       const delay = node("again", "timers.retriggerableDelay", { "default:duration": 0.15 });
