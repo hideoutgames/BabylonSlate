@@ -54,6 +54,19 @@ describe("an actor whose parent is destroyed", () => {
     } finally { runtime.stop(); }
   });
 
+  it.each([["the parent first", ["cart", "rider", "hat"]], ["the child first", ["hat", "rider", "cart"]]])("reads the place it had in its own Event Destroyed as all go in one tick, %s", async (_order, ids) => {
+    const read: Record<string, unknown> = {};
+    const ridden = await ride((actor) => {
+      read[actor.guid] = round(actorChainWorldTransform(actor as Actor, (guid) => ridden.world.findActor(guid))!);
+    });
+    const { runtime, place, destroy } = ridden;
+    try {
+      const stood = Object.fromEntries(["cart", "rider", "hat"].map((id) => [id, place(id)]));
+      destroy(...ids);
+      expect(read).toEqual(stood);
+    } finally { runtime.stop(); }
+  });
+
   it("stands where a move of it or of its parent in the same tick took it", async () => {
     const { runtime, actor, place, destroy } = await ride();
     try {
