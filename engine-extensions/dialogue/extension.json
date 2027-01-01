@@ -113,7 +113,7 @@
             "id": "setFlag",
             "displayName": "Set Flag",
             "category": "Flags",
-            "description": "Remembers a yes or no answer for later Branch On Flag nodes and game code.",
+            "description": "Remembers a yes or no answer for later Branch on Flag nodes and game code.",
             "keywords": ["remember", "variable", "state"],
             "color": "variable",
             "iconKey": "Flag",
@@ -127,7 +127,7 @@
           },
           {
             "id": "branchOnFlag",
-            "displayName": "Branch On Flag",
+            "displayName": "Branch on Flag",
             "category": "Flags",
             "description": "Continues from True when the flag is set, else from False.",
             "keywords": ["if", "condition", "check"],

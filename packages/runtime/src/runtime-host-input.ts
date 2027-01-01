@@ -18,6 +18,8 @@ interface WorldInputDeps {
 }
 
 const MAX_VIBRATION_MS = 10_000;
+/** A browser refuses a longer gamepad effect, so the pad would not rumble at all. */
+const MAX_RUMBLE_MS = 5_000;
 
 /** The World's input provider, which TickContext input reads go through. */
 export function createWorldInputProvider(deps: WorldInputDeps): WorldInputProvider {
@@ -68,7 +70,7 @@ export function createWorldInputProvider(deps: WorldInputDeps): WorldInputProvid
         type: "setGamepadRumble",
         gamepadIndex,
         intensity: Number.isFinite(intensity) ? Math.min(1, Math.max(0, intensity)) : 0,
-        durationMs: Number.isFinite(durationMs) ? Math.max(0, durationMs) : 0,
+        durationMs: Number.isFinite(durationMs) ? Math.min(MAX_RUMBLE_MS, Math.max(0, durationMs)) : 0,
         frameId: deps.frameId(),
       });
     },

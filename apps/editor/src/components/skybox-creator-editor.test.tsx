@@ -24,7 +24,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   assetRegistry: {
     list: () => [
       {
-        header: { guid: "tex-1", name: "Sky", type: "Texture" },
+        header: { guid: "tex-1", name: "Sky", type: "Texture", payload: { width: 1600, height: 600 } },
         path: "assets/Sky.hasset",
         rootId: "project",
       },
@@ -125,6 +125,16 @@ describe("SkyboxCreatorEditor", () => {
     expect(create).toHaveProperty("disabled", false);
     expect(create.getAttribute("aria-describedby")).toBeNull();
     expect(screen.queryByText("Choose a source Texture first.")).toBeNull();
+  });
+
+  it("offers the fitted source's exact placement before the first drag, by the size its import recorded", () => {
+    const payload = { ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1" };
+    const onChange = vi.fn();
+    render(<SkyboxCreatorEditor payload={payload as unknown as Record<string, unknown>} helperPath="assets/Day.skyboxcreator.hasset" onChange={onChange} />);
+    expect(screen.getByTestId("skybox-creator-placement-reset")).toHaveProperty("disabled", true);
+    // An 8:3 image on the 4:3 net spans its width and half its height, centred.
+    const values = ["position-y", "size-h", "scale"].map((id) => screen.getByTestId<HTMLInputElement>(`property-placement-${id}`).value);
+    expect(values.map(Number.parseFloat)).toEqual([25, 50, 100]);
   });
 
   it("writes six skybox Textures from the picked source", async () => {

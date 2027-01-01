@@ -7,6 +7,7 @@ import {
   createDefaultScene,
   createMeshComponent,
   parseSpringArmProperties,
+  PORTAL_IDENTITY_MAP,
   type SerializedComponent,
   type SerializedScene,
 } from "@haptic/core";
@@ -29,7 +30,7 @@ import {
   type AssignMeshPart,
 } from "./snapshot-apply";
 import { SPRING_ARM_DEBUG_PREFIX } from "./spring-arm";
-import { applySpringArmProbes } from "./snapshot-spring-arms";
+import { applySpringArmProbes, carrySpringArmLag } from "./snapshot-spring-arms";
 
 const YAW_90: [number, number, number, number] = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 
@@ -47,6 +48,12 @@ function expectVector(actual: Vector3, expected: [number, number, number]): void
   expect(actual.y).toBeCloseTo(expected[1], 5);
   expect(actual.z).toBeCloseTo(expected[2], 5);
 }
+
+/** Where an arm at `from` with a lag speed of 10 is after the 50 ms in which its target moved evenly from `was` to `is`. */
+const trailed = (from: number, was: number, is: number): number => {
+  const behind = (is - was) / 0.5;
+  return is - behind + (from - was + behind) * Math.exp(-0.5);
+};
 
 describe("spring arm", () => {
   const handles: Array<{ engine: { dispose: () => void }; scene: { dispose: () => void } }> = [];
@@ -195,15 +202,15 @@ describe("spring arm", () => {
       applyComponentTransformsCommand(binding, { type: "setComponentTransforms", slotId: 0, parts: [{ componentId: "arm", transform: {
         position: { x: 6, y: 3, z: 0 }, rotation: { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 }, scale: { x: 2, y: 2, z: 2 },
       } }] });
-      const alpha = enableLocationLag ? 1 - Math.exp(-0.5) : 1;
-      const pivotX = 6 * alpha, pivotY = 1 + 2 * alpha;
+      const pivot = enableLocationLag ? trailed : (_from: number, _was: number, is: number) => is;
+      const pivotX = pivot(0, 0, 6), pivotY = pivot(1, 1, 3);
       expect(snapshot(scene, binding, 1050, {})).toBe(camera);
       expectVector(camera.position, [pivotX - 4, pivotY, 0]);
       expect(Math.abs(Quaternion.Dot(camera.rotationQuaternion!, Quaternion.FromArray(YAW_90)))).toBeCloseTo(1, 5);
       // No second component sample: its target must persist as the actor moves,
       // while the existing lag continues instead of resetting to that target.
       snapshot(scene, binding, 1100, { position: { x: 10, y: 0, z: 0 } });
-      expectVector(camera.position, [pivotX + (16 - pivotX) * alpha - 4, pivotY + (3 - pivotY) * alpha, 0]);
+      expectVector(camera.position, [pivot(pivotX, 6, 16) - 4, pivot(pivotY, 3, 3), 0]);
       expect(binding.meshes.get(0)).toBe(root);
     });
 
@@ -215,7 +222,7 @@ describe("spring arm", () => {
       });
       expectVector(snapshot(scene, binding, 1000, {}).position, [0, 1, -4]);
       const moved = { position: { x: 10, y: 0, z: 0 } };
-      const lagged = 10 * (1 - Math.exp(-10 * 0.05));
+      const lagged = trailed(0, 0, 10);
       expectVector(snapshot(scene, binding, 1050, moved).position, [lagged, 1, -4]);
 
       const halfSteps = createSnapshotSceneBinding();
@@ -223,7 +230,7 @@ describe("spring arm", () => {
         springArm: parseSpringArmProperties({ armLength: 4, enableLocationLag: true, locationLagSpeed: 10 }),
       });
       snapshot(scene, halfSteps, 1000, {});
-      snapshot(scene, halfSteps, 1025, moved);
+      snapshot(scene, halfSteps, 1025, { position: { x: 5, y: 0, z: 0 } });
       expectVector(snapshot(scene, halfSteps, 1050, moved).position, [lagged, 1, -4]);
     });
 
@@ -239,8 +246,22 @@ describe("spring arm", () => {
       expect(hasHostClockPoses(binding)).toBe(true);
       vi.spyOn(performance, "now").mockReturnValue(1100);
       applyHostClockPoses(scene, binding);
-      // As if the 1050 pose had been applied again at 1100: 100 ms of lag in all.
-      expectVector(camera.position, [10 * (1 - Math.exp(-10 * 0.1)), 1, -4]);
+      // As if the 1050 pose had been applied again at 1100: 50 ms toward an actor that stands.
+      expectVector(camera.position, [trailed(trailed(0, 0, 10), 10, 10), 1, -4]);
+    });
+
+    it("trails an actor that went through a Portal as it did before", () => {
+      const { scene } = createHandle();
+      const camera = [false, true].map((through) => {
+        const binding = createSnapshotSceneBinding();
+        assign(scene, binding, { springArm: parseSpringArmProperties({ armLength: 4, enableLocationLag: true, locationLagSpeed: 10 }) });
+        snapshot(scene, binding, 1000, {});
+        snapshot(scene, binding, 1050, { position: { x: 10, y: 0, z: 0 } });
+        const beyond = through ? 5000 : 0;
+        if (through) carrySpringArmLag(binding, 0, { ...PORTAL_IDENTITY_MAP, translation: { x: 5000, y: 0, z: 0 } });
+        return snapshot(scene, binding, 1100, { position: { x: 20 + beyond, y: 0, z: 0 } }).position.x - beyond;
+      });
+      expect(camera[1]).toBeCloseTo(camera[0]!, 3);
     });
 
     it("keeps the lag across a property rebuild and draws debug lines until retired", () => {
@@ -251,7 +272,7 @@ describe("spring arm", () => {
       snapshot(scene, binding, 1000, {});
       assign(scene, binding, { springArm: parseSpringArmProperties({ ...lag, drawDebugLag: true }) });
       const camera = snapshot(scene, binding, 1050, { position: { x: 10, y: 0, z: 0 } });
-      expect(camera.position.x).toBeCloseTo(10 * (1 - Math.exp(-0.5)), 5);
+      expect(camera.position.x).toBeCloseTo(trailed(0, 0, 10), 5);
 
       const debug = scene.getMeshByName(`${SPRING_ARM_DEBUG_PREFIX}0|arm`) as Mesh | null;
       expect(debug).not.toBeNull();

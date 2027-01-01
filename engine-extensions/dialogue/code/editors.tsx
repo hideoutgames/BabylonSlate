@@ -121,7 +121,7 @@ export function ChoiceBody({ fields }: NodeBodyProps<{ prompt?: string }>) {
   );
 }
 
-/** Set Flag and Branch On Flag: the flag, and on Set Flag the value it stores. */
+/** Set Flag and Branch on Flag: the flag, and on Set Flag the value it stores. */
 export function FlagBody({ type, fields }: NodeBodyProps<{ flag?: string; value?: boolean }>) {
   const rows = [{ label: "Flag", value: fields.flag, empty: "No Flag" }];
   if (type === "setFlag") rows.push({ label: "Value", value: fields.value === true ? "True" : "False", empty: "False" });

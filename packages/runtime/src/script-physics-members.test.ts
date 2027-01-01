@@ -26,7 +26,7 @@ function physicsContext(world: World, sync: PhysicsWorldSync) {
     physicsFor: () => sync,
     placedIn: () => sync,
     ragdolls: { addImpulse: () => false, scriptMoved: () => {} },
-    movement: { addImpulse: () => false },
+    movement: { addImpulse: () => false, resetVelocity: () => {} },
     navigation: () => ({ placeAgent: () => {} }),
     waterTime: () => 0,
     actorName: (actor) => actor.guid,

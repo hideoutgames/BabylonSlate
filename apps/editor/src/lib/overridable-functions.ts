@@ -5,6 +5,7 @@ import type {
 } from "@haptic/core";
 import { engineParentOf, formatEventMemberName, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import { TICKABLE_OBJECT_INTERFACE_GUID, TICKABLE_OBJECT_INTERFACE_NAME, engineScriptEventsFor } from "@haptic/object-model";
+import { classLabel } from "./code-members";
 import { ensureEventNodeOnGraph, nodeComponentId } from "./class-event-nodes";
 import {
   DEFAULT_FUNCTION_PINS,
@@ -160,7 +161,7 @@ export function collectOverridableFunctionRows(options: {
           id,
           kind: "function",
           name: member.name,
-          description: `Parent: ${ancestor}`,
+          description: `Parent: ${classLabel(ancestor)}`,
           overwritten: overridden.has(member.id) || taken.has(member.name),
           // A Pure parent may have no exec pins; its override keeps the same signature.
           pins: member.pure === true ? member.pins ?? [] : ensureFunctionExecPins(member.pins),
@@ -484,7 +485,7 @@ export function collectOverridableEventRows(options: {
           id,
           kind: "parent",
           name: event.name,
-          description: `Parent: ${ancestor}`,
+          description: `Parent: ${classLabel(ancestor)}`,
           overwritten: takenCustom.has(event.name) || overridesEvent(options.graph, event.id),
           eventType: "flow.event.custom",
           pins: event.pins,

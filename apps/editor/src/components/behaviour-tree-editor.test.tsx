@@ -1081,6 +1081,19 @@ describe("BehaviourTreeEditor", () => {
     expect(new Set(fromMenu.map((row) => row.id)).size).toBe(3);
   });
 
+  it("moves a decorator up or down only where one stands above or below it", () => {
+    const doc = ["blackboardIsSet", "loop", "cooldown"].reduce((tree, kind) => addDecorator(tree, "root", `bt.decorator.${kind}`), createDefaultBehaviourTree());
+    renderTree(doc);
+    const ids = doc.nodes.find((node) => node.id === "root")!.decorators.map((row) => row.id);
+    const moves = ids.map((id) => {
+      fireEvent.click(screen.getByTestId(`bt-decorator-${id}`));
+      return ["bt-attachment-up", "bt-attachment-down"].map((button) => !screen.getByTestId<HTMLButtonElement>(button).disabled);
+    });
+    expect(moves).toEqual([[false, true], [true, true], [true, false]]);
+    fireEvent.click(screen.getByTestId("bt-attachment-up"));
+    expect(lastCommit().nodes.find((node) => node.id === "root")!.decorators.map((row) => row.id)).toEqual([ids[0], ids[2], ids[1]]);
+  });
+
   describe("Duplicate and Delete keys", () => {
     const press = (key: string, code: string, ctrlKey = false) => fireEvent.keyDown(document.body, { key, code, ctrlKey });
     const nodes = () => (store.getSnapshot() as unknown as BehaviourTreeDocument).nodes;

@@ -14,6 +14,7 @@ import {
   ToolbarStrip,
   assetRowIdentity,
   selectedPickerIdentity,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
 import {
@@ -310,6 +311,7 @@ export function FontInspector({
 }) {
   const { assetRegistry } = useRegistryState();
   const { sourceControl } = useSourceControl();
+  const readOnly = useEditorReadOnly();
   const font = normalizeFontPayload(payload, "Custom Font");
   // A generation starts from the document as it is then, unsaved edits included.
   const payloadRef = useRef(payload);
@@ -452,6 +454,7 @@ export function FontInspector({
                 size="sm"
                 className="h-auto min-h-7 w-full justify-start pointer-coarse:min-h-[var(--touch-control)]"
                 aria-label={`Fallback ${index + 1}`}
+                disabled={readOnly}
                 data-testid={`font-fallback-${index}`}
                 onClick={() => setFallbackPick(index)}
               >
