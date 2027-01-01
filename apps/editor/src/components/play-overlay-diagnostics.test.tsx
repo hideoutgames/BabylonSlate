@@ -205,6 +205,11 @@ it("keeps the FeatureTest probe current while Stats is hidden, without drawing i
   expect(overlayRenders.count).toBe(renders);
   expect(onRender).not.toHaveBeenCalled();
 
+  // Hiding a group of a closed Stats does not open it.
+  act(() => callbacks.onStatHighlight?.("draws", false));
+  act(() => callbacks.onStats?.(stats(60)));
+  expect(screen.getByTestId("play-fps").dataset.fps).toBe("0");
+
   act(() => callbacks.onStatHighlight?.("draws", true));
   act(() => callbacks.onStats?.(stats(61)));
   expect(screen.getByTestId("play-fps").dataset.fps).toBe("61");

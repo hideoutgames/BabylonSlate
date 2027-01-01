@@ -1275,7 +1275,7 @@ function PlayOverlayView({
             setFreeCamEnabled(enabled);
           },
           onStatHighlight: (name, enabled) => {
-            setStatsOpen(true);
+            if (enabled) setStatsOpen(true);
             setStatGroups((groups) => nextStatGroups(groups, name, enabled));
           },
           onStats: (stats) => {
