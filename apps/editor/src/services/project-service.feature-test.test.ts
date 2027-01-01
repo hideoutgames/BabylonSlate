@@ -16,6 +16,7 @@ import {
   overlayInheritedOpacity,
   OVERLAY_BUTTON_MATERIAL_KEYS,
   OVERLAY_BUTTON_STATES,
+  overlayTurnedOff,
   serializedOverlayOpacityActor,
   overlayContainerClipping,
   overlayLayoutKey,
@@ -499,6 +500,10 @@ describe("FeatureTest starter", () => {
     expect(stated.some(({ button }) => button.properties.enabled !== false)).toBe(true);
     const disabled = stated.find(({ button }) => button.properties.enabled === false)!;
     expect(disabled).toBeDefined();
+    // What it holds is off with it, also on child actors: a Checkbox that is on, which has a disabled look.
+    const off = overlayTurnedOff(layer.actors);
+    expect(layer.actors.flatMap((actor) => actor.components.filter((component) => off.get(actor.id)?.has(component.id) && component.classId === "2DCheckboxComponent" && component.properties.enabled !== false))
+      .map((component) => component.properties.disabledMaterialGuid)).toEqual([disabled.button.properties.disabledMaterialGuid]);
     // Every state's Material is a distinct User Interface Material Instance.
     const live = stated.find(({ button }) => button.properties.enabled !== false)!;
     const guids = OVERLAY_BUTTON_STATES.map((state) => live.button.properties[OVERLAY_BUTTON_MATERIAL_KEYS[state]] as string);

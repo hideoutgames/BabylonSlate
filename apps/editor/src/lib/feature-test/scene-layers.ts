@@ -1139,21 +1139,27 @@ function addUserInterfaceMaterials(refs: LayerRefs, add: AddActor): void {
 /**
  * 2D Button state Materials: in a content-sized row, a button with a solid colour Material per state (Normal, Hovered,
  * Pressed, Disabled, Focused) hugging its label, and the same button with Is Enabled off, which draws Disabled and
- * takes no clicks or focus.
+ * takes no clicks or focus, nor does the Checkbox it holds, which is on and shows its own Disabled Material.
  */
 function addButtonStates(refs: LayerRefs, add: AddActor): void {
   const folderId = "ft-ui-folder-button-states";
   const row = "ft-ui-button-states";
   add(layerActor(row, "Button States Row", [
     ui(`${row}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 12 }),
-  ], { position: [-480, -135], folderId }));
+  ], { position: [-466, -135], folderId }));
   const materials = Object.fromEntries(OVERLAY_BUTTON_STATES.map((state) => [OVERLAY_BUTTON_MATERIAL_KEYS[state], refs.buttonStates[state]]));
   const button = (id: string, name: string, label: string, enabled: boolean) => {
     add({ ...layerActor(id, name, [ui(`${id}-button`, "2DButtonComponent", { ...materials, enabled, layoutContainer: padding4(8) })], { parentId: row }),
       layoutSlot: { verticalAlignment: "center" } });
+    // The Checkbox stands beside the label, in a row that the button holds.
+    const content = enabled ? id : `${id}-content`;
+    if (!enabled) {
+      add(layerActor(content, `${name} Content`, [ui(`${content}-box`, "2DHorizontalBoxComponent", { widthMode: "content", heightMode: "content", gap: 8 })], { parentId: id }));
+      add(layerActor(`${id}-checkbox`, `${name} Checkbox`, [ui(`${id}-checkbox-box`, "2DCheckboxComponent", { width: 18, height: 18, checked: true, disabledMaterialGuid: refs.buttonStates.disabled })], { parentId: content }));
+    }
     add(layerActor(`${id}-label`, `${name} Label`, [
       ui(`${id}-label-text`, "2DTextComponent", text(refs, label, 14.4, [0, 0], { alignment: "center" })),
-    ], { parentId: id }));
+    ], { parentId: content }));
   };
   button(`${row}-live`, "State Button", "Hover, Press, Focus", true);
   button(`${row}-disabled`, "Disabled Button", "Disabled", false);

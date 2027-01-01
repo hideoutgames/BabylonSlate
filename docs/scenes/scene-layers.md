@@ -389,7 +389,7 @@ The members work as for the scene's own camera; see [Script the camera](../graph
 
 ## Buttons and pointer events
 
-An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. A button that holds a label or other content takes them on its own rectangle; an empty one uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area. A button can also draw a User Interface Material of its own for each state (Normal, Hovered, Pressed, Disabled, Focused), and **Is Enabled** turns it off, with the form controls and joysticks it holds as child components ([2D Button](../components/2d-button.md#states)).
+An actor receives pointer events only after you add a **2D Button** to it. It then gets [Event On Click](../scripting/class/event-on-click.md), [Event On Press Start](../scripting/class/event-on-press-start.md), [Event On Press End](../scripting/class/event-on-press-end.md), [Event On Mouse Enter](../scripting/class/event-on-mouse-enter.md) and [Event On Mouse Leave](../scripting/class/event-on-mouse-leave.md). These fire for touch as well as the mouse. A button that holds a label or other content takes them on its own rectangle; an empty one uses the actor's visual (a 2D Texture, Panel or Text, for example) as its tap area. A button can also draw a User Interface Material of its own for each state (Normal, Hovered, Pressed, Disabled, Focused), and **Is Enabled** turns it off, with everything it holds ([2D Button](../components/2d-button.md#is-enabled)).
 
 A finger reaches buttons and form controls on at least 44 points of the screen across, so a smaller one reacts a little outside its rectangle, also where it stands on a panel that blocks taps. A tap on a button or form control always goes to that one, and a tap between two goes to the nearer. A mouse or pen has to be on it. With a mouse, only the left button presses them; the others are left to the game.
 
@@ -408,7 +408,7 @@ While nothing has the focus, none of these keys and buttons does anything on a l
 
 In these cases nothing has the focus, so a keyboard or gamepad cannot reach the menu. Call **Set Focus** in each:
 
-- The element with the focus is turned off, hidden or destroyed while its menu stays open. Set the focus on another element.
+- The element with the focus, or a 2D Button that holds it, is turned off, hidden or destroyed while its menu stays open. Set the focus on another element.
 - A dialog on a layer above closes. The menu under it gets its focus back only through **Initial Focus**. If you opened the menu with **Set Focus**, call it again as the dialog closes.
 - You show a menu in a layer that already shows something that can take focus, such as a panel in the HUD's layer. **Initial Focus** works only as a layer becomes active. Call **Set Focus** as you show the menu.
 - The element with **Initial Focus** is turned off as its layer becomes active, such as a Continue button without a saved game. No other element gets the focus. Turning this one on later gives it none either, unless nothing else in the layer can take focus. Set the focus on an element that is on.
