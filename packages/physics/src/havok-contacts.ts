@@ -53,7 +53,6 @@ export class HavokContacts {
   private readonly collisionStarted: number;
   private readonly collisionContinued: number;
   private readonly collisionFinished: number;
-  private readonly triggerEntered: number;
   private readonly triggerExited: number;
   /** Contact reporting changes waiting for the body's open trigger overlaps to end (`requestReporting`). */
   private readonly pendingReporting = new Map<BodyRecord, boolean>();
@@ -92,7 +91,6 @@ export class HavokContacts {
     this.collisionContinued = embindEnumValue(et.COLLISION_CONTINUED);
     this.collisionFinished = embindEnumValue(et.COLLISION_FINISHED);
     // Havok 1.3.14 WASM emits 8 (TRIGGER_ENTERED) / 16 (TRIGGER_EXITED) without exposing them on runtime `EventType`.
-    this.triggerEntered = 8;
     this.triggerExited = 16;
     this.collideEventMask = this.collisionStarted | this.collisionContinued | this.collisionFinished;
   }
