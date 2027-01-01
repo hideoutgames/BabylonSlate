@@ -75,6 +75,8 @@ interface WaitingGroup {
 /** Keys of the groups that have neither a Scene Layer nor a streamed Scene. */
 const MAIN_SCENE = "main scene", UNGATED = "ungated";
 
+const inSceneLayer = (owner: EngineObject): boolean => owner instanceof SceneLayer || !!actorOf(owner)?.sceneLayerId;
+
 /** The actor `owner` is, belongs to as a component, or is a material of; null for any other object. */
 function actorOf(owner: EngineObject): Actor | null {
   return owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner
@@ -241,8 +243,9 @@ export class OwnerAdmission {
     if (!owner.destroyed) this.host.activateScriptState(owner);
     // Restored actors already contain checkpoint values. Begin Play must not
     // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
-    // runs after restoration.
-    if (this.host.saveBoundaryActive()) {
+    // runs after restoration. No save holds
+    // what is in a Scene Layer: what a load makes there (a Layer Component's content) is new, and begins once it is done.
+    if (this.host.saveBoundaryActive() && !inSceneLayer(owner)) {
       this.created.add(owner);
       this.host.ownerCreated?.(owner);
       return;

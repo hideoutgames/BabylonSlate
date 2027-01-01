@@ -3,6 +3,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createSceneStreamingActor, type SaveGameStorage, type SerializedActor } from "@haptic/core";
 import type { LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
 import type { RuntimeDriverOptions } from "./driver-types";
 import type { CompiledScript } from "./script-host";
@@ -106,6 +107,25 @@ describe("Is Loading", () => {
       list.setVariable("itemCount", 1);
       await load();
       expect(said()).toEqual(["Row true", "Game true"]);
+    } finally { runtime.stop(); }
+  });
+
+  it("runs True in the Begin Play of what a load shows again in a Layer Component", async () => {
+    const sign = createActor("sign", "Sign", { components: [
+      { id: "save", classId: "SaveGameComponent", properties: { componentVariables: { shown: ["layerActorClassId"] } } },
+      { id: "shown", classId: "LayerComponent", properties: { layerActorClassId: "Badge", drawSize: [300, 100] } }] });
+    const { runtime, said, save, load, tick } = await play([sign], [loaded(), begins("Badge", "SceneLayerActor"), begins("Other", "SceneLayerActor")]);
+    try {
+      expect(said()).toEqual(["Badge false"]);
+      await save();
+      const actor: Actor = runtime.getWorld().findActor("sign")!;
+      actor.components[1]!.setVariable("layerActorClassId", "Other");
+      (runtime as unknown as { layerComponents: { attach(actor: Actor): void } }).layerComponents.attach(actor);
+      await tick();
+      expect(said()).toEqual(["Other false"]);
+      await load();
+      await tick();
+      expect(said()).toEqual(["Game true", "Badge true"]);
     } finally { runtime.stop(); }
   });
 
