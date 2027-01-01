@@ -126,6 +126,29 @@ describe("node breakpoints", () => {
       } finally { scenario.stop(); }
     });
 
+    it.each([
+      ["set from the start", ["left", "right"], ["left", "right"], ["left", "right"]], ["set while both wait", [], ["left", "right"], ["left", "right"]],
+      ["removed from one of them", ["left", "right"], ["right"], ["right"]], ["moved to the other", ["left"], ["right"], ["right"]],
+    ])("apply to the outputs of a Sequence that wait together: %s", async (_name, first, then, stopped) => {
+      const wait = (id: string, duration: number) => graphNode(registry, id, "timers.delay", { "default:duration": duration });
+      const script = compileClassScript({ registry, classId: "Hero", compile: { instrumentExecutionTrace: true }, graph: {
+        id: "event-graph", kind: "event",
+        nodes: [graphNode(registry, "begin", "flow.event.beginPlay"), graphNode(registry, "both", "flow.sequence"), wait("waitLeft", 0.05), log("left", "left"), wait("waitRight", 0.1), log("right", "right")],
+        edges: [wire("begin", "execOut", "both", "execIn"), wire("both", "then0", "waitLeft", "execIn"), wire("both", "then1", "waitRight", "execIn"), wire("waitLeft", "execOut", "left", "execIn"), wire("waitRight", "execOut", "right", "execIn")],
+      } });
+      const scenario = await startGraphScenario({ scripts: [script], actors: heroes.slice(0, 1), runtime: { breakpoints: first.map(at) } });
+      try {
+        await scenario.tick();
+        scenario.runtime.applyBreakpoints(then.map(at));
+        for (let tick = 0; tick < 12; tick++) {
+          await scenario.tick();
+          scenario.runtime.resume();
+        }
+        expect(scenario.logs("Scenario")).toEqual(["left", "right"]);
+        expect(pauses(scenario.commands).map(({ nodeId }) => nodeId)).toEqual(stopped);
+      } finally { scenario.stop(); }
+    });
+
     it("show the rest of a run in the graph once its object is followed", async () => {
       const scenario = await startGraphScenario({ scripts: [waiting], actors: heroes.slice(0, 1) });
       try {
