@@ -127,7 +127,7 @@ function cylinderSideNormal(record: BodyRecord, collider: ColliderRecord, locati
   return rotateQuatVec(rotation, { x: local.x / radial, y: 0, z: local.z / radial });
 }
 
-/** At most this many shapes a kinematic body touches are reported per step. */
+/** Room for this many shapes that one body meets. Havok 1.3.14 makes more as needed: a collector of more than one place returns every hit. */
 const TOUCH_HITS = 16;
 /** Shapes one query of `sphereOverlap` finds; one with more around it asks again for the rest. */
 const OVERLAP_HITS = 32;
@@ -159,7 +159,7 @@ export interface HavokQueryHost {
 export class HavokQueries {
   private readonly host: HavokQueryHost;
   private readonly collector: HP_CollectorId;
-  /** Collects every shape a kinematic body touches (`kinematicTouches`), up to `TOUCH_HITS` a step. */
+  /** Collects every shape a kinematic body touches (`kinematicTouches`), or a collider overlaps (`shapeOverlaps`). */
   private readonly touchCollector: HP_CollectorId;
   /** Collects the shapes a `sphereOverlap` query finds, up to `OVERLAP_HITS` at a time. */
   private readonly overlapCollector: HP_CollectorId;
@@ -226,8 +226,8 @@ export class HavokQueries {
    * Havok raises no collision event between two bodies that are not dynamic, so a kinematic body's touches of static
    * and other kinematic bodies are found here, after the step: every solid shape its own solid shapes touch or
    * penetrate, whose layers block each other both ways, when either body reports contacts. `touch` gets the other
-   * body's native handle, a point on the touched surface (world units) and its normal. Dynamic bodies are left to the
-   * native events.
+   * body and the two colliders, a point on the touched surface (world units) and its normal. Dynamic bodies are left
+   * to the native events.
    */
   kinematicTouches(record: BodyRecord, touch: (other: BodyRecord, touched: ColliderRecord, own: ColliderRecord, point: Vec3, normal: Vec3) => void): void {
     const shape = record.attachedShape;
@@ -278,8 +278,10 @@ export class HavokQueries {
 
   /** Whether the two colliders overlap by at least `depth`, as native trigger events pair them. */
   overlap(a: BodyRecord, colliderA: ColliderRecord, b: BodyRecord, colliderB: ColliderRecord, depth: number): boolean {
+    // The smaller one meets fewer others.
+    const [own, asks, other, asked] = this.reach(a) <= this.reach(b) ? [a, colliderA, b, colliderB] : [b, colliderB, a, colliderA];
     let found = false;
-    this.colliderOverlaps(a, colliderA, depth, (other, met) => { found ||= other === b && met === colliderB; });
+    this.colliderOverlaps(own, asks, depth, (body, met) => { found ||= body === other && met === asked; });
     return found;
   }
 
