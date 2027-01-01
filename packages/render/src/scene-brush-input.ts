@@ -7,7 +7,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateLineSystem } from "@babylonjs/core/Meshes/Builders/linesBuilder";
-import { appendFoliageInstance, chooseFoliageModel, createActor, FOLIAGE_FLOATS_PER_INSTANCE, identitySerializedTransform, LandscapeSculptSession, parseFoliageProperties, serializeFoliageProperties, type FoliageGroup, type FoliageProperties, type LandscapeBrush, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { appendFoliageInstances, chooseFoliageModel, createActor, FOLIAGE_FLOATS_PER_INSTANCE, identitySerializedTransform, LandscapeSculptSession, MAX_FOLIAGE_INSTANCES, parseFoliageProperties, serializeFoliageProperties, type FoliageGroup, type FoliageModel, type FoliageProperties, type LandscapeBrush, type SerializedActor, type SerializedComponent, type SerializedScene, type SerializedTransform } from "@haptic/core";
 import type { EngineHandle } from "./create-engine";
 import { FoliageEraseSession } from "./foliage-erase";
 import { isEditorHelperMesh } from "./helper-mesh";
@@ -32,9 +32,12 @@ const RING_LIFT = 0.03 * UNITS_PER_METRE;
 const MIN_DAB_STEP = 0.05 * UNITS_PER_METRE;
 /** Places a paint dab tries before it leaves an instance out that Minimum Spacing keeps from every one of them. */
 const SPACING_TRIES = 24;
-/** Rays a paint dab casts at most, and places it considers: a very wide and dense brush plants fewer than its Density. */
-const DAB_RAYS = 1024;
-const DAB_PLACES = 16_384;
+/**
+ * Rays a paint stroke casts at most, and places it considers, in one pointer event or frame: what its dabs are still
+ * owed beyond that is planted in the frames that follow (`fill`), so a wide brush neither stalls nor plants thinly.
+ */
+const TURN_RAYS = 512;
+const TURN_PLACES = 16_384;
 /** Instances expected around a place on ground at the brush's Density, which tell how much stands there already. */
 const STANDING_SAMPLE = 16;
 const RING_COLOR = new Color4(0.95, 0.65, 0.2, 1);
@@ -50,11 +53,18 @@ type Sculpt = {
   /** Resolved at an event's first dab; `null` when the component has no visual. */
   frame: LandscapeFrame | null | undefined;
 };
-type Stroke = { pointerId: number; before: SerializedScene; next: SerializedScene; state: SceneBrushState; last: Vector3 | null; foliage: FoliageProperties; actorId: string; componentId: string;
+type Stroke = { pointerId: number; before: SerializedScene; next: SerializedScene; state: SceneBrushState; last: Vector3 | null;
   /** Painted and existing instances by spacing cell; built when the first dab places foliage, since erasing never reads it. */
   occupied: Map<string, Vector3[]> | null;
-  /** Where the stroke's paint dabs fell: ground one of them covered has been planted. */
+  /** Where the stroke's paint dabs fell: ground one of them covered is that dab's to plant. */
   dabs: Vector3[];
+  /** The dabs not planted to the end, oldest first, by their place in `dabs` and the places each has still to try. */
+  owed: Array<{ dab: number; places: number }>;
+  /** The instances planted so far, by the group's Model; the stroke's component takes them when it ends. */
+  planted: Map<FoliageModel, SerializedTransform[]>;
+  plantedCount: number;
+  /** The pointer is up and the stroke ends once nothing is owed. */
+  released: boolean;
   /** The group's instances that stood before the stroke, by a cell of `reach`; built with `occupied`. */
   standing: { reach: number; cells: Map<string, Vector3[]> } | null;
   sculpts: Sculpt[] | null;
@@ -78,6 +88,8 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
   let stroke: Stroke | null = null;
   let ring: LinesMesh | null = null;
   let pending = false;
+  /** The next frame's turn of planting (`fill`). */
+  let frame: number | null = null;
   /** The fingers and buttons down, each with what stops watching for a release the canvas never hears. */
   const pointers = new Map<number, () => void>();
   const random = options.random ?? Math.random;
@@ -95,7 +107,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     // Every ray tests each mesh: index the actors once, on first use. The first
     // actor of an id wins, as `find` would.
     let actorsById: Map<string, SerializedActor> | undefined;
-    // A footprint ring casts ~100 rays and a foliage dab up to 256, each asking about every mesh in the
+    // A footprint ring casts ~100 rays and planting up to `TURN_RAYS`, each asking about every mesh in the
     // scene; nothing a verdict reads changes while one gesture event runs, so each mesh is judged once.
     const verdicts = new Map<AbstractMesh, boolean>();
     const judge = (mesh: AbstractMesh) => {
@@ -190,21 +202,47 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
    * comes. So a drag, a click and a second stroke over the same ground all end at Density. An instance Minimum Spacing
    * keeps from one place takes another; one on ground too steep, or on none, is left out.
    */
-  const plant = (current: Stroke, group: FoliageGroup, point: Vector3) => {
-    const { foliageBrush: brush } = current.state, surface = predicate(current.state);
-    const share = Math.PI * brush.radius ** 2 * brush.density;
+  const owe = (current: Stroke, point: Vector3) => {
+    const { foliageBrush: brush } = current.state, share = Math.PI * brush.radius ** 2 * brush.density;
     // A click plants one at least; the dabs of a drag round to their share in the mean.
-    const count = Math.min(DAB_PLACES, current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)));
+    current.owed.push({ dab: current.dabs.length, places: current.dabs.length ? Math.floor(share + random()) : Math.max(1, Math.round(share)) });
+    current.dabs.push(point.clone());
+  };
+  /** Plants what the stroke's dabs are owed, up to `TURN_RAYS`, and the rest in the frames that follow. */
+  const fill = (current: Stroke, turn = { rays: TURN_RAYS, places: TURN_PLACES }) => {
+    const surface = predicate(current.state);
+    while (current.owed.length && turn.rays > 0 && turn.places > 0) {
+      const next = current.owed[0]!;
+      plant(current, current.state.group!, next, surface, turn);
+      if (current.plantedCount >= MAX_FOLIAGE_INSTANCES) current.owed.length = 0;
+      else if (next.places <= 0) current.owed.shift();
+    }
+    if (current.owed.length) frame ??= requestAnimationFrame(nextTurn);
+    else if (current.released) finish(false);
+  };
+  /** An event's turn, unless a frame has one coming. */
+  const plantOwed = (current: Stroke) => { if (frame === null) fill(current); };
+  const nextTurn = () => {
+    frame = null;
+    if (stroke?.owed.length) fill(stroke);
+  };
+  const plant = (current: Stroke, group: FoliageGroup, owed: Stroke["owed"][number], surface: (mesh: AbstractMesh) => boolean, turn: { rays: number; places: number }) => {
+    const { foliageBrush: brush } = current.state, point = current.dabs[owed.dab]!;
     const place = () => {
       const angle = random() * Math.PI * 2, radius = Math.sqrt(random()) * brush.radius;
       return new Vector3(point.x + Math.cos(angle) * radius, point.y, point.z + Math.sin(angle) * radius);
     };
-    const covered = ({ x, y, z }: Vector3) => current.dabs.some((dab) =>
-      (dab.x - x) ** 2 + (dab.z - z) ** 2 < brush.radius ** 2 && Math.abs(dab.y - y) < brush.radius * 2);
+    const covered = ({ x, y, z }: Vector3) => {
+      for (let i = 0; i < owed.dab; i++) {
+        const dab = current.dabs[i]!;
+        if ((dab.x - x) ** 2 + (dab.z - z) ** 2 < brush.radius ** 2 && Math.abs(dab.y - y) < brush.radius * 2) return true;
+      }
+      return false;
+    };
     // Cast from at least 100 m above the dab, so terrain rising within the brush is still found from above.
     const height = Math.max(100 * UNITS_PER_METRE, brush.radius * 2);
-    let rays = 0;
-    for (let i = 0; i < count; i++) {
+    while (owed.places > 0 && turn.rays > 0 && turn.places > 0 && current.plantedCount < MAX_FOLIAGE_INSTANCES) {
+      owed.places--; turn.places--;
       let at = place();
       if (covered(at)) continue;
       for (let attempt = 0; attempt < SPACING_TRIES; attempt++) {
@@ -212,7 +250,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
           at = place();
           if (covered(at)) continue;
         }
-        if (++rays > DAB_RAYS) return;
+        turn.rays--;
         const hit = handle.scene.pickWithRay(new Ray(new Vector3(at.x, point.y + height, at.z), Vector3.Down(), height * 2), surface);
         const normal = hit?.getNormal(true, true)?.normalize(); const position = hit?.pickedPoint;
         if (!position || !normal || normal.y < Math.cos(brush.maxSlope * Math.PI / 180)) break;
@@ -223,7 +261,10 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
         const scale = model.minScale + random() * (model.maxScale - model.minScale);
         const yaw = Quaternion.RotationAxis(Vector3.Up(), brush.randomYaw ? random() * Math.PI * 2 : 0);
         const rotation = brush.alignToNormal ? alignment(normal).multiply(yaw) : yaw;
-        current.foliage = appendFoliageInstance(current.foliage, model, { position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
+        let of = current.planted.get(model);
+        if (!of) current.planted.set(model, of = []);
+        current.plantedCount++;
+        of.push({ position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w], scale: [scale, scale, scale] });
         occupy(occupancy(current), brush.spacing, position);
         break;
       }
@@ -268,13 +309,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
         return components.length || current.next.actors.some((child) => child.parentId === actor.id)
           ? [{ ...actor, components }] : actor.components.length ? [] : [actor];
       }) };
-    } else if (state.group) {
-      plant(current, state.group, point);
-      current.dabs.push(point.clone());
-      if (current.foliage.batches.length) current.next = { ...current.before, actors: [...current.before.actors, createActor(current.actorId, `${state.group.name} Stroke`, {
-        components: [{ id: current.componentId, classId: "FoliageComponent", transform: identitySerializedTransform(), properties: { ...current.foliage } }],
-      })] };
-    }
+    } else owe(current, point);
     // Foliage is published once on release; the footprint previews placement without repeatedly decoding models.
     if (state.mode === "landscape") current.unshown = true;
   };
@@ -322,28 +357,31 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
       return session ? { ...component, properties: { ...serializeFoliageProperties(session.snapshot()) } } : component;
     }) })) };
   };
-  /** Encodes the painted stroke's instances into its component's `HPFG` data once on pointer-up. */
+  /** Gives the painted stroke an actor of its own, with its instances encoded once into the component's `HPFG` data. */
   const settlePaint = (current: Stroke) => {
-    if (current.state.mode !== "foliage" || current.state.foliageTool !== "paint" || !current.foliage.batches.length) return;
-    current.next = { ...current.next, actors: current.next.actors.map((actor) => actor.id !== current.actorId ? actor : {
-      ...actor,
-      components: actor.components.map((component) => component.id === current.componentId
-        ? { ...component, properties: { ...serializeFoliageProperties(current.foliage) } } : component),
-    }) };
+    const { group } = current.state;
+    if (!group || !current.plantedCount) return;
+    let foliage: FoliageProperties = { groupId: group.id, batches: [] };
+    for (const [model, transforms] of current.planted) foliage = appendFoliageInstances(foliage, model, transforms);
+    current.next = { ...current.before, actors: [...current.before.actors, createActor(crypto.randomUUID(), `${group.name} Stroke`, {
+      components: [{ id: crypto.randomUUID(), classId: "FoliageComponent", transform: identitySerializedTransform(), properties: { ...serializeFoliageProperties(foliage) } }],
+    })] };
   };
   const finish = (cancel: boolean) => {
     const current = stroke; stroke = null;
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
     if (!current) return;
     if (canvas.hasPointerCapture(current.pointerId)) canvas.releasePointerCapture(current.pointerId);
     const latest = options.getState();
-    if (cancel || latest.scene !== current.before || !enabled(latest)) {
+    if (cancel || latest.scene !== current.before || (!enabled(latest) && !current.released)) {
       if (latest.scene) handle.editor?.sync.apply(latest.scene);
       return;
     }
     settleSculpt(current);
+    settlePaint(current);
     if (current.next === current.before) return;
     settleErase(current);
-    settlePaint(current);
     pending = true;
     void options.commit(current.next, current.before).then((ok) => {
       if (!ok && options.getState().scene) handle.editor?.sync.apply(options.getState().scene!);
@@ -358,23 +396,25 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     if (!enabled(state) || (event.pointerType === "mouse" && event.button !== 0)) return;
     consume(event); pointers.get(event.pointerId)?.();
     pointers.set(event.pointerId, watchPointerRelease(event, () => release(event.pointerId, true), canvas));
-    if (pointers.size > 1) { finish(true); return; }
-    if (pending || !state.scene || (state.mode === "foliage" && state.foliageTool === "paint" && !state.group?.models.length)) return;
+    // A stroke whose pointer is up already is not the one a second finger cancels.
+    if (pointers.size > 1) { if (!stroke?.released) finish(true); return; }
+    if (pending || stroke?.released || !state.scene || (state.mode === "foliage" && state.foliageTool === "paint" && !state.group?.models.length)) return;
     const hit = pick(event, state); if (!hit?.pickedPoint) return;
-    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), foliage: { groupId: state.group?.id ?? "", batches: [] }, actorId: crypto.randomUUID(), componentId: crypto.randomUUID(), occupied: null, sculpts: null, erasing: null, unshown: false, dabs: [], standing: null };
+    stroke = { pointerId: event.pointerId, before: state.scene, next: state.scene, state, last: hit.pickedPoint.clone(), occupied: null, sculpts: null, erasing: null, unshown: false, dabs: [], owed: [], planted: new Map(), plantedCount: 0, released: false, standing: null };
     canvas.setPointerCapture(event.pointerId);
     dab(stroke, hit.pickedPoint);
+    plantOwed(stroke);
     show(stroke);
   };
   const move = (event: PointerEvent) => {
     const state = options.getState();
-    if (!enabled(state)) { hideRing(); finish(true); return; }
+    if (!enabled(state)) { hideRing(); if (!stroke?.released) finish(true); return; }
     // The pick and the ring's rays see the same scene, so they share one set of verdicts.
     const surface = predicate(state);
     const hit = pick(event, state, surface);
     if (hit?.pickedPoint) showRing(hit.pickedPoint, hit.getNormal(true, true)?.normalize() ?? Vector3.Up(), state, surface);
     else hideRing();
-    if (!stroke || stroke.pointerId !== event.pointerId) return;
+    if (!stroke || stroke.released || stroke.pointerId !== event.pointerId) return;
     consume(event);
     if (state.scene !== stroke.before) { finish(true); return; }
     if (!hit?.pickedPoint) { stroke.last = null; return; }
@@ -384,6 +424,7 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     const count = Math.min(128, Math.floor(distance / step));
     if (!stroke.last) dab(stroke, hit.pickedPoint);
     for (let i = 1; i <= count; i++) dab(stroke, Vector3.Lerp(start, hit.pickedPoint, Math.min(1, i * step / distance)));
+    plantOwed(stroke);
     show(stroke);
     if (count || !stroke.last) stroke.last = hit.pickedPoint.clone();
   };
@@ -394,16 +435,26 @@ export function attachSceneBrushInput(handle: EngineHandle, canvas: HTMLCanvasEl
     const stop = pointers.get(pointerId);
     if (!stop) return false;
     stop(); pointers.delete(pointerId);
-    if (stroke?.pointerId === pointerId) finish(cancel);
+    if (stroke?.pointerId === pointerId) {
+      // What a wide stroke is still owed comes in the next frames, and then it ends.
+      if (!cancel && stroke.owed.length && enabled(options.getState())) stroke.released = true;
+      else finish(cancel);
+    }
     return true;
   };
-  const key = (event: KeyboardEvent) => { if (event.key === "Escape" || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) finish(true); };
+  const key = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" && !((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z")) return;
+    // Undo right after a wide stroke takes that stroke back, not the edit before it.
+    if (stroke?.released) { event.preventDefault(); event.stopImmediatePropagation(); }
+    finish(true);
+  };
   const leave = () => { if (!stroke) hideRing(); };
   canvas.addEventListener("pointerdown", down, true); canvas.addEventListener("pointermove", move, true);
   canvas.addEventListener("pointerup", up, true); canvas.addEventListener("pointercancel", up, true);
   canvas.addEventListener("lostpointercapture", up, true); canvas.addEventListener("pointerleave", leave);
   window.addEventListener("keydown", key, true);
   return () => {
+    if (stroke?.released) fill(stroke, { rays: Infinity, places: Infinity });
     finish(true); hideRing();
     for (const stop of pointers.values()) stop();
     pointers.clear();
