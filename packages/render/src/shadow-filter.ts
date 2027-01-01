@@ -1,5 +1,7 @@
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import type { Scene } from "@babylonjs/core/scene";
 import { AtlasCascadedShadowGenerator, type AtlasShadowGenerator } from "./shadow-atlas";
+import { sceneRenderingSettings } from "./render-settings";
 import { shadowDebugOff } from "./shadow-debug";
 
 /**
@@ -137,6 +139,14 @@ export function shadowContactFetches(quality: "low" | "medium" | "high"): Shadow
   return quality === "low" ? { clear: 16, edge: 16 + 16 } : quality === "medium" ? { clear: 16, edge: 16 + 32 } : { clear: 32, edge: 32 + 64 };
 }
 
+/**
+ * Whether `scene`'s surfaces draw every shadow with low quality's four taps, whatever its filter: CEL's, whose sharpened
+ * edge a wider penumbra would only blur, as water's always do. The light block's `HAPTIC_SHADOW_NARROW` and the readout take it.
+ */
+export function sceneShadowsNarrow(scene: Scene): boolean {
+  return sceneRenderingSettings(scene).mode === "cel";
+}
+
 /** The reads of a pixel from view depth `from` on, to the next band's or the view's end. */
 export interface ShadowReadBand extends ShadowReads { from: number }
 
@@ -145,17 +155,18 @@ export interface ShadowReadBand extends ShadowReads { from: number }
  * the view depth from which a cascade's filter widens (`shadowCascadeSoftening`), null where it does not. A local light's
  * view has one band. A cascade has one more from where its filter widens, from where it is wider than nine taps draw, and
  * from where it is mixed into the next: the next cascade's reads come on top there, but for `clear` where the light block
- * then leaves the next cascade out (`shadowCascadeSoftening`).
+ * then leaves the next cascade out (`shadowCascadeSoftening`). In CEL every lookup takes four and no filter widens (`sceneShadowsNarrow`).
  */
 export function shadowViewFetches(shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator): { bands: ShadowReadBand[]; widensAt: number | null }[] {
   const ratios = shadowViewTexelRatios(shadow);
   const quality = shadow.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low" : shadow.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
-  const kernels = ratios.map((ratio) => shadow.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratio));
+  const narrow = sceneShadowsNarrow(shadow.getLight().getScene());
+  const kernels = ratios.map((ratio) => narrow ? KERNEL_READS[3] : shadow.useContactHardeningShadow ? shadowContactFetches(quality) : shadowFilterFetches(quality, ratio));
   if (!(shadow instanceof AtlasCascadedShadowGenerator)) return kernels.map((kernel) => ({ bands: [{ from: 0, ...kernel }], widensAt: null }));
   const softening = shadowCascadeSoftening(shadow, ratios, []), ends = shadow.cascadeEnds;
   return kernels.map((kernel, index) => {
-    const end = ends[index]!, box = softening[index * 2]!, next = end > 0 ? kernels[index + 1] : undefined;
-    const widensAt = box > 0 ? Math.abs(softening[index * 2 + 1]!) : null, skipsNext = softening[index * 2 + 1]! > 0;
+    const end = ends[index]!, box = narrow ? 0 : softening[index * 2]!, next = end > 0 ? kernels[index + 1] : undefined;
+    const widensAt = box > 0 ? Math.abs(softening[index * 2 + 1]!) : null, skipsNext = widensAt !== null && softening[index * 2 + 1]! > 0;
     const own = SHADOW_KERNEL_BOX_TEXELS[shadowKernelTexels(quality, ratios[index]!)];
     const sixteenAt = widensAt !== null && box > SHADOW_BOX_TEXELS ? widensAt + (end - widensAt) * (SHADOW_BOX_TEXELS - own) / (box - own) : Infinity;
     const mixesAt = next ? end - shadow.cascadeBlendPercentage * shadow.cascadeLengths[index]! : Infinity;

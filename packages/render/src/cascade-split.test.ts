@@ -259,6 +259,19 @@ describe("the sun's drawn cascades", () => {
     expect(strips()).toEqual(before);
   });
 
+  it("are read four times a lookup in CEL, whatever the filter, and twice that where two mix", () => {
+    const { scene, generator } = sunScene("medium", Camera.PERSPECTIVE_CAMERA, 1, true);
+    updateSceneRenderingSettings(scene, { mode: "cel" });
+    const text = () => lightsDebugText({ shadowLights: shadowLightDiagnostics(scene, sceneShadowController(scene)) } as RenderDiagnostics)!.replaceAll(/@ \d+\/m/g, "@");
+    const expected = "cascades 8.5 m @, reads 4/4 (8/8 from 7.9 m), 17.3 m @, reads 4/4 (8/8 from 16.4 m), 51.0 m @, reads 4/4 (8/8 from 47.6 m), 150.0 m @, reads 4/4";
+    expect(text()).toContain(expected);
+    const capture = captureShadowDiagnostics(scene).lights[0]!.generator!;
+    expect(capture.textureFetches).toEqual([4, 4, 4, 4]);
+    expect(capture.projections.map(({ widensAt }) => widensAt)).toEqual([null, null, null, null]);
+    generator.useContactHardeningShadow = true;
+    expect(text()).toContain(expected);
+  });
+
   it("are reported per cascade in the Lights debug text and the shadow capture", () => {
     const { scene, generator } = sunScene("medium");
     const [first] = generator.cascadeDensity;

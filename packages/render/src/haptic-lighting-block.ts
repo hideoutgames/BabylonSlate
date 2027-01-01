@@ -41,6 +41,7 @@ import {
   SHADOW_PLAIN_READ,
 } from "./haptic-lighting-shader";
 import { sceneReadsScreenShadows, sceneRenderingSettings } from "./render-settings";
+import { sceneShadowsNarrow } from "./shadow-filter";
 import { screenShadowsForPass, screenShadowsPlaceholder } from "./screen-shadows";
 import { spatialEffectsUnsupported } from "./spatial-effects";
 import { isWaterSurfaceMesh } from "./water-surface-block";
@@ -432,7 +433,7 @@ export class HapticLightingBlock extends NodeMaterialBlock {
     // Water and CEL draw shadows through low quality's four taps, without Contact Hardening: on moving water or CEL's
     // sharpened edge a wider penumbra buys nothing. Contact Hardening (PCSS) is gated on `HAPTIC_SHADOW_CONTACT_HARDENING`
     // so default PCF programs omit PCSS and its Poisson tables without recompiling across quality tiers.
-    const narrow = cel || isWaterSurfaceMesh(mesh);
+    const narrow = sceneShadowsNarrow(scene) || isWaterSurfaceMesh(mesh);
     const contactHardening = !narrow && sceneUsesContactHardeningShadows(scene);
     defines.setValue("HAPTIC_SHADOW_NARROW", narrow, true);
     // Not on water: its waves turn no low-poly face from the light, and it covers the whole view.
