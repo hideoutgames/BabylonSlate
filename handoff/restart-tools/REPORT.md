@@ -29,6 +29,24 @@ Branch `agent/restart-tools-s14e`, cut from `main` (`f78f036949`). Head: `381cd1
 
 **S2.** The test compiles the same two tools in the other order and expects no button.
 
+## Check results by head
+
+| Head | Unit tests | Tooling | Browser specs | Types, ESLint, hygiene |
+| --- | --- | --- | --- | --- |
+| `0f773bd685` | 24 files, 708 passed | 315 passed | 2 files, 4 passed | Clean |
+| `6c059d15cf` | 11 files, 454 passed | 315 passed | 2 files, 4 passed | Clean |
+
+None failed. The browser specs are plugins and Code asset. The first row covers every file changed since `381cd19c26`, the second those changed since `0f773bd685`.
+
+## A library with errors
+
+`6c059d15cf` on `agent/restart-tools-followups-2-s15p`, cut from `0f773bd685`. There were two causes, and the test fails with either one left:
+
+- Only tools that failed were remembered, not a library. So the next look did not check for errors, and took the faulty library for new code.
+- The restarted tools' list held the faulty library beside the old version they kept, so they differed from everything.
+
+Now no button comes after an edit that leaves nothing different, nor when the library is put back as the tools run it. It comes when the library is repaired to something else.
+
 ## Review of the follow-ups
 
 Two commits on `agent/restart-tools-followups-s15k`. Head: `0f773bd685`. Each has a test that failed first.
