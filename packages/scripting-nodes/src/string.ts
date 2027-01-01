@@ -97,7 +97,7 @@ function isFormatWired(properties: Record<string, unknown>): boolean {
   return properties.formatWired === true;
 }
 
-function formatStringCodegen(ctx: Pick<CodegenContext, "input" | "inputType" | "node">): Record<string, string> {
+function formatStringCodegen(ctx: Pick<CodegenContext, "hoist" | "input" | "inputType" | "node">): Record<string, string> {
   if (isFormatWired(ctx.node.properties)) {
     return { out: `String(${ctx.input("format")})` };
   }

@@ -902,7 +902,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
       }
     },
     observeGraphDebug: (target, instanceId) => {
-      if (!stopped) applyPlayGraphDebugObserve({ worker, runtime }, target, instanceId);
+      if (!stopped) applyPlayGraphDebugObserve({ worker, runtime }, target, instanceId, options.tags);
     },
     setBreakpoints: (breakpoints) => {
       if (!stopped) applyPlayBreakpoints({ worker, runtime }, breakpoints);

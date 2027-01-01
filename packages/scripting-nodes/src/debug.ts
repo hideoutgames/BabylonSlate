@@ -2,6 +2,8 @@ import { EXECUTE_SCRIPT_NODE_TYPE, executeScriptBodyText, hasExecuteScriptBody }
 import { hoistCowHelpers, shareIfContainerType } from "./cow-helpers";
 import {
   anyInputText,
+  ASSERT_EQUAL_NODE_TYPE,
+  tagTextFunction,
   pin,
   type NodeDefinition,
   EXEC,
@@ -147,7 +149,7 @@ export const debugNodes: NodeDefinition[] = [
     },
   },
   {
-    id: "debug.assertEqual",
+    id: ASSERT_EQUAL_NODE_TYPE,
     title: "Assert Equal",
     category: "debug",
     developmentOnlyByDefault: true,
@@ -159,7 +161,9 @@ export const debugNodes: NodeDefinition[] = [
       pin("message", "Message", "in", STRING, "data", true, ""),
     ],
     codegen: (ctx) => {
-      ctx.emit(`ctx.assertEqual(${ctx.input("actual")}, ${ctx.input("expected")}, ${ctx.input("message")});`);
+      // A report writes a tag's path, as Print does.
+      const text = tagTextFunction(ctx.inputType?.("actual") ?? ctx.inputType?.("expected"), ctx.hoist);
+      ctx.emit(`ctx.assertEqual(${ctx.input("actual")}, ${ctx.input("expected")}, ${ctx.input("message")}${text ? `, ${text}` : ""});`);
     },
   },
   {

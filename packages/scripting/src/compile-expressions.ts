@@ -6,6 +6,7 @@ import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutp
 import { structFieldDefaultLiteral } from "./type-default-literal";
 import { jsIdent, localVariableIdent } from "./compile-events";
 import { mayBeCowContainer } from "./cow-helpers";
+import { tagTextFunction } from "./tags";
 import { pinForCodegen, resolveDataSource, wiredSourceType, type ResolvedDataSource } from "./compile-graph-index";
 import {
   deadReference,
@@ -340,7 +341,13 @@ export function inputExpression(s: CodegenState, node: GraphNode, p: GraphPin): 
  */
 function tracedPureOutput(s: CodegenState, node: GraphNode, p: GraphPin, expression: string): string {
   if (!s.traceExecution) return expression;
-  return `__dw(__dbg, ${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${expression})`;
+  const text = tracedText(s, p);
+  return `__dw(__dbg, ${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}, ${expression}${text ? `, ${text}` : ""})`;
+}
+
+/** The function that gives the debugger the paths of the tags in a pin's value, if it can hold any. */
+export function tracedText(s: CodegenState, p: GraphPin): string | undefined {
+  return tagTextFunction(p.type, (source) => { if (!s.hoisted.some((chunk) => chunk.source === source)) s.hoisted.push({ nodeId: "", source }); });
 }
 
 /**
@@ -354,7 +361,8 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
   if (!edge || !s.index.node(edge.sourceNodeId)) return expression;
   const ids = `${JSON.stringify(node.id)}, ${JSON.stringify(p.id)}`;
   const checked = s.checkBreakpoints ? `__bv(__bp, ${ids}, ${expression})` : expression;
-  return s.traceExecution ? `__dv(__dbg, ${ids}, ${checked})` : checked;
+  const text = s.traceExecution ? tracedText(s, p) : undefined;
+  return s.traceExecution ? `__dv(__dbg, ${ids}, ${checked}${text ? `, ${text}` : ""})` : checked;
 }
 
 /** What the chain that runs a node offers it for running its own outputs (compile-exec-chain). */

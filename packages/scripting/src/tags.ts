@@ -27,6 +27,9 @@ export function tagOptionPinId(tag: number): string {
   return `option:${tag}`;
 }
 
+/** Assert Equal, whose report writes both values. */
+export const ASSERT_EQUAL_NODE_TYPE = "debug.assertEqual";
+
 /** A Tag, a TagContainer, or an Array or Map of them: values that hold tags by number. */
 function holdsTags(type: PinType | undefined): boolean {
   if (type?.kind === "array") return holdsTags(type.element);
@@ -35,22 +38,37 @@ function holdsTags(type: PinType | undefined): boolean {
 }
 
 /**
- * The text of an input that takes any value, as Print, Format String and Wildcard to String write it. A wire that
- * carries tags gives their paths: a tag's number means nothing outside the project's list. Once the type is no longer
- * known, as after an Any pin or inside a Structure, the number shows.
+ * The function that gives a value of `type` with the path of each tag in it where the value holds its number; undefined
+ * for a type without tags. A tag's number means nothing outside the project's list.
  */
-export function anyInputText(ctx: Pick<CodegenContext, "input"> & Partial<Pick<CodegenContext, "inputType">>, pinName: string): string {
-  const value = ctx.input(pinName), type = ctx.inputType?.(pinName);
-  if (!holdsTags(type)) return `ctx.formatValue(${value})`;
-  return `ctx.formatValue(${type?.kind === "map" ? `__tags.mapText(${value}, ${holdsTags(type.key)}, ${holdsTags(type.value)})` : `__tags.text(${value})`})`;
+export function tagTextFunction(type: PinType | undefined, hoist: (source: string) => void): string | undefined {
+  if (!holdsTags(type)) return undefined;
+  if (type?.kind !== "map") return "__tags.text";
+  const keys = holdsTags(type.key), values = holdsTags(type.value), name = `__tagMapText${keys ? "K" : ""}${values ? "V" : ""}`;
+  hoist(`var ${name} = (map) => __tags.mapText(map, ${keys}, ${values});`);
+  return name;
 }
 
-/** Whether the module of `graph` needs `tagRuntimeSource`: for its Tag nodes, or to write a tag as text (`anyInputText`). */
-export function usesTagRuntime(graph: Pick<LogicGraph, "nodes" | "edges">): boolean {
-  if (graph.nodes.some((node) => node.typeId.startsWith("tags."))) return true;
+/**
+ * The text of an input that takes any value, as Print, Format String and Wildcard to String write it. A wire that
+ * carries tags gives their paths. Once the type is no longer known, as after an Any pin or inside a Structure, the
+ * number shows.
+ */
+export function anyInputText(ctx: Pick<CodegenContext, "input" | "hoist"> & Partial<Pick<CodegenContext, "inputType">>, pinName: string): string {
+  const value = ctx.input(pinName), tagText = tagTextFunction(ctx.inputType?.(pinName), ctx.hoist);
+  return `ctx.formatValue(${tagText ? `${tagText}(${value})` : value})`;
+}
+
+/**
+ * Whether the module of `graph` needs `tagRuntimeSource`: for its Tag nodes, to write a tag as text (`anyInputText`,
+ * Assert Equal), or, `traced`, to report the value of any pin that holds tags to the debugger.
+ */
+export function usesTagRuntime(graph: Pick<LogicGraph, "nodes" | "edges">, traced = false): boolean {
+  if (graph.nodes.some((node) => node.typeId.startsWith("tags.") || (traced && node.pins.some((pin) => holdsTags(pin.type))))) return true;
   const typeOf = (nodeId: string, pinId: string) => graph.nodes.find((node) => node.id === nodeId)?.pins.find((pin) => pin.id === pinId)?.type;
-  return graph.edges.some((edge) =>
-    typeOf(edge.targetNodeId, edge.targetPinId)?.kind === "boxedWildcard" && holdsTags(typeOf(edge.sourceNodeId, edge.sourcePinId)));
+  const asserts = new Set(graph.nodes.filter((node) => node.typeId === ASSERT_EQUAL_NODE_TYPE).map((node) => node.id));
+  return graph.edges.some((edge) => (asserts.has(edge.targetNodeId) || typeOf(edge.targetNodeId, edge.targetPinId)?.kind === "boxedWildcard") &&
+    holdsTags(typeOf(edge.sourceNodeId, edge.sourcePinId)));
 }
 
 /** Standalone numeric operations shared by Play and exported graph modules. */

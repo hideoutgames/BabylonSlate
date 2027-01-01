@@ -64,7 +64,7 @@ export function compileTransitionRuleGraph(
     results[sink.key] = pin ? sinkExpression(s, node, pin) : "true";
   }
 
-  const tagPreamble = usesTagRuntime(s.graph)
+  const tagPreamble = usesTagRuntime(s.graph, s.traceExecution)
     ? tagRuntimeSource(options.tagRegistry).split("\n") : [];
   const hoistedLines = s.hoisted.flatMap((chunk) => chunk.source.split("\n"));
   emitBody(s, `  return { enter: (${results.enter}), exit: (${results.exit}) };`);

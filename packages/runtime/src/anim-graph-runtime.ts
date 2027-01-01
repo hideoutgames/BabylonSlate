@@ -498,6 +498,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     return named;
   }
 
+  /** The variables of the graph `target` runs, with their types. */
+  declaredVariables(target: unknown): ReadonlyArray<{ name: string; type: string; typeClassId?: string }> {
+    return (this.resolveControlTarget(target)?.document?.variables ?? []).map(({ name, typeId, typeClassId }) => ({ name, type: typeId, typeClassId }));
+  }
+
   refusedEnumValue(target: unknown, name: string, value: unknown): { graph: string; members: readonly string[] } | undefined {
     const document = this.resolveControlTarget(target)?.document;
     if (!document) return undefined;

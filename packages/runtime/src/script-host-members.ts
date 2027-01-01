@@ -475,10 +475,11 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       ? services.createObject?.(classId, values && typeof values === "object" ? values : undefined) ?? null : null),
     collectGarbage: () => services.collectGarbage?.(),
     assertFailed: (message, detail) => reportAssertion(message, detail),
-    assertEqual: (actual, expected, message) => {
+    // `text` gives what the report writes for a value that holds tags: their paths for their numbers.
+    assertEqual: (actual, expected, message, text = (value) => value) => {
       if (scriptValuesEqual(actual, expected)) return;
       // Full digits: the values differ, so the text must show how (0.3 against 0.30000000000000004).
-      reportAssertion(message, `expected ${formatValue(expected, EXACT_NUMBERS)}, got ${formatValue(actual, EXACT_NUMBERS)}`);
+      reportAssertion(message, `expected ${formatValue(text(expected), EXACT_NUMBERS)}, got ${formatValue(text(actual), EXACT_NUMBERS)}`);
     },
     print: (message, key, duration, color) =>
       services.print(message, key, duration, color),

@@ -216,8 +216,8 @@ describe("compileGraph instrumentExecutionTrace", () => {
 
   it("emits visits, wires taken, the values nodes read and produce, pure nodes included, and the breakpoint checks", () => {
     expect(compile(makeThenLog(), TRACED).source).toBe(`//# sourceURL=haptic:///classes/Door.class.js
-var __dv = (t, node, pin, value) => (t === null ? value : t.read(node, pin, value));
-var __dw = (t, node, pin, value) => (t === null ? value : (t.write(node, pin, value), value));
+var __dv = (t, node, pin, value, text) => (t === null ? value : (t.read(node, pin, text === undefined ? value : text(value)), value));
+var __dw = (t, node, pin, value, text) => (t === null ? value : (t.write(node, pin, text === undefined ? value : text(value)), value));
 var __bv = (b, node, pin, value) => (b === null ? value : b.read(node, pin, value));
 export function run(ctx) {
   const __dbg = ctx.debugTrace === null ? null : ctx.debugTrace.graph("classes/Door.class", "event-graph");

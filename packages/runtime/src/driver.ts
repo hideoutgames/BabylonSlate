@@ -37,7 +37,7 @@ import type {
   DebugObserveTarget,
   Breakpoint,
 } from "@haptic/bridge";
-import type { ScriptDebugObserver } from "./script-debug";
+import type { DebugTagPaths, ScriptDebugObserver } from "./script-debug";
 import { ScriptBreakpoints } from "./script-breakpoints";
 import {
   type World,
@@ -783,9 +783,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.overlay.setMeasuredView(layerId, view);
   }
 
-  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null): void {
+  applyDebugObserve(target: DebugObserveTarget | null, instanceId: string | null, tagPaths?: DebugTagPaths): void {
     if (this.stopped) return;
-    this.scriptDebug.observe(target, instanceId);
+    this.scriptDebug.observe(target, instanceId, tagPaths);
   }
 
   applyGlobalParameterCatalog(catalog: unknown): void {

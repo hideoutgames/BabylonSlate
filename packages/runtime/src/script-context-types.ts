@@ -163,7 +163,7 @@ export interface ScriptContext {
    */
   assertFailed(message: unknown, detail?: string): void;
   /** Assert Equal: reports a failure naming both values unless they are equal (`scriptValuesEqual`). */
-  assertEqual(actual: unknown, expected: unknown, message: unknown): void;
+  assertEqual(actual: unknown, expected: unknown, message: unknown, text?: (value: unknown) => unknown): void;
   print(
     message: string,
     key: string,

@@ -51,7 +51,7 @@ export function compilePoseDataGraph(graph: LogicGraph, options: CompileOptions)
   }
 
   if (entries.length === 0) return null;
-  const tagPreamble = usesTagRuntime(s.graph)
+  const tagPreamble = usesTagRuntime(s.graph, s.traceExecution)
     ? tagRuntimeSource(options.tagRegistry).split("\n") : [];
   const hoistedLines = s.hoisted.flatMap((chunk) => chunk.source.split("\n"));
   emitBody(s, `  return { ${entries.join(", ")} };`);

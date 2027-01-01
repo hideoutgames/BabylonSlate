@@ -1479,6 +1479,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
             }
             collisionPresets={projectDocument?.settings.physics.collisionPresets}
             colorPalettes={projectDocument?.settings.colorPalettes}
+            tags={projectDocument?.settings.tags}
             pixelPerfect={projectDocument?.settings.twoD.pixelPerfect === true}
             pixelMatchedCameras={projectDocument ? pixelMatchedCameras(projectDocument.settings.twoD) : false}
             touchMinTargetPx={
