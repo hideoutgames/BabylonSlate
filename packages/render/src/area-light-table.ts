@@ -12,6 +12,8 @@ let basePath = "/area-lights/";
 let table: Uint8Array | null = null;
 let requested = false;
 let waiting = false;
+/** The file failed for good once: it is asked for again behind the picture, which never waits for it any more. */
+let failed = false;
 const listeners = new Set<() => void>();
 
 /** Where this page serves the table: the same for each of its Engines, as for the glTF decoders. */
@@ -47,15 +49,21 @@ export function whenAreaLightTableSettled(): Promise<void> {
 export function provideAreaLightTable(bytes: Uint8Array | null): void {
   table = bytes;
   requested = bytes !== null;
+  failed = false;
   settle();
 }
 
-/** Loads the table, once for the page: a rectangular light asks as it is made, a load whose Classes may spawn one before. */
+/**
+ * Loads the table, once for the page: a rectangular light asks as it is made, a load whose Classes may spawn one before.
+ * Views wait for the first request alone: one made after that has failed leaves them drawing without these lights.
+ */
 export function requestAreaLightTable(): void {
   if (requested) return;
-  requested = waiting = true;
+  requested = true;
+  waiting = !failed;
   const limit = setTimeout(() => {
-    console.error(`[render] The table of rectangular lights did not load within ${WAIT_MS / 1000} seconds: they stay dark until it does.`);
+    if (!waiting) return;
+    console.error(`[render] The table of rectangular lights (${basePath}${FILE}) did not load within ${WAIT_MS / 1000} seconds: they stay dark until it does.`);
     settle();
   }, WAIT_MS);
   void load().then((bytes) => {
@@ -77,9 +85,10 @@ async function load(): Promise<Uint8Array | null> {
       return bytes;
     } catch (error) {
       if (attempt === RETRY_MS.length) {
-        console.error(`[render] The table of rectangular lights did not load, so they stay dark: ${error instanceof Error ? error.message : String(error)}`);
+        if (!failed) console.error(`[render] The table of rectangular lights (${basePath}${FILE}) did not load, so they stay dark: ${error instanceof Error ? error.message : String(error)}`);
         // The next rectangular light asks again.
         requested = false;
+        failed = true;
         return null;
       }
       await new Promise((resolve) => setTimeout(resolve, RETRY_MS[attempt]));

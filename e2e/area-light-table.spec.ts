@@ -2,6 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { loadPlayerDistFiles } from "../apps/editor/src/services/load-player-files";
 import { createActor, identitySerializedTransform, normalizeRenderSettings } from "../packages/core/src/index";
 import { exportGame } from "../packages/exporter/src/index";
+import { compileGraph } from "../packages/scripting/src/compile";
+import { createDefaultNodeRegistry } from "../packages/scripting-nodes/src/index";
 import { serveExportFiles } from "./export-static-server";
 import { openMainScene, openTestProject } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
@@ -83,6 +85,80 @@ test("an exported game shows nothing of a Scene with a rectangular light before 
       expect((await picture(late.page)).shot).toBe(expected.shot);
     } finally { await late.close(); }
   } finally { await plain.close(); await prompt.close().catch(() => {}); }
+});
+
+test("an exported game whose host lacks the table draws on as later rectangular lights spawn and ask for it again, and lights once it comes", async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  const registry = createDefaultNodeRegistry(), json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+  // Spawns a Panel, a Class that holds the light, for each press of L.
+  const data = { async: true, body: `
+for (let down = false; ; down = ctx.isKeyDown("KeyL")) {
+  await ctx.delay(0);
+  if (!down && ctx.isKeyDown("KeyL")) {
+    await ctx.spawnActorAsync("Panel", { position: { x: 0, y: 100, z: -400 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } });
+  }
+}` };
+  const script = compileGraph({
+    id: "spawns", kind: "event",
+    nodes: [{ id: "begin", type: "flow.event.beginPlay", data: {} }, { id: "run", type: "debug.executeScript", data }]
+      .map(({ id, type, data: properties }) => ({ id, typeId: type, position: { x: 0, y: 0 }, properties, pins: registry.get(type)!.pins(properties) })),
+    edges: [{ id: "edge", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "run", targetPinId: "execIn" }],
+  }, { registry, assetGuid: "keeper" });
+  const scene = darkScene(false), panel = darkScene(true).actors.at(-1)!;
+  scene.actors.push(createActor("keeper", "Keeper", { classId: "Keeper" }));
+  const exported = await exportGame({
+    platform: "web", bundleDebugger: true, startupSceneGuid: "scene",
+    renderSettings: normalizeRenderSettings({ customResolution: true, width: 320, height: 180 }),
+    scripts: [{ ...script, assetGuid: "keeper", classId: "Keeper", parentClassId: "Actor" }, { assetGuid: "panel", classId: "Panel", parentClassId: "Actor", source: "", anchors: [], entryPoints: [], components: panel.components }],
+    assets: [{ guid: "scene", type: "Scene", sceneGuid: "scene", encoding: "json", bytes: json(scene), dependencies: ["keeper", "panel"], requiredDependencies: ["keeper", "panel"] },
+      { guid: "keeper", type: "Class", sceneGuid: "scene", name: "Keeper", encoding: "json", bytes: json({ components: [] }) },
+      { guid: "panel", type: "Class", sceneGuid: "scene", name: "Panel", encoding: "json", bytes: json({ components: panel.components }) }],
+    playerFiles: await loadPlayerDistFiles(new URL("/player/", baseURL).href),
+  });
+  if (!exported.ok) throw new Error(exported.error);
+  const server = await serveExportFiles(exported.value.files, { honorRange: false });
+  let asked = 0, release!: () => void;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  const errors: string[] = [];
+  page.on("console", (message) => { if (message.type() === "error" && message.text().includes("areaLightsLTC.bin)")) errors.push(message.text()); });
+  await page.route(TABLE, async (route) => {
+    // One request is the file and its two attempts after that.
+    if (++asked <= 3) return route.fulfill({ status: 404 });
+    await released;
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    // Page frames in which the game draws anything.
+    const counts = { drawn: 0, frames: 0 }; let drew = false;
+    Object.assign(window, { counts });
+    for (const name of ["drawElements", "drawElementsInstanced"] as const) {
+      const draw = WebGL2RenderingContext.prototype[name] as (...args: number[]) => void;
+      WebGL2RenderingContext.prototype[name] = function (this: WebGL2RenderingContext, ...args: number[]) { drew = true; draw.apply(this, args); } as never;
+    }
+    const frame = () => { counts.frames++; if (drew) counts.drawn++; drew = false; requestAnimationFrame(frame); };
+    requestAnimationFrame(frame);
+  });
+  /** How many of the next `frames` page frames the game draws in. */
+  const drawn = (frames: number) => page.evaluate(async (count) => {
+    const counts = (window as unknown as { counts: { drawn: number; frames: number } }).counts, before = { ...counts };
+    while (counts.frames - before.frames < count) await new Promise(requestAnimationFrame);
+    return counts.drawn - before.drawn;
+  }, frames);
+  try {
+    await page.goto(server.url);
+    await expect(page.getByTestId("player-root")).toHaveAttribute("data-scene-loading", "false", { timeout: 30_000 });
+    // The load asked ahead for the Class that holds the light; with no such light in the Scene it drew without waiting.
+    await expect.poll(() => errors.length, { timeout: 30_000 }).toBe(1);
+    expect(asked).toBe(3);
+    await page.getByTestId("player-canvas").click();
+    await page.keyboard.press("l", { delay: 300 });
+    await expect.poll(() => asked).toBe(4);
+    expect(await drawn(30)).toBeGreaterThan(20);
+    expect((await picture(page)).lit).toBe(0);
+    release();
+    await expect.poll(async () => (await picture(page)).lit, { timeout: 15_000 }).toBeGreaterThan(200);
+    expect([asked, errors.length]).toEqual([4, 1]);
+  } finally { await server.close(); }
 });
 
 test("the editor, Play and a Preview Build each load the table for a Scene with a rectangular light", async ({ page }) => {

@@ -110,6 +110,64 @@ it("asks again after a failure, then says so, lets the Scene draw, and asks for 
   await vi.advanceTimersByTimeAsync(0);
   expect(error.mock.calls.flat()).toEqual([expect.stringContaining("HTTP 404")]);
   expect([areaLightTablePending(), ready()]).toEqual([false, true]);
+  // The message names the file, for whoever serves the game.
+  expect(error.mock.calls.flat()).toEqual([expect.stringContaining("/area-lights/areaLightsLTC.bin")]);
   requestAreaLightTable();
+  expect(requests).toHaveLength(4);
+});
+
+/** A lit Scene whose rectangular light's table has failed for good once. */
+async function failedOnce() {
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const view = lit();
+  view.add();
+  for (const wait of [1_000, 5_000, 0]) {
+    requests.at(-1)!.answer(404);
+    await vi.advanceTimersByTimeAsync(wait);
+  }
+  expect([requests.length, view.ready()]).toEqual([3, true]);
+  /** Frames of 100 ms, and how many of them the Scene draws. */
+  const draw = async (frames: number) => {
+    let drawn = 0;
+    for (let frame = 0; frame < frames; frame++) {
+      if (view.ready()) drawn++;
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return drawn;
+  };
+  return { ...view, draw, error };
+}
+
+it("draws every frame while the file is asked for again after a failure, in this Scene and the next, and reports the failure once", async () => {
+  const { add, draw, error } = await failedOnce();
+  add();
+  expect(requests).toHaveLength(4);
+  const next = lit();
+  next.add();
+  expect(next.ready()).toBe(true);
+  expect(await draw(20)).toBe(20);
+  requests[3]!.answer(404);
+  expect(await draw(20)).toBe(20);
+  requests[4]!.answer(404);
+  expect(await draw(60)).toBe(60);
+  requests[5]!.answer(404);
+  expect(await draw(20)).toBe(20);
+  expect([requests.length, error.mock.calls.length]).toEqual([6, 1]);
+  add();
+  expect([requests.length, await draw(5)]).toEqual([7, 5]);
+});
+
+it("lights with the table a later request brings, without having held a frame", async () => {
+  const { scene, add, draw } = await failedOnce();
+  add();
+  const texture = areaLightLtcTexture(scene);
+  expect(pixels(texture).some(Boolean)).toBe(false);
+  expect(await draw(10)).toBe(10);
+  requests[3]!.answer(FILE);
+  expect(await draw(10)).toBe(10);
+  expect(areaLightTable()).not.toBeNull();
+  expect(areaLightLtcTexture(scene)).toBe(texture);
+  expect(pixels(texture).some(Boolean)).toBe(true);
+  add();
   expect(requests).toHaveLength(4);
 });
