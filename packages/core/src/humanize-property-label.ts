@@ -58,7 +58,7 @@ function titleCaseToken(token: string): string {
 function splitIdentifier(token: string): string {
   return token
     .replace(/([0-9][Dd])([A-Z])/g, "$1 $2")
-    .replace(/([A-Za-z])(?=2[Dd]|3[Dd])/g, "$1 ")
+    .replace(/(\p{L}\p{M}*)(?=2[Dd]|3[Dd])/gu, "$1 ")
     .replace(/(\p{Ll}\p{M}*)(\p{Lu})/gu, "$1 $2")
     .replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2")
     // One word each, whatever their capitals: the color space and the two platforms.
