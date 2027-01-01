@@ -284,11 +284,12 @@ export function PreviewBuildOverlay({
           request.resolve({ success: false, output: "The game started again before it answered." });
         }
         requests.clear();
-        // As a new page starts: nothing recorded, no tree shown.
+        // As a new page starts: nothing recorded, Stats hidden, no tree shown.
         ready.current = false;
         restartingRef.current = true;
         setRestarting(true);
         setRestarts((count) => count + 1);
+        setStatsOpen(false);
         setTreeOpen(false);
         setTrees([]);
         return;

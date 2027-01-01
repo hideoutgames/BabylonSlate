@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
-import { PREVIEW_CONSOLE_CATALOG_MESSAGE, PREVIEW_CONSOLE_REQUEST_MESSAGE, PREVIEW_RESTARTING_MESSAGE } from "@haptic/exporter";
+import { PREVIEW_CONSOLE_CATALOG_MESSAGE, PREVIEW_CONSOLE_EVENT_MESSAGE, PREVIEW_CONSOLE_REQUEST_MESSAGE, PREVIEW_RESTARTING_MESSAGE } from "@haptic/exporter";
 import { DiagnosticResultsStore } from "../services/diagnostic-results-store";
 import { PreviewBuildOverlay } from "./preview-build-overlay";
 
@@ -75,4 +75,14 @@ it("answers a console line that the first page took with it", async () => {
   await restart();
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   expect(screen.getByText("The game started again before it answered.")).toBeTruthy();
+});
+
+it("shows Stats off after the restart, as the new page starts", async () => {
+  const { from, loaded, restart } = preview();
+  await loaded("first");
+  await from({ type: PREVIEW_CONSOLE_EVENT_MESSAGE, command: { type: "setShowFps", enabled: true } });
+  const stats = () => screen.getByRole("button", { name: /Stats/ }).getAttribute("aria-pressed");
+  expect(stats()).toBe("true");
+  await restart();
+  expect(stats()).toBe("false");
 });
