@@ -28,5 +28,5 @@ export function editorUtilityObjectClassEntries(
       group: "Project",
     });
   }
-  return namedClassEntries(entries);
+  return namedClassEntries(entries, assets);
 }

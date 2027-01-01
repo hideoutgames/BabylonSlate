@@ -56,6 +56,15 @@ describe("RichTextAppearModesField", () => {
     expect(onChange).toHaveBeenLastCalledWith(["class:Rise_2", "class:Gone"]);
   });
 
+  it("shows the folder of each custom mode whose name another one has", async () => {
+    render(<RichTextAppearModesField value={["fade"]} onChange={() => {}} customClasses={[
+      { id: "Rise", name: "Rise", path: "Content/Rise.class.hasset" }, { id: "Rise_2", name: "Rise", path: "Content/Forest/Rise_2.class.hasset" },
+    ]} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Appear Modes Mode 1" }));
+    expect(await screen.findByRole("option", { name: "Rise (Content) (Custom)" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Rise (Content/Forest) (Custom)" })).toBeTruthy();
+  });
+
   it("combines different modes and makes Instant replace the combination", async () => {
     const onChange = vi.fn();
     const { rerender } = render(<RichTextAppearModesField value={["fade"]} onChange={onChange} />);

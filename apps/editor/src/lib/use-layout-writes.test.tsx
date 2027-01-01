@@ -68,6 +68,49 @@ it("does not wait for a pointer let go outside the window", () => {
   expect(documents.writeLayout).toHaveBeenCalledOnce();
 });
 
+it.each<[string, () => void]>([
+  ["the window loses focus", () => window.dispatchEvent(new Event("blur"))],
+  ["the page is hidden", () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try { document.dispatchEvent(new Event("visibilitychange")); } finally { hidden.mockRestore(); }
+  }],
+  ["its capture is lost", () => window.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 7, pointerType: "touch" }))],
+  ["a new first finger goes down and up", () => {
+    window.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 8, pointerType: "touch", isPrimary: true, buttons: 1 }));
+    window.dispatchEvent(new PointerEvent("pointerup", { pointerId: 8, pointerType: "touch", isPrimary: true }));
+  }],
+])("writes again after a finger whose release is never heard, once %s", (_what, lose) => {
+  renderHook(() => useLayoutWrites());
+  act(() => { window.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 7, pointerType: "touch", isPrimary: true, buttons: 1 })); });
+  report("changed");
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).not.toHaveBeenCalled();
+  act(lose);
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+});
+
+it("writes again after a drag whose end is never heard: its element left the page, or the pointer moves freely", () => {
+  renderHook(() => useLayoutWrites());
+  const drag = () => {
+    const tab = document.body.appendChild(document.createElement("div"));
+    act(() => { tab.dispatchEvent(new Event("dragstart", { bubbles: true })); });
+    return tab;
+  };
+  drag().remove();
+  report("changed");
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+  const tab = drag();
+  report("changed");
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledOnce();
+  tab.remove();
+  act(() => { window.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0 })); });
+  act(() => vi.advanceTimersByTime(LAYOUT_WRITE_DELAY_MS));
+  expect(documents.writeLayout).toHaveBeenCalledTimes(2);
+});
+
 it("writes at once when a viewport releases its camera, and drops the waiting moved write", () => {
   renderHook(() => useLayoutWrites());
   report("changed");

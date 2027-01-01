@@ -17,7 +17,6 @@ import { useOpenDocumentsOfKinds } from "../lib/use-open-documents-of-kinds";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useTypeAssetEditing } from "../context/type-asset-editing-context";
 import { patchScriptInterfaceMethod, scriptInterfaceMethodNameError } from "../lib/asset-settings";
-import { classAssetLabels } from "../lib/class-asset-lookup";
 import { subclassClassEntries } from "../lib/component-property-rows";
 import {
   collectGraphTypeAssets,
@@ -72,7 +71,7 @@ export function InterfaceDetailsPanel(_props: IDockviewPanelProps) {
   // Event Dispatchers of every Class, for a Delegate pin's Signature.
   const delegateSignatures = useMemo(() => {
     void registryEpoch;
-    return delegateSignatureEntries(classGraphs, undefined, classAssetLabels(assetRegistry?.list() ?? []));
+    return delegateSignatureEntries(classGraphs, undefined, assetRegistry?.list() ?? []);
   }, [assetRegistry, classGraphs, registryEpoch]);
 
   if (!method || selectedIndex === null) {

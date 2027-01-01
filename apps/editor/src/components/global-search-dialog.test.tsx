@@ -87,6 +87,16 @@ describe("GlobalSearchDialog", () => {
     expect(getByTestId("global-search-item-actor:scene:first").title).toBe("日本 Level (Level_c477a4)");
   });
 
+  it("shows the folder of each Class whose name another result has", () => {
+    const entry = (classId: string, label: string, path: string): SearchEntry => ({ id: `class:${classId}`, kind: "class", label, description: "extends Actor", keywords: [], target: { kind: "class", classId, path, guid: classId } });
+    searchState.results = () => [entry("Enemy", "Enemy", "assets/Enemy.class.hasset"), entry("Enemy_2", "Enemy", "assets/Forest/Enemy_2.class.hasset"), entry("EnemyBase", "EnemyBase", "assets/EnemyBase.class.hasset")];
+    const { getAllByRole, getByTestId } = render(<GlobalSearchDialog open onOpenChange={() => {}} />);
+    fireEvent.change(getByTestId("global-search-query"), { target: { value: "enemy" } });
+    expect(getAllByRole("option").map((row) => [row.querySelector(".truncate")?.textContent, row.title])).toEqual([
+      ["Enemy (Content)", "Enemy (Enemy)"], ["Enemy (Content/Forest)", "Enemy (Enemy_2)"], ["EnemyBase", ""],
+    ]);
+  });
+
   it("gives focus back to what had it when closed", async () => {
     const page = (open: boolean) => <><button>Sort</button><GlobalSearchDialog open={open} onOpenChange={() => {}} /></>;
     const { getByRole, getByTestId, rerender } = render(page(false));

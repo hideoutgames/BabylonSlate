@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { watchPointerRelease } from "@haptic/core/pointer-release";
 import { useDocumentActions } from "../context/document-context";
 import { usePlay } from "../context/play-context";
 
@@ -27,8 +28,11 @@ export function useLayoutWrites(): void {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let mounted = true;
-    const held = new Set<number>();
-    let dragging = false, due = false;
+    /** The pointers down now, each with what stops watching for its release, also one the page never hears. */
+    const held = new Map<number, () => void>();
+    /** What a drag began on. One that leaves the page hears no end of it. */
+    let dragged: EventTarget | null = null, due = false;
+    const busy = () => held.size > 0 || (dragged !== null && !(dragged instanceof Node && !dragged.isConnected));
     const cancel = () => {
       due = false;
       if (timer !== undefined) clearTimeout(timer);
@@ -40,7 +44,7 @@ export function useLayoutWrites(): void {
     };
     const write = () => {
       cancel();
-      if (dragging || held.size) {
+      if (busy()) {
         due = true;
         return;
       }
@@ -51,14 +55,26 @@ export function useLayoutWrites(): void {
       });
     };
     scheduleRef.current = schedule;
-    const letGo = () => { if (due && !dragging && !held.size) schedule(); };
+    const letGo = () => { if (due && !busy()) schedule(); };
+    const release = (pointerId: number) => {
+      held.get(pointerId)?.();
+      if (held.delete(pointerId)) letGo();
+    };
+    const endDrag = () => {
+      if (dragged === null) return;
+      dragged = null;
+      letGo();
+    };
     const hands: Array<[string, (event: Event) => void]> = [
-      ["pointerdown", (event) => held.add((event as PointerEvent).pointerId)],
-      ...["pointerup", "pointercancel"].map((type): [string, (event: Event) => void] => [type, (event) => { held.delete((event as PointerEvent).pointerId); letGo(); }]),
-      // Let go outside the window, where no release is heard.
-      ["pointermove", (event) => { if (held.size && (event as PointerEvent).buttons === 0 && held.delete((event as PointerEvent).pointerId)) letGo(); }],
-      ["dragstart", () => { dragging = true; }],
-      ...["dragend", "drop"].map((type): [string, () => void] => [type, () => { dragging = false; letGo(); }]),
+      ["pointerdown", (event) => {
+        const pointer = event as PointerEvent;
+        held.get(pointer.pointerId)?.();
+        held.set(pointer.pointerId, watchPointerRelease(pointer, () => release(pointer.pointerId)));
+        endDrag();
+      }],
+      ["dragstart", (event) => { dragged = event.target; }],
+      // No pointer moves during a drag: one that does shows that it is over, however it ended.
+      ...["dragend", "drop", "pointermove"].map((type): [string, () => void] => [type, endDrag]),
     ];
     for (const [type, listener] of hands) window.addEventListener(type, listener, { capture: true, passive: true });
     const unsubscribe = subscribeLayoutActivity((activity) => {
@@ -68,6 +84,7 @@ export function useLayoutWrites(): void {
     return () => {
       mounted = false;
       for (const [type, listener] of hands) window.removeEventListener(type, listener, { capture: true });
+      for (const stopWatching of held.values()) stopWatching();
       unsubscribe();
       cancel();
     };

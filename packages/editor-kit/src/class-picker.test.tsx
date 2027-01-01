@@ -230,3 +230,17 @@ describe("ClassPicker Create New Class", () => {
     expect(screen.getByTestId("search-item-__create__Class")).toBeTruthy();
   });
 });
+
+it("tells the Classes of a list that share a name apart by their folders, and leaves the others as they are", () => {
+  render(<ClassPicker open onOpenChange={() => {}} allowNone={false} onPick={() => {}} classes={[
+    { id: "Enemy", name: "Enemy", group: "Project", path: "Content/Enemy.class.hasset" },
+    { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", group: "Project", path: "Content/Forest/Enemy_2.class.hasset" },
+    { id: "Hero", name: "Hero", group: "Project", path: "Content/Hero.class.hasset" },
+  ]} />);
+  const rows = screen.getAllByTestId(/^search-item-/);
+  expect(rows.map((row) => [row.textContent, row.title])).toEqual([
+    ["Enemy (Content)Class", "Enemy (Enemy)"],
+    ["Enemy (Content/Forest)Class", "Enemy (Enemy_2)"],
+    ["HeroClass", "Hero (Project)"],
+  ]);
+});

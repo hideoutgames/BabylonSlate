@@ -132,8 +132,6 @@ export function LabelHint({
   return (
     <Tooltip
       open={open}
-      // Presses pass through: an opening tooltip slides over its label, which on a zoomed-out
-      // graph canvas is smaller than the arrow, and dragging the node by its title must still work.
       onOpenChange={(next, details) => {
         // A tap toggles it below; Base UI would close it again on the same press.
         if (touch.current && details.reason === "trigger-press") return;

@@ -40,6 +40,7 @@ import { GraphPinDefaultsProvider } from "../context/graph-pin-defaults-provider
 import { BreakpointsProvider } from "../context/breakpoints-context";
 import { WatchesProvider } from "../context/watches-context";
 import { EditorSessionStateProvider } from "../context/editor-session-state-context";
+import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { useLayoutWrites } from "../lib/use-layout-writes";
 import { PlayProvider, usePlay } from "../context/play-context";
 import { KeybindProvider } from "../context/keybind-context";
@@ -296,6 +297,8 @@ function EditorChromeAndPrompts() {
     dismissExternalChange,
   } = useDocumentActions();
   const { dropSearchResult } = useProjectSearch();
+  // A lock that ends while the prompt is open (a Simulation stopping by itself) lets more tabs close: the prompt lists them before Discard takes them.
+  useAuthoringLock();
   /** Close Project found unsaved work; the prompt lists it live. */
   const [projectClosePrompt, setProjectClosePrompt] = useState(false);
   const closeRequest = useRef(0);

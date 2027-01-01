@@ -271,7 +271,7 @@ export function gameInstanceClassEntries(
     if (!ancestry.includes("GameInstance")) continue;
     entries.push({ id, name: asset.header.name, group: "Project", ancestry });
   }
-  return namedClassEntries(entries);
+  return namedClassEntries(entries, assets);
 }
 
 const ENGINE_COMPONENTS: ReadonlySet<string> = new Set(ENGINE_COMPONENT_CLASS_IDS);
@@ -324,7 +324,7 @@ export function subclassClassEntries(
     add(classIdFromClassAsset(asset));
   }
   for (const id of ENGINE_BASE_CLASS_IDS) if (isDefaultActorClassId(id)) add(id);
-  return namedClassEntries(entries);
+  return namedClassEntries(entries, assets);
 }
 
 /** The four properties (Left, Top, Right, Bottom) a component Margin row edits, by its row id's last part. */

@@ -11,7 +11,7 @@ const documents = vi.hoisted(() => {
     { path: "assets/WorldActor.class.hasset", header: { guid: "world", name: "WorldActor", type: "Class", parentClass: "Actor" } },
     { path: "assets/Menu.class.hasset", header: { guid: "menu", name: "Menu", type: "Class", parentClass: "SceneLayerActorSwitcher" } },
   ];
-  return { assetRegistry: { list: () => assets }, registryEpoch: 0, openDocuments: [], loadGraphDocument: vi.fn(async (path: string): Promise<SerializedGraph> => ({
+  return { assets, assetRegistry: { list: () => assets }, registryEpoch: 0, openDocuments: [], loadGraphDocument: vi.fn(async (path: string): Promise<SerializedGraph> => ({
     nodes: [], edges: [],
     members: path.endsWith("Base.class.hasset") ? [
       { id: "title", kind: "variable", name: "Title", typeId: "string", defaultValue: "Inherited Title" },
@@ -74,6 +74,19 @@ describe("SceneLayerSwitcherFields", () => {
     expect(screen.getByTestId("class-variable-dangling-value-gone").textContent).toBe("3");
     fireEvent.click(screen.getByTestId("class-variable-remove-gone"));
     await waitFor(() => expect(latest.sceneLayerActors).toEqual([{ classId: "Screen", defaults: { name: "Inv" }, variables: { title: 5 } }]));
+  });
+
+  it("shows the folder of each entry's Class whose name another entry's has", () => {
+    const twin = { path: "assets/Forest/Screen_2.class.hasset", header: { guid: "screen-2", name: "Screen", type: "Class", parentClass: "Base" } };
+    documents.assets.push(twin);
+    try {
+      render(<SceneLayerSwitcherFields properties={{ sceneLayerActors: ["Screen", "Screen_2", "Screen", "Base"] }} onChange={() => {}} />);
+      expect([0, 1, 2, 3].map((index) => screen.getByTestId(`property-row-switcher-class-${index}`).textContent)).toEqual([
+        expect.stringContaining("Screen (Content)"), expect.stringContaining("Screen (Content/Forest)"), expect.stringContaining("Screen (Content)"), expect.not.stringContaining("("),
+      ]);
+    } finally {
+      documents.assets.splice(documents.assets.indexOf(twin), 1);
+    }
   });
 
   it("stores only the edited field over inherited Class defaults, and follows them again after Reset", async () => {
