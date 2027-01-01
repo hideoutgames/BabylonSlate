@@ -7,11 +7,15 @@ import type { FormulaHelper } from "./formula-block";
  * a tiling grid takes its cells modulo the tile. A `tile` of 0 is none.
  */
 
-/** pcg3d (Jarzynski and Olano, "Hash Functions for GPU Rendering", 2020): three 16-bit numbers for a cell. */
+/**
+ * pcg3d (Jarzynski and Olano, "Hash Functions for GPU Rendering", 2020): three 16-bit numbers for a cell. Cells are whole
+ * numbers, so half of one more changes no quotient that is right; where a GPU divides by a constant through its rounded
+ * reciprocal, it keeps a multiple of the tile from falling one short, which would be a seam.
+ */
 const HASH: FormulaHelper = {
   name: "hapticNoiseHash",
   source: `highp uvec3 hapticNoiseHash(vec3 cell, float tile) {
-  if (tile > 0.0) cell -= tile * floor(cell / tile);
+  if (tile > 0.0) cell -= tile * floor((cell + 0.5) / tile);
   highp uvec3 mixed = uvec3(ivec3(cell)) * 1664525u + 1013904223u;
   mixed.x += mixed.y * mixed.z; mixed.y += mixed.z * mixed.x; mixed.z += mixed.x * mixed.y;
   mixed ^= mixed >> 16u;

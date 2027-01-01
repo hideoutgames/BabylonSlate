@@ -325,6 +325,8 @@ const NOISES: Row[] = [
   // As the node starts once Tiling is on: Simplex, six Levels, Turbulence, 512.
   ["Noise as it starts, a tile further on", repeated("noise.levels", "out", { tiling: true }, [513, -513, 1026], {}), nowhere],
   ...[[8, 9], [7, 6], [1024, 1023]].map(([size, tile]): Row => [`Noise, simplex at ${size}, a tile further on`, repeated("noise.levels", "out", { function: "simplex", tiling: true, turbulence: false }, [tile!, -tile!, 2 * tile!], { levels: 3, repeatSize: size! }), nowhere]),
+  // Tiles that a division through a rounded reciprocal gets wrong (`noise-formulas.test.ts`).
+  ...(["gradient", "value", "voronoi"] as const).flatMap((kind) => [7, 13].map((tile): Row => [`Noise, ${kind} at ${tile}, a tile further on`, repeated("noise.levels", "out", { function: kind, tiling: true, turbulence: false }, [tile, -tile, 14 * tile], { levels: 2, repeatSize: tile }), nowhere])),
   ...["cell", "perlin", "gradient", "curl"].map((kind): Row => [`Vector Noise, ${kind}, a tile further on`, repeated("noise.vector", "xyz", { function: kind, tiling: true }, [6, 3, -3], { tileSize: 3 }), nowhere]),
 ];
 
