@@ -14,6 +14,7 @@ import { maybeEnqueueTextureEncode } from "./registry-texture-encoding";
 import { readForRewrite } from "./registry-texture-rewrite";
 import type { AssetImportControl, IndexedAsset, RegistryHost } from "./registry-types";
 import { normalizeSkeletonPayload } from "./skeleton-payload";
+import { IMPORTED_COLLISION_CHUNK_ID } from "./imported-collision";
 import { scaledSimpleCollider } from "./simple-collision";
 import { shouldCompressTexture } from "./texture-compression";
 
@@ -43,10 +44,10 @@ const documentDigest = (header: HassetHeader): string | undefined => header.chun
 
 /**
  * Of the Simple Collision in the file's own units, so that another Import Scale is no edit of it. To nine digits:
- * scaling it there and back is not exact.
+ * scaling it there and back is not exact. Without the ids, which each making of the same shapes gives anew.
  */
 function collisionDigest({ simpleColliders, importScale }: ModelPayload): Promise<string> {
-  const inFile = simpleColliders.map((collider) => scaledSimpleCollider(collider, 1 / importScale));
+  const inFile = simpleColliders.map((collider) => ({ ...scaledSimpleCollider(collider, 1 / importScale), id: "" }));
   const rounded = JSON.parse(JSON.stringify(inFile), (_key, value: unknown) => typeof value === "number" ? Number(value.toPrecision(9)) : value) as unknown;
   return sha256Hex(new TextEncoder().encode(stableStringify(rounded)));
 }
@@ -132,17 +133,23 @@ export async function followModelFile(
         report();
         return { model: linked, updated: [], created: created.map(({ asset }) => asset === made ? linked : asset) };
       }
+      let keepsCollision = false;
       const linked = (await rewriteAsset(host, model.header.guid, async ({ payload, chunks }) => {
         const current = normalizeModelPayload(payload);
-        const editedCollision = known?.collision !== undefined && known.collision !== await collisionDigest(current) ? known.collision : null;
+        keepsCollision = known?.collision !== undefined && known.collision !== await collisionDigest(current);
+        chunks.delete(IMPORTED_COLLISION_CHUNK_ID);
         for (const chunk of newest.chunks) chunks.set(chunk.id, chunk);
         return {
-          payload: { ...updatedModelPayload(current, fresh, editedCollision !== null) },
+          payload: { ...updatedModelPayload(current, fresh, keepsCollision) },
           dependencies: results.flatMap(({ result }) => result.type === "Animation" ? [result.guid] : []),
-          source: { ...version, collision: editedCollision ?? collision, parts },
+          // Of this version's own, kept or not: once the Model has them again, it goes on following the file.
+          source: { ...version, collision, parts },
         };
       }))!;
       report();
+      if (keepsCollision && known?.collision !== collision) {
+        options.onNotice?.({ message: `The collision of Model "${linked.header.name}" was edited and stays as it is. To take the file's, open the Model and choose Regenerate under Colliders.` });
+      }
       return { model: linked, updated: [...updated, linked], created: created.map(({ asset }) => asset) };
     } catch (error) {
       // The Model does not name them yet, and the next try makes them again.

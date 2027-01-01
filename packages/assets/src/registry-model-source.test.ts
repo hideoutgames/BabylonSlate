@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryStorageAdapter } from "@haptic/vfs";
 import { projectContentRoot } from "./content-root";
 import { decodeHasset } from "./hasset";
+import { IMPORTED_COLLISION_CHUNK_ID, importedModelCollision } from "./imported-collision";
 import { isWholeGlb, matchModelSources, modelFileMayDiffer, storedModelSource } from "./model-source-file";
 import { normalizeModelPayload, withModelImportScale } from "./model-payload";
 import { AssetRegistry } from "./registry";
@@ -54,13 +55,12 @@ async function project(options: AssetRegistryOptions = {}) {
     await storage.writeBinary(path, bytes);
     const registry = await mount();
     const { file, model } = matchModelSources(registry.modelSourceFiles(), registry.list(), registry.listRoots()).find((match) => match.file.path === path)!;
-    return { registry, followed: await registry.followModelFile(file, model?.header.guid ?? null, bytes), model };
+    const notices: string[] = [];
+    return { registry, followed: await registry.followModelFile(file, model?.header.guid ?? null, bytes, { onNotice: ({ message }) => notices.push(message) }), model, notices };
   };
-  const document = async (asset: IndexedAsset) => {
-    const { chunks } = await decodeHasset(await storage.readBinary(asset.path), async (sha256) => storage.readBinary(`assets/.blobs/${sha256}`));
-    return JSON.parse(new TextDecoder().decode(chunks.get("document")!)) as Record<string, unknown>;
-  };
-  return { storage, mount, save, document };
+  const chunksOf = async (asset: IndexedAsset) => (await decodeHasset(await storage.readBinary(asset.path), async (sha256) => storage.readBinary(`assets/.blobs/${sha256}`))).chunks;
+  const document = async (asset: IndexedAsset) => JSON.parse(new TextDecoder().decode((await chunksOf(asset)).get("document")!)) as Record<string, unknown>;
+  return { storage, mount, save, document, chunksOf };
 }
 
 const named = (registry: AssetRegistry) => Object.fromEntries(registry.list().map((asset) => [`${asset.header.type} ${asset.header.name}`, asset]));
@@ -141,6 +141,41 @@ describe("a model file among the assets", () => {
     const kept = normalizeModelPayload(await document(third!.model)).simpleColliders;
     expect(kept).toMatchObject([{ name: "Mine" }]);
     expect(reach(kept)).toBeCloseTo(2 * 74, 6);
+  });
+
+  it.each([
+    ["the hull of its mesh", () => []],
+    ["the file's own", (half: number) => [{ name: "UCX_Rock", mesh: boxMesh([half, 9, 9]) }, { name: "UBX_Rock", mesh: boxMesh([0.1, 0.1, 0.1]) }]],
+  ] as const)("says when edited collision stays, and follows the file again once it is regenerated: %s", async (_name, own) => {
+    const { save, storage, document, chunksOf } = await project();
+    const version = (half: number, shade = 40) => prop({ half, sheets: { Grass: shade }, nodes: [...own(half)] });
+    const reach = async (model: IndexedAsset) => Math.max(...normalizeModelPayload(await document(model)).simpleColliders.flatMap(({ points = [] }) => points.map(({ x }) => x)));
+    const first = await save(PROP, version(1)), model = first.followed!.model, stored = normalizeModelPayload(await document(model));
+    const count = stored.simpleColliders.length;
+    expect(first.notices).toEqual([]);
+    await rewriteDocument(storage, first.registry, model, withModelImportScale({ ...stored, simpleColliders: [{ ...stored.simpleColliders[0]!, name: "Mine" }] }, 37));
+
+    const second = await save(PROP, version(2));
+    expect(second.notices).toEqual(['The collision of Model "Rock" was edited and stays as it is. To take the file\'s, open the Model and choose Regenerate under Colliders.']);
+    expect(await reach(second.followed!.model)).toBeCloseTo(37, 6);
+    // A version with the collision that it was told of brings nothing new to say.
+    const repainted = await save(PROP, version(2, 90));
+    expect(repainted.notices).toEqual([]);
+    expect(await reach(repainted.followed!.model)).toBeCloseTo(37, 6);
+
+    const edited = normalizeModelPayload(await document(repainted.followed!.model)), chunks = await chunksOf(repainted.followed!.model);
+    const { fileCollision, simpleColliders } = importedModelCollision(edited, chunks.get("source")!, chunks.get(IMPORTED_COLLISION_CHUNK_ID) ?? null);
+    expect([simpleColliders.length, fileCollision]).toEqual([count, stored.fileCollision]);
+    await rewriteDocument(storage, repainted.registry, repainted.followed!.model, { ...edited, simpleColliders });
+    expect(await reach(repainted.followed!.model)).toBeCloseTo(2 * 37, 6);
+    const third = await save(PROP, version(3));
+    expect(third.notices).toEqual([]);
+    expect(await reach(third.followed!.model)).toBeCloseTo(3 * 37, 6);
+
+    // A later version without shapes of its own leaves none of them behind.
+    const last = (await save(PROP, prop({ half: 4 }))).followed!.model;
+    expect((await chunksOf(last)).has(IMPORTED_COLLISION_CHUNK_ID)).toBe(false);
+    expect(await reach(last)).toBeCloseTo(4 * 37, 6);
   });
 
   it("takes a Material's newer version only while nobody has edited it", async () => {
