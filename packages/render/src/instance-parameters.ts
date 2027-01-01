@@ -114,7 +114,7 @@ export function instanceParameterValue(material: Material, name: string): Materi
 
 /** Each mesh's own per-instance values, by parameter name (an actor's write), whatever Material it draws. */
 const overrides = new WeakMap<AbstractMesh, Map<string, MaterialParameterValue>>();
-/** The Material each drawing mesh's per-instance buffers were last written for. */
+/** The Material each drawing mesh's per-instance buffers hold the values of. */
 const preparedFor = new WeakMap<AbstractMesh, Material>();
 
 /** The value `holder` draws `parameter` of `record` with: its own, when of the parameter's kind, or the Material's. */
@@ -144,26 +144,34 @@ function writeValue(holder: AbstractMesh, record: MaterialInstanceParameters, pa
 }
 
 /**
- * Gives each thin instance of `mesh` (a plant of a cell of Foliage) the value of `parameter`: Babylon draws those from
- * buffers of their own. One buffer for the mesh's life, rewritten in place, which its levels of detail share.
+ * Gives each thin instance of `mesh` (a plant of a cell of Foliage) the value of `parameter`, which they have in common:
+ * Babylon draws those from buffers of their own. One that changes gets a new buffer, never the old one rewritten, so
+ * shadow maps and reflections that hold the plants are kept (`hasStaticThinInstances`) and see that it changed.
  */
 function writeThinInstances(mesh: Mesh, parameter: InstanceParameter, value: number | Color4): void {
   const count = mesh.thinInstanceCount, width = parameter.kind === "float" ? 1 : 4;
-  const buffers = mesh._userThinInstanceBuffersStorage;
-  const held = buffers?.data[parameter.attribute];
-  const data = held?.length === count * width ? held : new Float32Array(count * width);
-  if (parameter === INSTANCE_RANDOM) data.set(plantRandoms(mesh, count));
-  else if (typeof value === "number") data.fill(value);
-  else for (let at = 0; at < data.length; at += 4) value.toArray(data, at);
+  const held = mesh._userThinInstanceBuffersStorage?.data[parameter.attribute];
+  const numbers = parameter === INSTANCE_RANDOM ? plantRandoms(mesh) : undefined;
+  if (held?.length === count * width && (numbers || holds(held, value))) return;
+  const data = numbers?.() ?? new Float32Array(count * width);
+  if (!numbers) {
+    if (typeof value === "number") data.fill(value);
+    else for (let at = 0; at < data.length; at += 4) value.toArray(data, at);
+  }
   valueRevisions.set(mesh, instanceParameterRevision(mesh) + 1);
-  if (data === held) mesh.thinInstanceBufferUpdated(parameter.attribute);
-  else mesh.thinInstanceSetBuffer(parameter.attribute, data, width, false);
+  mesh.thinInstanceSetBuffer(parameter.attribute, data, width, true);
 }
 
-/** Gives the geometry `mesh`, which has thin instances, draws from now on (a level of detail's) what it lacks of their values. */
+/** Whether the first of `data`, and so every one, is `value`. */
+function holds(data: ArrayLike<number>, value: number | Color4): boolean {
+  if (typeof value === "number") return data[0] === Math.fround(value);
+  return data[0] === Math.fround(value.r) && data[1] === Math.fround(value.g) && data[2] === Math.fround(value.b) && data[3] === Math.fround(value.a);
+}
+
+/** Gives the geometry `mesh`, which has thin instances, draws from now on (a level of detail's) their values as they are now. */
 export function shareThinInstanceValues(mesh: Mesh): void {
-  const buffers = mesh._userThinInstanceBuffersStorage?.vertexBuffers;
-  for (const kind in buffers) if (!mesh.geometry!.isVerticesDataPresent(kind)) mesh.geometry!.setVerticesBuffer(sharedVertexBuffer(buffers[kind]!));
+  const buffers = mesh._userThinInstanceBuffersStorage?.vertexBuffers, drawn = mesh.geometry!.getVertexBuffers();
+  for (const kind in buffers) if (drawn?.[kind]?.getWrapperBuffer() !== buffers[kind]!.getWrapperBuffer()) mesh.geometry!.setVerticesBuffer(sharedVertexBuffer(buffers[kind]!));
 }
 
 /** Writes every per-instance value of `record` that `holder` draws with. */
@@ -171,21 +179,35 @@ function writeHolder(holder: AbstractMesh, record: MaterialInstanceParameters): 
   for (const parameter of record.attributes) writeValue(holder, record, parameter);
 }
 
+/** Whether two Materials give a mesh the same values: one and its shadow variant do, which take turns in every frame. */
+function givesSameValues(a: MaterialInstanceParameters, b: MaterialInstanceParameters): boolean {
+  if (a.attributes.length !== b.attributes.length) return false;
+  for (let index = 0; index < a.attributes.length; index++) {
+    const { name, attribute } = a.attributes[index]!, other = b.attributes[index]!;
+    if (name !== other.name || attribute !== other.attribute) return false;
+    const value = a.values.get(name), otherValue = b.values.get(name);
+    if (value !== otherValue && !(value instanceof Color4 && otherValue instanceof Color4 && value.equals(otherValue))) return false;
+  }
+  return true;
+}
+
 /**
- * Registers `material`'s per-instance attributes on the mesh that draws `mesh` (an instance's source) and, the first
- * time it is asked for this Material, writes the values the mesh and each of its instances draw: their own or the
+ * Registers `material`'s per-instance attributes on the mesh that draws `mesh` (an instance's source) and, where it holds
+ * the values of a Material that gives others, writes those the mesh and each of its instances draw: their own or the
  * Material's. Attribute names repeat across Materials, so a mesh newly drawn with another Material is written again.
  */
 export function prepareInstanceParameters(mesh: AbstractMesh, material: Material): void {
   const record = materials.get(material);
   if (!record) return;
-  const drawing = drawingMesh(mesh) as Mesh;
-  if (typeof drawing.registerInstancedBuffer !== "function" || preparedFor.get(drawing) === material) return;
-  if (!drawing.hasThinInstances) for (const parameter of record.attributes) {
-    if (drawing.instancedBuffers?.[parameter.attribute] === undefined) drawing.registerInstancedBuffer(parameter.attribute, parameter.kind === "float" ? 1 : 4);
+  const drawing = drawingMesh(mesh) as Mesh, held = preparedFor.get(drawing);
+  if (typeof drawing.registerInstancedBuffer !== "function" || held === material) return;
+  if (!held || !givesSameValues(materials.get(held)!, record)) {
+    if (!drawing.hasThinInstances) for (const parameter of record.attributes) {
+      if (drawing.instancedBuffers?.[parameter.attribute] === undefined) drawing.registerInstancedBuffer(parameter.attribute, parameter.kind === "float" ? 1 : 4);
+    }
+    writeHolder(drawing, record);
+    for (const instance of drawing.instances) writeHolder(instance, record);
   }
-  writeHolder(drawing, record);
-  for (const instance of drawing.instances) writeHolder(instance, record);
   preparedFor.set(drawing, material);
   if (!record.meshes.has(drawing)) {
     record.meshes.add(drawing);

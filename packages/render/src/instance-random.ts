@@ -40,9 +40,9 @@ export function setPlantRandoms(cell: AbstractMesh, numbersOf: () => Float32Arra
   plants.set(cell, numbersOf);
 }
 
-/** The number of each of the `count` thin instances of `mesh`. */
-export function plantRandoms(mesh: AbstractMesh, count: number): Float32Array {
-  return plants.get(mesh)?.() ?? new Float32Array(count).fill(visualRandom(mesh));
+/** How to tell the number of each plant of `mesh`, for a cell of Foliage: they are the same for as long as it stands. */
+export function plantRandoms(mesh: AbstractMesh): (() => Float32Array) | undefined {
+  return plants.get(mesh);
 }
 
 /** The number of something at a place in a list of floats: by their bits, so the same place always gives the same. */
