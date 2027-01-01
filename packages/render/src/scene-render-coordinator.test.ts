@@ -1057,8 +1057,9 @@ it("keeps strict readiness cached across in-place light value edits, and re-prob
   renderer.dispose();
 });
 
-it("shows the frame in which batched shapes change the Reflection Probe they reflect", async () => {
-  const { scene, engine, renderer } = host();
+/** A view of one batched shape 1 m across, and a Reflection Probe with a box of 10 m that is not published yet. */
+async function probedShape(compileHolds = false) {
+  const made = host(compileHolds), { scene, engine, renderer } = made;
   const material = new PBRMaterial("surface", scene), pool = sceneInstancePool(scene);
   const shape = pool.join({ geometry: { key: "primitive:box", build: (owner, name) => MeshBuilder.CreateBox(name, { size: 1 }, owner) },
     material, receiveShadows: true, renderingGroupId: 0 }, "shape");
@@ -1066,15 +1067,23 @@ it("shows the frame in which batched shapes change the Reflection Probe they ref
   expect(renderer.render(false).rendered).toBe(true);
   const root = new TransformNode("probe actor", scene), probes = sceneReflectionProbes(scene);
   probes.upsert("actor", root, reflectionProbeBindings([{ id: "probe", classId: REFLECTION_PROBE_CLASS_ID, properties: { size: [10, 10, 10], resolution: 64 } }]));
-  // Capturing needs a GPU: what its publishing sets.
-  const internals = probes as unknown as { probes: Map<string, Array<{ published: boolean; failed: boolean }>>; republish(): void };
-  const view = new CubeTexture("", engine);
-  view._texture = Object.assign(engine.createTexture("cube", false, false, null), { isCube: true, _sphericalPolynomial: new SphericalPolynomial() });
-  view.boundingBoxSize = Vector3.One();
-  const target = { capture: null, filtered: { release: () => {} }, view, sceneUbos: [] };
-  Object.assign(internals.probes.get("actor")![0]!, { published: true, failed: true, target });
-  internals.republish();
+  /** Capturing needs a GPU: what its publishing sets. */
+  const publish = () => {
+    const internals = probes as unknown as { probes: Map<string, Array<{ published: boolean; failed: boolean }>>; republish(): void };
+    const view = new CubeTexture("", engine);
+    view._texture = Object.assign(engine.createTexture("cube", false, false, null), { isCube: true, _sphericalPolynomial: new SphericalPolynomial() });
+    view.boundingBoxSize = Vector3.One();
+    const target = { capture: null, filtered: { release: () => {} }, view, sceneUbos: [] };
+    Object.assign(internals.probes.get("actor")![0]!, { published: true, failed: true, target });
+    internals.republish();
+  };
+  return { ...made, shape, root, publish };
+}
+
+it("shows the frame in which batched shapes change the Reflection Probe they reflect", async () => {
+  const { renderer, shape, root, publish } = await probedShape();
   const shared = shape.sourceMesh, groups: boolean[] = [];
+  publish();
   for (const x of [0, 0, 50, 50, 0, 0]) {
     shape.position.x = x;
     shape.computeWorldMatrix(true);
@@ -1089,6 +1098,31 @@ it("shows the frame in which batched shapes change the Reflection Probe they ref
     expect(renderer.render(false).rendered).toBe(true);
     expect(shape.sourceMesh !== shared).toBe(x === 0);
   }
+  renderer.dispose();
+});
+
+it("keeps the picture while the batch that reflects a new Reflection Probe compiles its shader", async () => {
+  const { scene, engine, renderer, shape, publish } = await probedShape(true);
+  setSceneBindsPreviousEffects(scene);
+  expect(renderer.render(false).rendered).toBe(true);
+  // From here on the driver is still at every new program.
+  let linked = false;
+  const known = new Set(Object.values((engine as unknown as { _compiledEffects: Record<string, Effect> })._compiledEffects)), create = engine.createEffect.bind(engine);
+  vi.spyOn(engine, "createEffect").mockImplementation((...args: Parameters<typeof create>) => {
+    const effect = create(...args);
+    if (known.has(effect)) return effect;
+    known.add(effect);
+    const ready = effect.isReady.bind(effect);
+    effect.isReady = () => linked && ready();
+    return effect;
+  });
+  const shared = shape.sourceMesh;
+  publish();
+  const shown = Array.from({ length: 5 }, () => renderer.render(false).rendered);
+  expect(shown).toEqual([true, true, true, true, true]);
+  linked = true;
+  for (let frame = 0; frame < 4; frame++) expect(renderer.render(false).rendered).toBe(true);
+  expect(shape.sourceMesh).not.toBe(shared);
   renderer.dispose();
 });
 
