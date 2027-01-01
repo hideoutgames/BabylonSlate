@@ -248,4 +248,51 @@ Not run: the documentation site build for the changed page, and the browser test
 
 The nine tests passed in 5 of 5 runs in a row. Docs and the required tests: 12 files, 83 passed. Tooling 316 of 316. Editor types, eslint and public hygiene are clean. Not run: the unit tests of the packages, as no source file changed.
 
+# 9. Saves: references to an actor of another Class
+
+**State: done and can be reviewed.** Branch `agent/saves-skip-class-s15x`, head `a763cdd4a9`, two commits above `241329d0f8`.
+
+- **Map values and Structure fields, at any depth,** are emptied on a load as a plain variable is, and nothing beside them. A test failed first.
+- **The keys of a Map** cannot hold an actor in a save: saving one fails with "Saved Map keys must be strings or finite numbers", as before. So there is nothing to empty there.
+- **The Class is decided by its id.** It no longer matters whether the variable's Class is still loaded. A test failed first.
+
+# 10. Is Loading, and Begin Play on Load
+
+**State: done and can be reviewed.** Branch `agent/is-loading-game-s15ag`, head `ccbef3d1d9`. It contains the saves branch at `a763cdd4a9` **and now the Begin Play order at `7877b83600`**, because "components first" needs that one. So take the Begin Play order and the saves first.
+
+1. **Pages:** the sentences about the kept state of a streamed Scene are gone. They come back with P2.
+2. **A replaced Layer Component actor** runs Event On Actor Destroyed, with Is Loading on True. A test failed first. The content now changes only once the load can no longer fail.
+3. **The owner's answer A:** every actor that Load Game makes runs Event Begin Play, with Is Loading on True.
+
+## How it behaves
+
+- **The setting** is Begin Play on Load in the Class Defaults of every actor Class, on by default. A child Class takes it from its parent. It is not shown for Scene Layer Actors, which no save holds. In Code it is `this.beginPlayOnLoad`, set in the constructor.
+- **The order:** the saved values go in, components begin, actors begin, the saved values go in again, then Event On Game Loaded.
+- **"Again" covers the whole save:** also the actors that were still there, and the Save Game fields. So a counter that each enemy adds itself to stays right. What is not saved keeps what Begin Play made of it.
+- **Helpers:** an actor with a Save Game component that such a Begin Play spawns is removed again, without Event On Actor Destroyed, since the save holds the one it stands for. So there is always one, with Is Loading or without. A helper without the component is not in the save: the actor spawns it again, and it stays.
+- **A load while the host holds the game:** Begin Play, the values and On Game Loaded all wait, in that order.
+- **New Game** still runs no Begin Play. I left that, as the answer speaks of loads. The page says so.
+
+## Tests
+
+Nine in the runtime, one in the panel, one in Code, and the browser test `e2e/hosts-begin-play-on-load.spec.ts` in all four hosts, with a new session in both packages. **Feature Test:** the Save Probe has two new actors, one with the setting on and one with it off, and the gate requires the line of the first.
+
+| Check at `ccbef3d1d9` | Result |
+| --- | --- |
+| Tests of every changed file | 18 files, 542 passed |
+| All tests of the runtime | 288 files, 4,363 passed, 32 skipped |
+| Other packages, or the parts of them that concern games | 383 files, 6,105 passed, 8 skipped |
+| Editor (Play, Simulation, scripts), Feature Test, docs, player | 161 files, 2,580 passed, 13 skipped |
+| Tooling | 316 of 316 |
+| Browser: both host tests, the Begin Play order, saves, Layer Components | 10 of 10. The two host tests passed 5 of 5 runs in a row |
+| Types, eslint, public hygiene, import cycles, documentation site | Clean |
+
+Not run: a full check of the saves branch by itself. Its tests ran there, and everything ran on the branch that contains it.
+
+## Question for the owner
+
+1. **Should New Game run Event Begin Play on the actors that it makes again?** It puts back the placed actors that the game had destroyed, and they come without it. Other actors keep running.
+   - *Recommended:* yes, in the same way, with Is Loading on False. An enemy that equips itself in Begin Play is then armed after New Game too.
+   - No. A game that wants a clean start uses Change Scene.
+
 Skills used: writing-tests, wait-efficiently.
