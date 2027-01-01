@@ -16,6 +16,7 @@ import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setDrawArea } from "./draw-area";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
@@ -371,6 +372,39 @@ describe("Scene Layer draw batching", () => {
     expect(new Set(scissor.mock.calls.map((call) => call.join()))).toEqual(new Set(["400,320,160,80", "720,320,160,80"]));
     // From the first pixel up to the one past the last; a clip that cuts nothing of its draw is none.
     expect(clips).toEqual({ "-6": [400, 320, 560, 400], "-4": UNCUT, "-2": [400, 320, 560, 400], "0": UNCUT, "2": [720, 320, 880, 400], "4": UNCUT, "6": [720, 320, 880, 400] });
+  });
+
+  it("keeps a clip inside the area that all draws keep to, and gives that back", async () => {
+    const context = host();
+    const { scene, engine } = context;
+    const box = { x: 0, y: 0, width: 4, height: 2 };
+    clippedRow(scene, [[-2, box], [0, box], [2, box]]);
+    await context.compositor.prepare("hud", () => {});
+    const scissor = vi.spyOn(engine, "enableScissor"), unscissored = vi.spyOn(engine, "disableScissor");
+    const scissors = (batched: boolean) => {
+      setSceneDrawBatching(scene, batched);
+      layerDraws(engine, context.compositor);
+      scissor.mockClear();
+      unscissored.mockClear();
+      expect(layerDraws(engine, context.compositor, 1)).toBe(batched ? 1 : 3);
+      return scissor.mock.calls.map((call) => [...call]);
+    };
+    // In a part of the target a shared draw has its clip's scissor, as a draw of its own has anywhere.
+    scene.activeCamera!.viewport = new Viewport(0, 0, 0.5, 1);
+    const [x, y, width, height] = scissors(true)[0]!;
+    const half = { x: x!, y: y!, width: width! / 2, height: height! * 2 };
+    setDrawArea(engine, half);
+    for (const batched of [true, false]) {
+      const calls = scissors(batched);
+      expect([calls[0], calls[1]]).toEqual([[x, y, width! / 2, height], Object.values(half)]);
+      expect(calls.at(-1)).toEqual(Object.values(half));
+      expect(unscissored).not.toHaveBeenCalled();
+    }
+    // In all of it each visual of a shared draw carries its clip: the draw leaves the area as it stands.
+    scene.activeCamera!.viewport = new Viewport(0, 0, 1, 1);
+    expect(scissors(true)).toEqual([]);
+    expect(unscissored).not.toHaveBeenCalled();
+    setDrawArea(engine, null);
   });
 
   it("batches draws of one clip under its scissor where the pass is not measured in its target's pixels", async () => {

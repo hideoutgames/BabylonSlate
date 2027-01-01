@@ -1,3 +1,4 @@
+import type { Node } from "@babylonjs/core/node";
 import { FragmentOutputBlock } from "@babylonjs/core/Materials/Node/Blocks/Fragment/fragmentOutputBlock";
 import {
   NodeMaterialBlockConnectionPointTypes as Types,
@@ -69,6 +70,8 @@ const materialHolders = new WeakMap<UnlitBinding, Set<object>>();
 /** Notes `mesh` in its Scene's render change journal, with its child meshes that draw its binding (`unlitBinding`). */
 function noteDrawers(mesh: AbstractMesh): void {
   noteRenderChange(mesh);
+  // Most have none, and a list of them is made for each call.
+  if (!(mesh as unknown as { _children?: Node[] | null })._children?.length) return;
   for (const child of mesh.getChildMeshes(true)) if (!bindings.has(child)) noteRenderChange(child);
 }
 
@@ -107,8 +110,9 @@ export function setMaterialUnlitBinding(material: object, binding: UnlitBinding)
  */
 export function updateUnlitBinding(binding: UnlitBinding, changes: Partial<UnlitBinding>): void {
   Object.assign(binding as { -readonly [K in keyof UnlitBinding]: UnlitBinding[K] }, changes);
-  for (const mesh of meshHolders.get(binding) ?? []) noteDrawers(mesh);
-  for (const material of materialHolders.get(binding) ?? []) noteMaterialDrawers(material);
+  // Neither a visit nor an empty list: a batch's copy changes its texture as a crowd moves.
+  meshHolders.get(binding)?.forEach(noteDrawers);
+  materialHolders.get(binding)?.forEach(noteMaterialDrawers);
 }
 /**
  * The binding `mesh` draws: its material's own (`ownedUnlitMaterial`), its own, or, for a pooled visual's leaf

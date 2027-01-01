@@ -18,12 +18,13 @@ import {
   DRAW_BATCH_TEXTURES, drawBatchDefined, drawBatchShared, drawnProgram, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures, requestBatchProgram, standForDrawBatchMember, withoutBatchDefines,
 } from "./draw-batch-world-block";
 import { onContextRestored, rebuildUnlistedMesh } from "./context-restore";
+import { endDrawClip } from "./draw-area";
 import { compileAheadBudget } from "./driver-compile";
 import { sceneDrawBatcher, setSceneDrawBatcher, type SceneDrawBatcher } from "./draw-batching";
 import { hasMeshLatticeDeformer, latticeMarksRevision } from "./lattice-deformer-binding";
 import { LAYER_FULL_CHECK_INTERVAL, verifyLayerDrawableMeshes } from "./layer-drawable-meshes";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
-import { disableOverlayClipScissor, enableOverlayClipScissor, overlayDrawClip, PassClipPixels } from "./overlay-layout-render";
+import { enableOverlayClipScissor, overlayDrawClip, PassClipPixels } from "./overlay-layout-render";
 import { backgroundBlurReach } from "./overlay-background-blur";
 import { DrawSchedule, overlaps, type DrawBounds as Bounds } from "./overlay-draw-schedule";
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
@@ -1966,7 +1967,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     try {
       mesh.render(subMesh, transparent, mesh);
     } finally {
-      if (scissored) disableOverlayClipScissor(engine);
+      if (scissored) endDrawClip(engine);
     }
     for (const entry of members) rendered(entry.mesh!);
     return true;
