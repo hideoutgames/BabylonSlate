@@ -199,6 +199,8 @@ describe("Sequence", () => {
       ["a function that waits", ["poll held work callPoll"]],
       ["a loop that is left while an output waits", ["poll loop2", "loop2:loopBody seq", "loop2:completed held d1 callPoll", "seq:0 d3 X", "seq:1 break"]],
       ["an output of a Sequence in a loop that is left", ["poll loop2", "loop2:loopBody seq", "seq:0 d3 X", "seq:1 held d1 callPoll break"]],
+      ["an output of a Sequence in a loop that is left, with nothing after the loop", ["poll held loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
+      ["the same inside another loop", ["poll held loop1o", "loop1o:loopBody loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
       ["an event it calls in turn", ["poll d1 callOther", "other held callPoll"]],
     ])("keeps no record of the runs before when an event starts itself again after %s", async (_how, lines) => {
       // How many runs the one that logs still knows: itself and those that started it.

@@ -35,7 +35,7 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
   "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
   "now = false; if (!ended) return; group.exit(); if (\"error\" in ended) throw ended.error; return ended.how; }, " +
   "hold(free) { if (open > 0) release = free; else free?.(); }, " +
-  "then(onDone, onFail) { runs.current = starter; if (run?.starting) { run.starting = false; run.open--; } if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +
+  "then(onDone, onFail) { __startedAll(runs.current, starter); runs.current = starter; if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +
   "else if (open > 0) waiter = [onDone, onFail]; else failed ? onFail?.(failed.error) : onDone?.(); } }; " +
   "const end = (how) => { while (how !== undefined) { const next = typeof how === \"string\" ? again?.[how] : undefined; " +
   "if (!next) { group.leave(how); return; } try { how = group.start(next()); } catch (error) { fail(error); return; } } }; " +

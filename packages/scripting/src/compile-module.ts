@@ -63,12 +63,12 @@ const LATENT_DRIVER = "var __latent = (ctx, it, entry, parent) => { let state = 
   "wait.then((v) => { if (inline) { resumed = true; input = v; thrown = false; } else step(v, false); }, " +
   "(e) => { if (inline) { resumed = true; input = e; thrown = true; } else step(e, true); }); " +
   "inline = false; if (!resumed) break; } } finally { " +
-  // A Sequence this step left by a Break or a Return takes nothing more.
-  "for (let at = runs.current; at && at !== run; at = at.parent) if (at.starting) { at.starting = false; at.open--; } " +
-  "runs.current = before; if (over) run.open--; } if (over) settle(over, result); }; " +
+  "__startedAll(runs.current, run); runs.current = before; if (over) run.open--; } if (over) settle(over, result); }; " +
   "if (entry) entry.end = (v) => settle(1, v); step(undefined, false); " +
   "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; }; " +
-  "var __startedBy = (run) => { for (let at = run; at; at = at.parent) while (at.parent && !at.parent.open) at.parent = at.parent.parent; return run ?? null; };";
+  "var __startedBy = (run) => { for (let at = run; at; at = at.parent) while (at.parent && !at.parent.open) at.parent = at.parent.parent; return run ?? null; }; " +
+  // Back in run `to`: a Sequence begun since, by now waited for or left by a Break or a Return, starts nothing more.
+  "var __startedAll = (at, to) => { for (; at && at !== to; at = at.parent) if (at.starting) { at.starting = false; at.open--; } };";
 
 /**
  * The wait of an input event's entry: each run it started this tick waits on its own. A run that fails calls back on
