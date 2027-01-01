@@ -29,6 +29,7 @@ describe("tick phase timing", () => {
       frameId: () => 0,
       liveActors: () => 0,
       objectLifetime: () => ({ collectable: 0, lastPassMs: null }),
+      keptSceneBytes: () => 0,
     };
     const pipeline = new TickPipeline({ clock: { tickIndex: 0 } } as never, { takeMeanPublishMs: () => 0, capacity: 0 } as never, {} as never, host as never,
       { dt: 1 / 60, maxPhysicsStepsPerFrame: 4, seed: 1, generation: 1, mode: "play", diagnosticsEnabled: false }, () => now);
@@ -64,6 +65,7 @@ describe("tick phase timing", () => {
       frameId: () => 0,
       liveActors: () => 0,
       objectLifetime: () => ({ collectable: 0, lastPassMs: null }),
+      keptSceneBytes: () => 0,
     };
     const pipeline = new TickPipeline({ clock: { tickIndex: 0 } } as never,
       { takeMeanPublishMs: () => publishes.shift() ?? 0, capacity: 0 } as never, {} as never, host as never,

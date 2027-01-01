@@ -1394,6 +1394,7 @@ Class: `SceneStreamingComponent`. See [Scene Streaming](../components/scene-stre
 | In graphs | In code | Type |
 | --- | --- | --- |
 | Target Scene | `targetScene` | `Asset<Scene>` |
+| Persistent State | `persistentState` | `Bool` |
 | Auto Load | `autoLoad` | `Bool` |
 | Bounds Center | `boundsCenter` | `Vector3` |
 | Bounds Size | `boundsSize` | `Vector3` |

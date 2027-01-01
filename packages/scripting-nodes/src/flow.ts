@@ -273,7 +273,9 @@ export const flowNodes: NodeDefinition[] = [
     pure: true,
     searchAliases: ["persistent state", "streamed scene", "restore", "reload"],
     pins: () => [pin("execOut", "then", "out", EXEC)],
-    codegen: () => ({}),
+    codegen: () => {
+      /* entry point emitted by the compiler */
+    },
   },
   {
     id: "flow.event.init",

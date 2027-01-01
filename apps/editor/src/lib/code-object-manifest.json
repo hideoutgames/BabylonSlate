@@ -2,6 +2,7 @@
   {"classId":"SaveGameComponent","name":"SaveGameComponent","component":true,"members":[]},
   {"classId":"SceneStreamingComponent","name":"SceneStreamingComponent","component":true,"members":[
     {"title":"Target Scene","name":"targetScene","type":"Asset<Scene>"},
+    {"title":"Persistent State","name":"persistentState","type":"Bool"},
     {"title":"Auto Load","name":"autoLoad","type":"Bool"},
     {"title":"Bounds Center","name":"boundsCenter","type":"Vector3"},
     {"title":"Bounds Size","name":"boundsSize","type":"Vector3"},
