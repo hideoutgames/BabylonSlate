@@ -45,13 +45,13 @@ None in the last green run. These are from the slower runs:
 | 3,228 ms | Pull request | `scene-brush-input.test.ts`: ends a dab where Minimum Spacing leaves no more room |
 | 3,019 ms | Pull request | `sprite-editor.test.tsx`: takes no edit of a read-only Sprite |
 
-Nine tests. **`main` has given them limits of their own since** (`28938e09e1`, `ee9974b1d6`), so rule A is done for today's nine. The next slow machine would show others.
+Nine tests. **`main` has given eight of them limits of their own since** (`28938e09e1`, `ee9974b1d6`). The very wide click (3,228 ms) still has none. The next slow machine would show others.
 
 ## The two rules
 
 **A. A limit of its own for each.**
 
-- Covers the nine above, already. To be safe against the spread measured here, it would have to cover every test that takes about 1 s on a fast machine. In the last green run those are 87 without a limit: 69 in `unit-packages`, 16 in `unit-editor-dom`, 2 in `unit-editor-logic`.
+- Covers the nine above, eight of them already. To be safe against the spread measured here, it would have to cover every test that takes about 1 s on a fast machine. In the last green run those are 87 without a limit: 69 in `unit-packages`, 16 in `unit-editor-dom`, 2 in `unit-editor-logic`.
 - A test that hangs fails as fast as today everywhere else.
 - Each new test needs the right guess, and a wrong one shows only on a slow machine, in someone else's merge.
 
