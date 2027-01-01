@@ -1272,8 +1272,10 @@ export type CommandMessage =
        * then; a host-paced game's host knows its own and leaves this unset.
        */
       frameIntervalMs?: number;
-      /** The last tick's milliseconds per timed phase, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
+      /** Mean milliseconds per timed phase and game frame since the last command, in `TICK_TIMING_PHASES` order (`@haptic/debugger`). */
       phaseMs?: number[];
+      /** The tick since the last command whose script and physics together took longest: a mean hides a single slow one. */
+      worstTick?: { scriptMs: number; physicsMs: number };
       /** Most recent snapshot publish: overlay layout and removal pass, world composition and buffer write. */
       publishMs?: number;
       /** Published frames that differed from a whole-World pass; only while snapshot verification is on, and must stay 0. */

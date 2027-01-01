@@ -659,6 +659,7 @@ export function startPlaySession(options: PlaySessionOptions): PlaySession {
           physicsStepMs: command.physicsStepMs,
           publishMs: command.publishMs,
           phaseMs: command.phaseMs,
+          worstTick: command.worstTick,
           frameId: command.frameId ?? 0,
           // A dropped snapshot must not leave the count behind the simulation.
           ticks: command.tickIndex ?? snapshots.tick,

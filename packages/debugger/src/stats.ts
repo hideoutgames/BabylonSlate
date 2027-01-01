@@ -50,8 +50,10 @@ export interface GameStats {
   physicsStepMs?: number;
   /** Snapshot publish time, apart from the tick's script and physics budget. */
   publishMs: number;
-  /** The last tick's milliseconds per timed phase (`TICK_TIMING_PHASES`), when the worker reports them. */
+  /** Mean milliseconds per timed phase (`TICK_TIMING_PHASES`) and game frame, when the worker reports them. */
   phaseMs?: readonly number[];
+  /** The slowest tick since the last command, which the budget graph draws. */
+  worstTick?: StatsGraphSample;
   liveActors: number;
   snapshotCapacity: number;
   collectableObjects?: number;
@@ -71,6 +73,7 @@ const reportedStats = (stats: Partial<GameStats> | undefined) => known({
   physicsStepMs: stats?.physicsStepMs,
   collectableObjects: stats?.collectableObjects,
   garbageCollectionMs: stats?.garbageCollectionMs,
+  worstTick: stats?.worstTick,
 });
 
 /** Worker `stats` commands are the source of truth for the game's timings; the measured frame rate stays. */
@@ -178,7 +181,7 @@ export type StatsHudInput = {
   physicsStepMs?: number;
   /** Snapshot publish ms, apart from the script/physics tick budget. */
   publishMs?: number;
-  /** The last tick's ms per timed phase, in `TICK_TIMING_PHASES` order; `stat unit` lists them. */
+  /** Mean ms per timed phase, in `TICK_TIMING_PHASES` order; `stat unit` lists them. */
   phaseMs?: readonly number[];
   /** Accounted texture bytes in the resource cache. */
   memoryBytes?: number;
@@ -465,6 +468,11 @@ export const STATS_GRAPH = { samples: 52, step: 4, bar: 3, height: 24, budgetY: 
 export const STATS_GRAPH_WIDTH = STATS_GRAPH.samples * STATS_GRAPH.step - (STATS_GRAPH.step - STATS_GRAPH.bar);
 /** How often a visible Stats adds a sample to its graph. */
 export const STATS_GRAPH_INTERVAL_MS = STATS_COMMAND_INTERVAL_MS;
+
+/** What the graph draws of `stats`: its slowest tick, since a single slow one is lost in the mean. */
+export function statsGraphSample({ worstTick, scriptMs, physicsMs }: Pick<GameStats, "worstTick" | "scriptMs" | "physicsMs">): StatsGraphSample {
+  return worstTick ?? { scriptMs, physicsMs };
+}
 
 /** The graph's samples with `next` added, the oldest dropped once it is full. */
 export function withGraphSample(samples: readonly StatsGraphSample[], next: StatsGraphSample): StatsGraphSample[] {

@@ -6,7 +6,7 @@ import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParame
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
-import { createMessageRateMeter, createPageMemoryCounters } from "@haptic/debugger";
+import { createMessageRateMeter, createPageMemoryCounters, type StatsGraphSample } from "@haptic/debugger";
 import { attachInputCapture } from "@haptic/input/dom";
 import {
   applyRuntimeSourceControl,
@@ -1225,6 +1225,7 @@ function initializePlayer(
           ...(typeof command.physicsStepMs === "number" ? { physicsStepMs: command.physicsStepMs } : {}),
           publishMs: Number(command.publishMs ?? 0),
           ...(Array.isArray(command.phaseMs) ? { phaseMs: command.phaseMs.map(Number) } : {}),
+          ...(command.worstTick ? { worstTick: command.worstTick as StatsGraphSample } : {}),
           liveActors: Number(command.liveActors ?? 0),
           snapshotCapacity: Number(command.snapshotCapacity ?? 0),
           ...(typeof command.collectableObjects === "number" ? { collectableObjects: command.collectableObjects } : {}),

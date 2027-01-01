@@ -7,6 +7,7 @@ import {
   STATS_GRAPH_WIDTH,
   STATS_HUD_CSS,
   statsGraphPaths,
+  statsGraphSample,
   statsHudBlocks,
   statsHudModel,
   withGraphSample,
@@ -33,8 +34,10 @@ export type StatsHudProps = {
   physicsStepMs?: number;
   /** Snapshot publish ms; shown apart from the script/physics tick budget. */
   publishMs?: number;
-  /** The last tick's ms per timed phase, for `stat unit`. */
+  /** Mean ms per timed phase, for `stat unit`. */
   phaseMs?: readonly number[];
+  /** The slowest tick since the last sample, which the graph draws. */
+  worstTick?: StatsGraphSample;
   memoryBytes?: number;
   hostMemory?: HostMemoryStats | null;
   geometryBytes?: number;
@@ -147,14 +150,21 @@ export const StatsHud = memo(function StatsHud({
   hostMemory,
   ...input
 }: StatsHudProps) {
-  const { fps, scriptMs, physicsMs, geometryBytes, draws } = input;
-  const latest = useRef<StatsGraphSample>({ scriptMs, physicsMs });
-  latest.current = { scriptMs, physicsMs };
-  const [samples, setSamples] = useState<readonly StatsGraphSample[]>([{ scriptMs, physicsMs }]);
+  const { fps, ticks, geometryBytes, draws } = input;
+  const latest = useRef({ ticks, sample: statsGraphSample(input) });
+  latest.current = { ticks, sample: statsGraphSample(input) };
+  const sampledTicks = useRef(ticks);
+  const [samples, setSamples] = useState<readonly StatsGraphSample[]>([latest.current.sample]);
 
   useEffect(() => {
     if (!visible) return;
-    const id = window.setInterval(() => setSamples((previous) => withGraphSample(previous, latest.current)), STATS_GRAPH_INTERVAL_MS);
+    const id = window.setInterval(() => {
+      const { ticks: now, sample } = latest.current;
+      // A paused game brings no new tick.
+      if (now !== undefined && now === sampledTicks.current) return;
+      sampledTicks.current = now;
+      setSamples((previous) => withGraphSample(previous, sample));
+    }, STATS_GRAPH_INTERVAL_MS);
     return () => window.clearInterval(id);
   }, [visible]);
 

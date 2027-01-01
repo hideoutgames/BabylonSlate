@@ -74,6 +74,19 @@ describe("StatsHud", () => {
     expect(graph(view.container).dataset.samples).toBe("11");
   });
 
+  it("draws the slowest tick of each sample, red past the budget, and nothing while the game is paused", () => {
+    const hud = (ticks: number, worst: number) => <StatsHud fps={60} scriptMs={3} physicsMs={1} ticks={ticks} worstTick={{ scriptMs: worst, physicsMs: 1 }} frameIntervalMs={1000 / 60} expanded />;
+    const view = render(hud(12, 4));
+    const over = () => graph(view.container).querySelector("[data-over]") !== null;
+    // Paused: the samples stay those of the ticks that ran.
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect([graph(view.container).dataset.samples, over()]).toEqual(["1", false]);
+    // One of these twelve ticks took 31 ms, though they took 4 ms on average.
+    view.rerender(hud(24, 30));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect([graph(view.container).dataset.samples, over()]).toEqual(["2", true]);
+  });
+
   it("shows and hides every section from Details, which leaves the panel open, and has no buttons where only the console adds sections", () => {
     const onDetailsToggle = vi.fn();
     const onExpandedChange = vi.fn();

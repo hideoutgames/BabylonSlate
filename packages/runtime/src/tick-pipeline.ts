@@ -122,6 +122,8 @@ export class TickPipeline {
    */
   private readonly statsPhaseSums = new Float64Array(TICK_TIMING_PHASES.length);
   private statsTicks = 0;
+  /** The slowest of those ticks, by script and physics together. */
+  private readonly statsWorst = { scriptMs: 0, physicsMs: 0 };
   /** Physics steps run by the ticks since the last `stats` command, for its steps per second and time per step. */
   private statsSteps = 0;
   /** Publish time spent in the current tick while a profile records. */
@@ -296,6 +298,10 @@ export class TickPipeline {
     this._lastPhysicsMs = this.phaseMs[PHYSICS_PHASE]!;
     for (let index = 0; index < this.phaseMs.length; index++) this.statsPhaseSums[index]! += this.phaseMs[index]!;
     this.statsTicks += 1;
+    if (this._lastScriptMs + this._lastPhysicsMs > this.statsWorst.scriptMs + this.statsWorst.physicsMs) {
+      this.statsWorst.scriptMs = this._lastScriptMs;
+      this.statsWorst.physicsMs = this._lastPhysicsMs;
+    }
     this.statsSteps += Math.max(0, this.framePhysicsSteps);
   }
 
@@ -319,6 +325,8 @@ export class TickPipeline {
       const steps = this.statsSteps;
       this.statsSteps = 0;
       const phaseMs = this.takeStatsPhaseMeans();
+      const worstTick = { ...this.statsWorst };
+      this.statsWorst.scriptMs = this.statsWorst.physicsMs = 0;
       this.host.emit({
         type: "stats",
         frameId: this.host.frameId(),
@@ -329,6 +337,7 @@ export class TickPipeline {
         ...(windowMs > 0 ? { framesPerSecond: ticks * 1000 / windowMs, physicsStepsPerSecond: steps * 1000 / windowMs } : {}),
         ...(steps > 0 ? { physicsStepMs: phaseMs[PHYSICS_PHASE]! * ticks / steps } : {}),
         phaseMs,
+        worstTick,
         publishMs: this.snapshots.takeMeanPublishMs(),
         ...(this.snapshots.verification ? { snapshotMismatches: this.snapshots.verification.mismatches } : {}),
         liveActors: this.host.liveActors(),
