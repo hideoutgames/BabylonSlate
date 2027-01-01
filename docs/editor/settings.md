@@ -83,7 +83,7 @@ Choose the editor's colors in **Manage Account > Application** in the Project Br
 **Compact Mode** sets how large the editor's controls are on this device.
 
 - **On**: small buttons, menus and list rows for a mouse, trackpad or keyboard.
-- **Off**: the touch layout. On a tablet, menus are a little taller, toolbars, tabs, rows, fields and dialog buttons stay as compact as with a mouse, and a control with room around it takes taps in a larger area. To make them all larger, raise **Touch Target Size** under [Accessibility](#accessibility). On a phone they are larger from the start.
+- **Off**: the touch layout. On a tablet, menus and the small buttons and fields in dialogs are a little taller, toolbars, tabs, rows and fields elsewhere stay as compact as with a mouse, and a control with room around it takes taps in a larger area. To make them all larger, raise **Touch Target Size** under [Accessibility](#accessibility). On a phone they are larger from the start.
 
 It is on by default everywhere except on iPhone, iPad and Android. Change it under **Engine Settings > Interface**, or in **Manage Account > Application** in the Project Browser. The editor updates as soon as you switch it.
 
