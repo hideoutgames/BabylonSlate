@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, createDefaultScene, type GraphClassMember } from "@haptic/core";
 import { beginPlay, callFn, customEvent, callEvent, fnGraph, fnMember, getVar, link, node, wire, type ClassDoc, type KitEdge, type KitNode } from "../testing/class-model-kit";
+import { withNodeEnabledState } from "@haptic/scripting";
 import { COMPILE_MODES, flowGraph, ticks } from "../testing/flow-graph-kit";
 import { loadCodeTools } from "../lib/code-tools";
 import { codeGraphCompileClasses, compileCodeDocumentsWith } from "./code-compiler";
@@ -214,6 +215,19 @@ describe("Tween", () => {
         const run = await ticks([blinking(["blink fadeOut X fadeIn Y"], how, "started", ["begin first"])], 4, { ...compile, scriptInterfaces: [TALKS] });
         expect([run.lines, run.problems, run.held]).toEqual([["0 O X I Y"], [], 0]);
       });
+    });
+  });
+
+  describe("that is skipped", () => {
+    const skipped = (state: "disabled" | "developmentOnly", lines: readonly string[]) => { const made = tween("first", 3); made.nodes[0]!.data = withNodeEnabledState("tween.float", made.nodes[0]!.data, state) as KitNode["data"]; return main(lines, [made]); };
+    it.each([
+      ["both outputs, Out first", ["begin first:Completed B", "first:started A d2 C"], ["0 A B", "2 C"], ["0 A", "3 B", "2 C"]],
+      ["Completed alone", ["begin N first:Completed B"], ["0 N B"], ["0 N", "3 B"]],
+    ])("passes execution on to %s", async (_what, lines, expected, run) => {
+      for (const [, compile] of COMPILE_MODES) expect((await ticks([skipped("disabled", lines)], 4, compile)).lines).toEqual(expected);
+      // Development Only: it runs in Play and is left out of an export without Bundle Debugger.
+      expect((await ticks([skipped("developmentOnly", lines)], 4, {})).lines).toEqual([...run].sort());
+      expect((await ticks([skipped("developmentOnly", lines)], 4, { stripDevelopmentOnly: true })).lines).toEqual(expected);
     });
   });
 

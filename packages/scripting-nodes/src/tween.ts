@@ -49,7 +49,7 @@ function tweenNode(
     pins: () => [
       pin("execIn", "Exec", "in", EXEC),
       pin(STARTED, "then", "out", EXEC),
-      pin(COMPLETED, "Completed", "out", EXEC),
+      { ...pin(COMPLETED, "Completed", "out", EXEC), runsWhenSkipped: true as const },
       target === actor ? selfActorPin("target", "Target")
         : target === renderTarget ? selfPin("target", "Target", renderTarget)
         : target ? componentTarget(target, property!)
