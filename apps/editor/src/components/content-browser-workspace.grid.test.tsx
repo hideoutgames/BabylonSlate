@@ -1433,7 +1433,9 @@ describe("ContentBrowserWorkspace grid window", () => {
     expect(screen.getByTestId("content-browser-new-asset-create").hasAttribute("disabled")).toBe(false);
     // Only a name the folder already shows is taken.
     fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "hero" } });
-    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("An asset with this name already exists in the folder.");
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe('An asset named "Hero" already exists here. Names that differ only by letter case cannot share a folder.');
+    fireEvent.change(screen.getByTestId("new-asset-name"), { target: { value: "Hero" } });
+    expect(screen.getByTestId("new-asset-name-taken").textContent).toBe("That name is already used in this folder.");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     fireEvent.contextMenu(screen.getByTestId(`content-item-${hero.path}`));

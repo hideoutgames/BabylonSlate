@@ -33,7 +33,7 @@ import {
   contentBrowserDeletingGuids,
   lastSceneClassDeleteLines,
   isFolderTreeRoot,
-  isNewAssetNameTaken,
+  takenNewAssetName,
   isRenameNameTaken,
   contentBrowserContextActions,
   buildMaterialInstanceAssetResult,
@@ -943,16 +943,16 @@ describe("content-browser-helpers", () => {
       shown("assets/classes/hero.class.hasset", "hero", "Class"),
       shown("assets/Cafe.hasset", "Café", "Structure"),
     ];
-    expect(isNewAssetNameTaken(assets, "assets", "Scene", "Main")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "hero ship")).toBe(true);
+    expect(takenNewAssetName(assets, "assets", "Scene", "Main")).toBe("main");
+    expect(takenNewAssetName(assets, "assets", "Class", "hero ship")).toBe("Hero Ship");
     // The file stem is not a shown name: `Hero_Ship` is free (its file is numbered).
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "Hero_Ship")).toBe(false);
-    expect(isNewAssetNameTaken(assets, "assets", "Class", "crate")).toBe(false);
-    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "HERO")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets/classes", "Class", "main")).toBe(false);
+    expect(takenNewAssetName(assets, "assets", "Class", "Hero_Ship")).toBeNull();
+    expect(takenNewAssetName(assets, "assets", "Class", "crate")).toBeNull();
+    expect(takenNewAssetName(assets, "assets/classes", "Class", "HERO")).toBe("hero");
+    expect(takenNewAssetName(assets, "assets/classes", "Class", "main")).toBeNull();
     // Types whose files share the plain suffix still have names of their own: an Enum may be named like a Structure.
-    expect(isNewAssetNameTaken(assets, "assets", "Structure", "café")).toBe(true);
-    expect(isNewAssetNameTaken(assets, "assets", "Enum", "café")).toBe(false);
+    expect(takenNewAssetName(assets, "assets", "Structure", "café")).toBe("Café");
+    expect(takenNewAssetName(assets, "assets", "Enum", "café")).toBeNull();
   });
 
   it("detects a folder name that already exists under the parent", () => {
@@ -1415,9 +1415,7 @@ describe("content-browser-helpers", () => {
     );
     expect(newAssetFileName("Scene", "")).toBe("");
     expect(newAssetFileName("Scene", "   ")).toBe("");
-    expect(isNewAssetNameTaken([shown("assets/NewAsset.scene.hasset", "NewAsset", "Scene")], "assets", "Scene", "")).toBe(
-      false,
-    );
+    expect(takenNewAssetName([shown("assets/NewAsset.scene.hasset", "NewAsset", "Scene")], "assets", "Scene", "")).toBeNull();
     const tileset = buildNewAssetResult({
       type: "Tileset",
       name: "Ground",

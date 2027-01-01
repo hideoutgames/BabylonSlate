@@ -11,7 +11,7 @@ import {
   type AssetRegistry,
   type IndexedAsset,
 } from "@haptic/assets";
-import { caseOnlyNameMessage, safeFolderName } from "@haptic/core";
+import { safeFolderName } from "@haptic/core";
 import { primeSoftKeyboard } from "@haptic/editor-kit";
 import type { useDocumentActions, useSourceControl } from "../context/document-context";
 import { fileChangeRefusal } from "../lib/file-change-refusal";
@@ -21,6 +21,7 @@ import {
   parentFolderPath,
   remapPathAfterFolderMove,
   takenFolderName,
+  takenNameMessage,
   takenRenameName,
   type ContentBrowserTreeRow,
 } from "../lib/content-browser-helpers";
@@ -118,9 +119,6 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
   // Leaving the folder ends the rename; the item keeps its name.
   const gridRenamingTarget = gridRenaming?.parent === selectedFolderPath ? gridRenaming.target : null;
 
-  /** "Already used", or, for a name that differs from the one there only by letter case, why that counts too. */
-  const takenMessage = (kind: "asset" | "folder", typed: string, existing: string) =>
-    existing === typed ? "That name is already used in this folder." : caseOnlyNameMessage(kind, existing);
   const nameEntryError = (entry: NameEntry): string | null => {
     const invalid = contentEntryNameError(entry.value);
     if (invalid) return invalid;
@@ -129,7 +127,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
       if (!asset) return null;
       // Only the shown name can be taken: the file name follows by the file-name rule, numbered on a collision.
       const taken = takenRenameName(allAssets, asset, entry.value);
-      if (taken !== null) return takenMessage("asset", entry.value.trim(), taken);
+      if (taken !== null) return takenNameMessage("asset", entry.value.trim(), taken);
       // The path the file would get, as Rename checks it (a path Windows cannot hold is refused).
       try {
         assetRegistry?.renamedAssetPath(entry.guid, entry.value);
@@ -141,7 +139,7 @@ export function useContentBrowserNameFlow(deps: ContentBrowserNameFlowDeps) {
     const parent = parentFolderPath(entry.path);
     const taken = takenFolderName(existingFolderPaths, parent, entry.value, entry.path);
     // The folder itself is left out (`entry.path`): its own name in another case is a case-only rename of it.
-    if (taken !== null) return takenMessage("folder", safeFolderName(entry.value), taken);
+    if (taken !== null) return takenNameMessage("folder", safeFolderName(entry.value), taken);
     const from = contentBrowserFolderOps(entry.path, browserRoots);
     if (from.readOnly) return null;
     const dest = contentBrowserFolderOps(parentFolderPath(entry.path, from.pathPrefix), browserRoots);

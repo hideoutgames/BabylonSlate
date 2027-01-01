@@ -10,6 +10,7 @@ import {
   CLASS_ASSET_TYPES,
   CODE_ASSET_TYPE,
   FALLBACK_FOLDER_NAME,
+  caseOnlyNameMessage,
   foldNameCase,
   holdsSearchWords,
   isExtensionAssetType,
@@ -602,15 +603,15 @@ export function visualForIndexedAsset(
  * (letter case ignored). The file name is never the reason: the file-name rule numbers
  * a file that would collide (`Cafe` beside `Café`).
  */
-export function isNewAssetNameTaken(
+export function takenNewAssetName(
   assets: Iterable<{ path: string; header: { name: string; type: string } }>,
   folderPath: string,
   type: CreatableAssetType | (string & {}),
   name: string,
-): boolean {
+): string | null {
   const wanted = foldNameCase(name.trim());
-  if (!wanted) return false;
-  return shownInFolder(assets, folderPath, type, wanted) !== null;
+  if (!wanted) return null;
+  return shownInFolder(assets, folderPath, type, wanted);
 }
 
 /** The name another asset of `type` in `folderPath` shows as `wanted` (case folded), or null. */
@@ -732,6 +733,11 @@ export function isRenameNameTaken(
   newName: string,
 ): boolean {
   return takenRenameName(assets, current, newName) !== null;
+}
+
+/** Why the name `typed` is refused where an entry shows `existing`: it is used, or differs from that only by letter case. */
+export function takenNameMessage(kind: "asset" | "folder", typed: string, existing: string): string {
+  return existing === typed ? "That name is already used in this folder." : caseOnlyNameMessage(kind, existing);
 }
 
 /** The name of the asset `isRenameNameTaken` finds, as it shows it, or null. */

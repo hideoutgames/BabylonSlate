@@ -18,7 +18,8 @@ import type { OpenDocument } from "../services/document-service";
 import { followedScene, readAuthoringDimension } from "../lib/authoring-dimension";
 import {
   ASSETS_ROOT,
-  isNewAssetNameTaken,
+  takenNameMessage,
+  takenNewAssetName,
   type CreatableAssetType,
 } from "../lib/content-browser-helpers";
 import { contentBrowserFolderOps, type ContentBrowserRoot } from "../lib/plugin-ui";
@@ -132,7 +133,8 @@ export function useContentBrowserNewAssetFlow(deps: ContentBrowserNewAssetFlowDe
     if (!newAssetOpen) return null;
     // Only the shown name can be taken: a colliding file name or class id is numbered by the file-name rule.
     const type = newExtensionType?.type ?? newAssetType;
-    if (isNewAssetNameTaken(allAssets, newAssetFolder, type, newAssetName)) return "An asset with this name already exists in the folder.";
+    const taken = takenNewAssetName(allAssets, newAssetFolder, type, newAssetName);
+    if (taken !== null) return takenNameMessage("asset", newAssetName.trim(), taken);
     // The path the file would get: one Windows cannot hold is refused (`AssetRegistry.newAssetPath`).
     const destination = contentBrowserFolderOps(newAssetFolder, browserRoots);
     const name = newAssetName.trim();
