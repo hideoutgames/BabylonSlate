@@ -108,6 +108,34 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
     }
   });
 
+  describe("a Blocking Volume", () => {
+    const volume = (extra = {}) => createActor("volume", "volume", { components: [{ id: "box", classId: "BlockingVolumeComponent", properties: {} }], ...extra });
+
+    it("that a script moves far is at its new place at once and passes what lay between", async () => {
+      const lab = await physicsLab(kind, [volume(), body("crate", [300, 0], ball(kind, 20), still)]);
+      try {
+        lab.run(0.1);
+        lab.script((ctx) => ctx.setActorLocation(lab.actor("volume"), { x: 600, y: 0, z: 0 }));
+        lab.run(0.5);
+        expect(lab.at("crate").x).toBeCloseTo(300, 0);
+        expect(lab.at("volume").x).toBeCloseTo(600, 0);
+      } finally { lab.stop(); }
+    });
+
+    it.each([["of its own", []], ["of a parent", [0]]])("pushes what it meets as a part of a Rigid Body %s", async (_whose, parent) => {
+      const cart = body("cart", [0, 0], parent.length ? ball(kind, 5) : [], { motionType: "kinematic" });
+      if (!parent.length) cart.components.push({ id: "box", classId: "BlockingVolumeComponent", properties: {} } as never);
+      const lab = await physicsLab(kind, [cart, ...(parent.length ? [volume({ parentId: "cart" })] : []), body("crate", [90, 0], ball(kind, 20), still)]);
+      try {
+        lab.run(0.1);
+        for (let x = 2; x <= 100; x += 2) lab.script((ctx) => ctx.setActorLocation(lab.actor("cart"), { x, y: 0, z: 0 }));
+        lab.run(0.1);
+        // The box reaches 50 units ahead of the cart, and the ball 20 back.
+        expect(lab.at("crate").x).toBeGreaterThan(165);
+      } finally { lab.stop(); }
+    });
+  });
+
   describe("a character with Movement that carries a body by a Physics Constraint", () => {
     /** A standing character, and a ball that a joint holds at its right side, a part of it inside the capsule. */
     const carrying = () => {
