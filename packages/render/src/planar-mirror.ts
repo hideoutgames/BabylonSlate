@@ -37,6 +37,7 @@ import { isRenderTargetCaptureCandidate, renderTargetCaptureDrawing } from "./re
 import { discardDepthAfterDraws } from "./render-target-depth";
 import { renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { admittedSceneMeshes } from "./scene-stream-admission";
+import { releaseTargetSceneColor, shareTargetSceneColor, type TargetPicture } from "./target-scene-color";
 import { isInPlanes } from "./world-bounds";
 
 /** A world plane `n·x + d = 0` with unit normal n; the reflective side is `n·x + d > 0`. */
@@ -73,9 +74,11 @@ export interface TargetArea {
   height: number;
 }
 
-export class PlanarMirrorTarget extends RenderTargetTexture {
+export class PlanarMirrorTarget extends RenderTargetTexture implements TargetPicture {
   /** The part a pass shades (a scissor), where anything samples it; null for all of it. */
   drawnArea: TargetArea | null = null;
+  /** The cleared alpha, where the surface that reads the target shows its environment in place of it; null where it reads all of it. */
+  openAlpha: 0 | 1 | null = null;
 
   configurePass(): void {
     this._objectRenderer.enableOutlineRendering = false;
@@ -87,6 +90,7 @@ export class PlanarMirrorTarget extends RenderTargetTexture {
       if (area) engine.enableScissor(area.x, area.y, area.width, area.height);
     });
     discardDepthAfterDraws(this._objectRenderer, this);
+    shareTargetSceneColor(this, this);
   }
 
   /** `render(false)`; the scissor over `drawnArea` never outlives it, however the pass ends. */
@@ -100,6 +104,7 @@ export class PlanarMirrorTarget extends RenderTargetTexture {
 
   /** Frees the colour and depth storage; the target, its object renderer and its render pass stay for reuse. */
   releaseStorage(): void {
+    releaseTargetSceneColor(this);
     this._renderTarget?.dispose();
     this._renderTarget = null;
     this._texture = null;

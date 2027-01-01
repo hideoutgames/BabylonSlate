@@ -62,6 +62,7 @@ import { setPixelArtTextureFilter } from "./nearest-textures";
 import { borrowSunMaps } from "./shadow-caster-reach";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
 import { NodeTable } from "./node-table";
+import { shareTargetSceneColor } from "./target-scene-color";
 
 export { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 
@@ -1093,6 +1094,7 @@ export class RenderTargetCaptures {
         gammaSpace: mode === "SceneColor" && !linear,
       });
       captureTexture.configurePass();
+      if (role === "scene") shareTargetSceneColor(captureTexture);
       texture = captureTexture;
       texture.activeCamera = camera;
       texture.ignoreCameraViewport = true;

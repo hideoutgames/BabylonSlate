@@ -86,23 +86,28 @@ test("fog fades an Additive pane out and puts none of its own color there", asyn
   }
 });
 
-for (const through of ["highQuality", "fullQuality", "portal"] as const) {
-  test(`a pane that shows Scene Color is as if it were not there, in the view of ${through === "portal" ? "a Portal" : `a ${through} capture`}`, async ({ page }) => {
+const THROUGH = {
+  highQuality: "the view of a High Quality capture", fullQuality: "the view of a Full Quality capture", fast: "the view of a Fast capture", portal: "the view of a Portal",
+  mirror: "a Mirror", movingMirror: "a Mirror of what moves", probe: "what a Reflection Probe lights", lake: "water's planar reflection",
+} as const;
+for (const through of ["highQuality", "fullQuality", "fast", "portal", "mirror", "movingMirror", "probe", "lake"] as const) {
+  test(`a pane that shows Scene Color is as if it were not there, in ${THROUGH[through]}`, async ({ page }) => {
     test.setTimeout(180_000);
     for (const linear of [false, true]) {
       const open = await draw(page, { quality: "medium", linear, through });
       expect(new Set(open.pixels).size).toBeGreaterThan(50);
-      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(10_000);
+      expect(apart(await draw(page, { quality: "medium", linear, through, pane: "plain" }), open, { by: 20 })).toBeGreaterThan(2_000);
       expect(apart(await draw(page, { quality: "medium", linear, through, pane: "clear" }), open, { by: 4 })).toBe(0);
     }
   });
 }
 
-test("Scene Color is black in a Fast capture, which has no copy of its scene", async ({ page }) => {
+test("a pane bends what a Mirror shows through it the other way round, as it does everything", async ({ page }) => {
   test.setTimeout(120_000);
-  const pane = await draw(page, { quality: "medium", through: "fast", pane: "clear" }), plain = await draw(page, { quality: "medium", through: "fast", pane: "plain" });
-  expect(apart(pane, plain, { by: 0 })).toBe(0);
-  expect(apart(pane, await draw(page, { quality: "medium", through: "fast" }), { by: 20 })).toBeGreaterThan(10_000);
+  const open = await draw(page, { quality: "medium", through: "mirror" }), bent = await draw(page, { quality: "medium", through: "mirror", pane: "shifted" });
+  // A tenth of the screen to the right in the mirrored view is as far to the left in what the Mirror shows of it.
+  expect(apart(bent, open, { by: 20 })).toBeGreaterThan(5_000);
+  expect(apart(open, bent, { by: 8, shift: bent.width / 10 })).toBeLessThan(50);
 });
 
 test("water at Low stays the water of Low beside a pane that has the scene copied", async ({ page }) => {

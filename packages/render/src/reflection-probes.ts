@@ -40,6 +40,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isSkyboxMesh } from "./skybox";
+import { shareTargetSceneColor } from "./target-scene-color";
 import { withoutSkyHaze } from "./sky-fog";
 import { existingSceneInstancePool, groupReflectionProbe } from "./instance-pool";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
@@ -543,6 +544,7 @@ export class ReflectionProbes {
         generateMipMaps: false, doNotChangeAspectRatio: true, type, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       });
       face.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+      shareTargetSceneColor(face);
       lease.commit([
         { handle: texture.getInternalTexture()!, bytes: cubeBytes(size), category: "environment" },
         { handle: face.getInternalTexture()!, bytes: faceBytes(size), category: "environment" },

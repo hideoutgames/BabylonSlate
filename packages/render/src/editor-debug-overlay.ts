@@ -52,6 +52,7 @@ import { admittedSceneMeshes } from "./scene-stream-admission";
 import type { AudioSelectionLibrary } from "./audio-service";
 import { asNumber } from "./as-number";
 import { configureCutoutSorting } from "./sorting";
+import { shareTargetSceneColor } from "./target-scene-color";
 
 /** Lens preview redraws per second unless the editor sets its own rate. */
 export const DEFAULT_CAMERA_PREVIEW_FRAME_RATE = 30;
@@ -888,6 +889,7 @@ export class EditorDebugOverlay {
       camera.rotationQuaternion = Quaternion.Identity();
       const rtt = new RenderTargetTexture("debugCameraPreview:", size, scene, false);
       rtt.activeCamera = camera;
+      shareTargetSceneColor(rtt);
       // Sprites and Tilemap layers draw in the order the view gives them.
       configureCutoutSorting(rtt);
       // An explicit render list skips the visibility and layer checks of the scene's own cull, which
