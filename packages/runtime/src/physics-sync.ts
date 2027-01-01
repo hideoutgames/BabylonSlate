@@ -1,6 +1,6 @@
 import { WaterWorld } from "./water-world";
 import { componentColliderPhysicsId } from "./physics-collider-id";
-import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, slerpQuats, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
@@ -47,6 +47,7 @@ import { PhysicsQueryChannels } from "./physics-query-channels";
 import { PhysicsReadback, actorLocalPhysicsTransform } from "./physics-readback";
 import { standingPlace, type StandingShape } from "./standing-place";
 import { componentOwners } from "./world-component-index";
+import { KeptPlacement, KeptPool, KeptPose } from "./kept-poses";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-sprite-tile-colliders";
 
@@ -65,27 +66,29 @@ const KINEMATIC_MAX_TURN = 15 * 2 * Math.PI;
 const LIMIT_SLACK = 1 + 1e-4;
 const NOTHING_MOVED: ReadonlyMap<Actor, PhysicsTransform> = new Map();
 
-/** The pose `share` of the way from `from` to `to`, turning the shorter way. */
-function posePart({ position: p, rotation }: PhysicsTransform, to: PhysicsTransform, share: number): PhysicsTransform {
-  return {
-    position: { x: p.x + (to.position.x - p.x) * share, y: p.y + (to.position.y - p.y) * share, z: p.z + (to.position.z - p.z) * share },
-    rotation: slerpQuats(rotation, to.rotation, share),
-  };
-}
+/** Squares and roots here, not `Math.hypot`, which allocates: this runs for every moved body in every step. */
+const distanceSquared = (p: Vec3, q: Vec3): number => (q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2;
 
 /** Whether two poses are one, but for what reading a pose back from the backend rounds off. */
 function samePose({ position: p, rotation: r }: PhysicsTransform, { position: q, rotation: t }: PhysicsTransform): boolean {
-  return Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.01 && Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1 - 1e-8;
+  return distanceSquared(p, q) < 0.01 ** 2 && Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1 - 1e-8;
 }
 
 /** A move that the steps of a slow frame share (`PhysicsWorldSync.kinematicGoals`), in its actor's own place under its parent. */
-interface KinematicMove {
-  bodyId: string;
+class KinematicMove {
+  bodyId = "";
   /** Where the coming share starts. */
-  from: PhysicsTransform;
+  readonly from = new KeptPose();
   /** The place the actor was last given by the move, and where it holds now unless something else wrote it. */
-  at: PhysicsTransform;
-  goal: PhysicsTransform;
+  readonly at = new KeptPose();
+  readonly goal = new KeptPose();
+}
+
+/** A kinematic body that this step's pass sent on its way, from `standing`. */
+class SentBody {
+  actorId = "";
+  bodyId = "";
+  readonly standing = new KeptPose();
 }
 
 /** How near a moved body looks ahead for a character beyond what its speed says: a step up, a push. */
@@ -93,20 +96,11 @@ const WALKER_MARGIN = UNITS_PER_METRE;
 
 /** How far a kinematic body at `from` goes to its target. */
 const wayOf = (from: Vec3, to: { px: number; py: number; pz: number }, kind: PhysicsBackend["kind"]): number =>
-  Math.hypot(to.px - from.x, to.py - from.y, kind === "2d" ? 0 : to.pz - from.z);
+  Math.sqrt((to.px - from.x) ** 2 + (to.py - from.y) ** 2 + (kind === "2d" ? 0 : to.pz - from.z) ** 2);
 
 /** What a world place written back as an actor's own rounds off. */
 const WRITE_SLOP = 1e-6;
 const AXES = ["x", "y", "z"] as const;
-
-/** A 2D backend's `pose` with what it does not hold, the depth (Z-Order) and the turn out of the plane, from `world`. */
-function withPlaneOf({ position: { x, y }, rotation }: PhysicsTransform, world: PhysicsTransform): PhysicsTransform {
-  const half = (quatToPlanarAngle(rotation) - quatToPlanarAngle(world.rotation)) / 2;
-  return {
-    position: { x, y, z: world.position.z },
-    rotation: multiplyQuatsRaw({ x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) }, world.rotation),
-  };
-}
 
 /** A scripted move whose native body has yet to follow (`PhysicsWorldSync.deferPlacement`). */
 interface PendingPlacement extends BodyPlacement {
@@ -215,7 +209,8 @@ export class PhysicsWorldSync {
   private readonly poseScratch: unknown[] = [];
   /** The kinematic target each sync writes; backends copy a target, never keep it. */
   private readonly targetScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
-  private readonly standingScratch: PhysicsTransform = { position: new KeptVector(), rotation: new KeptRotation() };
+  private readonly standingScratch = new KeptPose();
+  private readonly partScratch = new KeptPose();
   /** Reused by every pre-step composition; readback recomposes into its own. */
   private readonly composition = new PhysicsCompositionScratch();
   /** Reused by every dirty pass's chain composition; its poses are copied into `composition`. */
@@ -249,16 +244,25 @@ export class PhysicsWorldSync {
    * Where the last step left each kinematic body that a query, or a write that cannot wait, has since put where a script
    * moved it: the next step takes it there from here, pushing what is in its way (`moveKinematics`).
    */
-  private readonly kinematicOrigins = new Map<Actor, { bodyId: string; pose: PhysicsTransform }>();
+  private readonly kinematicOrigins = new FrameMap<Actor, KeptPlacement>();
+  /** What `kinematicOrigins` holds and what a step places; free again whenever the origins are used up. */
+  private readonly keptPlacements = new KeptPool(() => new KeptPlacement());
+  private readonly backScratch: BodyPlacement[] = [];
+  private readonly onScratch: BodyPlacement[] = [];
   /**
    * Kinematic bodies that the running frame's steps still take to where a script moved them, each in its actor's own
    * transform under its parent, so whatever moves the parent meanwhile takes them along.
    */
-  private readonly kinematicGoals = new Map<Actor, KinematicMove>();
+  private readonly kinematicGoals = new FrameMap<Actor, KinematicMove>();
+  private readonly keptMoves = new KeptPool(() => new KinematicMove());
+  /** `beginSteps`: where each moved body stands before the first step. */
+  private readonly startPoses = new FrameMap<Actor, KeptPose>();
+  private readonly keptStarts = new KeptPool(() => new KeptPose());
   /** Kinematic bodies attached to an actor that was put at a new place (`teleportActor` with options): the coming pass puts them there too. */
   private readonly putBodies = new Set<string>();
-  /** The bodies this step's pass sent on their way (`syncKinematicTarget`), by actor guid. */
-  private readonly sentBodies = new Map<string, string>();
+  /** The bodies this step's pass sent on their way (`syncKinematicTarget`), the first `sentCount`. */
+  private readonly sentBodies: SentBody[] = [];
+  private sentCount = 0;
   /** The characters Movement is about to move: where each stands, and how far from there it may meet something. */
   private walkers = new Float64Array(32);
   private walkerCount = 0;
@@ -695,7 +699,7 @@ export class PhysicsWorldSync {
     this.kinematicBodyActors.clear();
     this.kinematicOrigins.clear();
     this.kinematicGoals.clear();
-    this.sentBodies.clear();
+    this.sentCount = 0;
     this.putBodies.clear();
     this.kinematicTargets.clear();
     this.characterByActor.clear();
@@ -793,12 +797,15 @@ export class PhysicsWorldSync {
   }
 
   /** `actor`'s kinematic body is about to be put where a script moved it: keeps where the last step left it, which a Teleport forgets. */
-  private noteKinematicOrigin(actor: Actor, bodyId: string, jump: boolean): void {
+  private noteKinematicOrigin(actor: Actor, bodyId: string, jump: boolean, standing?: PhysicsTransform): void {
     if (jump) { this.kinematicOrigins.delete(actor); return; }
     if (this.kinematicOrigins.has(actor) || this.movementControllerDescriptors.has(actor.guid) || this.characterByActor.has(actor.guid) ||
       this.appliedBodyProperties.get(actor.guid)?.value.motionType !== "kinematic") return;
-    const pose = this.backend.getBodyTransform(bodyId);
-    if (pose) this.kinematicOrigins.set(actor, { bodyId, pose });
+    const origin = this.keptPlacements.take();
+    origin.bodyId = bodyId;
+    if (standing) origin.transform.copy(standing);
+    else if (!this.backend.readBodyTransform(bodyId, origin.transform)) return;
+    this.kinematicOrigins.set(actor, origin);
   }
 
   /**
@@ -810,24 +817,27 @@ export class PhysicsWorldSync {
     this.stepsLeft = steps;
     this.stepSeconds = stepSeconds;
     if (steps <= 1) return;
-    /** Where each moved body stands before the first step. */
-    const starts = new Map<Actor, PhysicsTransform>();
+    // A frame that was cut short leaves goals behind, and those hold on to theirs.
+    if (this.kinematicGoals.size === 0) this.keptMoves.release();
+    const starts = this.startPoses;
     for (const [actor, { actorId, bodyId, jump }] of this.placements) {
-      if (jump || this.isStaticBody(actorId)) continue;
-      const pose = this.kinematicOrigins.get(actor)?.pose ?? this.backend.getBodyTransform(bodyId);
-      if (pose) starts.set(actor, pose);
+      if (jump || this.isStaticBody(actorId) || this.kinematicOrigins.has(actor)) continue;
+      const pose = this.keptStarts.take();
+      if (this.backend.readBodyTransform(bodyId, pose)) starts.set(actor, pose);
     }
-    for (const [actor, { pose }] of this.kinematicOrigins) starts.set(actor, pose);
-    if (this.backend.kind === "2d") for (const [actor, pose] of starts) starts.set(actor, withPlaneOf(pose, this.standingWorld(actor, NOTHING_MOVED)));
-    for (const [actor, pose] of starts) {
-      const { position, rotation } = actor.transform, parent = this.parentOf(actor);
-      const goal = { position: { ...position }, rotation: { ...rotation } }, at = { position: { ...position }, rotation: { ...rotation } };
-      const from = parent
-        ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]]))
-        : pose;
-      if (samePose(from, goal) || this.outrunsStep(pose, posePart(pose, this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
-      this.kinematicGoals.set(actor, { bodyId: this.bodyByActor.get(actor.guid)!, from, at, goal });
+    for (const actor of this.kinematicOrigins) starts.set(actor, this.keptStarts.take().copy(this.kinematicOrigins.get(actor)!.transform));
+    if (this.backend.kind === "2d") for (const actor of starts) starts.get(actor)!.takePlaneOf(this.standingWorld(actor, NOTHING_MOVED));
+    for (const actor of starts) {
+      const pose = starts.get(actor)!, parent = this.parentOf(actor), move = this.keptMoves.take();
+      move.bodyId = this.bodyByActor.get(actor.guid)!;
+      move.at.copy(actor.transform);
+      move.goal.copy(actor.transform);
+      move.from.copy(parent ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]])) : pose);
+      if (samePose(move.from, move.goal) || this.outrunsStep(pose, this.partScratch.copy(pose).approach(this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
+      this.kinematicGoals.set(actor, move);
     }
+    starts.clear();
+    this.keptStarts.release();
   }
 
   /** A script moved `actor` while its frame was still taking it somewhere: what it wrote holds at once, and the rest goes on. */
@@ -836,7 +846,7 @@ export class PhysicsWorldSync {
     for (const axis of AXES) {
       if (Math.abs(position[axis] - at.position[axis]) > WRITE_SLOP) from.position[axis] = at.position[axis] = goal.position[axis] = position[axis];
     }
-    if (1 - Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1e-12) from.rotation = at.rotation = goal.rotation = { ...r };
+    if (1 - Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) > 1e-12) for (const { rotation } of [from, at, goal]) { rotation.x = r.x; rotation.y = r.y; rotation.z = r.z; rotation.w = r.w; }
   }
 
   /**
@@ -845,7 +855,7 @@ export class PhysicsWorldSync {
    */
   private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position: q, rotation: t }: PhysicsTransform): boolean {
     const { stepSeconds } = this, flat = this.backend.kind === "2d";
-    if (Math.hypot(q.x - p.x, q.y - p.y, flat ? 0 : q.z - p.z) > KINEMATIC_MAX_SPEED * stepSeconds * LIMIT_SLACK) return true;
+    if ((q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (flat ? 0 : (q.z - p.z) ** 2) > (KINEMATIC_MAX_SPEED * stepSeconds * LIMIT_SLACK) ** 2) return true;
     const halfTurn = Math.min(KINEMATIC_MAX_TURN * stepSeconds * LIMIT_SLACK, Math.PI) / 2;
     if (flat) return Math.abs(Math.cos((quatToPlanarAngle(t) - quatToPlanarAngle(r)) / 2)) < Math.cos(halfTurn);
     return Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) < Math.cos(halfTurn);
@@ -864,7 +874,7 @@ export class PhysicsWorldSync {
   }
 
   /** The world transform of `actor` with each body of `starts` that it is or hangs from still standing there. */
-  private standingWorld(actor: Actor, starts: ReadonlyMap<Actor, PhysicsTransform>): Transform {
+  private standingWorld(actor: Actor, starts: Pick<ReadonlyMap<Actor, PhysicsTransform>, "get">): Transform {
     const { transform } = actor, parent = this.parentOf(actor);
     const world = parent ? composeParentChildTransform(this.standingWorld(parent, starts), transform) : transform;
     const start = starts.get(actor);
@@ -885,16 +895,19 @@ export class PhysicsWorldSync {
       this.dirtyTransforms.add(actor);
     }
     if (this.kinematicOrigins.size === 0) return;
-    const back: BodyPlacement[] = [];
-    for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
-      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor || !this.staysKinematic(actor)) continue;
-      back.push({ bodyId, transform: pose });
+    const back = this.backScratch;
+    back.length = 0;
+    for (const actor of this.kinematicOrigins) {
+      const origin = this.kinematicOrigins.get(actor)!;
+      if (this.bodyByActor.get(actor.guid) !== origin.bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor || !this.staysKinematic(actor)) continue;
+      back.push(origin);
       this.kinematicTargets.delete(actor.guid);
       this.placed.delete(actor);
       this.dirtyTransforms.add(actor);
     }
     this.kinematicOrigins.clear();
     this.placeAll(back);
+    this.keptPlacements.release();
   }
 
   /** Puts bodies at their poses, each with the velocity its last step gave it where the backend keeps one. */
@@ -935,23 +948,29 @@ export class PhysicsWorldSync {
    * puts them back.
    */
   lookAhead(): void {
-    if (this.sentBodies.size === 0 || this.walkerCount === 0) return;
+    if (this.sentCount === 0 || this.walkerCount === 0) return;
+    const { sentBodies, sentCount, backend: { kind } } = this, ahead = this.onScratch;
+    ahead.length = 0;
     // What a body carries goes with it, and may meet another there.
     let furthest = 0;
-    for (const [actorId, bodyId] of this.sentBodies) {
-      const to = this.kinematicTargets.get(actorId);
-      if (to && this.backend.readBodyTransform(bodyId, this.standingScratch)) furthest = Math.max(furthest, wayOf(this.standingScratch.position, to, this.backend.kind));
+    for (let n = 0; n < sentCount; n++) {
+      const { actorId, standing } = sentBodies[n]!, to = this.kinematicTargets.get(actorId);
+      if (to) furthest = Math.max(furthest, wayOf(standing.position, to, kind));
     }
-    const ahead: BodyPlacement[] = [];
-    for (const [actorId, bodyId] of this.sentBodies) {
-      const actor = this.bodyOwnerByActor.get(actorId), to = this.kinematicTargets.get(actorId);
-      if (!actor || !to || this.bodyByActor.get(actorId) !== bodyId || !this.backend.readBodyTransform(bodyId, this.standingScratch)) continue;
-      const { position } = this.standingScratch, reach = (this.backend.bodyReach?.(bodyId) ?? Infinity) + wayOf(position, to, this.backend.kind) + furthest;
-      if (!this.nearWalker(position, reach) || !this.isSolid(actor)) continue;
-      this.noteKinematicOrigin(actor, bodyId, false);
-      if (this.kinematicOrigins.has(actor)) ahead.push({ bodyId, transform: { position: { x: to.px, y: to.py, z: to.pz }, rotation: { x: to.rx, y: to.ry, z: to.rz, w: to.rw } } });
+    for (let n = 0; n < sentCount; n++) {
+      const { actorId, bodyId, standing } = sentBodies[n]!, actor = this.bodyOwnerByActor.get(actorId), to = this.kinematicTargets.get(actorId);
+      if (!actor || !to || this.bodyByActor.get(actorId) !== bodyId) continue;
+      const reach = (this.backend.bodyReach?.(bodyId) ?? Infinity) + wayOf(standing.position, to, kind) + furthest;
+      if (!this.nearWalker(standing.position, reach) || !this.isSolid(actor)) continue;
+      this.noteKinematicOrigin(actor, bodyId, false, standing);
+      if (!this.kinematicOrigins.has(actor)) continue;
+      const placement = this.keptPlacements.take(), { position, rotation } = placement.transform;
+      placement.bodyId = bodyId;
+      position.x = to.px; position.y = to.py; position.z = to.pz;
+      rotation.x = to.rx; rotation.y = to.ry; rotation.z = to.rz; rotation.w = to.rw;
+      ahead.push(placement);
     }
-    this.sentBodies.clear();
+    this.sentCount = 0;
     this.placeAll(ahead);
   }
 
@@ -964,20 +983,25 @@ export class PhysicsWorldSync {
 
   /** After the pre-step hook: a body that Movement looked ahead at, or a script of the hook moved, sets out from where the last step left it. */
   private launchKinematics(): void {
-    this.sentBodies.clear();
+    this.sentCount = 0;
     this.walkerCount = 0;
-    if (this.kinematicOrigins.size === 0) return;
-    const back: BodyPlacement[] = [], on: BodyPlacement[] = [];
-    for (const [actor, { bodyId, pose }] of this.kinematicOrigins) {
-      if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
-      const to = this.backend.getBodyTransform(bodyId);
-      if (!to || this.outrunsStep(pose, to)) continue;
-      back.push({ bodyId, transform: pose });
-      on.push({ bodyId, transform: to });
+    if (this.kinematicOrigins.size > 0) {
+      const back = this.backScratch, on = this.onScratch;
+      back.length = on.length = 0;
+      for (const actor of this.kinematicOrigins) {
+        const origin = this.kinematicOrigins.get(actor)!, { bodyId } = origin;
+        if (this.bodyByActor.get(actor.guid) !== bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor) continue;
+        const to = this.keptPlacements.take();
+        to.bodyId = bodyId;
+        if (!this.backend.readBodyTransform(bodyId, to.transform) || this.outrunsStep(origin.transform, to.transform)) continue;
+        back.push(origin);
+        on.push(to);
+      }
+      this.kinematicOrigins.clear();
+      this.placeAll(back);
+      for (const { bodyId, transform } of on) this.backend.setBodyTargetTransform(bodyId, transform);
     }
-    this.kinematicOrigins.clear();
-    this.placeAll(back);
-    for (const { bodyId, transform } of on) this.backend.setBodyTargetTransform(bodyId, transform);
+    this.keptPlacements.release();
   }
 
   /**
@@ -986,14 +1010,13 @@ export class PhysicsWorldSync {
    */
   private shareKinematicMoves(): void {
     const { stepsLeft } = this;
-    for (const [actor, move] of this.kinematicGoals) {
+    for (const actor of this.kinematicGoals) {
+      const move = this.kinematicGoals.get(actor)!;
       if (this.bodyByActor.get(actor.guid) !== move.bodyId || this.bodyOwnerByActor.get(actor.guid) !== actor || !this.staysKinematic(actor)) {
         this.kinematicGoals.delete(actor);
         continue;
       }
-      const { position, rotation } = stepsLeft > 1 ? posePart(move.from, move.goal, 1 / stepsLeft) : move.goal;
-      move.from = { position, rotation };
-      move.at = { position: { ...position }, rotation: { ...rotation } };
+      const { position, rotation } = stepsLeft > 1 ? move.at.copy(move.from.approach(move.goal, 1 / stepsLeft)) : move.goal;
       actor.writeTransformPoseFromPhysics(position, rotation);
       this.dirtyTransforms.add(actor);
     }
@@ -1857,7 +1880,10 @@ export class PhysicsWorldSync {
         px: p.x, py: p.y, pz: p.z, rx: r.x, ry: r.y, rz: r.z, rw: r.w, settleTicks: 1,
       });
     }
-    this.sentBodies.set(actorId, bodyId);
+    const sent = (this.sentBodies[this.sentCount++] ??= new SentBody());
+    sent.actorId = actorId;
+    sent.bodyId = bodyId;
+    sent.standing.copy(this.standingScratch);
     this.backend.setBodyTargetTransform(bodyId, pose);
   }
 

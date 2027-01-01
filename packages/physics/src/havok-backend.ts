@@ -9,7 +9,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
-import { KeptRotation, KeptVector, multiplyQuats, UNITS_PER_METRE } from "@haptic/core";
+import { FrameSet, KeptRotation, KeptVector, multiplyQuats, UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -157,7 +157,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
    * Kinematic bodies that the coming step turns by more than a little, and where to. Havok turns a body by 2 sin(θ/2)
    * for an angle θ of up to about 40° a step: 0.8° short of 40°, and for good, as readback takes its pose for the actor's.
    */
-  private readonly turningBodies = new Map<BodyRecord, PhysicsTransform>();
+  private readonly turningBodies = new FrameSet<BodyRecord>();
   /** Colliders that block nothing (collide mask 0), opened to every query by `HavokQueries`. */
   private readonly queryHiddenColliders = new Set<ColliderRecord>();
   private readonly constraints = new Map<string, { desc: ConstraintDesc; jointId: HP_ConstraintId }>();
@@ -335,6 +335,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
         inWorld: true,
         attachedShape: null,
         reach: null,
+        turn: null,
         massProps: {
           mass: desc.motionType === "static" ? 0 : Math.max(desc.mass, 1e-6),
           lockRotation: desc.lockRotation === true && desc.motionType === "dynamic",
@@ -531,18 +532,20 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       "kinematic target transform",
     );
     const from = record.pose.rotation;
-    if (Math.abs(rotation.x * from.x + rotation.y * from.y + rotation.z * from.z + rotation.w * from.w) < SMALL_TURN)
-      this.turningBodies.set(record, { position: { ...position }, rotation: { ...rotation } });
-    else this.turningBodies.delete(record);
+    if (Math.abs(rotation.x * from.x + rotation.y * from.y + rotation.z * from.z + rotation.w * from.w) < SMALL_TURN) {
+      normalizePhysicsPoseInto(this.targetPose, (record.turn ??= { position: new KeptVector(), rotation: new KeptRotation() }));
+      this.turningBodies.add(record);
+    } else this.turningBodies.delete(record);
     this.markBodyAwake(record);
   }
 
   /** After the step: what `turningBodies` names stands where it was sent, not a little short of it. */
   private finishTurns(): void {
     if (this.turningBodies.size === 0) return;
-    for (const [record, { position, rotation }] of this.turningBodies) {
-      Object.assign(record.pose.position, position);
-      Object.assign(record.pose.rotation, rotation);
+    for (const record of this.turningBodies) {
+      const { pose: { position: p, rotation: r } } = record, { position, rotation } = record.turn!;
+      p.x = position.x; p.y = position.y; p.z = position.z;
+      r.x = rotation.x; r.y = rotation.y; r.z = rotation.z; r.w = rotation.w;
       this.setBodyPoseBeforeStep(record);
     }
     this.turningBodies.clear();
@@ -553,7 +556,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
    * its body (a child of an actor placed or turned at once) would stay behind for good.
    */
   private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position, rotation }: PhysicsTransform): boolean {
-    if (Math.hypot(position.x - p.x, position.y - p.y, position.z - p.z) > HAVOK_MAX_LINEAR_SPEED * this.idealStepTime) return true;
+    // Not `Math.hypot`, which allocates: this runs for every moved body in every step.
+    if ((position.x - p.x) ** 2 + (position.y - p.y) ** 2 + (position.z - p.z) ** 2 > (HAVOK_MAX_LINEAR_SPEED * this.idealStepTime) ** 2) return true;
     const halfTurn = Math.min(HAVOK_MAX_ANGULAR_SPEED * this.idealStepTime, Math.PI) / 2;
     return Math.abs(rotation.x * r.x + rotation.y * r.y + rotation.z * r.z + rotation.w * r.w) < Math.cos(halfTurn);
   }

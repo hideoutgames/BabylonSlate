@@ -169,9 +169,13 @@ export class PhysicsBodyClassifier {
   }
 
   rigidComponent(actor: Actor): ActorComponent | undefined {
-    const live = (c: ActorComponent) => !c.destroyed && c.owner === actor;
-    return actor.components.find((c) => c.classId === "RigidBodyComponent" && live(c))
-      ?? (this.kind === "3d" ? actor.components.find((c) => c.classId === "WaterBuoyancyComponent" && live(c)) : undefined);
+    let buoyancy: ActorComponent | undefined;
+    for (const component of actor.components) {
+      if (component.destroyed || component.owner !== actor) continue;
+      if (component.classId === "RigidBodyComponent") return component;
+      if (component.classId === "WaterBuoyancyComponent" && this.kind === "3d") buoyancy ??= component;
+    }
+    return buoyancy;
   }
 
   rigidProps(
