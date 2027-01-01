@@ -2,7 +2,7 @@
 
 **Not for merging.** This file only reports. The real commits are listed below and are taken by their id.
 
-**State: finished, with the fix round of the independent review.** All pages in scope are covered, the plain faults are fixed, and the six leftover items are settled. Three questions need the owner's answer.
+**State: finished, with the fix round and the follow-ups of the independent reviews.** All pages in scope are covered, the plain faults are fixed, and the six leftover items are settled. Three questions need the owner's answer.
 
 Branch: `agent/feature-audit-animation-ai-s12a`, cut from `859684e809`. `origin/main` (`c324aa54f6`) is merged in at `90ed88d081` without a conflict, and all final checks ran after that. Nothing of the gameplay branch is merged in.
 
@@ -28,6 +28,30 @@ Skills used: writing-tests, babylonjs, wait-efficiently.
 | `5a4874b92a` | Page: the move of the 129th agent warns | Page only | |
 
 `9856bfbc09` is an earlier state of this report.
+
+## Follow-ups of the second review
+
+I ran each point first. All five held.
+
+| Commit | Point | What happens now | What its test showed before |
+| --- | --- | --- | --- |
+| `9ab282cd0f` | F1 | An actor whose move failed for want of a place stays where it is when one frees | It walked 2.6 m towards the destination of its move before |
+| `3ade0e88e3` | F3 | A field whose actor lost its Save Game component is saved as empty. It warns once for each field, as a variable does | The save succeeded without a word, and the next session refused it |
+| `902a06d97b` | F4 | Set Save names an actor that got its component by Add Component in the same event | "Its spawn is not finished" |
+| `e436ff2c53` | F5 | A save that failed leaves nothing behind for the next one to warn of | The next save warned of a variable it held whole |
+| `048e1585e9` | F2, F6 | The two sentences on the Save games page. A test holds the one on bones | Page only |
+
+**How the two versions of `clearGoneReferences` fit together.** I merged `main` into this branch first (`e9cb1a11aa`), because `main` has the function since batch 19, and the gameplay branch has the very same text. So take this branch's version as a whole, with `liveIdentities`, `trackWorld`, the second argument of `keep` in `clearDataReferences`, and `final.actors`, which replaces `final.actorIds`. It does all that the other one does. The gameplay branch's `7edc175063` (`holdsIdentity`, `register`, `assertIdentityFree`) is in other lines of the same file and goes in beside it. In `docs/scripting/save-games.md` the merge keeps the sentences of both sides.
+
+**Seen, not changed: a save with an actor whose component was added during play.** A load in a new session makes the actor from its Class, which has no Save Game component, and then refuses the whole save ("Actor no longer has a Save Game Component"). That is so on `main` too, for any save with such an actor, also without Set Save. Two ways: the load adds the component to the actor it makes, with its default selection (my recommendation, because then the player's save loads), or the save leaves such an actor out and warns. I built neither.
+
+| Check on `048e1585e9` | Result |
+| --- | --- |
+| All runtime test files, by path | 270 files, 3611 passed, 31 skipped |
+| Navigation, animation graph, object model, animation in the renderer, docs, the three fixed ones | 64 files, 963 passed |
+| `pnpm test:tooling` | 315 passed |
+| Browser: Save Game (4), movement and navigation | 5 of 5 |
+| Types: 6 packages, the player, the editor (4 projects); eslint; hygiene of files, commits and range; chunk cycles | Passed |
 
 ## Fix round
 
