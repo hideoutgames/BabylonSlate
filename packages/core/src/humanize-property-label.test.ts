@@ -81,6 +81,8 @@ describe("humanizePropertyLabel", () => {
     // Georgian writes a title without capitals; ß has none of its own.
     expect(humanizePropertyLabel("სიჩქარე")).toBe("სიჩქარე");
     expect(humanizePropertyLabel("ßwert")).toBe("ßwert");
+    // The same of an Armenian ligature and of Greek letters with an iota below.
+    for (const word of ["ևս", "ᾳδω", "ᾠδή", "ᾗτα"]) expect(humanizePropertyLabel(word)).toBe(word);
     // Whole words of an alphabet with capitals still take one.
     expect(["скорость", "ταχύτητα", "élan", "ходьба и бег"].map(humanizePropertyLabel)).toEqual(["Скорость", "Ταχύτητα", "Élan", "Ходьба и Бег"]);
   });
