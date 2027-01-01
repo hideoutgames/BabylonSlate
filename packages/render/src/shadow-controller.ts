@@ -156,7 +156,8 @@ export class SceneShadowController {
   /**
    * The casters that may draw into a map: every caster but those that draw nothing now (`castsNoShadowDepth`: an
    * actor's root, or a caster whose every part blends), which count only in the cascades' caster bounds. The walk and
-   * every map layer's list read only these; `classifyCasters` brings it up to date before each walk.
+   * every map layer's list read only these; `classifyCasters` brings it up to date before each walk (without a light,
+   * which has none, it holds each caster's answer from when it joined).
    */
   private readonly drawing = new Set<AbstractMesh>();
   private readonly classes: ShadowCasterClasses;
@@ -643,8 +644,8 @@ export class SceneShadowController {
    * Whether a `sync("admission")` would change nothing now (a Scene Layer's, whose visuals register no light): no light
    * registered or in the Scene, no mesh waiting to be classified or unseen, no map (a view's, the caster warm-up's or
    * the atlas), and the camera and settings the last sync planned with. Such a sync plans nothing, releases nothing and
-   * writes the same empty reservation again; without a map its caster walk (`classifyCasters`, dropping removed casters)
-   * feeds nothing, and the first sync with a light runs it before it plans.
+   * writes the same empty reservation again; without a light no sync classifies the casters (`classifyCasters`), and the
+   * first one with a light does before it plans.
    */
   admitsNothing(): boolean {
     const scene = this.scene;
@@ -760,7 +761,10 @@ export class SceneShadowController {
     // allocation; kept snapshots make the late walk report only real changes.
     const holding = this.holdsGenerator();
     let castersCurrent = holding && mode === "full";
-    if (castersCurrent || !holding) this.classifyCasters();
+    // Nor does anything read which casters draw while no light could ask for a map (a Scene Layer's, each time a visual
+    // joins): the first sync with a light asks them all.
+    if (!holding && this.entries.size === 0 && scene.lights.length === 0 && !this.casterVariants.isBuilt()) this.classes.pause();
+    else if (castersCurrent || !holding) this.classifyCasters();
     if (castersCurrent) this.refresh.syncCasters(scene, this.drawing);
     else if (!holding) this.refresh.dropRemovedCasters(this.drawing);
     let casterBounds = castersCurrent ? this.spatial.bounds() : undefined;

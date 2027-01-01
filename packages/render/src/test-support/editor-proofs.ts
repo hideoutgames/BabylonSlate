@@ -78,6 +78,7 @@ export { applyWorldVisualGroup, RENDERING_GROUP } from "../sorting";
 export { type SpatialEffectsGraph } from "../spatial-effects-graph";
 export { warmSpawnables } from "../spawnable-warm";
 export { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "../sprite-quad";
+export { createText2DMesh } from "../text2d-mesh";
 export { createTilemapMeshes } from "../tilemap-mesh";
 export { UnlitSurfaceBlock } from "../unlit-material-blocks";
 export { atlasImageProcessing, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "../unlit-material";

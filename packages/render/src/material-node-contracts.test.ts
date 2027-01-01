@@ -693,7 +693,9 @@ describe("material node contracts", () => {
         // Screen Position reads too, to count its rows from the top.
         expect(shaders.includes("dFdx(")).toBe(pin === "elementSize" || pin === "elementPosition");
         expect(/uniform vec2 \w*screenSize/.test(shaders)).toBe(pin === "screenSize" || pin === "screenUv" || pin === "screenPosition");
-        expect(shaders.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
+        // A draw batch's clip reads the pixel too, under the batch's define alone (`DrawBatchClipBlock`).
+        const own = shaders.replace(/#ifdef HAPTIC_BATCH\n[^#]*#endif/g, "");
+        expect(own.includes("gl_FragCoord")).toBe(pin === "screenUv" || pin === "screenPosition");
       },
     );
     it.each([
