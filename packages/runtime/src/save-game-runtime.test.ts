@@ -991,10 +991,10 @@ describe("runtime Save Game", () => {
   describe("around actors a save cannot store as selected", () => {
     const actorSaving = (selection: Record<string, unknown>, extra: SerializedComponent[] = []) =>
       ({ components: [{ id: "save", classId: "SaveGameComponent", properties: selection }, ...extra] });
-    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage(), definitionOf = definition) {
+    async function level(actors: ReturnType<typeof createActor>[], scripts: CompiledScript[], storage = new MemoryStorage(), definitionOf = definition, dataAssets?: DataAssetCatalogEntry[]) {
       const commands: CommandMessage[] = [];
       const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors },
-        playSceneGuid: "level", onCommand: (command) => commands.push(command) });
+        playSceneGuid: "level", dataAssets, onCommand: (command) => commands.push(command) });
       const service = runtime.configureSaveGame({ projectId: "project", definition: definitionOf, storage });
       await runtime.loadScripts(scripts);
       await runtime.realizePlayWorld();
@@ -1018,18 +1018,18 @@ describe("runtime Save Game", () => {
 
       /** Saves `before` with every guard at 40 health, 7 further, and loads that in the level `after`. */
       async function load(after: ReturnType<typeof createActor>[], prepare: (world: { find(id: string): Actor; destroy(id: string): void; runtime: Awaited<ReturnType<typeof level>>["runtime"] }) => void = () => {},
-        { first: saved = [guard], next: scripts = [guard], start = () => {}, was = before() }: { first?: CompiledScript[]; next?: CompiledScript[]; start?: typeof prepare; was?: ReturnType<typeof before> } = {}) {
+        { first: saved = [guard], next: scripts = [guard], start = () => {}, was = before(), dataAssets }: { dataAssets?: DataAssetCatalogEntry[]; first?: CompiledScript[]; next?: CompiledScript[]; start?: typeof prepare; was?: ReturnType<typeof before> } = {}) {
         const handles = (runtime: Awaited<ReturnType<typeof level>>["runtime"]) => {
           const world = runtime.getWorld();
           return { runtime, find: (id: string) => world.findActor(id)!, destroy: (id: string) => { world.destroyActor(id); world.flushPending(); } };
         };
-        const storage = new MemoryStorage(), first = await level(was, saved, storage);
+        const storage = new MemoryStorage(), first = await level(was, saved, storage, undefined, dataAssets);
         try {
           for (const actor of first.runtime.getWorld().getActors()) { actor.setVariable("$health", 40); actor.transform.position.x += 7; }
           prepare(handles(first.runtime));
           expect(await first.service.saveGame()).toMatchObject({ ok: true });
         } finally { first.runtime.stop(); }
-        const next = await level(after, scripts, storage);
+        const next = await level(after, scripts, storage, undefined, dataAssets);
         try {
           start(handles(next.runtime));
           const result = await next.service.loadGame(), again = await next.service.saveGame();
@@ -1167,6 +1167,35 @@ describe("runtime Save Game", () => {
           expect([after.getVariable("$target"), after.getVariable("$chest"), after.getVariable("$chests")]).toEqual([find("chest"), null, [null, after]]);
           expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored.",
             ...["chest", "chests"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
+        });
+
+        it("empties such a reference in the values of a Map and in the fields of a Structure too, at any depth, and nothing beside it", async () => {
+          const field = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, typeId: "object", typeClassId: "Guard", ...extra });
+          const dataAssets: DataAssetCatalogEntry[] = [
+            { guid: "post", name: "Post", type: "Structure", payload: { fields: [field("p-who", "Who", {}), field("p-any", "Anyone", { typeClassId: "Actor" }), { id: "p-note", name: "Note", typeId: "string" },
+              field("p-by", "By Name", { container: "map", keyTypeId: "string" })] } },
+            { guid: "round", name: "Round", type: "Structure", payload: { fields: [field("r-posts", "Posts", { typeId: "struct", typeClassId: "post", container: "array" })] } },
+          ];
+          const variable = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, type: "object", typeClassId: "Guard", ...extra });
+          const typed = { ...guard, variables: [...guard.variables!, variable("m-watch", "watch", { container: "map", keyTypeId: "string" }),
+            variable("m-round", "round", { type: "struct", typeClassId: "round" }), variable("m-rounds", "rounds", { type: "struct", typeClassId: "round", container: "map", keyTypeId: "string" })] } as CompiledScript;
+          const choose = { ...pick, actorVariables: [...pick.actorVariables, "m-watch", "m-round", "m-rounds"] };
+          const holder = placed("guard", 100, { components: [saver(choose)] });
+          const { result, find, warnings } = await load([holder, placed("rider", 30), placed("chest", 200, { classId: "Crate" })], ({ find }) => {
+            const chest = find("chest"), guardActor = find("guard");
+            const post = () => ({ Who: chest, Anyone: chest, Note: "north", "By Name": new Map([["a", chest], ["b", guardActor]]) });
+            guardActor.setVariable("$watch", new Map([["night", chest], ["day", guardActor]]));
+            guardActor.setVariable("$round", { Posts: [post(), { ...post(), Who: guardActor }] });
+            guardActor.setVariable("$rounds", new Map([["first", { Posts: [post()] }]]));
+          }, { was: [holder, placed("chest", 200), placed("rider", 30)], first: [typed], next: [typed, crate], dataAssets });
+          expect(result).toMatchObject({ ok: true });
+          const after = find("guard")!, chest = find("chest")!;
+          const post = (who: Actor | null) => ({ Who: who, Anyone: chest, Note: "north", "By Name": new Map([["a", null], ["b", after]]) });
+          expect(after.getVariable("$watch")).toEqual(new Map([["night", null], ["day", after]]));
+          expect(after.getVariable("$round")).toEqual({ Posts: [post(null), post(after)] });
+          expect(after.getVariable("$rounds")).toEqual(new Map([["first", { Posts: [post(null)] }]]));
+          expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored.",
+            ...["watch", "round", "rounds"].map((name) => `Guard's ${name} named an actor or component the Scene no longer has; it is empty there.`)));
         });
 
         it("keeps an actor's present parent where the saved one is of another Class now and hangs on that actor itself", async () => {
