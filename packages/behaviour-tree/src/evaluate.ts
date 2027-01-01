@@ -1143,8 +1143,13 @@ function runningLeaf(
   return null;
 }
 
-/** A state that has not run yet: an empty stack, so the first step starts at the root. */
-export function initialBehaviourTreeState(blackboard: BlackboardValues = {}): BtEvalState {
+/** A Blackboard's values, which inherit nothing: a key called `constructor` that is not set reads as not set. */
+export function blackboardValues(values?: BlackboardValues): BlackboardValues {
+  return Object.assign(Object.create(null), values) as BlackboardValues;
+}
+
+/** A state that has not run yet: an empty stack, so the first step starts at the root. It steps `blackboard` itself. */
+export function initialBehaviourTreeState(blackboard: BlackboardValues = blackboardValues()): BtEvalState {
   return { stack: [], status: "running", lastResults: {}, btNodeId: null, blackboard, nodeMemory: {} };
 }
 
@@ -1163,9 +1168,7 @@ export function evaluateBehaviourTree(
     status: previous?.status ?? "running",
     lastResults: { ...(previous?.lastResults ?? {}) },
     btNodeId: previous?.btNodeId ?? null,
-    blackboard: options?.blackboard !== undefined
-      ? { ...options.blackboard }
-      : { ...(previous?.blackboard ?? {}) },
+    blackboard: blackboardValues(options?.blackboard ?? previous?.blackboard),
     nodeMemory: cloneMemory(previous?.nodeMemory),
   };
   return stepBehaviourTree(tree, state, dtSeconds, options);
