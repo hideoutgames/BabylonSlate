@@ -125,7 +125,8 @@ describe("Code member types, as a graph Class's", () => {
     expect(withoutIds(code.variables)).toEqual(withoutIds(graph.variables));
     expect(withoutIds(code.functions)).toEqual(withoutIds(graph.functions));
     // The values a Code Component's Inspector starts each field at: a Map's are its entries.
-    expect(code.variableDefaults).toMatchObject({ Scores: [1, 2], Lookup: [{ key: "a", value: 1 }], Inferred: [], Counts: [4, 5] });
+    const defaults = Object.fromEntries(code.variables.map((variable) => [variable.name, variable.defaultValue]));
+    expect(defaults).toMatchObject({ Scores: [1, 2], Lookup: [{ key: "a", value: 1 }], Inferred: [], Counts: [4, 5] });
   });
 
   it("compiles to the same bundle variables, defaults included", async () => {

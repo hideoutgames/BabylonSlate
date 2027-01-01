@@ -351,8 +351,8 @@ const REGISTRY: Record<string, Entry> = {
     // Graphs, the Inspector and save games see each field under its name in Title Case, with its type.
     run: async (_compiled, project) => {
       const { meta } = await codeHeaderForSave({ source: project.code[0]!.source }, "Actor", [], "Door");
-      expect(meta.variables.map((variable) => [variable.name, variable.typeId])).toEqual([["Health", "float"], ["Label", "string"], ["Spawn Point", "vec3"]]);
-      expect(meta.variableDefaults).toEqual({ Health: 100, Label: "Door", "Spawn Point": { x: 0, y: 1, z: 0 } });
+      expect(meta.variables.map((variable) => [variable.name, variable.typeId, variable.defaultValue]))
+        .toEqual([["Health", "float", 100], ["Label", "string", "Door"], ["Spawn Point", "vec3", { x: 0, y: 1, z: 0 }]]);
     },
   },
   "scripting/code.md › Call it from graphs › 1": {
