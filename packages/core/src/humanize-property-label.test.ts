@@ -121,6 +121,15 @@ describe("formatEventMemberName", () => {
       const name = formatEventMemberName(typed);
       expect(formatEventMemberName(name)).toBe(name);
     });
+
+  it("settles every name put together from words, capitals, digits, prepositions and separators", () => {
+    const parts = ["Event", "event", " ", "_", "-", "to", "To", "by", "a", "B", "HP", "UI", "ID", "x", "1", "2", "_1", "$", "é", "door", "Event "];
+    let seed = 7;
+    const next = (below: number) => (seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648) % below;
+    const unsettled = Array.from({ length: 5000 }, () => Array.from({ length: 1 + next(12) }, () => parts[next(parts.length)]).join(""))
+      .filter((typed) => formatEventMemberName(formatEventMemberName(typed)) !== formatEventMemberName(typed));
+    expect(unsettled).toEqual([]);
+  });
 });
 
 describe("formatMemberName", () => {

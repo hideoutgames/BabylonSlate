@@ -168,13 +168,20 @@ function eventBodyName(raw: string): string {
  *
  * An event stores the formatted name and runs under it, and what refers to it formats that name again, so
  * formatting repeats until the name stays (`p1HP` → `P1HP` → `P1hp`): a name that changed once more would leave
- * the event's Calls naming an event that is not there.
+ * the event's Calls naming an event that is not there. No name is known to change more than once more.
  */
 export function formatEventMemberName(raw: string): string {
   let name = formatEventNameOnce(raw);
-  for (let next = formatEventNameOnce(name); next !== name; next = formatEventNameOnce(name)) name = next;
+  for (let pass = 0; pass < EVENT_NAME_PASSES; pass++) {
+    const next = formatEventNameOnce(name);
+    if (next === name) break;
+    name = next;
+  }
   return name;
 }
+
+/** The most times a name is formatted again, so formatting always ends. */
+const EVENT_NAME_PASSES = 8;
 
 function formatEventNameOnce(raw: string): string {
   const trimmed = raw.trim();
