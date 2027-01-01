@@ -55,9 +55,9 @@ describe("particle values for a Material", () => {
 
   it("moves a GPU particle's seed on at its birth alone, where Babylon keeps one for each place in its buffer", () => {
     const [birth, life] = gpuParticleSeedShader(gpuUpdateParticlesVertexShader.shader).split("} else {float directionScale");
-    expect(birth).toContain("outSeed=fract(seed+randoms.gbar);");
+    expect(birth).toContain("outSeed=vec4(hapticSeed>>8u)/16777216.0;");
     expect(life).toContain("outLife=life;outSeed=seed;");
-    expect(life).not.toContain("fract(seed");
+    expect(life).not.toContain("hapticSeed");
   });
 
   it("gives a system the second buffer and vertex program only while its Material reads a value", async () => {

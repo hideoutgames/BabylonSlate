@@ -89,28 +89,48 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
   return compiled;
 }
 
+/** A system whose Param 1 is a Random Range, and how to read the number behind it for each of its particles. */
+async function randomsSystem(scene: Scene, engine: Engine, gpu: boolean, lifetime: number, rate = 16) {
+  const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
+    emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: rate } }, initialize: { lifetime: { mode: "constant", value: lifetime } },
+    overLife: { dynamicParameters: { enabled: true, param1: { mode: "range", min: 0, max: 1 } } },
+  }), { backend: gpu ? "transformFeedback" : "cpu", space: "world" });
+  const system = createBabylonParticleSystem("randoms", scene, plan.capacity, gpu);
+  system.emitter = MeshBuilder.CreateBox("emitter", {}, scene);
+  applyBasicEmitterPlan(system, plan, "create");
+  const compiled = materialFor(scene, "input.dynamicParameter", "params", -2, 2, []);
+  await compiled.ready;
+  await bindParticleMaterial(system, compiled.material);
+  const numbers = () => {
+    if (!gpu) return (system as unknown as { particles: Particle[] }).particles.map(({ metadata }) => Number(metadata) * 127.1 % 1);
+    const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
+    return Array.from({ length: plan.capacity }, (_, slot) => data[slot * stride + 8]! * 127.1 % 1);
+  };
+  system.start(0);
+  return { system, numbers };
+}
+
+/** The random numbers of the particles that are born one after the other in the first place of a GPU emitter's buffer. */
+export function runFirstPlaceProof(): Promise<number[]> {
+  return withGpuScene(async (scene, engine, simulate) => {
+    // As many a step (a twelfth of a second) as there are places: the first has a new particle in each.
+    const { system, numbers } = await randomsSystem(scene, engine, true, 0.05, 192), met: number[] = [];
+    for (let frame = 0; frame < 60; frame++) {
+      await simulate(system, 1);
+      const [first] = numbers();
+      if (first !== met.at(-1)) met.push(first!);
+    }
+    return met;
+  });
+}
+
 /**
  * The random number behind a Random Range of Param 1 for every particle of an emitter that fills its Capacity of 16 in a
  * second, a step later for those same particles, and a second later, when each has had a successor.
  */
 export function runParticleRandomsProof({ gpu }: { gpu: boolean }): Promise<Record<"born" | "flying" | "successors", number[]>> {
   return withGpuScene(async (scene, engine, simulate) => {
-    const plan = resolveBasicEmitterPlan(normalizeParticleEmitterPayload({
-      emitter: { capacity: 16 }, spawn: { rate: { mode: "constant", value: 16 } }, initialize: { lifetime: { mode: "constant", value: 0.99 } },
-      overLife: { dynamicParameters: { enabled: true, param1: { mode: "range", min: 0, max: 1 } } },
-    }), { backend: gpu ? "transformFeedback" : "cpu", space: "world" });
-    const system = createBabylonParticleSystem("randoms", scene, plan.capacity, gpu);
-    system.emitter = MeshBuilder.CreateBox("emitter", {}, scene);
-    applyBasicEmitterPlan(system, plan, "create");
-    const compiled = materialFor(scene, "input.dynamicParameter", "params", -2, 2, []);
-    await compiled.ready;
-    await bindParticleMaterial(system, compiled.material);
-    const numbers = () => {
-      if (!gpu) return (system as unknown as { particles: Particle[] }).particles.map(({ metadata }) => Number(metadata) * 127.1 % 1);
-      const { data, stride } = readParticles(engine, system as unknown as ParticleBufferInternals, plan.capacity);
-      return Array.from({ length: plan.capacity }, (_, slot) => data[slot * stride + 8]! * 127.1 % 1);
-    };
-    system.start(0);
+    const { system, numbers } = await randomsSystem(scene, engine, gpu, 0.99);
     await simulate(system, 12);
     const born = numbers();
     // The oldest dies as its successor comes: the others fly on.

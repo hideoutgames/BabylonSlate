@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ParticleValuesCase, runParticleRandomsProof, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
+import type { ParticleValuesCase, runFirstPlaceProof, runParticleRandomsProof, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -63,3 +63,13 @@ for (const gpu of [true, false]) {
     expect(successors.filter((number) => born.includes(number))).toEqual([]);
   });
 }
+
+test("the particles born one after the other in the first place of the GPU's buffer have unrelated random numbers", async ({ page }) => {
+  await page.goto("/?test=1&particleValuesProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __firstPlaceProof?: unknown }).__firstPlaceProof === "function");
+  const numbers = await page.evaluate(() => (window as unknown as { __firstPlaceProof: typeof runFirstPlaceProof }).__firstPlaceProof());
+  expect(numbers.length).toBeGreaterThan(20);
+  // How far each is from the one before, round the circle of 0 to 1, in twentieths: a ramp keeps to one or two of them.
+  const steps = new Set(numbers.slice(1).map((number, index) => Math.floor(((number - numbers[index]! + 1) % 1) * 20)));
+  expect(steps.size, JSON.stringify(numbers.map((number) => number.toFixed(3)))).toBeGreaterThan(5);
+});

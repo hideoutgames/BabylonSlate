@@ -89,14 +89,20 @@ const NEW_SEED_DEFINE = "HAPTIC_NEW_SEED";
 
 /**
  * `gpuUpdateParticles.vertex`, which can also give a particle a new seed at its birth. Babylon's seed belongs to the
- * place in the buffer, so every successor there would read the same random numbers as the particle before it. The step
- * is by the numbers the birth has drawn anyway.
+ * place in the buffer, so every successor there would read the same random numbers as the particle before it. The new one
+ * is a hash of the seed before it (pcg4d, Jarzynski and Olano, "Hash Functions for GPU Rendering"), in whole numbers, so
+ * that one tells nothing of the next: in the first place of the buffer every birth reads the same random texel, and a step by
+ * that made a ramp.
  */
 export function gpuParticleSeedShader(source: string): string {
-  // Twice: at a birth, then for a particle that lives on.
+  // The shader has it twice, and the first alone changes: at a birth, not for a particle that lives on.
   return checkedShader(source, "particle seeds on the GPU").replace("outSeed=seed;", `
 #ifdef ${NEW_SEED_DEFINE}
-outSeed=fract(seed+randoms.gbar);
+uvec4 hapticSeed=floatBitsToUint(seed)*1664525u+1013904223u;
+hapticSeed.x+=hapticSeed.y*hapticSeed.w;hapticSeed.y+=hapticSeed.z*hapticSeed.x;hapticSeed.z+=hapticSeed.x*hapticSeed.y;hapticSeed.w+=hapticSeed.y*hapticSeed.z;
+hapticSeed^=hapticSeed>>16u;
+hapticSeed.x+=hapticSeed.y*hapticSeed.w;hapticSeed.y+=hapticSeed.z*hapticSeed.x;hapticSeed.z+=hapticSeed.x*hapticSeed.y;hapticSeed.w+=hapticSeed.y*hapticSeed.z;
+outSeed=vec4(hapticSeed>>8u)/16777216.0;
 #else
 outSeed=seed;
 #endif
