@@ -185,6 +185,7 @@
 | `timeline.proxy_member_missing` | A node names a proxy its clip no longer has, or none. Pick a proxy in the **Inspector**. |
 | `component.only_first_used` | An actor has two components of a kind it uses one of (Render Target Capture, Rigid Body or Nav Agent), so the later one does nothing. Remove it, or put it on a child actor. |
 | `physics.collider_without_body` | A collider has no Rigid Body on its actor, so it is not simulated. Add a Rigid Body, or turn on what the message names. |
+| `physics.collider_other_world` | A Collider has a shape that only the other **Physics World** has, such as a Sphere in a 2D scene, so it does nothing. Choose another **Shape Kind**. |
 | `physics.body_without_collider` | A Rigid Body has no collider on its actor, so it collides with nothing. Add a collider. |
 | `physics.movement_conflict` | Movement cannot simulate on the actor for the reasons given. Fix what the message names. |
 | `physics.movement_collider_missing` | Movement's **Collider** names a Collider that is gone or is no longer a capsule, so Movement uses its own Radius and Height. Choose a capsule Collider, or None. |

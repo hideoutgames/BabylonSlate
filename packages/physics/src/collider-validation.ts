@@ -1,5 +1,6 @@
 import type {
   ColliderDesc,
+  BodyColliderShape,
   ColliderShape,
   PhysicsTransform,
   Vec3,
@@ -95,7 +96,9 @@ export function linearSweepPoses(
 const preparedShapes = new WeakSet<object>();
 
 /** Own immutable canonical geometry once; pose/tuning mutations may reuse it. */
-export function prepareColliderShape(shape: ColliderShape): ColliderShape {
+export function prepareColliderShape(shape: ColliderShape): ColliderShape;
+export function prepareColliderShape(shape: BodyColliderShape): BodyColliderShape;
+export function prepareColliderShape(shape: BodyColliderShape): BodyColliderShape {
   if (preparedShapes.has(shape)) return shape;
   validateColliderShape(shape);
   const owned = structuredClone(shape);
@@ -133,7 +136,7 @@ export function copyColliderDesc(desc: ColliderDesc): ColliderDesc {
   };
 }
 
-export function validateColliderShape(shape: ColliderShape): void {
+export function validateColliderShape(shape: BodyColliderShape): void {
   const positive = (...values: number[]) => {
     if (!values.every((v) => Number.isFinite(v) && v > 0))
       throw new Error("Collider dimensions must be finite and positive");
@@ -254,13 +257,17 @@ export function validateColliderShape(shape: ColliderShape): void {
       )
         throw new Error("Invalid planar collider points");
       break;
+    case "inside":
+      if (shape.rects.length === 0 || shape.rects.length % 4 !== 0 || !shape.rects.every(Number.isFinite))
+        throw new Error("Invalid inside collider rectangles");
+      break;
   }
 }
 
 /** Only used at a mutation boundary, never for unchanged simulation ticks. */
 export function sameColliderGeometry(
-  a: ColliderShape,
-  b: ColliderShape,
+  a: BodyColliderShape,
+  b: BodyColliderShape,
 ): boolean {
   if (a === b) return true;
   if (a.kind !== b.kind) return false;
@@ -333,6 +340,10 @@ export function sameColliderGeometry(
           (p, i) => p.x === other.points[i]!.x && p.y === other.points[i]!.y,
         )
       );
+    }
+    case "inside": {
+      const { rects } = b as typeof a;
+      return a.rects.length === rects.length && a.rects.every((value, i) => value === rects[i]);
     }
   }
 }

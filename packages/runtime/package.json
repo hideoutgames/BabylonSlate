@@ -5,12 +5,15 @@
   "type": "module",
   "sideEffects": [
     "./src/code-values.ts",
+    "./src/simulation-capture.ts",
     "./src/worker-entry.ts"
   ],
   "exports": {
     ".": "./src/index.ts",
     "./worker-entry": "./src/worker-entry.ts",
     "./component-authoring": "./src/component-authoring.ts",
+    "./editor/worker-entry": "./src/editor/worker-entry.ts",
+    "./simulation-capture": "./src/simulation-capture.ts",
     "./simulation-capture-transport": "./src/simulation-capture-transport.ts",
     "./test-support/*": "./src/test-support/*.ts"
   },

@@ -165,7 +165,7 @@ export class SpringArmProbeSync implements RuntimeSubsystem {
       this.sphereShape,
       this.start,
       this.end,
-      { channel: properties.probeChannel, ignoreActorIds: this.attachmentChain(actor), includeTriggers: false },
+      { channel: properties.probeChannel, ignoreActorIds: this.attachmentChain(actor), includeTriggers: false, outlinesOnly: true },
     );
     // Distance is sphere-centre travel, so the camera stops a probe radius clear of the hit.
     return hit.hit ? hit.distance : null;

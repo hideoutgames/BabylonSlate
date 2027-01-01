@@ -1,5 +1,6 @@
 import {
   BY_REFERENCE_ARGS_KEY,
+  ENTERED_INPUT_KEY,
   jsIdent,
   pin,
   type CodegenContext,
@@ -36,6 +37,13 @@ export const CALL_PARENT_FUNCTION_NODE_ID = "functions.callParent";
 export function callParentFunctionTitle(functionName: string): string {
   const name = functionName.trim();
   return name ? `Call ${name} Parent` : "Call Parent Function";
+}
+
+/** The argument that tells a function with several execution inputs which one this Call was entered by; the first needs no telling. */
+function enteredInput(ctx: CodegenContext): string[] {
+  const entries = ctx.node.pins.filter((pinDef) => pinDef.direction === "in" && pinDef.kind === "exec");
+  const entered = entries.findIndex((pinDef) => pinDef.id === ctx.enteredBy);
+  return entered > 0 ? [`${ENTERED_INPUT_KEY}: ${JSON.stringify(entries[entered]!.name)}`] : [];
 }
 
 /** Runs `call`, reads the function's outputs off its result and goes on from the execution output the run reached. */
@@ -128,7 +136,7 @@ export const functionCallNodes: NodeDefinition[] = [
             // A default actor's wrapper calls its component's function.
             ? forwardedTargetExpr(ctx.input("target"), forward, raw)
             : ctx.input("target");
-      const args: string[] = [];
+      const args = enteredInput(ctx);
       const references: string[] = [];
       const byReference = new Set(
         memberPinRows(ctx.node.properties).filter(isByReferenceRow).map((row) => row.name),
@@ -187,7 +195,7 @@ export const functionCallNodes: NodeDefinition[] = [
       const parentClassId = typeof ctx.node.properties.parentClassId === "string" && ctx.node.properties.parentClassId.trim()
         ? ctx.node.properties.parentClassId.trim()
         : "";
-      const args: string[] = [];
+      const args = enteredInput(ctx);
       const references: string[] = [];
       const byReference = new Set(memberPinRows(ctx.node.properties).filter(isByReferenceRow).map((row) => row.name));
       for (const pinDef of ctx.node.pins) {

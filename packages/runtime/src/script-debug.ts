@@ -356,7 +356,7 @@ export class ExecutionTraceSink implements ScriptDebugTrace, StepLog {
 export const DEBUG_FRAME_OBJECTS_PER_TICK = 256;
 
 /**
- * One object's `ctx.debugTrace`. Its graphs' recorders are looked up once per run, and a run can wait across ticks,
+ * One object's `ctx.debugTrace`. A run looks its graph's recorder up as it starts and at each node once it can wait,
  * so each probe goes to the sink that records the object now: the editor's when it follows the object, else this
  * tick's when the graph's asset has a breakpoint.
  */

@@ -39,6 +39,18 @@ describe("play console visualization", () => {
     engine.dispose();
   });
 
+  it("reaches instances, which most placed meshes are, and meshes that draw with the Scene's default Material", () => {
+    const { engine, scene } = createTestEngine();
+    const placed = MeshBuilder.CreateBox("source", { size: 1 }, scene).createInstance("actor-1");
+    applyPlayWireframe(scene, true);
+    applyPlayShowBounds(scene, true);
+    expect([scene.defaultMaterial.wireframe, placed.showBoundingBox]).toEqual([true, true]);
+    applyPlayWireframe(scene, false);
+    applyPlayShowBounds(scene, false);
+    expect([scene.defaultMaterial.wireframe, placed.showBoundingBox]).toEqual([false, false]);
+    engine.dispose();
+  });
+
   it("draws box, sphere, circle, polyline, capsule, and convex hull collider primitives", () => {
     const { engine, scene } = createTestEngine();
     const overlay = createPlayCollisionOverlay(scene);

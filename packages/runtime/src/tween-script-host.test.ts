@@ -176,7 +176,7 @@ describe("Tween script targets", () => {
     const text = component("2DTextComponent", { size: 12 });
     const named = ctx.tweenProperty(text, "text.fontSize", "float", 12, 20, 2, "linear");
     const ref = ctx.tweenValue(ctx.$variableReference(text, "size"), "float", 8, 16, 2, "linear");
-    expect(await named).toBe(false);
+    await expect(Promise.resolve(named)).rejects.toThrow("replaced");
     tweens.advance(1);
     expect(text.getVariable("size")).toBe(12);
     tweens.advance(1); expect(await ref).toBe(true);
@@ -248,7 +248,7 @@ describe("Tween script targets", () => {
     expect(teleport).toHaveBeenCalledWith(actor);
     expect(refresh).toHaveBeenCalledWith(mesh, "transform");
     const replacement = ctx.tweenProperty(actor, "actor.scale", "vec3", { x: 1, y: 1, z: 1 }, { x: 2, y: 2, z: 2 }, 0, "linear");
-    expect(await transform).toBe(false); expect(await replacement).toBe(true);
+    await expect(Promise.resolve(transform)).rejects.toThrow("replaced"); expect(await replacement).toBe(true);
     tweens.advance(1); expect(await position).toBe(true);
   });
 

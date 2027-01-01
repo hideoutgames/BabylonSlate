@@ -17,7 +17,7 @@ const clearFocusedNode = vi.hoisted(() => vi.fn());
 const frameActor = vi.hoisted(() => vi.fn());
 const openSessionSource = vi.hoisted(() => vi.fn(async () => ({ opened: true })));
 const setSceneMode = vi.hoisted(() => vi.fn());
-const workspace = vi.hoisted(() => ({ documentId: "scene:assets/Main.scene.hasset" }));
+const workspace = vi.hoisted(() => ({ documentId: "scene:assets/Main.scene.hasset", active: "scene:assets/Main.scene.hasset" }));
 const pairingWarning: Diagnostic = {
   severity: "warning",
   code: "physics.body_without_collider",
@@ -88,6 +88,14 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
       },
     },
     {
+      id: "scene-layer:assets/Hud.scenelayer.hasset",
+      ref: { kind: "scene-layer", path: "assets/Hud.scenelayer.hasset", label: "Hud" },
+      content: { name: "Hud", settings: {}, actors: [
+        { id: "coin", components: [{ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "sphere", radius: 20 } } }] },
+        { id: "badge", components: [{ id: "col", classId: "ColliderComponent", properties: { shape: { kind: "circle", radius: 20 } } }] },
+      ] },
+    },
+    {
       id: "graph:assets/Hero.class.hasset",
       ref: { kind: "graph", path: "assets/Hero.class.hasset", label: "Hero" },
       // `tick` is on the Event Graph, `inner` in the Jump function's graph.
@@ -118,7 +126,7 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   setActiveDocument,
   setSceneMode,
   assetRegistry: registry,
-  activeDocumentId: "scene:assets/Main.scene.hasset",
+  activeDocumentId: workspace.active,
 })));
 
 // The focus is state, as in ValidationProvider; the spy records each request.
@@ -193,7 +201,7 @@ afterEach(() => {
   frameActor.mockClear();
   openSessionSource.mockClear();
   setSceneMode.mockClear();
-  workspace.documentId = "scene:assets/Main.scene.hasset";
+  workspace.documentId = workspace.active = "scene:assets/Main.scene.hasset";
   diagnostics.current = [pairingWarning];
   scene.physicsWorld = "3d";
   sceneSelection.current = [];
@@ -235,6 +243,13 @@ describe("CompilerResultsPanel", () => {
       { code: "physics.mesh_collision_2d", actorId: "statue" },
       { code: "physics.mesh_collision_2d", actorId: "crate" },
     ]);
+  });
+
+  it("warns for a 3D shape on a Scene Layer, whose physics is 2D, and for nothing else that pairs there", () => {
+    workspace.documentId = workspace.active = "scene-layer:assets/Hud.scenelayer.hasset";
+    render(<CompilerResultsPanel {...({} as IDockviewPanelProps)} />);
+    const published = setDiagnostics.mock.lastCall![0] as Diagnostic[];
+    expect(published.map(({ code, actorId }) => ({ code, actorId }))).toEqual([{ code: "physics.collider_other_world", actorId: "coin" }]);
   });
 
   it("selects the actor when a physics pairing warning is tapped", () => {

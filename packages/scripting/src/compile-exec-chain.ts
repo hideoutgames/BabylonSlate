@@ -18,6 +18,7 @@ import {
   emitReturnValue,
   loopCheck,
   ownRegion,
+  probeLookups,
   traceProbe,
   emitComment,
   type CodegenState,
@@ -37,6 +38,7 @@ import {
   emitSwitchCases,
 } from "./compile-structured-flow";
 import { emitInputEventEntry } from "./compile-input-events";
+import { ENTERED_INPUT_KEY, FUNCTION_INPUT_NODE_TYPE } from "./variable-references";
 
 /**
  * Runs the chains of `edges` in order, each up to its first wait: one that waits goes on by itself while the next starts
@@ -116,6 +118,8 @@ export function emitExecChain(
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
+    const lookups = visited.size === 0 ? [] : probeLookups(s).map(({ name, value }) => `${name} = ${value};`);
+    if (lookups.length > 0) emitBody(s, `  ${lookups.join(" ")}`).relookup = true;
     // Taking a wire is reported before the node's loop wrapper opens (once per
     // arrival) and also before a back edge's `continue`, never on loop re-entry.
     if (s.traceExecution && currentVia !== undefined) {
@@ -312,6 +316,16 @@ export function emitExecChain(
       def.structuredFlow &&
       emitStructuredFlow(s, node, def.structuredFlow, visited, currentEntryPin, emitAlong)
     ) {
+      break;
+    }
+
+    const starts = node.typeId === FUNCTION_INPUT_NODE_TYPE ? node.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out") : [];
+    if (starts.length > 1) {
+      // A function with several execution inputs starts at the one its Call was entered by.
+      ensurePure(s, node);
+      const [first, ...others] = starts;
+      emitSwitchCases(s, node, `ctx.args.${ENTERED_INPUT_KEY}`, others.map((pin) => ({ pinId: pin.id, literal: JSON.stringify(pin.name) })),
+        execSuccessorEdges(s.index, node.id, first!.id), visited, emitAlong);
       break;
     }
 

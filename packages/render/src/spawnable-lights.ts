@@ -1,10 +1,12 @@
 import type { ScriptBundleEntry } from "@haptic/bridge";
+import { AREA_RECT_LIGHT_CLASS_ID } from "@haptic/core";
 import type { AuthoredLightProperties } from "./scene-illumination";
 
 /**
  * A light part Play may spawn: a Light or Hemispheric Fill Light component of a Class's prefab template, with the
  * kind its `light:{kind}` part names (`createPlayLight`) and the properties that part carries; or a 2D Light (`2d`),
- * which is data in the 2D light block (`spawnsLights2D`).
+ * which is data in the 2D light block (`spawnsLights2D`); or a Rectangular Area Light (`rect`), whose tables the load
+ * asks for ahead (`spawnsRectLights`).
  */
 export type SpawnableLight = { kind: string; properties: AuthoredLightProperties };
 
@@ -24,7 +26,8 @@ export function spawnableLightsFromScripts(scripts: Iterable<ScriptBundleEntry>)
       const kind = component.classId === "HemisphericFillLightComponent" ? "hemispheric"
         : component.classId === "LightComponent" ? (typeof properties.lightKind === "string" ? properties.lightKind : "point")
           : component.classId === "Light2DComponent" ? "2d"
-            : undefined;
+            : component.classId === AREA_RECT_LIGHT_CLASS_ID ? "rect"
+              : undefined;
       if (kind) lights.set(`${script.classId}|${component.id}`, { kind, properties });
     }
     for (const [key, light] of addedLights(script)) lights.set(key, light);
@@ -37,6 +40,7 @@ const ADDED_LIGHTS: ReadonlyMap<string, SpawnableLight> = new Map([
   ["LightComponent", { kind: "point", properties: {} }],
   ["HemisphericFillLightComponent", { kind: "hemispheric", properties: {} }],
   ["Light2DComponent", { kind: "2d", properties: {} }],
+  [AREA_RECT_LIGHT_CLASS_ID, { kind: "rect", properties: {} }],
 ]);
 
 /**
@@ -46,6 +50,18 @@ const ADDED_LIGHTS: ReadonlyMap<string, SpawnableLight> = new Map([
  */
 export function spawnsLights2D(lights: Iterable<SpawnableLight>): boolean {
   for (const light of lights) if (light.kind === "2d") return true;
+  return false;
+}
+
+/** Whether Play may spawn a Rectangular Area Light it can see. */
+export function spawnsRectLights(lights: Iterable<SpawnableLight>): boolean {
+  for (const light of lights) if (light.kind === "rect") return true;
+  return false;
+}
+
+/** Whether Play may spawn a light its load draws the starting state for: any but a rectangular one, which changes no program. */
+export function spawnsLitVariants(lights: Iterable<SpawnableLight>): boolean {
+  for (const light of lights) if (light.kind !== "rect") return true;
   return false;
 }
 
@@ -71,8 +87,9 @@ function addedLights(script: ScriptBundleEntry): Map<string, SpawnableLight> {
       if (light) lights.set(`${script.classId}|added ${classId}`, light);
       continue;
     }
-    // A class from a pin may be any light, but not taken to be a 2D one (`spawnsLights2D`).
-    for (const [added, light] of ADDED_LIGHTS) if (light.kind !== "2d") lights.set(`${script.classId}|added ${added}`, light);
+    // A class from a pin may be any light, but not taken to be a 2D one (`spawnsLights2D`) or a rectangular one, whose
+    // file every game with such a pin would load.
+    for (const [added, light] of ADDED_LIGHTS) if (light.kind !== "2d" && light.kind !== "rect") lights.set(`${script.classId}|added ${added}`, light);
   }
   return lights;
 }

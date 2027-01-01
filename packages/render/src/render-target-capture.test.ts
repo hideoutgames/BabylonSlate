@@ -252,6 +252,38 @@ it("stores a Depth Pass capture as one half-float channel, charged at two bytes 
   expect(managedRenderReservations(engine).categoryBytes.geometry - fallback).toBe(16 * 8 * 2);
 });
 
+it("asks a Material for each output only when one of its textures is a capture's, and sees one it is given", () => {
+  const { scene, captures, settings, root, draws } = host();
+  const guids = ["texture", "second", "third"];
+  captures.setAssets(new Map([["target", { mode: "SceneColor", width: 16, height: 8 }], ["other", { mode: "SceneColor", width: 16, height: 8 }]]),
+    new Map(guids.map((guid) => [guid, { renderTargetGuid: guid === "texture" ? "target" : "other" }])));
+  const output = captures.acquireTexture("texture")!.resource;
+  for (const guid of guids.slice(1)) captures.acquireTexture(guid);
+  captures.configure("capture", { ...settings, captureEveryFrame: true }, () => root);
+  const block: { texture: unknown } = { texture: new RawTexture(new Uint8Array(4), 1, 1, Constants.TEXTUREFORMAT_RGBA, scene) };
+  const material = new NodeMaterial("Screen Material", scene);
+  (material as unknown as { _sharedData: unknown })._sharedData = { textureBlocks: [block] };
+  MeshBuilder.CreateBox("Screen", { size: 100 }, scene).material = material;
+  // A consumer the view does not show: the capture then draws for nothing but the screen.
+  const away = MeshBuilder.CreateBox("Away", { size: 100 }, scene), sampling = new StandardMaterial("Away Material", scene);
+  away.position.z = -5000;
+  away.computeWorldMatrix(true);
+  sampling.emissiveTexture = output;
+  away.material = sampling;
+  const frame = () => { nextFrame(scene); captures.render(); return captures.diagnostics()[0]!.shownBy; };
+  frame();
+  const drawn = draws.length, asked = vi.spyOn(NodeMaterial.prototype, "hasTexture");
+  expect(frame()).toBeNull();
+  expect(asked).not.toHaveBeenCalled();
+  expect(draws).toHaveLength(drawn);
+  // Nothing announces a texture put on a Material's block: the next frame sees it, and that it went.
+  block.texture = output;
+  expect(frame()).toBe("view");
+  expect(draws.length).toBeGreaterThan(drawn);
+  block.texture = null;
+  expect(frame()).toBeNull();
+});
+
 it("keeps color and data sampling distinct while sharing the uncaptured fallback", () => {
   const { captures } = host();
   const textures = new Map([["color", { renderTargetGuid: "colorTarget" }], ["data", { renderTargetGuid: "dataTarget" }]]);

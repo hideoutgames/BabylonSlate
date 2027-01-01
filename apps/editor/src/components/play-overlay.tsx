@@ -24,7 +24,7 @@ import { beginPlayStopTimings, markPlayBootPhase, snapshotPlayBootTimings, type 
 import { clipText } from "../lib/diagnostic-info";
 import { formatRuntimeLogLine } from "../lib/output-log-line";
 import { formatSceneLoadReport, hostMemoryLine, textureMemoryLine, worldLoadLine } from "../lib/scene-load-report";
-import { nextStatGroups, STAT_GROUPS, type StatGroup, type TracePayload } from "@haptic/debugger";
+import { nextGraphHistory, nextStatGroups, STAT_GROUPS, type StatGroup, type StatsGraphHistory, type TracePayload } from "@haptic/debugger";
 import type { GameSceneLoadingState, SpawnableLight } from "@haptic/render";
 import type { RenderDiagnostics } from "@haptic/render";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
@@ -295,8 +295,9 @@ function polledValues() {
 }
 
 /** The Stats HUD's streamed and polled values, apart from its rendering diagnostics. */
-type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups" | "visible">;
+type PlayHudReadout = Omit<StatsHudProps, "rendering" | "groups">;
 
+const EMPTY_GRAPH: StatsGraphHistory = { samples: [] };
 const EMPTY_HUD_READOUT: PlayHudReadout = {
   fps: 0, scriptMs: 0, physicsMs: 0, publishMs: 0, memoryBytes: 0, hostMemory: null,
   geometryBytes: 0, meshCount: 0, textureCount: 0, draws: 0, bridgeMessagesPerSec: 0,
@@ -322,7 +323,6 @@ function LiveStatsHud({ hud, rendering, ...props }: {
   rendering: LiveValue<RenderDiagnostics | undefined>;
   groups: readonly StatGroup[];
   onDetailsToggle: (open: boolean) => void;
-  visible: boolean;
 }) {
   const { statsExpanded } = usePlayTools();
   return <StatsHud {...useLiveValue(hud)} rendering={useLiveValue(rendering)} expanded={statsExpanded} onExpandedChange={playTools.setStatsExpanded} {...props} />;
@@ -1290,7 +1290,7 @@ function PlayOverlayView({
                 fps: stats.fps, scriptMs: stats.scriptMs, physicsMs: stats.physicsMs, publishMs: stats.publishMs,
                 frameIntervalMs: stats.frameIntervalMs, framesPerSecond: stats.framesPerSecond,
                 physicsStepsPerSecond: stats.physicsStepsPerSecond, physicsStepMs: stats.physicsStepMs,
-                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs,
+                ticks: stats.ticks, liveActors: stats.liveActors, snapshotCapacity: stats.snapshotCapacity, phaseMs: stats.phaseMs, graph: nextGraphHistory(hudReadout.get().graph ?? EMPTY_GRAPH, stats),
                 collectableObjects: stats.collectableObjects, garbageCollectionMs: stats.garbageCollectionMs,
               });
             }
@@ -1814,7 +1814,6 @@ function PlayOverlayView({
             rendering={renderingReadout}
             groups={statGroups}
             onDetailsToggle={toggleStatDetails}
-            visible={statsOpen}
           />
         }
         extras={

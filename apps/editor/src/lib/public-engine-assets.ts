@@ -23,6 +23,12 @@ export function editorMeshoptPublicBase(): string {
   return base.endsWith("/") ? base : `${base}/`;
 }
 
+/** Self-hosted directory of the rectangular lights' table, always slash-terminated. */
+export function editorAreaLightsPublicBase(): string {
+  const base = publicAssetUrl("area-lights/");
+  return base.endsWith("/") ? base : `${base}/`;
+}
+
 /**
  * The notices exported games ship, served by the editor for Get Third-Party Notices in Play.
  * Absolute, because the game worker resolves relative URLs against its own script.

@@ -111,7 +111,7 @@ Changes apply to the next recording.
 
 A trace records the whole game state on every tick, with its logs, prints and input, so you can step through what happened.
 
-1. During Play or a Preview Build, open the Profiler's **Traces** view and tap **Record**, or type `snapshot start` in the [console](console.md). A Simulation records no trace.
+1. During Play or a Preview Build, open the Profiler's **Traces** view and tap **Record**. You can also type `snapshot start` in the [console](console.md). A Simulation records no trace.
 2. Play through the problem.
 3. Tap the red button in the toolbar over the game, type `snapshot stop`, or stop the game.
 

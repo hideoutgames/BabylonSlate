@@ -11,8 +11,10 @@ import {
   workerCodeSplitting,
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
+import { inertCameraInputs } from "./vite-inert-camera-inputs";
+import { nothingOfTheEditor } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
-import { previewDiagnosticsEntry } from "./vite-preview-diagnostics";
+import { isolatedEntry } from "./vite-isolated-entry";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(rootDir, "../..");
@@ -43,7 +45,7 @@ function copyRequired(name: string, dest: string): void {
 function copyRuntimePublic(): Plugin {
   const dest = path.join(rootDir, "public");
   const copy = () => {
-    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "legal"]) {
+    for (const name of ["coi-serviceworker.js", "havok", "ktx2", "draco", "meshopt", "area-lights", "legal"]) {
       copyRequired(name, dest);
     }
     copyEngineDefaultSkyboxFaces(repoRoot, dest);
@@ -108,11 +110,14 @@ export default defineConfig({
     havokHostedWasmVitePlugin(),
     rapierHostedWasmVitePlugin(),
     recastHostedWasmVitePlugin(),
-    previewDiagnosticsEntry(rootDir),
+    isolatedEntry(rootDir, "src/preview-diagnostics.ts", "player-preview-diagnostics.js"),
+    isolatedEntry(rootDir, "src/debug-memory.ts", "player-debug-memory.js"),
     bundledPackages.main,
     writePlayerFileList(),
     leaveOutUnusedBabylonModules({ game: true }),
+    inertCameraInputs(),
     nothingImportsPlayerBack(),
+    nothingOfTheEditor(),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -148,6 +153,7 @@ export default defineConfig({
     plugins: () => [
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
+      nothingOfTheEditor(),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

@@ -20,14 +20,14 @@ export const ENTRY_WAIT = "__entry";
  * nothing that waits for the group may hang. One line, declared with `var`, as the driver is.
  */
 export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => { let open = 0, left, failed, waiter, release; " +
-  "const runs = ctx.$runs ?? {}, starter = runs.current ?? null, run = around ? runs.current = { parent: starter } : starter; " +
+  "const runs = ctx.$runs ?? {}, starter = runs.current ?? null, run = around ? runs.current = { parent: __startedBy(starter), open: 1, starting: true } : starter; " +
   "const settled = () => { if (open > 0) return; const w = waiter; waiter = undefined; " +
   "if (w) failed ? w[1]?.(failed.error) : w[0]?.(); const r = release; release = undefined; r?.(); }; " +
   "const fail = (error) => group.fail(ctx.$chainFailed ? ctx.$chainFailed(error) : error); " +
   "const over = (finish) => { try { try { finish(); } catch (error) { fail(error); } } finally { group.exit(); } }; " +
   "const group = { " +
-  "enter() { open++; around?.enter(); }, " +
-  "exit() { open--; try { settled(); } finally { around?.exit(); } }, " +
+  "enter() { open++; if (run) run.open++; around?.enter(); }, " +
+  "exit() { open--; if (run) run.open--; try { settled(); } finally { around?.exit(); } }, " +
   "fail(error) { if (ctx.$chainEndsAlone?.(error, run)) return; failed ??= { error }; around?.fail(error); }, " +
   "leave(how) { const w = waiter; waiter = undefined; if (w) { w[0]?.(how); return; } if (typeof how === \"object\") { if (around) around.leave(how); else answer?.(how.value); } left ??= how; }, " +
   "start(it) { group.enter(); let now = true, ended; " +
@@ -35,7 +35,7 @@ export const CHAIN_GROUP = "var __chainGroup = (ctx, around, again, answer) => {
   "(error) => { if (now) ended = { error }; else over(() => fail(error)); }); " +
   "now = false; if (!ended) return; group.exit(); if (\"error\" in ended) throw ended.error; return ended.how; }, " +
   "hold(free) { if (open > 0) release = free; else free?.(); }, " +
-  "then(onDone, onFail) { runs.current = starter; if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +
+  "then(onDone, onFail) { __startedAll(runs.current, starter); runs.current = starter; if (left !== undefined) { const how = left; left = undefined; onDone?.(how); } " +
   "else if (open > 0) waiter = [onDone, onFail]; else failed ? onFail?.(failed.error) : onDone?.(); } }; " +
   "const end = (how) => { while (how !== undefined) { const next = typeof how === \"string\" ? again?.[how] : undefined; " +
   "if (!next) { group.leave(how); return; } try { how = group.start(next()); } catch (error) { fail(error); return; } } }; " +

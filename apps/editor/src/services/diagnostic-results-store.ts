@@ -164,7 +164,8 @@ export class DiagnosticResultsStore {
   async stopTrace(): Promise<void> {
     const session = this.session;
     if (!session || !this.state.tracing) return;
-    try { await session.ports.stopTrace(); } catch (error) { this.fail(session, error); }
+    // A trace that ended by itself meanwhile (its budget) leaves nothing to stop.
+    try { await session.ports.stopTrace(); } catch (error) { if (this.state.tracing) this.fail(session, error); }
   }
   /** A trace joined the project's kept ones. */
   noteTraceSaved(): void { this.update({ tracesSaved: this.state.tracesSaved + 1 }); }

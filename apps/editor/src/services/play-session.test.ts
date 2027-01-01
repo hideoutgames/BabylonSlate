@@ -357,6 +357,13 @@ describe("Play HUD stats merge", () => {
 });
 
 describe("applyPlayHudConsoleCommand", () => {
+  it("leaves a closed Stats closed as a group of it is hidden", () => {
+    const onShowFps = vi.fn(), onStat = vi.fn();
+    expect(applyPlayHudConsoleCommand({ type: "setStat", name: "memory", enabled: false }, { onShowFps, onStat })).toBe(true);
+    expect(onShowFps).not.toHaveBeenCalled();
+    expect(onStat).toHaveBeenCalledWith("memory", false);
+  });
+
   it("opens Stats HUD and highlights a row", () => {
     const onShowFps = vi.fn();
     const onStat = vi.fn();

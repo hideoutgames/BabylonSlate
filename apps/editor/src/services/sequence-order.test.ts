@@ -57,22 +57,20 @@ describe("Sequence", () => {
     });
 
     it.each([
-      ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B"], ["0 7", "3 B"]],
-      ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 tween2 B", "seq:2 second"], ["0 7", "3 B"]],
-      ["in the same step in a loop, whose later passes then do not run", ["fn-in loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 call first", "seq:1 P tween2 B"], ["0 P 7", "3 B"]],
-      ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P tween2 B"], ["0 O P 7", "3 B"]],
+      ["in the same step, by another output", ["fn-in seq", "seq:0 call first", "seq:1 gone d3 B"], ["0 7", "3 B"]],
+      ["before a later output returns too", ["fn-in seq", "seq:0 call first", "seq:1 gone d3 B", "seq:2 second"], ["0 7", "3 B"]],
+      ["in the same step in a loop, whose later passes then do not run", ["fn-in loop3", "loop3:loopBody seq", "loop3:completed DONE", "seq:0 call first", "seq:1 P gone d3 B"], ["0 P 7", "3 B"]],
+      ["in the same step in a loop inside a loop", ["fn-in loop2", "loop2:loopBody O loop3", "loop2:completed DONE", "loop3:loopBody seq", "seq:0 call first", "seq:1 P gone d3 B"], ["0 O P 7", "3 B"]],
     ])("answers a function's caller when the wait before its Output node is ended %s", async (_when, lines, expected) => {
-      const LEVEL = { id: "level", kind: "variable", name: "Level", typeId: "float", defaultValue: 0 } as GraphClassMember;
-      const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), FADE = fnMember("fade", "Fade");
-      // A Tween ends an earlier one of the same variable at once, in the same call.
-      const tween = (id: string): [KitNode, KitNode] => [node(id, "tween.float", { "default:b": 1, "default:duration": 0.25 }), getVar(`${id}-level`, LEVEL, "Main")];
-      const [first, firstGet] = tween("tween"), [second, secondGet] = tween("tween2");
-      const fadeGraph = fnGraph(FADE), fade = flowGraph(["fade-in tween fade-out"], [fadeGraph.input, fadeGraph.output, first, firstGet], [link(firstGet, "Level", first, "Target")]);
+      const ANSWER = fnMember("fn", "Answer", [{ id: "pin-value", name: "Value", typeId: "int", direction: "out" }]), MOVE = fnMember("move", "Move");
+      // A Tween of a component ends at once, in the same call, when that component is removed.
+      const mesh = (id: string) => node(id, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true }), at = (from: string, to: string) => wire(from, "out", to, "target");
+      const moveGraph = fnGraph(MOVE), move = flowGraph(["move-in tween move-out"], [moveGraph.input, moveGraph.output, node("tween", "tween.componentPosition", { "default:duration": 9 }), mesh("moved")], [at("moved", "tween")]);
       const fn = fnGraph(ANSWER), result = (id: string, value: number): KitNode => ({ ...fn.output, id, data: { ...fn.output.data, "default:pin-value": value } });
-      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", FADE, "Main"), second, secondGet], [link(secondGet, "Level", second, "Target")]);
+      const body = flowGraph(lines, [fn.input, result("first", 7), result("second", 8), callFn("call", MOVE, "Main"), node("gone", "component.remove"), mesh("found")], [at("found", "gone")]);
       const call = callFn("ask", ANSWER, "Main"), told = node("told", "debug.log", { category: "Kit" });
       const made = flowGraph(["begin ask told"], [beginPlay(), call, told], [link(call, "Value", told, "message")]);
-      const run = await ticks([main(made, [LEVEL, ANSWER, FADE], { [ANSWER.id]: body, [FADE.id]: fade })], 6, compile);
+      const run = await ticks([main(made, [ANSWER, MOVE], { [ANSWER.id]: body, [MOVE.id]: move })], 6, compile, undefined, { actors: [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })] });
       expect(run.problems).toEqual([]);
       expect(run.lines).toEqual(expected);
       expect(run.held).toBe(0);
@@ -138,6 +136,12 @@ describe("Sequence", () => {
         }
       });
 
+      it("an endless loop started twice waits for in a function: the first loop ends", async () => {
+        const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), made = flowGraph(["begin call1 d1 call2", "pulse while", "while:loopBody A work1"], [beginPlay(), pulse(), ...calls("call1", "call2"), node("while", "flow.whileLoop", { "default:condition": true }), callFn("work1", WORK, "Main")]);
+        const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in again"], [fn.input, again()]) }), other], 8, compile, undefined, both);
+        expect([run.lines, run.problems]).toEqual([["0 A", "1 A", "4 A", "5 OTHER", "7 A"], []]);
+      });
+
       it("a loop beside it replaces: the loop that waited ends, and the two do not replace each other in turn", async () => {
         const lines = ["begin seqo", "seqo:0 loop2a", "seqo:1 loop2b", "loop2a:loopBody seqa", "seqa:0 A again X", "seqa:1 B", "loop2b:loopBody seqb", "loop2b:completed DONE", "seqb:0 C again", "seqb:1 D"];
         const run = await ticks([main(flowGraph(lines, [beginPlay(), again()])), other], 9, compile, undefined, both);
@@ -166,18 +170,21 @@ describe("Sequence", () => {
     });
 
     it.each([
-      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE"],
-      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE"],
-    ])("%s", async (_title, lines, expected) => {
+      ["runs a loop on when two outputs set the material of one mesh, where the later one wins", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B second BLUE"], "A B BLUE A B BLUE DONE", null],
+      ["ends a loop when another event sets the material its output waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A first RED", "seq:1 B", "two second BLUE"], "A B BLUE", null],
+      ["ends what called a function when another event sets the material the function waits for", ["begin callOne callTwo", "one loop2", "loop2:loopBody work CALLED", "loop2:completed DONE", "two second BLUE"], "A BLUE", ["fn-in A first RED fn-out"]],
+    ] as ReadonlyArray<readonly [string, readonly string[], string, readonly string[] | null]>)("%s", async (_title, lines, expected, inFunction) => {
       const set = (id: string, guid: string): [KitNode, KitNode] => [node(id, "material.setMaterialInstance", { "default:instance": guid }), node(`${id}-mesh`, "component.getNamed", { componentClassId: "MeshComponent", implicitSelf: true })];
       const [first, firstMesh] = set("first", "red"), [second, secondMesh] = set("second", "blue");
       const events = [customEvent("one", "One"), customEvent("two", "Two")], calls = [callEvent("callOne", "one", "One", "Main"), callEvent("callTwo", "two", "Two", "Main")];
-      const made = flowGraph(lines, [beginPlay(), first, firstMesh, second, secondMesh, ...(lines[0]!.startsWith("begin call") ? [...events, ...calls] : [])],
-        [wire(firstMesh.id, "out", first.id, "target"), wire(secondMesh.id, "out", second.id, "target")]);
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK), waits = [wire(firstMesh.id, "out", first.id, "target")];
+      const made = flowGraph(lines, [beginPlay(), ...(inFunction ? [callFn("work", WORK, "Main")] : [first, firstMesh]), second, secondMesh, ...(lines[0]!.startsWith("begin call") ? [...events, ...calls] : [])],
+        [...(inFunction ? [] : waits), wire(secondMesh.id, "out", second.id, "target")]);
+      const doc = inFunction ? main(made, [WORK], { [WORK.id]: flowGraph(inFunction, [fn.input, fn.output, first, firstMesh], waits) }) : main(made);
       const actors = [createActor("main", "Main", { classId: "Main", components: [{ id: "mesh", classId: "MeshComponent", properties: {} }] })];
       // Materials load between ticks, as they do from a project.
       const asked: Array<{ preloadId: string; assetGuids: readonly string[] }> = [];
-      const run = await ticks([main(made)], 8, compile, async (_tick, runtime) => {
+      const run = await ticks([doc], 8, compile, async (_tick, runtime) => {
         for (const { preloadId, assetGuids } of asked.splice(0)) {
           runtime.setAssetLoadStates(assetGuids.map((guid) => ({ guid, state: "ready" })));
           runtime.notifyAssetPreloadResult({ preloadId, success: true });
@@ -187,6 +194,27 @@ describe("Sequence", () => {
       }, { actors, options: { classAssetGuids: {}, onCommand: (command) => { if (command.type === "assetPreload") asked.push(command); } } });
       expect(run.problems).toEqual([]);
       expect(run.lines.join(" ").replace(/\d /g, "")).toBe(expected);
+    });
+
+    it.each([
+      ["a Delay", ["poll held d1 callPoll"]],
+      ["an output of a Sequence, while another one waits longer", ["poll seq", "seq:0 held d1 callPoll", "seq:1 d4 X"]],
+      ["a function that waits", ["poll held work callPoll"]],
+      ["a loop that is left while an output waits", ["poll loop2", "loop2:loopBody seq", "loop2:completed held d1 callPoll", "seq:0 d3 X", "seq:1 break"]],
+      ["an output of a Sequence in a loop that is left", ["poll loop2", "loop2:loopBody seq", "seq:0 d3 X", "seq:1 held d1 callPoll break"]],
+      ["an output of a Sequence in a loop that is left, with nothing after the loop", ["poll held loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
+      ["the same inside another loop", ["poll held loop1o", "loop1o:loopBody loop2", "loop2:loopBody seq", "seq:0 d1 callPoll", "seq:1 break"]],
+      ["an event it calls in turn", ["poll d1 callOther", "other held callPoll"]],
+    ])("keeps no record of the runs before when an event starts itself again after %s", async (_how, lines) => {
+      // How many runs the one that logs still knows: itself and those that started it.
+      const held = node("held", "debug.executeScript", { inputs: [], outputs: [], body: 'let known = 0; for (let run = ctx.$runs.current; run; run = run.parent) known++; ctx.log("log", "Kit", String(known));' });
+      const WORK = fnMember("fn", "Work"), fn = fnGraph(WORK);
+      const made = flowGraph(["begin callFirst", ...lines], [beginPlay(), held, customEvent("poll", "Poll"), customEvent("other", "Other"), callEvent("callFirst", "poll", "Poll", "Main"), callEvent("callPoll", "poll", "Poll", "Main"), callEvent("callOther", "other", "Other", "Main"), callFn("work", WORK, "Main")]);
+      const run = await ticks([main(made, [WORK], { [WORK.id]: flowGraph(["fn-in d1 fn-out"], [fn.input, fn.output]) })], 40, compile);
+      const known = run.lines.flatMap((line) => line.split(" ").slice(1)).map(Number).filter((count) => !Number.isNaN(count));
+      expect(run.problems).toEqual([]);
+      expect(known.length).toBeGreaterThan(30);
+      expect(Math.max(...known)).toBeLessThan(12);
     });
 
     it.each([["is stopped", false], ["destroys its object", true]])("runs nothing more after a function whose loop was left while an output still waits, when the game %s", async (_how, destroys) => {

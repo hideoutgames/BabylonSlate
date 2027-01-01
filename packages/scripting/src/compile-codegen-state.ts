@@ -32,6 +32,8 @@ export type BodyLine = {
   anchor?: Omit<CompileAnchor, "line">;
   /** A line that only starts a statement epoch; dropped when the entry reads no memo. */
   epoch?: boolean;
+  /** `probeLookups` again, for a run that waited; dropped when the entry never waits. */
+  relookup?: boolean;
 };
 /** A line that starts an epoch inline: `fragment` becomes `plain` when the entry reads no memo. */
 export type EpochFragment = { line: BodyLine; fragment: string; plain: string };
@@ -799,6 +801,19 @@ export function emitComment(
  */
 export function traceProbe(call: string): string {
   return `  if (__dbg !== null) ${call};`;
+}
+
+/**
+ * What an entry's probes report to: the recorder of the object it runs on and the graph's breakpoints, each null for
+ * none. They are looked up as a run starts. One that waits looks them up again at each node, since the editor can follow
+ * another object or change a breakpoint meanwhile.
+ */
+export function probeLookups(s: CodegenState): { name: string; value: string }[] {
+  const graph = `graph(${JSON.stringify(s.options.assetGuid)}, ${JSON.stringify(s.graph.id)})`;
+  return [
+    ...(s.traceExecution ? [{ name: "__dbg", value: `ctx.debugTrace === null ? null : ctx.debugTrace.${graph}` }] : []),
+    ...(s.checkBreakpoints ? [{ name: "__bp", value: `ctx.breakpoints === null ? null : ctx.breakpoints.${graph}` }] : []),
+  ];
 }
 
 /**

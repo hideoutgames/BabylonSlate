@@ -268,7 +268,9 @@ export function CompilerResultsPanel(props: IDockviewPanelProps) {
           spriteGraphName: spriteGraphNamer(assetRegistry),
         }),
         ...actorTransformDiagnostics(actors, options),
-      ].map(asContentRow) : []),
+      ].map(asContentRow)
+        // A Scene Layer's own physics is 2D; what else pairs on it is not checked, as it may have no physics at all.
+        : physicsPairingDiagnostics(actors, { ...options, physicsWorld: "2d" }).filter((row) => row.code === "physics.collider_other_world").map(asContentRow)),
       // Timeline Clips and tracks, placed actors' Class variable values and stored Enum values, as Play checks them.
       ...contentDiagnostics({
         type: mainScene ? "Scene" : "SceneLayer", path: scenePath!, graphId: documentId,

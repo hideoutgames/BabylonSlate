@@ -1361,12 +1361,15 @@ function compileAnimGraphDocument(
  */
 export function compileAnimGraphScripts(
   documents: ReadonlyArray<AnimGraphCompileDocument>,
-  /** `classDocuments`: the Classes compiled with them, whose latent functions an Animation Object's Calls wait for. */
-  { classDocuments = [], ...options }: GraphDocumentsCompileOptions & { classDocuments?: ReadonlyArray<ClassCompileDocument> } = {},
+  /**
+   * `classDocuments`: the Classes compiled with them, whose latent functions an Animation Object's Calls wait for, as
+   * those of the Classes that are not (`spawnClassGraphs`, which nothing else of its code reads).
+   */
+  { classDocuments = [], spawnClassGraphs, ...options }: GraphDocumentsCompileOptions & { classDocuments?: ReadonlyArray<ClassCompileDocument> } = {},
 ): ScriptBundleEntry[] {
   const scripts: ScriptBundleEntry[] = [];
   if (documents.length === 0) return scripts;
-  const { latentFunctions, parentOf } = stampedProject(classDocuments, options).project;
+  const { latentFunctions, parentOf } = stampedProject(classDocuments, { ...options, spawnClassGraphs }).project;
   const cacheOptions = {
     ...options,
     latentFunctions,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ScriptContext } from "./script-context-types";
-import type { Actor } from "@haptic/object-model";
+import type { Actor, ActorComponent } from "@haptic/object-model";
+import { createActor } from "@haptic/core";
 import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
 
 // What the physics pages say, on both native engines.
@@ -105,5 +106,153 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
         expect(lab.events()).toMatchObject({ "Begin gate.collider0 shot": 1, "End gate.collider0 shot": 1, "Hit wall.collider0 shot": expect.any(Number) });
       } finally { lab.stop(); }
     }
+  });
+
+  describe("a Collider whose shape only the other Physics World has", () => {
+    const wrong = kind === "3d" ? { kind: "circle", radius: 20 } : { kind: "sphere", radius: 20 };
+    const says = (actor: string) => kind === "3d"
+      ? `The Collider on "${actor}" does nothing: Circle is a 2D shape, but physics is 3D here. Choose another Shape Kind.`
+      : `The Collider on "${actor}" does nothing: Sphere is a 3D shape, but physics is 2D here. Choose another Shape Kind.`;
+
+    it("is left out with one warning, and the Scene, its actor and the actor's other Colliders go on", async () => {
+      const lab = await physicsLab(kind, [floor(), body("alone", [-200, 60], wrong), body("both", [200, 60], [wrong, ball(kind, 20)]), body("crate", [0, 60], ball(kind, 20)),
+        body("zone", [0, 40], wrong, fixed, { isTrigger: true })]);
+      try {
+        lab.run(1);
+        expect([lab.at("alone").y < -100, Math.round(lab.at("both").y), Math.round(lab.at("crate").y)]).toEqual([true, 20, 20]);
+        expect(Object.keys(lab.events()).filter((event) => event.startsWith("Begin"))).toEqual([]);
+        expect(lab.diagnostics).toEqual([says("alone"), says("both"), says("zone")]);
+      } finally { lab.stop(); }
+    });
+
+    it("keeps no actor from being spawned, and works once a script gives it a shape of this world", async () => {
+      const lab = await physicsLab(kind, [floor(), body("crate", [300, 60], ball(kind, 20))]);
+      try {
+        lab.run(0.1);
+        const spawned = lab.script((ctx) => {
+          const actor = ctx.spawnActor("Actor", { position: { x: 0, y: 100, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } }) as Actor;
+          ctx.addComponent(actor, "RigidBodyComponent");
+          const collider = ctx.addComponent(actor, "ColliderComponent");
+          ctx.$setVariableOn(collider as ActorComponent, "shape", wrong);
+          return actor;
+        });
+        lab.run(0.2);
+        expect(spawned.transform.position.y).toBeLessThan(95);
+        lab.script((ctx) => ctx.setColliderShape(spawned.components.find(({ classId }) => classId === "ColliderComponent"), "sphere", { radius: 20 }));
+        lab.run(2);
+        expect(spawned.transform.position.y).toBeCloseTo(20, 0);
+        expect(Math.round(lab.at("crate").y)).toBe(20);
+        expect(lab.diagnostics).toHaveLength(1);
+      } finally { lab.stop(); }
+    });
+  });
+
+  describe("a hinge with Angle Limits", () => {
+    /** A door of two metres on a post, pushed one way; how far it has turned at most, in degrees about the hinge. */
+    const turned = async (carrier: "door" | "post", push: 1 | -1, axis: "y" | "z", joint: Record<string, unknown> = {}) => {
+      const at = { x: -100, y: 0, z: 0 }, along = axis === "y" ? { x: 0, y: 1, z: 0 } : { x: 0, y: 0, z: 1 }, ahead = { x: 1, y: 0, z: 0 };
+      const post = body("post", [0, 0], box(kind, 5), fixed), door = body("door", [100, 0], box(kind, 100, 10, 10), { ...still, angularDamping: 1, linearDamping: 1 });
+      (carrier === "door" ? door : post).components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: {
+        kind: "hinge", targetActorId: carrier === "door" ? "post" : "door", [carrier === "door" ? "anchorA" : "anchorB"]: at,
+        ...(kind === "3d" ? { axisA: along, axisB: along, referenceAxisA: ahead, referenceAxisB: ahead } : {}), limitsEnabled: true, minAngle: 0, maxAngle: 90, ...joint,
+      } });
+      const lab = await physicsLab(kind, [post, door]);
+      try {
+        lab.run(0.1);
+        // About Y a positive turn takes +X to -Z, as an actor's own Rotation does.
+        for (let frame = 0; frame < 60; frame++) lab.script((ctx) => ctx.addTorque(lab.actor("door"), { ...along, x: 0, y: along.y * push * 1e6, z: along.z * push * 1e6 }, ctx.getDeltaSeconds()));
+        lab.run(1);
+        const { x, y, z } = lab.at("door");
+        return Math.round((axis === "y" ? Math.atan2(-z, x) : Math.atan2(y, x)) * 180 / Math.PI) + 0;
+      } finally { lab.stop(); }
+    };
+
+    it.each(kind === "3d" ? ["y", "z"] as const : ["z"] as const)("counts the turn of the actor that carries it about %s: a door from 0 to 90 opens to 90", async (axis) => {
+      expect([await turned("door", 1, axis), await turned("door", -1, axis)]).toEqual([90, 0]);
+      // Carried by the post, it is the post's turn against the door, so the door opens the other way.
+      expect([await turned("post", 1, axis), await turned("post", -1, axis)]).toEqual([0, -90]);
+    });
+
+    it("counts from where its own Reference Axis points along the target's", async () => {
+      // Zero lies straight up for the target, so 0 to 30 is 90 to 120 from here on; 2D knows no Reference Axis.
+      if (kind === "3d") expect([await turned("door", 1, "z", { referenceAxisB: { x: 0, y: 1, z: 0 }, maxAngle: 30 }), await turned("door", -1, "z", { referenceAxisB: { x: 0, y: 1, z: 0 }, maxAngle: 30 })]).toEqual([120, 90]);
+    });
+  });
+
+  describe("a Blocking Volume", () => {
+    const volume = (extra = {}) => createActor("volume", "volume", { components: [{ id: "box", classId: "BlockingVolumeComponent", properties: {} }], ...extra });
+
+    it("that a script moves far is at its new place at once and passes what lay between", async () => {
+      const lab = await physicsLab(kind, [volume(), body("crate", [300, 0], ball(kind, 20), still)]);
+      try {
+        lab.run(0.1);
+        lab.script((ctx) => ctx.setActorLocation(lab.actor("volume"), { x: 600, y: 0, z: 0 }));
+        lab.run(0.5);
+        expect(lab.at("crate").x).toBeCloseTo(300, 0);
+        expect(lab.at("volume").x).toBeCloseTo(600, 0);
+      } finally { lab.stop(); }
+    });
+
+    it.each([["of its own", []], ["of a parent", [0]]])("pushes what it meets as a part of a Rigid Body %s", async (_whose, parent) => {
+      const cart = body("cart", [0, 0], parent.length ? ball(kind, 5) : [], { motionType: "kinematic" });
+      if (!parent.length) cart.components.push({ id: "box", classId: "BlockingVolumeComponent", properties: {} } as never);
+      const lab = await physicsLab(kind, [cart, ...(parent.length ? [volume({ parentId: "cart" })] : []), body("crate", [90, 0], ball(kind, 20), still)]);
+      try {
+        lab.run(0.1);
+        for (let x = 2; x <= 100; x += 2) lab.script((ctx) => ctx.setActorLocation(lab.actor("cart"), { x, y: 0, z: 0 }));
+        lab.run(0.1);
+        // The box reaches 50 units ahead of the cart, and the ball 20 back.
+        expect(lab.at("crate").x).toBeGreaterThan(165);
+      } finally { lab.stop(); }
+    });
+  });
+
+  describe("a character with Movement that carries a body by a Physics Constraint", () => {
+    /** A standing character, and a ball that a joint holds at its right side, a part of it inside the capsule. */
+    const carrying = () => {
+      const ballast = body("ballast", [50, 100], ball(kind, 20), { linearDamping: 1, angularDamping: 1 });
+      ballast.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero", anchorA: { x: 0, y: 30, z: 0 }, anchorB: { x: 50, y: 39, z: 0 } } });
+      const hero = createActor("hero", "hero", { transform: { position: [0, 91, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "motor", classId: "MovementComponent", properties: { maxSpeed: 400 } }] });
+      return [floor(), hero, ballast];
+    };
+
+    /** The same with a link between: the ball hangs on the link, and only that on the character. */
+    const flail = () => {
+      const [ground, hero, ballast] = carrying(), link = body("link", [85, 130], ball(kind, 5), { linearDamping: 1, angularDamping: 1 });
+      link.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero", anchorA: { x: 0, y: 0, z: 0 }, anchorB: { x: 85, y: 39, z: 0 } } });
+      Object.assign(ballast!.components.at(-1)!.properties, { targetActorId: "link", anchorB: { x: -35, y: 0, z: 0 } });
+      return [ground!, hero!, link, ballast!];
+    };
+
+    it.each([["a ball", carrying], ["a ball on a link", flail]])("stays where it stands with %s: Collide Connected is off, so what it carries does not push it", async (_what, carried) => {
+      const lab = await physicsLab(kind, carried());
+      try {
+        lab.run(2);
+        expect(Math.hypot(lab.at("hero").x, lab.at("hero").z)).toBeLessThan(1);
+        expect(Math.abs(lab.at("ballast").x - 50)).toBeLessThan(40);
+      } finally { lab.stop(); }
+    });
+
+    it.each([["a ball", carrying], ["a ball on a link", flail]])("walks through %s at full speed", async (_what, carried) => {
+      const lab = await physicsLab(kind, carried());
+      try {
+        lab.run(0.2);
+        const from = lab.at("hero").x;
+        for (let frame = 0; frame < 60; frame++) lab.script((ctx) => {
+          ctx.callComponentFunction(lab.actor("hero").components.find(({ guid }) => guid === "motor"), "setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
+        });
+        expect(lab.at("hero").x - from).toBeGreaterThan(300);
+      } finally { lab.stop(); }
+    });
+
+    it("stands on the Static body it is joined to, which no joint moves", async () => {
+      const ground = floor();
+      ground.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero" } });
+      const lab = await physicsLab(kind, [ground, carrying()[1]!]);
+      try {
+        lab.run(1);
+        expect(lab.at("hero").y).toBeGreaterThan(85);
+      } finally { lab.stop(); }
+    });
   });
 });

@@ -9,10 +9,11 @@ import type {
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
   DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
-  type CharacterControllerDesc, type CharacterMovementResult, type CharacterOpening, type PhysicsTransform, type Vec3,
+  type CharacterControllerDesc, type CharacterMovementResult, type CharacterOpening, type ConstraintDesc, type PhysicsTransform, type Vec3,
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
+import { bodiesCarriedBy } from "./carried-bodies";
 import {
   characterLimits,
   CharacterSolver,
@@ -83,6 +84,7 @@ export interface HavokCharacterHost {
   readonly worldId: HP_WorldId;
   readonly bodies: ReadonlyMap<string, BodyRecord>;
   readonly bodyIdByHpId: ReadonlyMap<number, string>;
+  readonly constraints: ReadonlyMap<string, { readonly desc: ConstraintDesc }>;
   assertUsable(): void;
   failMutation(record: BodyRecord, failure: Error): Error;
   setBodyPoseBeforeStep(record: BodyRecord): void;
@@ -112,6 +114,9 @@ export class HavokCharacters implements CharacterQueries {
   private readonly proximityCollector: HP_CollectorId;
   private readonly castCollector: HP_CollectorId;
   private readonly memberships = new Map<HP_ShapeId, { membership: number; collide: number }>();
+  /** What hangs on the character being moved (`bodiesCarriedBy`). */
+  private readonly carried = new Set<string>();
+  private readonly isDynamic = (bodyId: string): boolean => this.host.bodies.get(bodyId)?.desc.motionType === "dynamic";
   private readonly touched: CharacterContact[] = [];
   /** The contact points behind `surfaces`. */
   private readonly points: ContactPoint[] = [];
@@ -284,8 +289,8 @@ export class HavokCharacters implements CharacterQueries {
       character.filterMask = mask;
     }
 
-    // Mask the actor's own shapes, hosted ones included. The container that holds several, or a tilted one, has no
-    // filter of its own.
+    // Mask the actor's own shapes, hosted ones included, and those of what joints hang on it: it would be pushed out of
+    // what it drags along.
     const memberships = this.memberships;
     memberships.clear();
     const touched = this.touched;
@@ -302,16 +307,9 @@ export class HavokCharacters implements CharacterQueries {
     this.moving = character.desc.id;
 
     try {
-      for (const collider of body.colliders.values()) {
-        if (!memberships.has(collider.shape)) {
-          setShapeFilterMasks(havok, collider.shape, 0, collider.collideMask);
-          memberships.set(collider.shape, { membership: collider.membershipMask, collide: collider.collideMask });
-        }
-        if (collider.proxy && !memberships.has(collider.proxy)) {
-          setShapeFilterMasks(havok, collider.proxy, 0, collider.proxyCollideMask);
-          memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
-        }
-      }
+      this.hideShapes(body);
+      bodiesCarriedBy(character.desc.bodyId, this.host.constraints, this.isDynamic, this.carried);
+      for (const id of this.carried) this.hideShapes(this.host.bodies.get(id)!);
 
       solver.move(this, character.limits, character.footing, origin, translation);
 
@@ -351,6 +349,21 @@ export class HavokCharacters implements CharacterQueries {
       climb: dt > 0 ? climb / dt : 0,
       lift: dt > 0 ? lift / dt : 0,
     };
+  }
+
+  /** Takes a body's shapes out of this move's queries. The container that holds several, or a tilted one, has no filter of its own. */
+  private hideShapes(body: BodyRecord): void {
+    const { havok } = this.host, { memberships } = this;
+    for (const collider of body.colliders.values()) {
+      if (!memberships.has(collider.shape)) {
+        setShapeFilterMasks(havok, collider.shape, 0, collider.collideMask);
+        memberships.set(collider.shape, { membership: collider.membershipMask, collide: collider.collideMask });
+      }
+      if (collider.proxy && !memberships.has(collider.proxy)) {
+        setShapeFilterMasks(havok, collider.proxy, 0, collider.proxyCollideMask);
+        memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
+      }
+    }
   }
 
   near(x: number, y: number, z: number, reach: number): number {

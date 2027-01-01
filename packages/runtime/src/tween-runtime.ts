@@ -3,6 +3,7 @@ import {
   type EasingCurveRef, type PortalMap, type TweenValue, type TweenValueType,
 } from "@haptic/core";
 import { ActorComponent, type EngineObject } from "@haptic/object-model";
+import { LatentCallAborted, scriptRuns } from "./simulation-waits";
 import { TickWait } from "./tick-wait";
 
 /** Storage identity is separate from its current value, including for scalar locals. */
@@ -48,7 +49,10 @@ export function tweenOwnerAlive(owner?: EngineObject | null): boolean {
     (!!owner.owner && !owner.owner.destroyed)));
 }
 
-/** Simulation-clock latent actions. Resolving false unwinds a cancelled action without Completed. */
+/**
+ * Simulation-clock latent actions. Resolving false unwinds a cancelled action without Completed; one that a later action
+ * replaces rejects with `LatentCallAborted`, which ends the graph that waits for it.
+ */
 export class TweenRuntime {
   private readonly active = new Set<ActiveTween>();
 
@@ -77,20 +81,18 @@ export class TweenRuntime {
       !Number.isFinite(request.duration) || a === null || b === null ||
       !tweenOwnerAlive(request.owner) || !tweenOwnerAlive(reference.owner)) return TickWait.from(false);
     const channels = reference.channels ?? [reference.property];
-    const sameStorage = this.byIdentity.get(reference.identity);
-    if (sameStorage) {
-      // Copied: finishing one may resolve a wait that starts another on this storage.
-      for (const previous of [...sameStorage]) {
-        if (this.active.has(previous) && previous.reference.channels!.some((key) => channels.includes(key))) {
-          this.finish(previous, false);
-        }
-      }
-    }
+    const replaced = [...this.byIdentity.get(reference.identity) ?? []].filter((previous) => previous.reference.channels!.some((key) => channels.includes(key)));
     return TickWait.start<boolean>((resolve, reject) => {
       const tween: ActiveTween = { ...request, reference: { ...reference, channels: [...channels] },
         a, b, curve: parseEasingCurve(request.curve), elapsed: 0, started: false, resolve, reject };
       this.add(tween);
-      this.advanceOne(tween, 0);
+      // After it is added: a graph that goes on as its tween ends can start another on this storage, which then replaces this one.
+      for (const previous of replaced) {
+        if (!this.active.has(previous)) continue;
+        this.remove(previous);
+        previous.reject(new LatentCallAborted("A later tween replaced this one", scriptRuns.current));
+      }
+      if (this.active.has(tween)) this.advanceOne(tween, 0);
     });
   }
 

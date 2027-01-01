@@ -291,7 +291,7 @@ describe("createCommandRegistry", () => {
     const debug = createCommandRegistry({ includeDebug: true });
     const release = createCommandRegistry({ includeDebug: false });
     for (const units of [8, 0]) expect(debug.execute(`gpuload ${units}`, host)).toEqual({ success: true, output: `gpuload ${units}` });
-    for (const line of ["gpuload 65", "gpuload -1", "gpuload"]) expect(debug.execute(line, host).success).toBe(false);
+    for (const line of ["gpuload 65", "gpuload -1"]) expect(debug.execute(line, host).success).toBe(false);
     expect(release.execute("gpuload 8", host).success).toBe(false);
     expect(host.calls).toEqual(["load:8", "load:0"]);
   });

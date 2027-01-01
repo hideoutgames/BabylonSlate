@@ -50,7 +50,7 @@ import { ScriptMaterialOwnership } from "./script-material-ownership";
 import { RuntimeAssetLoadError } from "./asset-preloads";
 import { ScriptAssetLoads } from "./script-asset-loads";
 import { storedComponentWrite, unchangedComponentWrite } from "./runtime-property-writes";
-import { RuntimeContinuationCancelled } from "./simulation-waits";
+import { endsCaller, RuntimeContinuationCancelled } from "./simulation-waits";
 import { callOnceSpawned } from "./spawn-calls";
 import { isThenable, TickWait } from "./tick-wait";
 
@@ -1587,9 +1587,13 @@ export class ScriptHost {
     try {
       const result = ctx.invokeFunction(target, member.exportName, fnArgs);
       if (!isThenable(result)) return graphFunctionResult(member.outputs, copyValue(result));
-      return new Promise((resolve, reject) => {
+      const outputs = new Promise((resolve, reject) => {
         result.then((settled) => resolve(graphFunctionResult(member.outputs, copyValue(settled))), reject);
       });
+      // It rejects only as a wait in the function was replaced or cancelled, which ends Code that awaits it, quietly; Code
+      // that never awaits it hears nothing. The function's own errors were reported where they happened.
+      void outputs.catch(() => undefined);
+      return outputs;
     } finally {
       if (!caller) this.releaseContext(ctx as PooledScriptContext);
     }
@@ -1917,7 +1921,7 @@ export class ScriptHost {
         keepContext = true;
         if (frame?.waits) {
           return TickWait.from(result).then(outputRecord, (error: unknown) => {
-            if (error instanceof RuntimeContinuationCancelled && error.reason !== "ownerDestroyed" && error.reason !== "chainFailed") throw error;
+            if (endsCaller(error)) throw error;
             this.reportLatentError(error, object);
             return {};
           });

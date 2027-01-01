@@ -8,6 +8,7 @@ import { PhysicsWorldSync } from "./physics-sync";
 import { PhysicsConstraintSync } from "./physics-constraint-sync";
 import { actorWorldTransforms } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import { body as labBody, box, physicsLab, WORLDS } from "./testing/physics-lab";
 
 function worldFixture() {
   return new World({ seed: 1, dt: 1 / 60, classRegistry: new ClassRegistry() });
@@ -61,7 +62,7 @@ describe("authored physics constraints", () => {
       const options = { world, findActor: (guid: string) => world.findActor(guid),
         worldScale: (actor: Actor) => transforms.get(actor.guid)!.scale,
         bodies: new Map(actors.map((actor) => [actor.guid, `body:${actor.guid}`])),
-        bodyOwners: new Map(actors.map((actor) => [actor.guid, actor])), eligible: () => true, hasBodySource: () => true };
+        bodyOwners: new Map(actors.map((actor) => [actor.guid, actor])), eligible: () => true, hasBodySource: () => true, settled: true };
       for (let warm = 0; warm < 20; warm++) constraints.sync(options);
       const samples: number[] = [];
       for (let tick = 0; tick < 100; tick++) {
@@ -156,19 +157,24 @@ describe("authored physics constraints", () => {
     } finally { sync.dispose(); }
   });
 
-  it("preserves a usable joint after an invalid edit and reports its authored owner", async () => {
+  it("preserves a usable joint after an invalid edit, and tells its owner of it at the next step", async () => {
     const world = worldFixture();
     const actor = body(world, "joint-owner", 0, true);
     actor.setVariable("name", "Joint");
     const component = constrain(world, actor, "anchor");
     body(world, "anchor", 0);
     const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
-    const sync = new PhysicsWorldSync(backend);
+    const told = vi.fn();
+    const sync = new PhysicsWorldSync(backend, { onConstraintUnjoined: told });
     try {
       sync.syncFromWorld(world);
       component.setVariable("kind", "hinge");
       component.setVariable("axisA", { x: 0, y: 0, z: 0 });
-      expect(() => sync.applyComponent(component)).toThrow(/^Physics Constraint of actor "Joint": (?!.*(shared-joint|joint-owner))/);
+      expect(() => sync.applyComponent(component)).not.toThrow();
+      expect(told).not.toHaveBeenCalled();
+      sync.syncFromWorld(world);
+      sync.syncFromWorld(world);
+      expect(told.mock.calls).toEqual([[actor, { reason: "invalid", detail: expect.stringContaining("hinge axis"), kept: true }]]);
       for (let tick = 0; tick < 60; tick++) backend.step(1 / 60);
       expect(backend.getBodyTransform("body:joint-owner")!.position.y).toBeCloseTo(0, 2);
       component.setVariable("axisA", { x: Number.NaN, y: 0, z: 0 });
@@ -197,11 +203,39 @@ describe("authored physics constraints", () => {
       badJoint.setVariable("kind", "hinge");
       badJoint.setVariable("axisA", { x: 0, y: 0, z: 0 });
       bob.components.splice(bob.components.indexOf(bobJoint), 1);
-      expect(() => sync.syncFromWorld(world)).toThrow(/^Physics Constraint of actor "Actor": /);
+      expect(() => sync.syncFromWorld(world)).not.toThrow();
       for (let tick = 0; tick < 30; tick++) backend.step(1 / 60);
       // The invalid edit keeps its usable joint; the removed one is released.
       expect(backend.getBodyTransform("body:bad")!.position.y).toBeCloseTo(0, 2);
       expect(backend.getBodyTransform("body:bob")!.position.y).toBeLessThan(-0.5);
+    } finally { sync.dispose(); }
+  });
+
+  it("joins nothing to an actor of another physics world and says so, and waits for one that is not ready yet", async () => {
+    const world = worldFixture();
+    const bob = body(world, "bob", 0, true);
+    const joint = constrain(world, bob, "panel");
+    const panel = world.createActor({ classId: "Actor", guid: "panel", sceneLayerId: "hud", transform: identityTransform() });
+    world.spawnActorNow(panel);
+    const late = body(world, "late", 2);
+    let ready = false;
+    const backend = await HavokPhysicsBackend.create({ kind: "3d", gravity: { x: 0, y: -9.81, z: 0 } });
+    const told = vi.fn();
+    const sync = new PhysicsWorldSync(backend, { onConstraintUnjoined: told, actorFilter: (actor) => actor !== panel && (actor !== late || ready) });
+    try {
+      advance(sync, world, 2);
+      expect(told.mock.calls).toEqual([[bob, { reason: "otherWorld", target: panel }]]);
+      joint.setVariable("targetActorId", "late");
+      sync.applyComponent(joint);
+      advance(sync, world, 30);
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(bob.transform.position.y).toBeLessThan(-0.5);
+      const fallen = bob.transform.position.y;
+      ready = true;
+      advance(sync, world, 30);
+      // The late one holds it from here on.
+      expect(bob.transform.position.y).toBeGreaterThan(fallen - 0.5);
+      expect(told).toHaveBeenCalledTimes(1);
     } finally { sync.dispose(); }
   });
 
@@ -291,5 +325,88 @@ describe("Physics Constraints that join nothing in Play", () => {
         },
       ]);
     } finally { game.runtime.stop(); }
+  });
+});
+
+describe.each(WORLDS)("Physics Constraints whose values make no joint (%s)", (kind) => {
+  const Z = { x: 0, y: 0, z: 1 }, X = { x: 1, y: 0, z: 0 };
+  /** An arm of two metres on a post, by a hinge that lets it hang 45 degrees down, and a crate that falls while the game runs. */
+  const arm = (joint: Record<string, unknown> = {}) => {
+    const held = labBody("arm", [100, 0], box(kind, 100, 10), { linearDamping: 1, angularDamping: 1 });
+    held.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: {
+      kind: "hinge", targetActorId: "post", anchorA: { x: -100, y: 0, z: 0 }, axisA: Z, axisB: Z, referenceAxisA: X, referenceAxisB: X,
+      limitsEnabled: true, minAngle: -45, maxAngle: 45, ...joint,
+    } });
+    return [labBody("post", [0, 0], box(kind, 5), { motionType: "static" }), held, labBody("crate", [1000, 0], box(kind, 5))];
+  };
+  /** Writes the values one after another, as a graph's Set nodes do. */
+  const write = (lab: Awaited<ReturnType<typeof physicsLab>>, ...values: [string, unknown][]) => lab.script((ctx) => {
+    const joint = lab.actor("arm").components.find(({ guid }) => guid === "joint")!;
+    for (const [name, value] of values) ctx.$setVariableOn(joint, name, value);
+  });
+  /** How many degrees the arm hangs below the post. */
+  const below = (lab: Awaited<ReturnType<typeof physicsLab>>) => Math.atan2(-lab.at("arm").y, lab.at("arm").x) * 180 / Math.PI;
+
+  it.each([["the lower one first", [["minAngle", -80], ["maxAngle", -60]]], ["the upper one first", [["maxAngle", -60], ["minAngle", -80]]]] as [string, [string, number][]][])(
+    "move both limits of a hinge past the old ones, %s", async (_order, limits) => {
+      const lab = await physicsLab(kind, arm());
+      try {
+        lab.run(1);
+        expect(below(lab)).toBeCloseTo(45, 0);
+        write(lab, ...limits);
+        lab.run(2);
+        expect(below(lab)).toBeCloseTo(80, 0);
+        expect(lab.diagnostics).toEqual([]);
+      } finally { lab.stop(); }
+    });
+
+  it("pass through an axis and a zero direction that are the same, on the way to ones that are not", async () => {
+    const lab = await physicsLab(kind, arm());
+    try {
+      lab.run(0.1);
+      write(lab, ["referenceAxisA", Z], ["axisA", X], ["axisA", Z], ["referenceAxisA", X]);
+      lab.run(1);
+      expect(below(lab)).toBeCloseTo(45, 0);
+      expect(lab.diagnostics).toEqual([]);
+    } finally { lab.stop(); }
+  });
+
+  it("keep the joint they had, say so once, and let the game go on", async () => {
+    const lab = await physicsLab(kind, arm());
+    try {
+      lab.run(1);
+      write(lab, ["minAngle", 60]);
+      lab.run(1);
+      expect(below(lab)).toBeCloseTo(45, 0);
+      expect(lab.at("crate").y).toBeLessThan(-1000);
+      expect(lab.diagnostics).toEqual(['The Physics Constraint on "arm" keeps the joint it had: its Minimum Angle is above its Maximum Angle.']);
+    } finally { lab.stop(); }
+  });
+
+  /** What a script can write into each place of a constraint, whatever the type uses of it. */
+  const ODD: ReadonlyArray<readonly [string, unknown]> = [
+    ["zeros", { x: 0, y: 0, z: 0, w: 0 }], ["not numbers", { x: NaN, y: NaN, z: NaN, w: NaN }], ["endless numbers", { x: Infinity, y: 0, z: -Infinity, w: 1 }],
+    ["numbers too large for the engine", { x: 1e300, y: 1e300, z: 1e300, w: 1e300 }], ["a place light years away", { x: 1e30, y: 1e30, z: 0, w: 1 }], ["nothing", null], ["text", "up"], ["a list", [1, 2, 3]],
+  ];
+  it.each(["fixed", "ballSocket", "hinge", ...(kind === "3d" ? ["distance"] : [])])("never stop the game, whatever a script writes into a %s constraint", async (type) => {
+    for (const name of ["anchorA", "anchorB", "axisA", "axisB", "referenceAxisA", "referenceAxisB", "frameA", "frameB", "distance", "minAngle", "maxAngle"]) for (const [what, value] of ODD) {
+      const lab = await physicsLab(kind, arm({ kind: type, distance: 50 }));
+      try {
+        lab.run(0.1);
+        // A number's place takes the first of them.
+        write(lab, [name, /distance|Angle/.test(name) && value && typeof value === "object" && "x" in value ? value.x : value]);
+        lab.run(0.5);
+        expect([name, what, lab.at("crate").y < -100, Number.isFinite(lab.at("arm").y), lab.diagnostics.length <= 1]).toEqual([name, what, true, true, true]);
+      } finally { lab.stop(); }
+    }
+  });
+
+  it("join nothing when they are placed like that, and the game starts", async () => {
+    const lab = await physicsLab(kind, arm({ minAngle: 60 }));
+    try {
+      lab.run(1);
+      expect(lab.at("arm").y).toBeLessThan(-300);
+      expect(lab.diagnostics).toEqual(['The Physics Constraint on "arm" joins nothing: its Minimum Angle is above its Maximum Angle.']);
+    } finally { lab.stop(); }
   });
 });
