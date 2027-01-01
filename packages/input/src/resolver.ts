@@ -472,9 +472,10 @@ export class InputResolver {
         started: !!accumulated?.started || (held && !previous?.held),
         released: !!accumulated?.released || (!held && !!previous?.held),
         heldSeconds: held ? (previous?.held ? previous.heldSeconds : 0) : 0,
+        // From the tick that started it to this one, which a tap within this tick has not reached.
         lastHeldSeconds:
           !held && previous?.held
-            ? previous.heldSeconds
+            ? previous.heldSeconds + (accumulated?.started ? 0 : dt)
             : (previous?.lastHeldSeconds ?? 0),
         ...(accumulated?.cancelled || (cancelling && !held && previous?.held) ? { cancelled: true as const } : {}),
       };
