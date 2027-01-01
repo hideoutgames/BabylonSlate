@@ -202,6 +202,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "logic.or": ["||","or","either"],
   "logic.not": ["!","not","invert mask"],
   "texture.panner": ["scroll","scroll uv","pan"],
+  "texture.size": ["texture property","texel size","texture width","texture height","texture resolution","texture dimensions"],
   "texture.rotator": ["rotate uv","spin"],
   "texture.bumpOffset": ["parallax","parallax mapping","height map","fake depth","relief"],
   "texture.flipbook": ["sprite sheet","sub uv","animation frames","atlas"],
@@ -242,7 +243,7 @@ const MATERIAL_SEARCH_ALIASES: Readonly<Record<string, readonly string[]>> = {
   "color.gradient": ["ramp","color ramp","gradient map"],
   "param.float": ["scalar parameter","float property"],
   "param.color": ["color property","tint","vector parameter"],
-  "param.texture": ["texture object","texture property","sampler"],
+  "param.texture": ["texture object","texture 2d property","sampler"],
   "custom.glsl": ["custom expression","custom function","code","shader code"],
   "noise.perlin": ["gradient noise","noise"],
   "const.color": ["rgb","colour"],
@@ -1312,6 +1313,17 @@ const TEXTURE_NODES: MaterialNodeDefinition[] = [
     ],
   },
   {
+    type: "texture.size",
+    title: "Texture Size",
+    category: "Texture",
+    cost: 0,
+    inputs: [{ id: "texture", name: "Texture", type: TEXTURE }],
+    outputs: [
+      { id: "size", name: "Size", type: VEC2 },
+      { id: "texelSize", name: "Texel Size", type: VEC2 },
+    ],
+  },
+  {
     type: "texture.transformUv",
     title: "Transform UV",
     category: "Texture",
@@ -2006,7 +2018,7 @@ export function materialNodeDefinition(
 /**
  * Node types whose own `textureGuid` (picked in the Inspector) is a texture: a Texture Parameter's default, and what
  * Texture Sample and Texture Sample LOD sample while their Texture pin is unwired. Every other Texture input (Triplanar,
- * a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
+ * Texture Size, a Material Function call's) takes only a wire, so a guid left on such a node is neither validated, bound nor a
  * dependency.
  */
 const TEXTURE_ASSET_NODE_TYPES: ReadonlySet<string> = new Set(["param.texture", "texture.sample", "texture.sampleLod"]);

@@ -435,7 +435,7 @@ function lazySourcePixels(host: RegistryHost, guid: string, sha256: string): () 
  * fields (an editor from before they existed) leaves them describing other
  * bytes, so they are ignored.
  */
-function committedEncodeRecord(
+export function committedEncodeRecord(
   header: HassetHeader,
 ): { size: ImageSize | null; blockAlign: number | null } | null {
   const payload = header.payload;

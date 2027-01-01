@@ -213,7 +213,7 @@ function hasClipPlane(material: Material): boolean {
 const STATIC_CUTOUT_NODES = new Set([
   "param.float", "param.vec2", "param.vec3", "param.vec4", "param.color", "param.texture",
   "input.uv", "input.vertexPosition", "input.vertexNormal", "input.vertexColor",
-  "texture.sample", "texture.sampleLod", "texture.transformUv", "texture.rotator", "texture.flipbook",
+  "texture.sample", "texture.sampleLod", "texture.size", "texture.transformUv", "texture.rotator", "texture.flipbook",
   "logic.select", "derivative.ddx", "derivative.ddy", "derivative.fwidth",
 ]);
 const STATIC_CUTOUT_FAMILIES = ["const.", "math.", "vector.", "color.", "noise."];

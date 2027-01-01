@@ -9,6 +9,7 @@ import { Engine } from "@babylonjs/core/Engines/engine";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import type { Particle } from "@babylonjs/core/Particles/particle";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { normalizeParticleEmitterPayload, resolveBasicEmitterPlan, sampleScalarCurve } from "@haptic/assets";
 import { applyBasicEmitterPlan, bindParticleMaterial, compileMaterialPlan, createBabylonParticleSystem } from "@haptic/render";
@@ -35,6 +36,7 @@ const READS = [
   ["input.particleRelativeTime", "time", 0, 1], ["input.particleSize", "size", 0, 200],
   // Param 1 to 3, then Param 4.
   ["input.dynamicParameter", "params", -2, 2], ["input.dynamicParameter", "param4", -2, 2],
+  ["texture.size", "texelSize", 0, 1],
 ] as const;
 /** What the Material reads of an emitter that sets no Dynamic Parameters. */
 const DEFAULTS = [0.25, -0.5, 1, 1.5];
@@ -52,6 +54,10 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
     doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
     add("read", type, type === "input.dynamicParameter" ? { default: DEFAULTS } : {});
     add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
+    if (type === "texture.size") {
+      doc.nodes.push({ id: "map", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Map", textureGuid: "map" } });
+      wire("map", "out", "read", "texture");
+    }
     if (pin === "position") {
       add("origin", "const.vec3", { value: [...origin] });
       add("from", "math.subtract");
@@ -71,7 +77,7 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
       wire("all", "xyz", "shown", "value");
     } else wire("read", pin, "shown", "value");
     // A Vector3 is an opaque color; a Float would be the opacity too.
-    if (pin === "size") {
+    if (pin === "size" || pin === "texelSize") {
       add("three", "vector.append", { b: [0] });
       wire("shown", "out", "three", "a");
     } else if (pin === "speed" || pin === "time" || pin === "param4") {
@@ -84,7 +90,8 @@ function materialFor(scene: Scene, type: string, pin: string, low: number, high:
   }
   const lowered = lowerMaterialDocument(doc);
   if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-  const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain" });
+  const resolveTexture = () => RawTexture.CreateRGBATexture(new Uint8Array(4 * 4 * 2), 4, 2, scene);
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: type || "plain", resolveTexture });
   if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
   return compiled;
 }
@@ -151,7 +158,8 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
   const scene = new Scene(engine);
   try {
     scene.clearColor.set(0, 0, 0, 1);
-    scene.getAnimationRatio = () => 5;
+    // The particle stays in the picture for every read: two frames each.
+    scene.getAnimationRatio = () => 4;
     const origin = Vector3.FromArray(far ?? [0, 0, 0]);
     const camera = new FreeCamera("camera", origin.add(new Vector3(0, 0, -1000)), scene);
     camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
@@ -217,10 +225,10 @@ export async function runParticleValuesProof({ gpu, space, far, billboard = "all
       const gl = engine._gl as WebGL2RenderingContext, bytes = new Uint8Array(4), pixel = (place: number) => Math.floor((place + 200) / 400 * SIZE);
       gl.readPixels(pixel(after.position.x - origin.x), pixel(after.position.y - origin.y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes);
       // A Particle Output writes display color, encoded by a power of 2.2.
-      drawn[pin] = Array.from(bytes.subarray(0, pin === "size" ? 2 : 3), (byte) => low + (byte / 255) ** 2.2 * (high - low));
+      drawn[pin] = Array.from(bytes.subarray(0, pin === "size" || pin === "texelSize" ? 2 : 3), (byte) => low + (byte / 255) ** 2.2 * (high - low));
       const speed = velocity.length(), parameters = plan.dynamicParameters?.map(({ keys, spread }, index) => sampleScalarCurve(keys, after.age / after.life) + (spread && spread * after.randoms[index]!)) ?? DEFAULTS;
       told[pin] = { position: after.position.subtract(origin).asArray(), direction: velocity.scale(1 / Math.max(speed, 1e-6)).asArray(), speed: [speed, speed, speed],
-        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[], params: parameters.slice(0, 3), param4: [3, 3, 3].map((index) => parameters[index]!) }[pin];
+        time: [1, 1, 1].map(() => after.age / after.life), size: after.size as number[], texelSize: [1 / 4, 1 / 2], params: parameters.slice(0, 3), param4: [3, 3, 3].map((index) => parameters[index]!) }[pin];
     }
     return { drawn, told, glError: engine._gl.getError() };
   } finally {

@@ -239,6 +239,32 @@ const SWITCHES: Row[] = [
   ["Quality Switch at High", chosen("logic.qualitySwitch", { default: first, low: second, high: third }, "high"), third],
 ];
 
+/** Texture Size of a texture 40 by 10, as a color. */
+const sized = (pin: string, range: [number, number], options: Options = {}): MaterialValueCase => ({
+  nodes: [["map", "param.texture", { name: "Map", textureGuid: "wide" }], ["size", "texture.size"], ["node", "vector.append", { b: [0] }]],
+  wires: [["map", "out", "size", "texture"], ["size", pin, "node", "a"]], read: ["node", "out"], range, textures: { wide: [40, 10] }, ...options,
+});
+const SIZES: Row[] = [
+  ["Size", sized("size", [0, 50]), [40, 10, 0]],
+  ["Texel Size", sized("texelSize", [0, 0.2]), [1 / 40, 1 / 10, 0]],
+  ["Size on an instance", sized("size", [0, 50], { instance: true }), [40, 10, 0]],
+  ["Size on a Model", sized("size", [0, 50], { model: true }), [40, 10, 0]],
+  ["Size on a Decal", sized("size", [0, 50], { decal: true }), [40, 10, 0]],
+  ["Size in a Post-Process Material", sized("size", [0, 50], { pass: true }), [40, 10, 0]],
+  ["Size where World Position Offset reads it too", sized("size", [0, 50], { offset: true }), [40, 10, 0]],
+  // The plane is 90 wide: what shows in the middle came from there.
+  ["A surface moved by its texture's size", { ...sized("size", [-50, 50], { moves: ["node", "out"] }), nodes: [...sized("size", [0, 1]).nodes, ["place", "input.vertexPosition"]], read: ["place", "position"] }, [-40, -10, 0]],
+  ["Size of a parameter with no texture", { ...sized("size", [0, 2]), nodes: [["map", "param.texture", { name: "Map" }], ...sized("size", [0, 1]).nodes.slice(1)] }, [1, 1, 0]],
+  ["Size of the texture a Texture Sample hands on", { ...sized("size", [0, 50]), nodes: [["map", "texture.sample", { textureGuid: "wide" }], ...sized("size", [0, 1]).nodes.slice(1)],
+    wires: [["map", "textureOut", "size", "texture"], ["size", "size", "node", "a"]] }, [40, 10, 0]],
+  // From the middle of the first texel of 4 by 2, one Texel Size on is the middle of the next along both.
+  ["The texel next to one", {
+    nodes: [["map", "param.texture", { name: "Map", textureGuid: "small" }], ["size", "texture.size"], ["first", "const.vec2", { value: [0.125, 0.25] }], ["next", "math.add"], ["node", "texture.sample", { colorSpace: "data" }]],
+    wires: [["map", "out", "size", "texture"], ["first", "out", "next", "a"], ["size", "texelSize", "next", "b"], ["map", "out", "node", "texture"], ["next", "out", "node", "uv"]],
+    read: ["node", "rgb"], range: [0, 1], textures: { small: [4, 2] },
+  }, [1 / 3, 1, 0]],
+];
+
 /** Draws each row's value and holds it to what is expected. */
 async function check(page: Page, rows: readonly Row[], at?: [number, number, number]): Promise<void> {
   test.setTimeout(180_000);
@@ -257,5 +283,6 @@ test("Vector Transform and Position Transform lead from space to space on every 
 test("a transform moves the surface by World Position Offset as far as it says", ({ page }) => check(page, MOVES));
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Object Position, Pivot, Bounds and Radius tell of the whole component, on every kind of mesh and on Decals", ({ page }) => check(page, OBJECTS));
+test("Texture Size gives the size of the texture wired into it in every kind of Material, and the way to the next texel", ({ page }) => check(page, SIZES));
 test("a Static Switch and a Quality Switch draw the one input they take", ({ page }) => check(page, SWITCHES));
 test("the transforms and the object nodes do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

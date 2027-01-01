@@ -9,14 +9,16 @@ import { PlayProvider } from "./play-context";
 // The GPU Engine and the project's documents are the external sides; the card, the Play provider and the Engine's controller are real.
 const host = vi.hoisted(() => ({
   startEngine: vi.fn(),
-  registry: { list: () => [], getByGuid: () => undefined, getByPath: () => undefined },
+  setTextureSizes: vi.fn(),
+  registry: { list: (): unknown[] => [], getByGuid: () => undefined, getByPath: () => undefined },
   validation: { setDiagnostics: () => {}, revealDiagnostics: () => {}, setFocusDiagnostic: () => {} },
-  settings: { settings: { debuggerDefaults: {} }, updateDebuggerDefaults: async () => {} },
+  settings: { settings: { debuggerDefaults: {}, editorTextureLodEnabled: false }, updateDebuggerDefaults: async () => {} },
 }));
 
 vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
   createEngineSession: host.startEngine,
+  setTextureSizes: host.setTextureSizes,
 }));
 vi.mock("./document-context", async () => {
   const documents = { projectDocument: createEmptyProject("Test Project"), projectGuid: "project-guid", assetRegistry: host.registry, onSessionDiagnostic: () => () => {} };
@@ -76,4 +78,17 @@ it("lets the project card go when the Engine cannot start, so its error can be a
   await engine.fail();
   await waitFor(() => expect(card()?.dataset.leaving).toBe("true"), { timeout: 500 });
   expect(screen.getByTestId("project-rendering-dialog").textContent).toContain("Rendering Update Failed");
+});
+
+it.each([[true, { wall: { width: 64, height: 32 } }], [false, {}]])("gives the Engine the sizes Textures have in the game while Editor Texture LOD loads smaller ones (%s)", async (enabled, sizes) => {
+  const list = vi.spyOn(host.registry, "list").mockReturnValue([{ header: { guid: "wall", type: "Texture", payload: { width: 128, height: 64, downsample: 2 }, chunks: [] } }]);
+  host.settings.settings.editorTextureLodEnabled = enabled;
+  try {
+    const engine = await openProject();
+    await engine.finish();
+    expect(Object.fromEntries(host.setTextureSizes.mock.lastCall![1] as Map<string, unknown>)).toEqual(sizes);
+  } finally {
+    list.mockRestore();
+    host.settings.settings.editorTextureLodEnabled = false;
+  }
 });

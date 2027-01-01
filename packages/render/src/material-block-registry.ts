@@ -1,6 +1,7 @@
 import { VertexColorInputBlock } from "./vertex-color-input-block";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
+import { TextureSizeBlock } from "./texture-size-block";
 import { EnvironmentSampleBlock } from "./environment-sample-block";
 import { LogicalSceneTextureBlock } from "./logical-scene-texture-block";
 import { BLACK_BODY, CHANNEL_FORMULAS, DIVIDE_FORMULA, FormulaBlock, ifFormula, ROTATE_ABOUT_AXIS, UNIT_FORMULA, type Formula, type FormulaHelper } from "./formula-block";
@@ -1221,6 +1222,10 @@ const ADAPTERS: Record<string, BlockAdapter> = {
     };
   },
   "texture.flipbook": flipbookAdapter,
+  "texture.size": ({ name }) => {
+    const block = new TextureSizeBlock(name);
+    return { blocks: [block], inputs: { texture: block.source }, outputs: { size: block.size, texelSize: block.texelSize } };
+  },
   "texture.triplanar": (context) => {
     const { name, operation, plumbing } = context;
     if (!plumbing.worldPosition || !plumbing.worldNormal) throw new Error("Triplanar is only available in a Surface material");

@@ -7,11 +7,13 @@ import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Engine } from "@babylonjs/core/Engines/engine";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import type { QualityLevel } from "@haptic/core";
-import { compileMaterialPlan } from "@haptic/render";
+import { compileMaterialPlan, MaterialLibrary } from "@haptic/render";
 import { clearDecals, noteModelFile, sceneDecalStats, setDecalMaterialSource, spawnDynamicDecal } from "@haptic/render/editor-proofs";
 import "@babylonjs/core/Meshes/instancedMesh";
 import { SceneRenderCoordinator } from "@haptic/render/scene-render-coordinator";
@@ -20,6 +22,12 @@ import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import "@haptic/render/babylon-registrations";
 
 const SIZE = 32;
+
+/** A texture whose red grows from 0 to 1 along its columns and whose green does along its rows. */
+function ramp(scene: Scene, [width, height]: readonly [number, number]): Texture {
+  const texels = Array.from({ length: width * height }, (_, index) => [(index % width) / Math.max(width - 1, 1) * 255, Math.floor(index / width) / Math.max(height - 1, 1) * 255, 0, 255]);
+  return RawTexture.CreateRGBATexture(new Uint8Array(texels.flat()), width, height, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
+}
 
 export interface MaterialValueCase {
   /** Node id, node type, the literal of each unwired pin and, of a name, the node's property. */
@@ -54,6 +62,10 @@ export interface MaterialValueCase {
   offset?: boolean;
   /** A node and its pin that World Position Offset moves the plane by: what is read then tells where the middle came from. */
   moves?: readonly [node: string, pin: string];
+  /** The width and height of each texture the nodes name (`ramp`). */
+  textures?: Readonly<Record<string, readonly [width: number, height: number]>>;
+  /** A Post-Process Material's value, as the one pass over a black plane. */
+  pass?: boolean;
 }
 
 /** `at`: where the camera and everything drawn stand, with Large World Rendering on if it is given. */
@@ -74,9 +86,9 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, middle, swung, instance, quality, roll = 0, decal, slope = 0, offset, moves, textures = {}, pass } of cases) {
       camera.rotation.z = roll;
-      const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
+      const doc = createDefaultMaterialDocument("Value", decal ? "decal" : pass ? "postProcess" : "surface");
       doc.shadingModel = "unlit";
       doc.twoSided = !decal;
       doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
@@ -90,7 +102,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       for (const edge of wires) wire(...edge);
       add("shown", "math.remap", { fromMin: [low], fromMax: [high] });
       wire(node, pin, "shown", "value");
-      wire("shown", "out", "output", "baseColor");
+      wire("shown", "out", "output", pass ? "color" : "baseColor");
       if (offset) {
         add("still", "math.multiply", { b: [0] });
         wire(node, pin, "still", "a");
@@ -99,7 +111,8 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       if (moves) wire(moves[0], moves[1], "output", "worldPositionOffset");
       const lowered = lowerMaterialDocument(doc, { quality });
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
-      const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value" });
+      const ramps = new Map(Object.entries(textures).map(([guid, size]) => [guid, ramp(scene, size)]));
+      const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value", resolveTexture: (guid) => ramps.get(guid) ?? null });
       if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
       const problems = await compiled.ready;
       if (problems.length) throw new Error(JSON.stringify(problems));
@@ -141,7 +154,9 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         }
         noteModelFile(importScale);
       }
-      made.material = decal ? ground : compiled.material;
+      made.material = decal || pass ? ground : compiled.material;
+      const library = pass ? new MaterialLibrary({ acquireTexture: (guid) => ({ key: guid, resource: ramps.get(guid)!, release: () => {} }) }) : undefined;
+      const passes = library ? view.attachPostProcess({ scene, camera, library, documentFor: () => doc, stack: [{ id: "value", materialGuid: "value", enabled: true, order: 0 }] }) : undefined;
       const deadline = performance.now() + 30_000;
       const settle = async () => {
         for (let settled = 0; settled < 2;) {
@@ -166,12 +181,16 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
       const pixels = await engine.readPixels(SIZE / 2, SIZE / 2, 1, 1), bytes = new Uint8Array(pixels.buffer, pixels.byteOffset, 3);
       read.push(Array.from(bytes, (byte) => {
         const encoded = byte / 255;
-        return low + (encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * (high - low);
+        // A pass writes display values: what its graph gives is what shows.
+        return low + (pass ? encoded : encoded <= 0.04045 ? encoded / 12.92 : ((encoded + 0.055) / 1.055) ** 2.4) * (high - low);
       }));
+      passes?.dispose();
+      library?.dispose();
       component.dispose();
       made.dispose();
       clearDecals(scene);
       compiled.dispose();
+      for (const texture of ramps.values()) texture.dispose();
     }
     return read;
   } finally {
