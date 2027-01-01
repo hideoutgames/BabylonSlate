@@ -34,7 +34,7 @@ interface Selection {
 }
 /** What a load writes to one object: saved values by the variable names they resolve to, and retyped variables' defaults. */
 interface StagedValues {
-  values: Array<[name: string, value: SaveGameValue]>;
+  values: Array<[name: string, value: SaveGameValue, def?: VariableDef]>;
   defaults: Array<[name: string, def: VariableDef]>;
 }
 interface StagedActor extends StagedValues {
@@ -103,21 +103,25 @@ function placedName({ name, classId }: Pick<SerializedActor, "name" | "classId">
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
-/** `value` with each reference to an actor or component that is not in `targets` as null; the same object when it has none. */
-function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>): SaveGameValue {
+/**
+ * `value` with each reference to an actor or component that is not in `targets`, or that `takes` refuses, as null; the
+ * same object when it has none.
+ */
+function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>, takes: (object: EngineObject) => boolean = () => true): SaveGameValue {
   if (Array.isArray(value)) {
-    const kept = value.map((item) => withoutGone(item, targets));
+    const kept = value.map((item) => withoutGone(item, targets, takes));
     return kept.some((item, index) => item !== value[index]) ? kept : value;
   }
   if (!record(value)) return value;
   if ((value.$saveReference === "actor" || value.$saveReference === "component") && typeof value.actor === "string") {
-    const actor = targets.get(value.actor), gone = !actor || actor.destroyed ||
-      (value.$saveReference === "component" && typeof value.component === "string" && !findComponent(actor, value.component));
-    return gone ? null : value;
+    const actor = targets.get(value.actor);
+    if (!actor || actor.destroyed) return null;
+    const object = value.$saveReference === "component" && typeof value.component === "string" ? findComponent(actor, value.component) : actor;
+    return object && takes(object) ? value : null;
   }
   let kept: Record<string, SaveGameValue> | null = null;
   for (const [key, child] of Object.entries(value)) {
-    const next = withoutGone(child as SaveGameValue, targets);
+    const next = withoutGone(child as SaveGameValue, targets, takes);
     if (next !== child) (kept ??= { ...value } as Record<string, SaveGameValue>)[key] = next;
   }
   return kept ?? value;
@@ -738,7 +742,10 @@ export class SaveGameWorld {
   private releaseGone(saved: SavedActor, plan: StagedActor, targets: ReadonlyMap<string, Actor>, rows: ReadonlyMap<string, SavedActor>, problems: string[]): void {
     const release = (label: string, staged: StagedValues, values: Record<string, SaveGameValue>) => {
       for (const entry of staged.values) {
-        const kept = withoutGone(entry[1], targets);
+        // What its Class names, which the actor may no longer be. A Map's keys and a Structure's fields have types of their own.
+        const named = entry[2]?.container === "map" ? undefined : entry[2]?.typeClassId, { classRegistry } = this.host.world;
+        const kept = withoutGone(entry[1], targets, named && entry[2]?.type === "object" && classRegistry.has(named)
+          ? (object) => classRegistry.isA(object.classId, named) : undefined);
         if (kept === entry[1]) continue;
         entry[1] = kept;
         problems.push(`${label}'s ${classVariableNameOf(entry[0]) ?? entry[0]} named an actor or component the Scene no longer has; it is empty there.`);
@@ -818,7 +825,7 @@ export class SaveGameWorld {
       if (loaded.misfitFields.length) {
         problems.push(`${label}'s ${resolved.name} saved value has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
       }
-      staged.values.push([resolved.key, loaded.value as SaveGameValue]);
+      staged.values.push([resolved.key, loaded.value as SaveGameValue, resolved.def]);
     }
     return staged;
   }

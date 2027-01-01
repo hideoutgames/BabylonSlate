@@ -1089,6 +1089,23 @@ describe("runtime Save Game", () => {
           expect(warnings).toEqual(report("40 actors of the deleted Class Scout are left out."));
         });
 
+        it("empties a variable of a Class that the live actor it names no longer is, and keeps one of type Actor", async () => {
+          const typed = { ...guard, variables: [...guard.variables!, { id: "m-chest", name: "chest", type: "object", typeClassId: "Guard" }, { id: "m-chests", name: "chests", type: "object", typeClassId: "Guard", container: "array" }] } as CompiledScript;
+          const choose = { ...pick, actorVariables: [...pick.actorVariables, "m-chest", "m-chests"] };
+          const holder = placed("guard", 100, { components: [saver(choose)] });
+          const { result, find, warnings } = await load([holder, placed("rider", 30), placed("chest", 200, { classId: "Crate" })], ({ find }) => {
+            const chest = find("chest"), guardActor = find("guard");
+            guardActor.setVariable("$target", chest);
+            guardActor.setVariable("$chest", chest);
+            guardActor.setVariable("$chests", [chest, guardActor]);
+          }, { was: [holder, placed("chest", 200), placed("rider", 30)], first: [typed], next: [typed, crate] });
+          expect(result).toMatchObject({ ok: true });
+          const after = find("guard")!;
+          expect([after.getVariable("$target"), after.getVariable("$chest"), after.getVariable("$chests")]).toEqual([find("chest"), null, [null, after]]);
+          expect(warnings).toEqual(report("chest (Crate) is of another Class than in the save (Guard); its saved state is ignored.",
+            ...["chest", "chests"].map((variable) => `Guard's ${variable} named an actor or component the Scene no longer has; it is empty there.`)));
+        });
+
         it("keeps a placed actor of another Class that the save holds as destroyed", async () => {
           const { result, state, warnings } = await load([...others, placed("chest", 200, { classId: "Crate" })], ({ destroy }) => { destroy("rider"); destroy("chest"); }, { next: [guard, crate] });
           expect([result, state("guard"), state("chest")]).toMatchObject([{ ok: true }, [40, 107, null], [100, 200, null]]);
