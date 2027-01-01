@@ -4,6 +4,7 @@ import { multiplyQuatsRaw, FrameMap, FrameSet, KeptRotation, KeptVector, slerpQu
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
+  quatToPlanarAngle,
   rotateQuatVec,
   type CharacterMovementResult,
   type ColliderDesc,
@@ -796,11 +797,15 @@ export class PhysicsWorldSync {
     }
   }
 
-  /** Whether a body would have to go or turn faster than a kinematic one may to get from `from` to `to` in one step. */
+  /**
+   * Whether a body would have to go or turn faster than a kinematic one may to get from `from` to `to` in one step. A 2D
+   * world has no depth and turns in its plane only, so neither an actor's Z-Order nor its yaw counts there.
+   */
   private outrunsStep({ position: p, rotation: r }: PhysicsTransform, { position: q, rotation: t }: PhysicsTransform): boolean {
-    const { stepSeconds } = this;
-    if (Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > KINEMATIC_MAX_SPEED * stepSeconds * LIMIT_SLACK) return true;
+    const { stepSeconds } = this, flat = this.backend.kind === "2d";
+    if (Math.hypot(q.x - p.x, q.y - p.y, flat ? 0 : q.z - p.z) > KINEMATIC_MAX_SPEED * stepSeconds * LIMIT_SLACK) return true;
     const halfTurn = Math.min(KINEMATIC_MAX_TURN * stepSeconds * LIMIT_SLACK, Math.PI) / 2;
+    if (flat) return Math.abs(Math.cos((quatToPlanarAngle(t) - quatToPlanarAngle(r)) / 2)) < Math.cos(halfTurn);
     return Math.abs(r.x * t.x + r.y * t.y + r.z * t.z + r.w * t.w) < Math.cos(halfTurn);
   }
 

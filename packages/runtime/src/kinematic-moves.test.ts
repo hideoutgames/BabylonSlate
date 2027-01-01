@@ -378,3 +378,46 @@ export function onEndOverlap(ctx) { globalThis.__overlaps.push(name(ctx) + "end"
     } finally { game.runtime.stop(); }
   });
 });
+
+describe.each([
+  ["at a Z-Order of 1000", -1000, 0], ["at a Z-Order of 10", -10, 0], ["turned round", 0, 180], ["turned round at a Z-Order of 1000", -1000, 180],
+])("a Kinematic body moved by a script in 2D, %s", (_how, depth, yaw) => {
+  /** `block` at the depth and with the turn out of the plane, which the physics engine of a 2D world has no place for. */
+  const placed = (...[id, [x, y], motionType, half, extra = {}]: [string, [number, number], string, [number, number], Partial<SerializedActor>?]) => block(id, "2d", [x, y], motionType, half, {
+    transform: { position: [x * M, y * M, depth], rotation: [0, Math.sin(yaw * Math.PI / 360), 0, Math.cos(yaw * Math.PI / 360)], scale: [1, 1, 1] }, ...extra,
+  });
+  // A game that turns its characters round writes the yaw each frame, where physics leaves half a turn in the plane.
+  const FACE = yaw ? `ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ${yaw}, roll: 0 });` : "";
+  const RISE = `if (t >= 0.3) ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + ${3 * M} * dt, z: p.z }); ${FACE}`;
+  /** Where an actor's own X axis points in the plane. */
+  const facing = ({ x, y, z, w }: { x: number; y: number; z: number; w: number }) => [1 - 2 * (y * y + z * z), 2 * (x * y + w * z)];
+
+  it.each([20, 60, 144])("carries what stands on it, tells its speed and keeps its depth and its turn, at %i frames a second", async (fps) => {
+    const game = await play("2d", [placed("lift", [0, 0], "kinematic", [1, 0.1], { classId: "Mover" }), placed("crate", [0, 0.36], "dynamic", [0.25, 0.25])], moving(RISE), fps);
+    try {
+      game.run(0.25);
+      const gaps: number[] = [];
+      game.run(1.5, () => gaps.push(game.place("crate").y - game.place("lift").y - 0.35 * M));
+      expect(game.runtime.getPhysicsSync()!.actorBodyVelocity("lift")!.linear.y / M).toBeCloseTo(3, fps === 144 ? -1 : 1);
+      // At 144 the steps get two or three frames' way in turn, and what stands on it hops a little.
+      expect(Math.min(...gaps)).toBeGreaterThan(-0.05 * M);
+      expect(Math.max(...gaps)).toBeLessThan((fps === 144 ? 0.08 : 0.05) * M);
+      for (const id of ["lift", "crate"]) {
+        const { position, rotation } = game.runtime.getWorld().findActor(id)!.transform;
+        expect(position.z).toBe(depth);
+        expect(facing(rotation)[0]).toBeCloseTo(Math.cos(yaw * Math.PI / 180), 2);
+      }
+    } finally { game.runtime.stop(); }
+  });
+
+  it("pushes what is in its way", async () => {
+    const game = await play("2d", [placed("floor", [0, -0.5], "static", [50, 0.5]), placed("door", [-1.2, 1], "kinematic", [0.1, 0.9], { classId: "Mover" }), placed("crate", [0, 0.26], "dynamic", [0.25, 0.25])],
+      moving(`if (t > 1) return; ctx.setActorLocation(ctx.self, { x: p.x + ${3 * M} * dt, y: p.y, z: p.z }); ${FACE}`), 60);
+    try {
+      const gaps: number[] = [];
+      game.run(1.5, () => gaps.push(game.place("crate").x - game.place("door").x - 0.35 * M));
+      expect(Math.min(...gaps)).toBeGreaterThan(-0.12 * M);
+      expect(game.place("crate").x).toBeGreaterThan(2 * M);
+    } finally { game.runtime.stop(); }
+  });
+});
