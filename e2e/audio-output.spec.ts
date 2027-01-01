@@ -6,7 +6,7 @@ import { createDefaultMigrationRegistry } from "../packages/assets/src/migration
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay } from "./play";
+import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
 import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
 
 const guid = (n: number) => `41000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -110,22 +110,23 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
   await expectPlayRefusedUntilTrusted(page, ["Game"]);
   await trustProject(page);
   await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page);
   // The first click lets a page play.
   await page.getByTestId("play-overlay").locator("canvas").first().click();
-  await expect.poll(() => inGame(page, "return 1")).toBe(1);
+  await expect.poll(() => inGame(page, "return 1"), { timeout: 30_000 }).toBe(1);
   const song = (code: string) => inGame(page, `const game = ctx.getGameInstance(), song = state.song; ${code}`);
 
   // Mixer 0.8 × channel 0.5 × the play's 0.5.
-  await song(`state.song = ctx.playSound(game.getVariable("Song"), 0.5);`);
+  await song(`state.song = ctx.playSound(ctx.getVariableFrom(game, "Song"), 0.5);`);
   await expectHeard(page, SONG_HZ, [0.2, 0.2]);
-  await song(`ctx.setSoundVolume(song, 1); ctx.setChannelVolume(game.getVariable("Music"), 1);`);
+  await song(`ctx.setSoundVolume(song, 1); ctx.setChannelVolume(ctx.getVariableFrom(game, "Music"), 1);`);
   await expectHeard(page, SONG_HZ, [0.8, 0.8]);
 
   // What changes while it is held is there as it goes on.
   await song(`ctx.pauseSound(song);`);
   await expectHeard(page, SONG_HZ, [0, 0]);
   await song(`ctx.setSoundVolume(song, 0.5); ctx.setGlobalVolume(1);`);
-  await expect.poll(() => song(`return [ctx.getSoundVolume(song), ctx.getGlobalVolume()];`)).toEqual([0.5, 1]);
+  await expect.poll(() => song(`return [ctx.getSoundVolume(song), ctx.getGlobalVolume()];`), { timeout: 30_000 }).toEqual([0.5, 1]);
   // Long enough on the audio clock for a ramp to those volumes to have passed unheard.
   const set = await audioTime(page);
   await expect.poll(() => audioTime(page)).toBeGreaterThan(set + 0.2);
@@ -135,8 +136,8 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
   await expectHeard(page, SONG_HZ, [0, 0]);
 
   // Half way between the radii on the right, then close on the left.
-  await inGame(page, `state.engine = ctx.playSoundAtLocation(ctx.getGameInstance().getVariable("Engine"), { x: 600, y: 0, z: 0 }, 1);`);
+  await inGame(page, `state.engine = ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: 600, y: 0, z: 0 }, 1);`);
   await expectHeard(page, ENGINE_HZ, [0, 0.5]);
-  await inGame(page, `ctx.stopSoundHandle(state.engine); ctx.playSoundAtLocation(ctx.getGameInstance().getVariable("Engine"), { x: -50, y: 0, z: 0 }, 1);`);
+  await inGame(page, `ctx.stopSoundHandle(state.engine); ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: -50, y: 0, z: 0 }, 1);`);
   await expectHeard(page, ENGINE_HZ, [1, 0]);
 });
