@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { createActor, type GraphClassMember, type GraphClassMemberPin, type SerializedGraph } from "@haptic/core";
 import { initNavigation } from "@haptic/navigation";
+import { tellsRejection } from "@haptic/runtime";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { loadCodeTools } from "../lib/code-tools";
 import { codeInterfaceCatalog } from "../lib/code-interfaces";
@@ -176,6 +177,18 @@ describe("Call Interface", () => {
       return result.bundles;
     };
 
+    /** What `start` gives, and the rejections nobody handled that a host tells of. */
+    const untold = async <T>(start: () => Promise<T>): Promise<{ run: T; told: string[] }> => {
+      const told: string[] = [], record = (reason: unknown) => { if (tellsRejection({ reason, preventDefault: () => undefined })) told.push(String(reason)); };
+      process.on("unhandledRejection", record);
+      try {
+        const run = await start();
+        // Node tells of a rejection that nobody handles once the microtasks are done.
+        await new Promise((resolve) => setImmediate(resolve));
+        return { run, told };
+      } finally { process.off("unhandledRejection", record); }
+    };
+
     it("waits for an async method and for one that overrides it, and not for a plain one", async () => {
       const scripts = await compileCode({
         Slow: ["Actor", '  async ask(far: boolean): Promise<number> { await Engine.Timers.delay(0.15); this.ctx.log("log", "Kit", "SLOW"); return 5; }'],
@@ -242,14 +255,16 @@ describe("Call Interface", () => {
     const other = Engine.Actor.getActorOfClass(Talker) as any;
     other.ask(false); other.ask(false); this.ctx.log("log", "Kit", "goes on");
   }`] });
-      const lost: unknown[] = [], record = (reason: unknown) => { lost.push(reason); };
-      process.on("unhandledRejection", record);
-      try {
-        const run = await ticks(docs, 8, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts });
-        // Node tells of a rejection that nobody handles once the microtasks are done.
-        await new Promise((resolve) => setImmediate(resolve));
-        expect([run.lines, run.problems, lost]).toEqual([expected, [], []]);
-      } finally { process.off("unhandledRejection", record); }
+      const { run, told } = await untold(() => ticks(docs, 8, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts }));
+      expect([run.lines, run.problems, told]).toEqual([expected, [], []]);
+    });
+
+    it("tells of an endless loop after the wait of a graph function that Code called without await", async () => {
+      const docs = [talker("Talker", ["in A d1 while", "while:loopBody once"], { nodes: [node("while", "flow.whileLoop", { "default:condition": true }), node("once", "flow.doOnce")] })];
+      const scripts = await compileCode({ Main: ["Actor", `  ask(far: boolean): number { return 0; }
+  override async beginPlay() { await Engine.Timers.delay(0.01); (Engine.Actor.getActorOfClass(Talker) as any).ask(false); this.ctx.log("log", "Kit", "goes on"); }`] });
+      const { run, told } = await untold(() => ticks(docs, 4, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Talker"), scripts }));
+      expect([run.lines, [...run.problems, ...told].map((entry) => entry.replace(/^Error: /, ""))]).toEqual([["1 A goes on"], [expect.stringContaining("nfinite loop")]]);
     });
 
     it("gives Code a Promise of the outputs of a method that waits, and the outputs of one that does not", async () => {
