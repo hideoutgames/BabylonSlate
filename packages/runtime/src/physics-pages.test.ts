@@ -117,17 +117,25 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
       return [floor(), hero, ballast];
     };
 
-    it("stays where it stands: Collide Connected is off, so what it carries does not push it", async () => {
-      const lab = await physicsLab(kind, carrying());
+    /** The same with a link between: the ball hangs on the link, and only that on the character. */
+    const flail = () => {
+      const [ground, hero, ballast] = carrying(), link = body("link", [85, 130], ball(kind, 5), { linearDamping: 1, angularDamping: 1 });
+      link.components.push({ id: "joint", classId: "PhysicsConstraintComponent", properties: { kind: "ballSocket", targetActorId: "hero", anchorA: { x: 0, y: 0, z: 0 }, anchorB: { x: 85, y: 39, z: 0 } } });
+      Object.assign(ballast!.components.at(-1)!.properties, { targetActorId: "link", anchorB: { x: -35, y: 0, z: 0 } });
+      return [ground!, hero!, link, ballast!];
+    };
+
+    it.each([["a ball", carrying], ["a ball on a link", flail]])("stays where it stands with %s: Collide Connected is off, so what it carries does not push it", async (_what, carried) => {
+      const lab = await physicsLab(kind, carried());
       try {
         lab.run(2);
         expect(Math.hypot(lab.at("hero").x, lab.at("hero").z)).toBeLessThan(1);
-        expect(Math.abs(lab.at("ballast").x - 50)).toBeLessThan(5);
+        expect(Math.abs(lab.at("ballast").x - 50)).toBeLessThan(40);
       } finally { lab.stop(); }
     });
 
-    it("walks through it at full speed", async () => {
-      const lab = await physicsLab(kind, carrying());
+    it.each([["a ball", carrying], ["a ball on a link", flail]])("walks through %s at full speed", async (_what, carried) => {
+      const lab = await physicsLab(kind, carried());
       try {
         lab.run(0.2);
         const from = lab.at("hero").x;

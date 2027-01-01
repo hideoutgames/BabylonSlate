@@ -33,7 +33,7 @@ Each type adds its own settings:
 
 - Works in world scenes and in Scene Layers.
 - Ball Socket keeps the anchors together and leaves rotation free. A hinge rotates around one axis. In 2D it rotates around Z.
-- A character with [Movement](movement.md) can carry a Dynamic body, such as a lantern or a flail. With **Collide Connected** off it walks through what it carries. In 3D, turn it on only for a body that hangs clear of the character's capsule: one that the joint pulls against the capsule pushes the character along.
+- A character with [Movement](movement.md) can carry a Dynamic body, such as a lantern or a flail. With **Collide Connected** off it walks through what it carries, also through what hangs on that by further constraints, such as the ball at the end of a chain. So it neither pushes nor stands on a body that is joined to it in this way. In 3D, turn it on only for a body that hangs clear of the character's capsule: one that the joint pulls against the capsule pushes the character along.
 - A hinge's reference axis sets zero angle and must not be parallel to its hinge axis.
 - A hinge's angles count how far the **target** turns about the axis, seen from this actor. This actor turns the other way: with 0 and 90, a door that carries the constraint and hangs on a post opens from 0 to -90 degrees. To count the door's own turn, put the constraint on the post and pick the door as its target, or use -90 and 0.
 - In a Class or Prefab, set the target after you place it in a scene, or use the component's **Set Connected Actor** function.
