@@ -38,6 +38,7 @@ function usageFromFileName(fileName: string, fallback: "albedo" | "pixelArt"): s
   if (words.includes("lut") || words.includes("colorgrading") || joined.includes(" color grading ")) return "colorGrading";
   if (words.some((word) => UI_WORDS.has(word))) return "ui";
   const map = textureMapName(baseName(fileName))?.map;
+  if (map === "orm") return "orm";
   return (map && MAP_USAGE[map]) ?? fallback;
 }
 

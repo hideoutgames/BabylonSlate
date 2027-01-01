@@ -35,6 +35,14 @@ it.each([
   expect(await usageOf(name)).toBe("normal");
 });
 
+it.each([
+  ["brick_arm_2k", "brick_2k"], ["brick-arm-4K", "brick-4K"], ["BrickArm_2048", "Brick_2048"], ["brick_orm", "brick"], ["Brick_ORM", "Brick"], ["BrickORM_2k", "Brick_2k"], ["brick_orm_01", "brick_01"],
+] as const)("reads %s as occlusion, roughness and metalness in one image, which imports as Mask whatever the project's filtering", async (name, stem) => {
+  expect(textureMapName(name)).toEqual({ name: stem, map: "orm" });
+  expect(await usageOf(name)).toBe("orm");
+  expect(await usageOf(name, true)).toBe("orm");
+});
+
 it.each([["brick_nor_dx_2k", "brick_2k"], ["brick_nor_2k_dx", "brick_2k"], ["Bricks001_2K_NormalDX", "Bricks001_2K"], ["Rock_Normal_DX_01", "Rock_01"]] as const)("reads %s as a normal map whose green points down, which imports as Normal too", async (name, stem) => {
   expect(textureMapName(name)).toEqual({ name: stem, map: "normal", greenDown: true });
   expect(await usageOf(name)).toBe("normal");
@@ -45,7 +53,7 @@ it.each([["brick_diff_2k", "brick_2k", "baseColor"], ["Swatch_color_3", "Swatch_
   expect(await usageOf(name)).toBe("albedo");
 });
 
-it.each(["metal_plate", "Metal", "brushed_metal", "RustyMetal", "rough_wood_01", "chao", "gunmetal", "watercolor", "through", "abnormal", "normalize", "brick_2k", "Rock_gl", "rough_2k_wood", "Rock_rough2Knights", "brick_disp_2k", "brick_arm_2k"])("keeps %s, a picture that only mentions such a word, as Albedo", async (name) => {
+it.each(["metal_plate", "Metal", "brushed_metal", "RustyMetal", "rough_wood_01", "chao", "gunmetal", "watercolor", "through", "abnormal", "normalize", "brick_2k", "Rock_gl", "rough_2k_wood", "Rock_rough2Knights", "brick_disp_2k", "robot_arm", "Arm_01", "arm", "stormy_2k", "Form_2k", "brick_orm_wall"])("keeps %s, a picture that only mentions such a word, as Albedo", async (name) => {
   expect(textureMapName(name)).toBeNull();
   expect(await usageOf(name)).toBe("albedo");
 });

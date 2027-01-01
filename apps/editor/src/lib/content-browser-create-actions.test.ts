@@ -97,6 +97,11 @@ describe("Content Browser Create actions", () => {
       { name: "Rock_02", maps: { roughness: "Rock_rough_02" }, firstGuid: "Rock_rough_02" },
       { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
     ]);
+    // Occlusion, roughness and metalness in one image join their surface, and are no picture of it.
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm"))).toEqual([
+      { name: "brick_2k", maps: { baseColor: "brick_diff_2k", orm: "brick_arm_2k" }, firstGuid: "brick_diff_2k" },
+      { name: "slate", maps: { orm: "slate_orm" }, firstGuid: "slate_orm" },
+    ]);
     // A name that is only a map's word and a number keeps the word: the number alone would name nothing.
     expect(materialTextureGroups(textures("Color_2", "Normal_2"))).toEqual([{ name: "Color_2", maps: { baseColor: "Color_2", normal: "Normal_2" }, firstGuid: "Color_2" }]);
   });

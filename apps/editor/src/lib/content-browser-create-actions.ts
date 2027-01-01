@@ -96,8 +96,10 @@ export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTe
   return [...groups.values()];
 }
 
-/** The Material inputs; an occlusion map only joins its group, because Materials have no input for it. */
-const SLOT_LABEL: Record<Exclude<TextureMap, "ao">, string> = {
+/** The maps a Material has an input for: one of occlusion, alone or packed with others, only joins its group. */
+type WiredMap = Exclude<TextureMap, "ao" | "orm">;
+
+const SLOT_LABEL: Record<WiredMap, string> = {
   baseColor: "Base Color",
   normal: "Normal",
   roughness: "Roughness",
@@ -109,7 +111,7 @@ const SLOT_LABEL: Record<Exclude<TextureMap, "ao">, string> = {
  * The output pin and sample output each slot wires; Normal goes through a Normal Map node. `data`: the image holds
  * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
  */
-const SLOT_WIRING: Record<Exclude<TextureMap, "ao">, { output: string; sample: string; data?: true }> = {
+const SLOT_WIRING: Record<WiredMap, { output: string; sample: string; data?: true }> = {
   baseColor: { output: "baseColor", sample: "rgb" },
   normal: { output: "normal", sample: "rgb", data: true },
   roughness: { output: "roughness", sample: "r", data: true },
