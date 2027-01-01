@@ -4,7 +4,7 @@ import { javascript } from "@codemirror/lang-javascript";
 import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
 import { codeCompletions, completingInText } from "../components/code-completion";
-import { codeHeaderForSave } from "../services/code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { codeCompletionSource } from "./code-completions";
 import { codeParentMembers } from "./code-parent-members";
 import { loadCodeTools } from "./code-tools";
@@ -93,12 +93,12 @@ const BOSS = `export default class Boss extends EnemyBase {
 /** The project's Code assets as the registry lists them once saved: headers only, as for closed tabs. */
 async function savedAssets() {
   const saved = async (stem: string, source: string, parent: string) => {
-    const { parentClass, meta } = await codeHeaderForSave({ source }, parent, [], stem);
+    const { parentClass, meta } = await savedCodeHeader({ source }, parent, [], stem);
     return { path: `assets/${stem}.code.hasset`, header: { type: "Code", name: stem, parentClass, payload: meta as unknown as Record<string, unknown> } };
   };
   const enemy = await saved("EnemyBase", ENEMY_BASE, "Actor");
   // Boss's extends resolves against EnemyBase's saved header.
-  const { parentClass, meta } = await codeHeaderForSave({ source: BOSS }, "Actor", [enemy], "Boss");
+  const { parentClass, meta } = await savedCodeHeader({ source: BOSS }, "Actor", [enemy], "Boss");
   return [enemy, { path: "assets/Boss.code.hasset", header: { type: "Code", name: "Boss", parentClass, payload: meta as unknown as Record<string, unknown> } }];
 }
 

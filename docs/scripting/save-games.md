@@ -55,7 +55,9 @@ To save an actor's position and selected variables, add a [Save Game](../compone
 
 Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
-A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. An actor whose parent was destroyed is saved without a parent.
+A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. A saved variable that names an actor spawned during play without a Save Game component, or in a streamed Scene or a Scene Layer, or a component of it, is saved as empty too: the save does not hold that actor, so no load could find it again. The same goes for the effects of [Spawn Particles at Location](class/spawn-particles-at-location.md) and [Spawn Particles Attached](class/spawn-particles-attached.md), and for a spawned actor whose Save Game component was removed. An actor whose parent was destroyed, or is one the save does not hold, is saved without a parent, where it stands. When a save leaves out an actor that is still there, the **Preview Session Report** warns once for each variable, and once for each actor saved without its parent.
+
+A save does not hold the bone an actor is attached to ([Attach to Bone](class/attach-to-bone.md)). An actor on a bone of an actor the save does not hold is saved at the place of that actor. One whose holder is saved keeps its parent, but after a load in a new session it stands at the holder's origin until you attach it again.
 
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 

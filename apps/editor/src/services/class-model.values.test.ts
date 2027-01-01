@@ -11,7 +11,7 @@ import { patchClassMember } from "../lib/class-members";
 import { countMemberReferences } from "../lib/member-references";
 import { classVariableValueRows, lineageVariables, valueTypeMismatchMessage } from "../lib/class-variable-value-rows";
 import { classDefaultsDiagnostics, classVariableValueDiagnostics } from "../lib/class-variable-value-diagnostics";
-import { codeHeaderForSave } from "./code-compiler";
+import { savedCodeHeader } from "../testing/saved-code-header";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
 import { pasteSceneActors } from "../lib/scene-actor-clipboard";
@@ -306,7 +306,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "var-speed", kind: "variable", name: "Speed", typeId: "float", defaultValue: 600 },
       { id: "var-offset", kind: "variable", name: "Offset", typeId: "vec3", defaultValue: { x: 10, y: 20, z: 30 } },
     ] })), "var-offset"],
-    ["a Code class", async () => (await codeHeaderForSave({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
+    ["a Code class", async () => (await savedCodeHeader({ source: "export default class Base extends Actor {\n  speed = 600;\n  offset = { x: 10, y: 20, z: 30 };\n}\n" }, "Actor", [], "Base")).meta, "code:offset"],
   ] as const)("the rows of %s that is saved and closed start at its variables' defaults, and editing one axis keeps the others", async (_label, header, offsetId) => {
     const saved = classGraphFromHeaderPayload(JSON.parse(JSON.stringify(await header())) as Record<string, unknown>);
     const writes: Array<[string, unknown]> = [];
@@ -328,7 +328,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { path: "assets/Stats.structure.hasset", header: { type: "Structure", name: "Stats", guid: "stats", payload: { fields } } },
     ];
     const source = "export default class Base extends Actor {\n  mood: Mood = \"Angry\";\n  stats: Stats = { Speed: 9 };\n}\n";
-    const { meta } = await codeHeaderForSave({ source }, "Actor", assets, "Base");
+    const { meta } = await savedCodeHeader({ source }, "Actor", assets, "Base");
     const rows = classVariableValueRows({
       idPrefix: "a0", ownerLabel: "Hero 1", className: "Base",
       editors: { ...EDITORS, enumMembers: { mood: [mood, angry] },
@@ -349,7 +349,7 @@ describe("Class variable values: Details, headers and Compiler Results", () => {
       { id: "v-skin", kind: "variable", name: "Skin", typeId: "asset", typeClassId: "Texture", defaultValue: "tex-spawn", exposeOnSpawn: true },
     ] });
     // A Code field's text is a plain value, whatever its annotation.
-    const kit = (await codeHeaderForSave({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
+    const kit = (await savedCodeHeader({ source: "export default class Kit extends Actor {\n  icon: Texture = \"Not An Asset\";\n}\n" }, "Actor", [], "Kit")).meta;
     const scene = { actors: [
       { id: "a", name: "A", classId: "Hero", properties: {}, components: [] },
       { id: "b", name: "B", classId: "Kit", properties: {}, components: [] },

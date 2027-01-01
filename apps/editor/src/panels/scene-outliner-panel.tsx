@@ -31,6 +31,8 @@ import {
   TablerMovieIcon,
   TablerClickIcon,
   resolveActorTypeVisual,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import {
   actorSubtrees,
@@ -190,6 +192,9 @@ function useRowMenuItems(
 /** Three in a row: with Touch Target Size they grow taller, and stay as wide as they are so the actor's name keeps its room. */
 const rowActionWidth = (touchSizing: boolean) => touchSizing ? "w-[44px] pointer-coarse:w-[44px] min-w-0 pointer-coarse:min-w-0" : "w-[1.75rem] min-w-0";
 
+/** The menu items that change no Scene. */
+const READ_ONLY_MENU_ITEMS = ["open-actor", "select-row", "select-actor", "frame-actor", "copy-actors"];
+
 const ActorRowActions = memo(function ActorRowActions({
   actorId,
   label,
@@ -207,11 +212,13 @@ const ActorRowActions = memo(function ActorRowActions({
   actionSize: RowActionSize;
   actions: OutlinerRowActions;
 }) {
+  const readOnly = useEditorReadOnly();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuItems = useRowMenuItems(menuOpen, actions, () => actions.actorMenuItems(actorId));
   return (
     <>
       <IconActionButton
+        edits
         label={`Toggle visibility of ${label}`}
         size={actionSize}
         variant="ghost"
@@ -227,6 +234,7 @@ const ActorRowActions = memo(function ActorRowActions({
         aria-label={`${locked ? "Unlock" : "Lock"} ${label}`}
         title={`${locked ? "Unlock" : "Lock"} ${label}`}
         size={touchSizing ? "touch" : "sm"}
+        disabled={readOnly}
         onPressedChange={() => actions.toggleFlag(actorId, "locked")}
         data-testid={`outliner-lock-${actorId}`}
         pressed={locked}
@@ -354,6 +362,7 @@ export function SceneOutlinerPanel(props: IDockviewPanelProps) {
 
 function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const touchSizing = usePhoneTouchSizing();
   const actionSize = touchSizing ? "touch-icon" : "icon-sm";
   const { documentId } = useDocumentWorkspace();
@@ -993,9 +1002,8 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         testId: `outliner-delete-${actorId}`,
         onSelect: () => deleteActor(actorId),
       },
-      ...actorExtensionItems,
     );
-    return items;
+    return [...(readOnly ? readOnlyMenuItems(items, READ_ONLY_MENU_ITEMS) : items), ...actorExtensionItems];
   }, [
     findActorById,
     actorExtensionItems,
@@ -1003,6 +1011,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     canPaste,
     copyActors,
     pasteActors,
+    readOnly,
     classAssetById,
     duplicateActors,
     frameActor,
@@ -1023,7 +1032,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
   const folderMenuItems = useCallback(
     (folderId: string, previous?: readonly string[]): NestedMenuItem[] => {
       extensionFolderIdRef.current = folderId;
-      return [
+      const items: NestedMenuItem[] = [
       ...(previous ? selectMenuItems(folderRowId(folderId), `outliner-select-folder-${folderId}`, previous) : []),
       {
         id: "rename-folder",
@@ -1043,10 +1052,10 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         testId: `outliner-delete-folder-${folderId}`,
         onSelect: () => setDeleteFolderId(folderId),
       },
-      ...folderExtensionItems,
       ];
+      return [...(readOnly ? readOnlyMenuItems(items, READ_ONLY_MENU_ITEMS) : items), ...folderExtensionItems];
     },
-    [folderExtensionItems, keybinds, selectMenuItems],
+    [folderExtensionItems, keybinds, readOnly, selectMenuItems],
   );
 
   const searchRef = useRef<HTMLInputElement>(null);
@@ -1065,8 +1074,9 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
     setSelectedFolderIds([]);
     setSelectedActorIds(actorIds);
   }, outlinerKeys);
-  useKeybindCommand("edit.newFolder", addFolder, outlinerKeys);
-  useKeybindCommand("scene.placeActor", openPlaceActors, outlinerKeys);
+  const outlinerEdits = { ...outlinerKeys, edits: true };
+  useKeybindCommand("edit.newFolder", addFolder, outlinerEdits);
+  useKeybindCommand("scene.placeActor", openPlaceActors, outlinerEdits);
   useKeybindCommand(
     "edit.rename",
     () => {
@@ -1075,7 +1085,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       else if (selectedActorIds.length === 0 && selectedFolderIds.length === 1)
         setRenameFolderId(selectedFolderIds[0]!);
     },
-    outlinerKeys,
+    outlinerEdits,
   );
 
   const deletingFolder = deleteFolderId
@@ -1214,7 +1224,8 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
         }
         onReparent={reparentRow}
         onContextMenu={openRowMenu}
-        onExternalDrop={dropActorRow}
+        // Dropped on a Timeline it adds tracks, on a graph a reference.
+        onExternalDrop={readOnly ? undefined : dropActorRow}
         onExternalDragMove={moveActorDropHint}
         onExternalDragEnd={() => setDropHint(null)}
         emptyLabel={
@@ -1233,6 +1244,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
       frameActor,
       moveActorDropHint,
       openRowMenu,
+      readOnly,
       touchSizing,
       renamingRowId,
       reparentRow,
@@ -1261,6 +1273,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
             data-testid="outliner-search"
           />
           <PanelHeaderAction
+            edits
             label="New Folder"
             shortcut={keybinds.get("edit.newFolder")?.[0]}
             onClick={addFolder}
@@ -1270,6 +1283,7 @@ function AuthoringSceneOutlinerPanel(_props: IDockviewPanelProps) {
             <FolderPlusIcon />
           </PanelHeaderAction>
           <PanelHeaderAction
+            edits
             label="Add Actor"
             shortcut={keybinds.get("scene.placeActor")?.[0]}
             ref={addActorButtonRef}

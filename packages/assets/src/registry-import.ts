@@ -136,7 +136,9 @@ function splitCodeResult(result: ImportResult): { result: ImportResult; source: 
   if (index < 0) return { result: { ...result, payload: { ...codeAssetSettings(document) } }, source };
   const chunks = [...result.chunks];
   chunks[index] = { ...chunks[index]!, data: textEncoder.encode(JSON.stringify(codeAssetSettings(document))) };
-  return { result: { ...result, chunks }, source };
+  const { source: _inTheTsFile, ...payload } = result.payload;
+  void _inTheTsFile;
+  return { result: { ...result, payload, chunks }, source };
 }
 
 /** What `importFile` takes besides the file: its importer's options, progress and cancellation. */

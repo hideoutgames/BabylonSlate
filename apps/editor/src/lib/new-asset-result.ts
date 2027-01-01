@@ -265,7 +265,9 @@ export function buildNewAssetResult(options: {
     const className = codeClassNameOfId(classId);
     const parent = parentClass ?? defaultParentClassForType(type)!;
     const payload = createDefaultCodeAsset(codeTemplateSource(className, parent, options.parentOf, options.codeClassNameOf?.(parent) ?? parent));
-    return { ...documentAsset(type, name, guid, payload as unknown as Record<string, unknown>), parentClass: parent };
+    const asset = documentAsset(type, name, guid, payload as unknown as Record<string, unknown>);
+    // The header names the declared class from the start, as a save's does: a rename changes the file's name, not the source.
+    return { ...asset, payload: { ...asset.payload, codeClassName: className }, parentClass: parent };
   }
 
   if (type === "Sprite") {

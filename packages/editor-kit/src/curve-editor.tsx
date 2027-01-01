@@ -30,6 +30,7 @@ import {
 import { Separator } from "@haptic/ui/components/separator";
 import { ToggleGroup, ToggleGroupItem } from "@haptic/ui/components/toggle-group";
 import { cn } from "@haptic/ui/lib/utils";
+import { useEditorReadOnly } from "./editor-read-only";
 import { ColorField } from "./color-field";
 import {
   CURVE_CHANNELS,
@@ -210,13 +211,15 @@ export function CurveEditor({
   axisLabels,
   channels: controlledChannels,
   onChannelsChange,
-  disabled = false,
+  disabled: disabledByHost = false,
   layout = "inline",
   fitShortcut,
   ref,
   customEasingCurves = NO_CUSTOM_EASING_CURVES,
   "data-testid": testId = "curve-editor",
 }: CurveEditorProps) {
+  const readOnly = useEditorReadOnly();
+  const disabled = disabledByHost || readOnly;
   const isWindow = layout === "window";
   const touch = useTouchUi();
   const inset = touch ? 22 : 14;
