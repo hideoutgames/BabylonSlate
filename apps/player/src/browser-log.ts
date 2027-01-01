@@ -1,5 +1,4 @@
-import type { GameAssetIndexEntry } from "@haptic/exporter";
-import { withNames } from "./asset-names";
+import { withNames, type PlayerNames } from "./asset-names";
 
 const METHODS = { verbose: "debug", log: "log", warning: "warn", error: "error" } as const;
 
@@ -10,11 +9,11 @@ const METHODS = { verbose: "debug", log: "log", warning: "warn", error: "error" 
  */
 export function writeToBrowserConsole(
   command: { type: string } & Record<string, unknown>,
-  assets: readonly GameAssetIndexEntry[],
+  names: PlayerNames,
   target: Pick<Console, "debug" | "log" | "warn" | "error"> = console,
 ): void {
   if (command.type === "diagnostic" ? command.logged === true : command.type !== "log" || command.native === true || command.category === "console") return;
   const method = METHODS[(command.severity ?? (command.type === "diagnostic" ? "error" : "log")) as keyof typeof METHODS] ?? "log";
   const category = typeof command.category === "string" && command.category ? `[${command.category}] ` : "";
-  target[method](category + withNames(String(command.message ?? ""), { assets }));
+  target[method](category + withNames(String(command.message ?? ""), names));
 }

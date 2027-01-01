@@ -47,7 +47,7 @@ import { spawnableLightsOfLoad } from "@haptic/render/spawnable-lights";
 import { lockedWorldScale, nativeSceneLayerScale, playFramebufferFollowsContainer, playFramebufferSize, type SerializedScene } from "@haptic/core";
 import { gameSourceSubset, packedBootControls, packedContentFromGame, packedSourceControls, requiredGameAssets, runtimeAssetCatalogFromManifest, type GameSourceContent, type GameManifest, type PackedGameContent } from "@haptic/exporter";
 import { pageFileUrl } from "./build-id";
-import { loadFailureReason, requestedAssetNames } from "./asset-names";
+import { loadFailureReason, requestedAssetNames, type PlayerNames } from "./asset-names";
 import { writeToBrowserConsole } from "./browser-log";
 import { createPlayerWorkerHost, playerHavokWasmUrl, type PlayerWorkerHost } from "./worker-host";
 import { playerCanUseWorkerDecoders, playerDecoderPaths } from "./decoder-paths";
@@ -224,11 +224,13 @@ function initializePlayer(
   const { canvas, game } = given;
   own(() => game.dispose?.());
   const manifest: GameManifest = game.manifest;
+  /** What the renderer calls the actor in a slot: set once the view exists. */
+  let actorName: NonNullable<PlayerNames["actorName"]> = () => undefined;
   const options: PlayerBootOptions = {
     ...given,
     onConsoleEvent: (command) => {
       tellHost?.(command);
-      if (manifest.bundleDebugger && !given.previewDiagnostics) writeToBrowserConsole(command, manifest.assets);
+      if (manifest.bundleDebugger && !given.previewDiagnostics) writeToBrowserConsole(command, { assets: manifest.assets, actorName });
     },
   };
   const classAssetGuids = new Set(manifest.assets.flatMap((entry) => isClassAssetType(entry.type) ? [entry.guid] : []));
@@ -449,6 +451,7 @@ function initializePlayer(
     onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
+  actorName = (slotId) => handle.actorName(slotId);
   handle.applySceneEnvironment(scene);
   const releaseConsoleCapture = captureConsoleLogs(
     console,
@@ -739,7 +742,7 @@ function initializePlayer(
   /** Stops for good and shows why, over the stopped game; the screen reads the Engine before it goes. */
   const haltWithError = (failure: Omit<PlayerFailure, "manifest" | "webglRenderer" | "restarted">) => {
     try {
-      showPlayerFatalError({ ...failure, manifest, actorName: (slotId) => handle.actorName(slotId), webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
+      showPlayerFatalError({ ...failure, manifest, actorName, webglRenderer: webglRendererOf(handle.engine), restarted: options.startupRestart?.restarted });
       options.startupRestart?.end();
     } finally { haltPlayback(); }
   };

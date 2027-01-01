@@ -604,7 +604,7 @@ describe("player startup and Stop ownership", () => {
 
   it.each([
     { name: "a debugger export writes them, each once", bundleDebugger: true, previewDiagnostics: false,
-      written: { error: ['[Script] Class "Door" was not found.', "late is not a function"], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "World" (assets/Levels/World.scene.hasset)'] } },
+      written: { error: ['[Script] Class "Door" was not found.', "late is not a function", '[Render] No program for actor "Crate".'], warn: ["[Physics] Too many bodies.", "native"], log: ['[Script] opened Scene "World" (assets/Levels/World.scene.hasset)'] } },
     { name: "a release export stays silent, as an Unreal Shipping build does", bundleDebugger: false, previewDiagnostics: false, written: { error: [], warn: ["native"], log: [] } },
     { name: "a Preview Build leaves them to the editor's Output Log and Session Report", bundleDebugger: true, previewDiagnostics: true, written: { error: [], warn: ["native"], log: [] } },
   ])("what the game logs and gets wrong in the browser's console: $name", async ({ bundleDebugger, previewDiagnostics, written }) => {
@@ -622,6 +622,8 @@ describe("player startup and Stop ownership", () => {
     worker.command({ channel: "command", payload: { type: "diagnostic", code: "runtime.uncaught", severity: "error", message: "late is not a function", frameId: 1 } });
     log("warning", "Physics", "Too many bodies.");
     log("log", "Script", "opened world");
+    // The renderer names a mesh by its actor's slot, as on the error screen.
+    log("error", "Render", 'No program for "actor-12|mesh-1".');
     // A console line of the game's own code, which the browser shows by itself: from the worker, and on the page.
     log("warning", "console", "from the worker's console");
     console.warn("native");
