@@ -17,8 +17,10 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
  * water's scene copy and everything that blends, and only the covered ones come before those. A particle system (and the
  * editor's grid) that lies behind one of them goes before it, or it would show over it.
  *
- * Nothing moves on a frame without a covered visual, in a view at an angle, or in a group that draws water, whose
- * surface needs the finished scene behind it.
+ * Nothing moves on a frame without a covered visual, in a view at an angle, in a group that draws water, whose surface
+ * needs the finished scene behind it, or in a view whose blended visuals draw in a pass of their own (decals, a Material
+ * that reads the scene's depth, the water's scene copy): that pass reads what this one left, and a covered visual has to
+ * blend after it.
  */
 
 /** Babylon 9.40's queues of one rendering group, filled before its manager draws. */
@@ -50,12 +52,6 @@ interface EndingDraw {
   depth: number;
 }
 
-/**
- * What the last objects pass of a Scene whose blended visuals draw in a pass of their own (projected decals, the water's
- * scene copy) drew of them already: that pass, the view's next one, leaves them out.
- */
-const drawnEarly = new WeakMap<Scene, { by: ObjectRenderer; camera: Camera | null; frame: number; draws: Set<SubMesh> }>();
-
 /** An unsorted visual's `alphaIndex` below this (the editor's grid) has it draw before every sorted one. */
 const UNSORTED_LIMIT = 2 ** 35;
 
@@ -74,15 +70,9 @@ class CoveredDraws {
   readonly arrange = (): void => {
     const { scene, renderer } = this;
     const groups = (renderer as unknown as RendererInternals)._renderingManager;
-    const camera = scene.activeCamera, early = drawnEarly.get(scene);
-    if (early) {
-      drawnEarly.delete(scene);
-      if (early.by !== renderer && early.camera === camera && early.frame === scene.getEngine().frameId) {
-        for (const group of groups._renderingGroups) if (group) drop((group as unknown as GroupQueues)._transparentSubMeshes, early.draws);
-      }
-    }
+    const camera = scene.activeCamera;
     const hooks = renderer as unknown as { customRenderFunction?: unknown };
-    if (!renderer.renderAlphaTestMeshes || hooks.customRenderFunction || groups.maintainStateBetweenFrames || scene._activeMeshesFrozen ||
+    if (!renderer.renderAlphaTestMeshes || !renderer.renderTransparentMeshes || hooks.customRenderFunction || groups.maintainStateBetweenFrames || scene._activeMeshesFrozen ||
       scene.useOrderIndependentTransparency) return;
     for (const group of groups._renderingGroups) {
       if (!group) continue;
@@ -124,11 +114,6 @@ class CoveredDraws {
     if (sceneDrawBatcher(this.scene)) this.noteWhole(group, queues);
     this.putBehind(draws, queues, camera, covered);
     drop(blended, covered);
-    if (!this.renderer.renderTransparentMeshes) {
-      const early = drawnEarly.get(this.scene) ?? { by: this.renderer, camera, frame: this.scene.getEngine().frameId, draws: new Set<SubMesh>() };
-      for (const subMesh of covered) early.draws.add(subMesh);
-      drawnEarly.set(this.scene, early);
-    }
     endSortedPass(cutouts, (drawRest) => this.draw(group, cutouts, draws, covering, drawRest));
   }
 

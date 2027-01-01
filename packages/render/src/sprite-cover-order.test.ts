@@ -187,7 +187,7 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
 });
 
 describe("a covered see-through Sprite in a view whose blended visuals draw in a pass of their own", () => {
-  it.each([true, false])("draws once, with the solid scene, and an uncovered one in that pass (batched: %s)", async (batching) => {
+  it.each([true, false])("keeps its place there, after the particles behind it, as what nothing covers does (batched: %s)", async (batching) => {
     const { scene, draws } = world(batching, [{ name: "cover", order: 1 }, { name: "ghost", alpha: 0.5 }, { name: "under", order: -1 }, { name: "glass", z: -10, alpha: 0.5 }]);
     Object.assign(scene.getEngine().getCaps(), { textureHalfFloatRender: true, textureFloatRender: true, maxMSAASamples: 1 });
     // A solid Material that reads the scene's depth: what blends then draws after the depth is copied.
@@ -208,9 +208,10 @@ describe("a covered see-through Sprite in a view whose blended visuals draw in a
       passes.push(scene.objectRenderers.find((renderer) => renderer.renderPassId === id)?.name ?? "none");
       return render.apply(this, args);
     });
-    const names = (await draws()).flat();
-    const drawn = names.map((name, index) => `${name}: ${passes.slice(-names.length)[index]}`);
-    expect(drawn).toEqual(["under: Forward objects", "ghost: Forward objects", "cover: Forward objects", "reader: Forward transparent", "glass: Forward transparent"]);
+    const drawn: string[][] = [];
+    particles(scene, "snow", 10, drawn);
+    expect((await draws(drawn)).flat()).toEqual(["under", "cover", "reader", "snow", "ghost", "glass"]);
+    expect(passes.slice(-5)).toEqual(["Forward objects", "Forward objects", "Forward transparent", "Forward transparent", "Forward transparent"]);
   });
 });
 
