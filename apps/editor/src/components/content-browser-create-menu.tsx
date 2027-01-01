@@ -24,6 +24,7 @@ import {
   type AssetRegistry,
   type ImportResult,
   type IndexedAsset,
+  textureSampler,
 } from "@haptic/assets";
 import { CLASS_ASSET_TYPES, CODE_ASSET_TYPE, createDataTreeAsset, isClassAssetType } from "@haptic/core";
 
@@ -304,7 +305,7 @@ export function contentBrowserCreateMenuItems(deps: ContentBrowserCreateMenuDeps
         // Textures sharing a name before a map suffix make one Material.
         const textures = targets("Texture");
         const created: IndexedAsset[] = [];
-        const groups = materialTextureGroups(textures.map((asset) => ({ guid: asset.header.guid, name: asset.header.name })));
+        const groups = materialTextureGroups(textures.map(({ header }) => ({ guid: header.guid, name: header.name, flipGreenChannel: textureSampler(header.payload)?.flipGreenChannel })));
         for (const group of groups) {
           const source = textures.find((asset) => asset.header.guid === group.firstGuid)!;
           created.push(await writeBeside(registry, source, "Material", group.name, (guid, name) =>

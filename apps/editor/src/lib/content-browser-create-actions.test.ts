@@ -99,6 +99,10 @@ describe("Content Browser Create actions", () => {
       // The only normal map of its surface is the one whose green points down: the Material is marked.
       { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k", greenDown: true },
     ]);
+    // With Flip Green Channel on, as Import leaves it, that map reads right, and the first of two is taken.
+    expect(materialTextureGroups(textures("slate_nor_dx_1k", "slate_nor_gl_1k").map((texture) => ({ ...texture, flipGreenChannel: true })))).toEqual([
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
+    ]);
     // Occlusion, roughness and metalness in one image join their surface, and are no picture of it.
     expect(materialTextureGroups(textures("brick_diff_2k", "brick_arm_2k", "slate_orm"))).toEqual([
       { name: "brick_2k", maps: { baseColor: "brick_diff_2k", orm: "brick_arm_2k" }, firstGuid: "brick_diff_2k" },

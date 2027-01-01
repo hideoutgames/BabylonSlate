@@ -13,7 +13,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import { installAssetBytes, packRawRgbaTexture } from "@haptic/assets";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
-import { setNearestTextures, setPixelArtTextures } from "./nearest-textures";
+import { setNearestTextures, setPixelArtTextures, setTextureSamplers } from "./nearest-textures";
 import { acquireMaterialTexture, ResourceCache } from "./resource-cache";
 import { sceneRenderingSettings } from "./render-settings";
 import { QualityImageSourceBlock, QualityTextureBlock, TextureQualityPlugin } from "./texture-quality";
@@ -291,6 +291,56 @@ it.each(["texture.sample", "texture.sampleLod"])("turns V over in a compiled %s 
   }
   expect(defines).toEqual([false, true]);
   lease.release(); cache.dispose(); scene.dispose(); engine.dispose();
+});
+
+it.each(["texture.sample", "texture.sampleLod", "texture.sampleBias", "texture.sampleDerivatives", "texture.triplanar"] as const)("turns the green round in a compiled %s of a Texture with Flip Green Channel, and leaves the program of any other as it was", async (type) => {
+  const engine = new NullEngine(), scene = new Scene(engine), cache = new ResourceCache();
+  scene.setTransformMatrix(Matrix.Identity(), Matrix.Identity());
+  const lease = acquireMaterialTexture(cache, "bumps", engine, installAssetBytes(new Uint8Array([1, 2, 3])))!;
+  const doc = createDefaultMaterialDocument();
+  doc.nodes.push({ id: "sample", type, position: { x: 0, y: 0 }, properties: { textureGuid: "bumps", colorSpace: "data", "default:ddx": [0.1, 0], "default:ddy": [0, 0.1] } });
+  doc.nodes.push({ id: "map", type: "param.texture", position: { x: 0, y: 0 }, properties: { name: "Map", textureGuid: "bumps" } });
+  doc.edges = [...(type === "texture.triplanar" ? [{ id: "map", sourceNodeId: "map", sourcePinId: "out", targetNodeId: "sample", targetPinId: "texture" }] : []), { id: "shown", sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" }];
+  const lowered = lowerMaterialDocument(doc, { functions: {} });
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const found: (string[] | null)[] = [];
+  for (const samplers of [new Map(), new Map([["bumps", { flipGreenChannel: true } as const]]), new Map([["other", { flipGreenChannel: true } as const]])]) {
+    setTextureSamplers(engine, samplers);
+    const compiled = compileMaterialPlan(lowered.plan, { scene, name: "bumpy", resolveTexture: () => lease.resource as Texture });
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
+    mesh.material = compiled.material;
+    await compiled.material.forceCompilationAsync(mesh);
+    expect(compiled.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!)).toBe(true);
+    const [, fragment] = compiled.material.compiledShaders.split("// Fragment shader");
+    // After the texel is read and before anything is made of it.
+    const turned = /vec4 (\w+) ?= ?[^;]*;\s*#ifdef (TEXTURE_GREEN_TURNED\d+)\s*\1\.g = 1\.0 - \1\.g;/.exec(fragment!) ?? /#ifdef (TEXTURE_GREEN_TURNED\d+)\s*(\w+)\.g = 1\.0 - \2\.g;/.exec(fragment!);
+    expect(turned).not.toBeNull();
+    found.push(mesh.subMeshes[0]!.effect!.defines.match(/TEXTURE_GREEN_TURNED\d+/g));
+    mesh.dispose();
+    compiled.dispose();
+  }
+  expect(found).toEqual([null, [expect.stringMatching(/^TEXTURE_GREEN_TURNED/)], null]);
+  lease.release(); cache.dispose(); scene.dispose(); engine.dispose();
+});
+
+it("turns the green round for a vertex as for a pixel, under the one define of both", async () => {
+  const engine = new NullEngine(), scene = new Scene(engine), source = new Texture(null, scene);
+  const doc = createDefaultMaterialDocument();
+  doc.nodes.push({ id: "sample", type: "texture.sample", position: { x: 0, y: 0 }, properties: { textureGuid: "bumps", colorSpace: "data" } });
+  doc.edges = ["baseColor", "worldPositionOffset"].map((pin) => ({ id: pin, sourceNodeId: "sample", sourcePinId: "rgb", targetNodeId: "output", targetPinId: pin }));
+  const lowered = lowerMaterialDocument(doc, { functions: {} });
+  if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+  const compiled = compileMaterialPlan(lowered.plan, { scene, name: "bumpy", resolveTexture: () => source });
+  if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+  expect(await compiled.ready).toEqual([]);
+  const turns = compiled.material.compiledShaders.split("// Fragment shader").map((stage) => stage.match(/#ifdef TEXTURE_GREEN_TURNED\d+/g)?.length);
+  expect(turns).toEqual([1, 1]);
+  const samples = compiled.material.attachedBlocks.filter((block) => block instanceof QualityTextureBlock);
+  const defined = new Set(samples.flatMap((block) => { const names: string[] = []; block.prepareDefines({ _areTexturesDirty: true, setValue: (name: string) => { names.push(name); } } as never); return names.filter((name) => name.startsWith("TEXTURE_GREEN_TURNED")); }));
+  const named = new Set(compiled.material.compiledShaders.match(/TEXTURE_GREEN_TURNED\d+/g));
+  expect(defined).toEqual(named);
+  compiled.dispose(); scene.dispose(); engine.dispose();
 });
 
 it("keeps sampling the source without retrying every frame when a variant cannot be acquired", () => {

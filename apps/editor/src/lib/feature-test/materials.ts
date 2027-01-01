@@ -160,7 +160,7 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   await saveMaterial(ctx, NAMES.perInstanceTint, perInstanceTintMaterial(NAMES.perInstanceTint));
   const translucent = await saveMaterial(ctx, NAMES.translucent, glassMaterial(NAMES.translucent));
   await saveMaterial(ctx, NAMES.masked, noiseMaskedMaterial(NAMES.masked));
-  await saveMaterial(ctx, NAMES.layered, layeredMaterial(NAMES.layered, mossGuid));
+  await saveMaterial(ctx, NAMES.layered, layeredMaterial(NAMES.layered, mossGuid, requireRef(ctx.assets.textures.colormapNormal, "the colormap as a normal map")));
   await saveMaterial(ctx, NAMES.foamPool, foamPoolMaterial(NAMES.foamPool, "translucent"));
   await saveMaterial(ctx, NAMES.foamPoolOpaque, foamPoolMaterial(NAMES.foamPoolOpaque, "opaque"));
 
@@ -688,8 +688,13 @@ function emissiveMaterial(name: string): MaterialDocument {
 }
 
 /** Brass under moss: the moss function takes the metal and gives both back, and Shade darkens what comes out. */
-function layeredMaterial(name: string, mossGuid: string): MaterialDocument {
+function layeredMaterial(name: string, mossGuid: string, bumpsGuid: string): MaterialDocument {
   const doc = blankMaterial(name, "surface");
+  // The colormap's numbers as a normal map whose green its Texture turns round.
+  node(doc, "bumps", "texture.sample", 0, 2, { textureGuid: bumpsGuid, colorSpace: "data" });
+  node(doc, "hammered", "shading.normalMap", 1, 2, { "default:strength": [0.25] });
+  wire(doc, "bumps", "rgb", "hammered", "packed");
+  wire(doc, "hammered", "normal", "metal", "normal");
   node(doc, "metal", "attributes.make", 0, 0, { "default:baseColor": [0.95, 0.75, 0.35], "default:metallic": [1], "default:roughness": [0.3] });
   node(doc, "mossy", "function.call", 1, 0, { functionGuid: mossGuid });
   node(doc, "parts", "attributes.break", 2, 1);
