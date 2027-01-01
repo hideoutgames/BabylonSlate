@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { RandomStream } from "@haptic/core";
-import { Actor, type TickContext } from "@haptic/object-model";
+import { Actor, ActorComponent, ClassRegistry, type TickContext } from "@haptic/object-model";
 import {
   ScriptHost,
   type CompiledScript,
@@ -107,6 +107,16 @@ describe("ScriptContext members", () => {
     expect(fromB.$getVariable("hp")).toBe(9);
     expect(a.getVariable("hp")).toBe(3);
     expect(b.getVariable("hp")).toBe(9);
+  });
+
+  it("reads an Animation Graph's variable before its component's property of the name", () => {
+    const host = new ScriptHost({ ...services(), classRegistry: new ClassRegistry(), animGraphs: { variableNames: () => ({ names: ["Density"] }) } as never });
+    const fog = new ActorComponent({ classId: "FogVolumeComponent", guid: "fog" });
+    fog.setVariable("density", 1);
+    fog.setVariable("$Density", 2);
+    const context = host.createContext(new Actor({ classId: "Hero", guid: "a" }), 0, 0);
+
+    expect([context.getVariableFrom(fog, "Density"), context.getVariableFrom(fog, "density")]).toEqual([2, 1]);
   });
 
   it("finds the script that asked for a missing variable once, however often it asks", () => {

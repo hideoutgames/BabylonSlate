@@ -263,8 +263,9 @@ export class ScriptHost {
   };
   /** `objectMemberOf` results per class (and a Code Component's bound class) and name; cleared with the lineage. */
   private readonly objectMembers = new Map<string, Map<string, ObjectMember | null>>();
-  /** What scripts reach by name on each Class's objects (`variableKeys`), kept as they ask; cleared with the lineage. */
+  /** What scripts reach by name on each Class's objects (`variableKeyNamed`), kept as they ask; cleared with the lineage. */
   private readonly keysByName = new Map<string, ReadonlyMap<string, string>>();
+  private readonly propertiesByName = new Map<string, ReadonlyMap<string, string>>();
   /** Names scripts asked for that are no variable of the object's Class, each reported once for a Class. */
   private readonly unknownVariables = new Set<string>();
   /** Each object's callable members, so reading one twice gives the same function. */
@@ -519,6 +520,7 @@ export class ScriptHost {
     this.interfaceTargetByClass.clear();
     this.objectMembers.clear();
     this.keysByName.clear();
+    this.propertiesByName.clear();
     this.objectCallables = new WeakMap();
     this.libraries.clear();
     // The loaded events changed: each Global Event's receivers are found again, in registration order.
@@ -1362,33 +1364,40 @@ export class ScriptHost {
     }
   }
 
-  /**
-   * What scripts reach on an object of Class `classId` by name, and the key each is kept under: a component's properties,
-   * by the names their Get nodes show and by their keys, and the variables the Class and its parents declare, a Code
-   * class's public fields by the names graphs show them. A variable of the Class comes before a property of that name.
-   */
+  /** The variables Class `classId` and its parents declare, by name, a Code class's public fields by the names graphs show them, and the key each is kept under. */
   private variableKeys(classId: string): ReadonlyMap<string, string> {
-    const known = this.keysByName.get(classId);
-    if (known) return known;
-    const keys = new Map<string, string>(), ancestry = this.services.classRegistry?.ancestry(classId) ?? [classId];
-    if (ancestry.includes("ActorComponent")) {
-      const properties = ancestry.flatMap((ancestor) => engineScriptApiFor(ancestor)?.variables ?? []).reverse();
-      for (const { propertyKey } of properties) keys.set(propertyKey, propertyKey);
-      for (const { name, propertyKey } of properties) keys.set(name, propertyKey);
-    }
-    for (const { script } of this.scriptLineage(classId).flat()) for (const { name } of script.variables ?? []) keys.set(name, classVariableKey(name));
-    this.keysByName.set(classId, keys);
+    let keys = this.keysByName.get(classId);
+    if (!keys) this.keysByName.set(classId, keys = new Map(this.scriptLineage(classId).flat().flatMap(({ script }) => (script.variables ?? []).map(({ name }) => [name, classVariableKey(name)] as const))));
     return keys;
   }
 
+  /** A component's properties, by the names their Get nodes show and by their keys. Empty for an object that is no component. */
+  private componentPropertyKeys(classId: string): ReadonlyMap<string, string> {
+    let keys = this.propertiesByName.get(classId);
+    if (!keys) {
+      const ancestry = this.services.classRegistry?.ancestry(classId) ?? [classId], known = new Map<string, string>();
+      // Nearest Class last, so its own property of a name counts.
+      const properties = ancestry.flatMap((ancestor) => engineScriptApiFor(ancestor)?.variables ?? []).reverse();
+      for (const { propertyKey } of properties) known.set(propertyKey, propertyKey);
+      for (const { name, propertyKey } of properties) known.set(name, propertyKey);
+      this.propertiesByName.set(classId, keys = known);
+    }
+    return keys;
+  }
+
+  /**
+   * The key of what a script calls `name` on `object`: a variable of its Class, of the Code class a Code Component runs
+   * or of its Animation Graph, and only then a property of the component, so a variable always wins over one of its name.
+   */
   private variableKeyNamed(object: VariableStore, name: string): string | null {
     // The Animation Graph preview keeps its variables in a store of its own, by these keys.
     if (!(object instanceof EngineObject)) return classVariableKey(String(name));
-    const codeClassId = this.code.codeClassIdOf(object);
-    const key = (codeClassId === null ? undefined : this.variableKeys(codeClassId).get(name)) ?? this.variableKeys(object.classId).get(name);
+    const codeClassId = this.code.codeClassIdOf(object), component = object instanceof ActorComponent ? object : null;
+    const key = this.variableKeys(object.classId).get(name) ?? (codeClassId === null ? undefined : this.variableKeys(codeClassId).get(name))
+      ?? (component && this.services.animGraphs?.variableNames?.(component)?.names.includes(name) ? classVariableKey(name) : undefined)
+      ?? (component ? this.componentPropertyKeys(object.classId).get(name) : undefined);
     if (key !== undefined) return key;
-    if (object instanceof ActorComponent && this.services.animGraphs?.variableNames?.(object)?.names.includes(name)) return classVariableKey(name);
-    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name, object instanceof ActorComponent);
+    this.reportUnknownVariable(objectClassDisplayName(object, (classId) => this.classDisplayName(classId)), object.classId, name, component !== null);
     return null;
   }
 
