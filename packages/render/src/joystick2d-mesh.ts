@@ -16,6 +16,8 @@ export interface Joystick2DMesh {
   thumb: Mesh;
   properties: Joystick2DProperties;
   fallbacks: { background: OverlayUnlitFallback; joystick: OverlayUnlitFallback };
+  /** Whether a 2D Button that holds it is off, which turns it off too. */
+  turnedOff: boolean;
 }
 
 const joysticks = new WeakMap<AbstractMesh, Joystick2DMesh>();
@@ -67,7 +69,7 @@ export function createJoystick2DMesh(
     thumb.metadata = { joystick2DThumb: true };
     mesh.metadata = { overlayJoystickMeshName: name, overlayHitTest: "block" };
     mesh.isPickable = true;
-    joysticks.set(mesh, { mesh, thumb, properties, fallbacks: { background: background.fallback, joystick: joystick.fallback } });
+    joysticks.set(mesh, { mesh, thumb, properties, fallbacks: { background: background.fallback, joystick: joystick.fallback }, turnedOff: false });
     refreshJoystick2DMaterials(mesh, assets);
     applyOverlayVisualStyle(mesh, source);
     mesh.onDisposeObservable.addOnce(() => { joysticks.delete(mesh); bundle.dispose(); });

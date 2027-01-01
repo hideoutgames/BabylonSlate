@@ -41,8 +41,10 @@ export interface UIControl2DMesh {
   /** The option an open list shows at `y` from the control's middle; null beside it. */
   optionAt(y: number): number | null;
   setFocused(focused: boolean): void;
-  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a control in one that is off by its own Enabled or by a button's. */
+  /** `button`: the Hit Test of the 2D Button that takes the pointer in its place, for a control in one that is off. */
   setHitTestable(hitTestable: boolean, button?: SceneLayerHitTest): void;
+  /** Whether a 2D Button that holds it is off, which turns it off too. */
+  setTurnedOff(turnedOff: boolean): void;
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
@@ -191,6 +193,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
      * a 2D Button gives them to that button, as Unreal cuts a disabled widget from the path and goes on with its parents.
      */
     let button: SceneLayerHitTest | undefined;
+    let turnedOff = false;
     const stampPick = () => {
       const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
@@ -334,7 +337,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const visual: UIControl2DMesh = {
       mesh, classId: source.classId, properties: parseUIControl2DProperties(source.classId, source.properties), surfaces,
       expanded: false, list, focused: false, hitTestable: true,
-      get enabled() { return visual.properties.enabled && button === undefined; },
+      get enabled() { return visual.properties.enabled && !turnedOff; },
       update(next) {
         const { selectedIndex } = visual.properties;
         visual.classId = next.classId; visual.properties = parseUIControl2DProperties(next.classId, next.properties);
@@ -358,12 +361,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         return visual.expanded && row >= 0 && row < count ? first + row : null;
       },
       setFocused(focused) { if (visual.focused !== focused) { visual.focused = focused; render(); } },
-      setHitTestable(hitTestable, inButton) {
-        const { enabled } = visual;
-        visual.hitTestable = hitTestable; button = inButton;
-        if (visual.enabled === enabled) stampPick();
-        else render();
-      },
+      setHitTestable(hitTestable, inButton) { visual.hitTestable = hitTestable; button = inButton; stampPick(); },
+      setTurnedOff(off) { if (turnedOff !== off) { turnedOff = off; render(); } },
       setEditing(text, start = 0, end = start) {
         if (editingText === text && selectionStart === start && selectionEnd === end) return;
         editingText = text; selectionStart = start; selectionEnd = end; render();

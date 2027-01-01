@@ -98,7 +98,7 @@ function stateButtonGraph() {
   };
 }
 
-test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Materials in Play, and a disabled one takes no click", async ({ page }) => {
+test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Materials in Play, and a disabled one takes no click and turns off what it holds", async ({ page }) => {
   test.setTimeout(300_000);
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
   for (const [state, { guid, color }] of Object.entries(STATES)) {
@@ -135,6 +135,13 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
       transform: { position: [-600, 0, 0], rotation: [0, 0, 0, 1], scale: [6, 3, 1] } }),
     createActor("label", "Label", { classId: "SceneLayerActor", parentId: "button",
       components: [{ ...label, properties: { ...label.properties, text: "Press", size: 40, color: [1, 1, 1] } }] }),
+    // Held by the button, 80 px each in its lower corners: both are on, and white once they are off.
+    { ...createActor("held-button", "Held Button", { classId: "SceneLayerActor", parentId: "button",
+      components: [{ id: "held-hit", classId: "2DButtonComponent", properties: { normalMaterialGuid: fillGuid, disabledMaterialGuid: whiteGuid, layoutSize: { minWidth: 80, minHeight: 80 } } }] }),
+      layoutSlot: { horizontalAlignment: "left", verticalAlignment: "bottom", paddingLeft: 20, paddingBottom: 20 } },
+    { ...createActor("held-checkbox", "Held Checkbox", { classId: "SceneLayerActor", parentId: "button",
+      components: [{ id: "held-check", classId: "2DCheckboxComponent", properties: { width: 80, height: 80, disabledMaterialGuid: whiteGuid } }] }),
+      layoutSlot: { horizontalAlignment: "right", verticalAlignment: "bottom", paddingRight: 20, paddingBottom: 20 } },
     // A 600 × 300 px Size Box whose Max Aspect Ratio 1 gives its Fill content a centred 300 × 300 square.
     createActor("sized", "Aspect Box", { classId: "SceneLayerActor", transform: { position: [800, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
       { id: "box", classId: "2DSizeBoxComponent", properties: { widthOverride: 600, heightOverride: 300, maxAspectRatio: 1 } },
@@ -205,6 +212,10 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   const shown = await sample(page, tinted.u, tinted.v);
   for (const [channel, picked] of TINT.entries()) expect(Math.abs(shown[channel]! - picked)).toBeLessThanOrEqual(3);
 
+  /** Which of the two it holds are white: the button in its left corner, the Checkbox in its right. */
+  const heldOff = async () => Promise.all([[-840, -90], [-360, -90]].map(async ([x, y]) => { const place = fraction(x!, y!); return Math.min(...await sample(page, place.u, place.v)) > 230; }));
+  expect(await heldOff()).toEqual([false, false]);
+
   // Hovered, and Pressed over it.
   const at = css(-600, 90);
   await page.mouse.move(at.x, at.y, { steps: 4 });
@@ -227,6 +238,7 @@ test("a 2D Button draws its Normal, Hovered, Pressed, Focused and Disabled Mater
   await page.mouse.down();
   await expect(page.getByTestId("print-overlay")).toContainText("Button disabled", { timeout: 30_000 });
   await expectState("disabled", "p3-button-6-disabled");
+  await expect.poll(heldOff, { timeout: 10_000 }).toEqual([true, true]);
   await page.mouse.up();
   await page.mouse.move(at.x + 4, at.y, { steps: 2 });
   await page.mouse.down();
