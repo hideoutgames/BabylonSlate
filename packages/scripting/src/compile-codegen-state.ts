@@ -135,7 +135,7 @@ export type CodegenState = {
   readonly loopStack: LoopFrame[];
   /** The forks open around what is being emitted, innermost last. */
   readonly forks: ForkFrame[];
-  /** The group a chain that starts here joins (`openChains`). */
+  /** The group a chain that starts here joins (`startChain`); each entry opens one (`withChains`). */
   chains: ChainGroup | undefined;
   /** The nodes of the entry that wait, as a first emission of it found them: which outputs of a Sequence wait depends on them. */
   readonly waits: Set<string>;
