@@ -2,7 +2,7 @@ import { withoutDeviceName } from "@haptic/core";
 import { zipSync, type Zippable } from "fflate";
 import type { AppIconImages } from "./app-icon";
 import { SAFE_ZIP_MTIME } from "./zip-time";
-import { readZipEntries, readZipEntryData, writeZip, type ZipCopy } from "./zip-merge";
+import { readZipEntries, readZipEntryData, writeZip, type ZipCopy, type ZipEntry } from "./zip-merge";
 
 /** Desktop platforms a web game can be packaged for, as `<platform>-<arch>`. */
 export type DesktopGameTarget = "windows-x64" | "linux-x64";
@@ -75,6 +75,17 @@ export function runtimeExecutable(target: DesktopGameTarget, entries: readonly {
     throw new Error(`The ${TARGET_LABEL[target]} player is damaged: ${executable} is missing.`);
   }
   return executable;
+}
+
+/** The bytes of a runtime file. A damaged one is named, as the ZIP library's own error would read as a failed write of the package. */
+export function runtimeFileData(target: DesktopGameTarget, runtime: Uint8Array, entry: ZipEntry): Uint8Array {
+  try {
+    return readZipEntryData(runtime, entry);
+  } catch (error) {
+    // Out of memory: nothing is damaged.
+    if (error instanceof RangeError) throw error;
+    throw new Error(`The ${TARGET_LABEL[target]} player is damaged: ${entry.name} cannot be unpacked.`, { cause: error });
+  }
 }
 
 /** Whether a runtime entry is left out of a game: Electron's sample app, which the game host replaces. */
@@ -151,7 +162,7 @@ export function packageDesktopGame(
   if (rewriteExecutable) {
     const original = runtime.find((entry) => entry.name === executable)!;
     // The release's host system and attributes (a Unix mode included) stay with the new bytes.
-    added[`${names.folder}/${names.executable}`] = [rewriteExecutable(readZipEntryData(input.runtime, original)),
+    added[`${names.folder}/${names.executable}`] = [rewriteExecutable(runtimeFileData(input.target, input.runtime, original)),
       { os: original.madeBy >> 8, attrs: original.externalAttributes }];
   }
   for (const [path, data] of gameAppFiles(input, names)) added[`${names.folder}/${path}`] = data;

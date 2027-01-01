@@ -375,7 +375,7 @@ export function PackagingDialog({
                     <TriangleAlertIcon className="text-(--warning)" />
                     <AlertTitle>Unsaved Changes</AlertTitle>
                     <AlertDescription>
-                      <p>Packaging uses the saved project, not unsaved edits in open tabs. Save All to include them.</p>
+                      <p>Packaging uses the saved project, not unsaved edits in open tabs or new assets that were never saved. Save All to include them.</p>
                       <p className="max-h-24 overflow-y-auto break-words">{unsaved.join(", ")}</p>
                     </AlertDescription>
                   </Alert>
