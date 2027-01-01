@@ -116,6 +116,7 @@ import {
   knownClassIdSet,
   uniqueMemberSymbols,
 } from "./graph-validation";
+import { isBlockingError } from "@haptic/scripting";
 import { graphDiagnosticsModule } from "./open-graph-checks";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
@@ -649,7 +650,8 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
 
   /**
    * The registered editor tools with what they call. `check` also runs the check of each graph's Compiler Results, so a
-   * graph with errors counts as one that did not compile, as Code with errors does; its script is among them still.
+   * graph with an error that would stop Play (`isBlockingError`) counts as one that did not compile, as Code with errors
+   * does; its script is among them still.
    */
   const compileEditorUtilityScripts = async ({ check = false }: { check?: boolean } = {}): Promise<EditorUtilityCompile> => {
     const assets = projectService.registry?.list() ?? [];
@@ -736,7 +738,7 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         return { id: documentId(ref), ref, content, layout: null, dirty: false };
       }), { open, project: projectService, projectDocument: options.projectDocument() });
       for (const { path, rows } of checks) {
-        const errors = rows.filter((row) => row.severity === "error").map((row) => row.message);
+        const errors = rows.filter(isBlockingError).map((row) => row.message);
         if (errors.length === 0) continue;
         faulty.add(classIdForGraphPath(path));
         reasons.set(classIdForGraphPath(path), errors.join(" "));

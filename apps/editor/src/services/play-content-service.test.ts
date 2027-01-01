@@ -913,6 +913,21 @@ describe("compileEditorUtilityScripts", () => {
     expect(checked.scripts.map((script) => script.classId)).toEqual(looked.scripts.map((script) => script.classId));
   });
 
+  it("counts no error that would not stop Play, such as a wire to a pin that is gone, nor a warning", async () => {
+    const odd = utility("Odd", "EditorUtilityObject", {
+      nodes: [
+        { id: "startup", type: "flow.event.editorStartup", position, data: {} }, { id: "log", type: "debug.log", position, data: { "default:message": "runs" } },
+        // It runs the first one again: a warning.
+        { id: "again", type: "debug.log", position, data: {} },
+      ],
+      edges: [wire("e1", "startup", "log"), wire("e2", "startup", "log", "execOut", "gonePin"), wire("e3", "log", "again"), wire("e4", "again", "log")],
+    });
+    const project = { settings: { editorUtilityObjects: ["Odd"] } } as unknown as ProjectDocument;
+    const { failures, scripts } = await createPlayContent([...ASSETS, odd], undefined, project).playContent.compileEditorUtilityScripts({ check: true });
+    expect([...failures]).toEqual([]);
+    expect(scripts.map((script) => script.classId)).toContain("Odd");
+  });
+
   it("says why a tool gave no script, a graph as well as Code", async () => {
     const broken = utility("Broken", "EditorUtilityObject", { nodes: [{ id: "startup", type: "flow.event.editorStartup", position, data: {} }], edges: [null] } as unknown as SerializedGraph);
     const code = { guid: "guid-Coded", type: "Code", name: "Coded", path: "assets/Coded.code.hasset", content: { source: "export default class Coded extends EditorUtilityObject { oops( }" }, parentClass: "EditorUtilityObject" };
