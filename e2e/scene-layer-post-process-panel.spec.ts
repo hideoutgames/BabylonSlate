@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
-  createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE, renderTransformOf,
-  type SerializedActor, type SerializedComponent,
+  createActor, createDefaultScene, createDefaultSceneLayer, MAIN_CLASS_FILE, MAIN_SCENE_FILE, PROJECT_FILE, renderTransformOf,
+  type ProjectDocument, type SerializedActor, type SerializedComponent,
 } from "../packages/core/src/index.ts";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
@@ -384,4 +384,66 @@ test.describe("a Post-Processing Panel under a Render Transform", () => {
     await page.getByTestId("play-overlay-close").click();
     expect(errors).toEqual([]);
   });
+});
+
+/** A 1600 × 900 canvas at 1 unit a pixel: two half-opaque black squares, one over the other, at x in `PLACES`. */
+const PLACES = { panel: -500, plain: -100, nested: 300 } as const;
+
+// Half-opaque black over half-opaque black leaves a quarter of the white world, with the upper square in a panel too. The
+// panel's picture is drawn among other content into a target whose alpha is read later: the layer's own where it has a
+// post-process pass, a Layer Component's in the world, and an outer panel's.
+test("See-through content in a Post-Processing Panel covers what is under it once, in a layer with a pass, in an outer panel and in the world", async ({ page }) => {
+  test.setTimeout(120_000);
+  const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
+  const write = async (guid: string, type: "Material" | "SceneLayer" | "Scene", name: string, file: string, payload: unknown, dependencies: string[] = []) =>
+    files.set(file, await encodeAssetDocument({ guid, type, name, version: versions.currentVersion(type), payload: payload as Record<string, unknown> }, { dependencies }));
+  const black = createDefaultMaterialDocument("Black", "ui");
+  black.nodes[0]!.properties.value = [0, 0, 0];
+  await write(BLUE_GUID, "Material", "Black", "assets/Black.material.hasset", black);
+  await write(GAIN_GUID, "Material", "Same", "assets/Same.material.hasset", createDefaultMaterialDocument("Same", "postProcess"));
+  const square = (id: string, x: number, parentId: string | null = null, size = 2): SerializedActor => createActor(id, id, { classId: "SceneLayerActor", parentId,
+    transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [size, size, 1] },
+    components: [{ id: `${id}-quad`, classId: "2DMaterialComponent", properties: { materialGuid: BLUE_GUID, opacity: 0.5 } }] });
+  const panel = (id: string, x: number, parentId: string | null = null): SerializedActor => createActor(id, id, { classId: "SceneLayerActor", parentId,
+    transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: parentId ? [1, 1, 1] : [2, 2, 1] },
+    components: [{ id: `${id}-panel`, classId: "2DPostProcessingPanelComponent", properties: { enabled: true, materialGuid: GAIN_GUID } }] });
+  const layer = createDefaultSceneLayer();
+  layer.settings.canvas = { ...layer.settings.canvas, sizeMode: "custom", customSizePx: { width: 1600, height: 900 } };
+  layer.actors = [
+    square("under", PLACES.panel), panel("panel", PLACES.panel), square("in-panel", 0, "panel", 1),
+    square("plain-under", PLACES.plain), square("plain-over", PLACES.plain),
+    panel("outer", PLACES.nested), square("outer-under", 0, "outer", 1), panel("inner", 0, "outer"), square("in-inner", 0, "inner", 1),
+  ];
+  await write(PANEL_LAYER_GUID, "SceneLayer", "Squares", "assets/Squares.scenelayer.hasset", layer, [BLUE_GUID, GAIN_GUID]);
+  const scene = createDefaultScene(), cameraId = scene.settings.defaultCameraActorId;
+  scene.actors = scene.actors.filter((actor) => actor.id === cameraId).map((actor) => ({ ...actor, transform: { position: [0, 0, -1000], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } }));
+  // The same layer once more on a plane in the world, below the one on the screen.
+  scene.actors.push(createActor("sign", "Sign", { transform: { position: [0, -330, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+    components: [{ id: "sign-layer", classId: "LayerComponent", properties: { layerAssetGuid: PANEL_LAYER_GUID, space: "world", drawSize: [1600, 900], pixelsPerUnit: 1 } }] }));
+  scene.settings.environmentColor = [1, 1, 1];
+  scene.settings.environmentSource = "none";
+  scene.settings.sceneLayers = [{ assetGuid: PANEL_LAYER_GUID, zOrder: 1, enabled: true }];
+  await write(PLAIN_SCENE_GUID, "Scene", "Main", MAIN_SCENE_FILE, scene, [PANEL_LAYER_GUID]);
+  const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!)) as ProjectDocument;
+  project.settings.sceneLayerPostProcessStack = [{ id: "same-pass", materialGuid: GAIN_GUID, enabled: true }];
+  files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
+
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await clickPlayAndWaitForOverlay(page);
+  await waitForPlayLoaded(page, 60_000);
+  await settledFrame(page, "squares");
+  // The sign's plane is 1000 units from a camera of 60 degrees: 1155 units of it span the view's height, at 16:9.
+  const size = await page.getByTestId("play-canvas").evaluate((canvas: HTMLCanvasElement) => canvas.width / canvas.height), high = 2 * 1000 * Math.tan(Math.PI / 6);
+  const read = async (x: number) => ({
+    screen: (await sample(page, "squares", 0.5 + x / 1600, 0.5))[0]!,
+    world: (await sample(page, "squares", 0.5 + x / (high * size), 0.5 + 330 / high))[0]!,
+  });
+  const plain = await read(PLACES.plain), inPanel = await read(PLACES.panel), nested = await read(PLACES.nested);
+  console.log(`see-through squares: ${JSON.stringify({ plain, inPanel, nested })}`);
+  for (const where of ["screen", "world"] as const) {
+    expect.soft(plain[where], `${where}: a quarter of the world shows`).toBeGreaterThan(40);
+    expect.soft(Math.abs(inPanel[where] - plain[where]), `${where}: in a panel`).toBeLessThan(3);
+    expect.soft(Math.abs(nested[where] - plain[where]), `${where}: in a panel in a panel`).toBeLessThan(3);
+  }
 });

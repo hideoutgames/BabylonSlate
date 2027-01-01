@@ -454,7 +454,8 @@ export class ScenePostProcessPanels {
     resultQuads.add(quad);
     setUnlitMaterial(quad, PANEL_RESULT, {
       texture: output, color: [1, 1, 1], alpha: 1, cutoff: 0, blend: true, textureAlpha: true,
-    }).alphaMode = Constants.ALPHA_PREMULTIPLIED;
+      // Over what the layer's target holds already: its alpha covers as its colour does (`ALPHA_PREMULTIPLIED` would add it).
+    }).alphaMode = Constants.ALPHA_PREMULTIPLIED_PORTERDUFF;
     const objectList: FrameGraphObjectList = { meshes: [], particleSystems: null };
     const stack: ScenePostProcessEntry[] = [{
       id: POST_PROCESS_PANEL_ENTRY_ID, materialGuid: panel.spec.materialGuid, enabled: true,

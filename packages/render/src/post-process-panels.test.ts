@@ -5,7 +5,6 @@ import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import type { FrameGraphObjectList } from "@babylonjs/core/FrameGraph/frameGraphObjectList";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { Constants } from "@babylonjs/core/Engines/constants";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
@@ -18,6 +17,7 @@ import {
   postProcessPanelTargetSize,
   ScenePostProcessPanels,
 } from "./post-process-panels";
+import { blend } from "./test-support/blended-write";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { renderLayoutWorldMatrix, setNodeRenderTransform } from "./render-transform";
 
@@ -125,8 +125,10 @@ describe("ScenePostProcessPanels", () => {
     expect(quad.isEnabled()).toBe(true);
     expect([quad.position.x, quad.position.y, quad.scaling.x, quad.scaling.y].map((v) => Number(v.toFixed(6)))).toEqual([100, 50, 400, 200]);
     expect(quad.isPickable).toBe(false);
-    // Its image holds premultiplied colour: blended by its alpha once more, half-opaque content would come out at a quarter.
-    expect(quad.material!.alphaMode).toBe(Constants.ALPHA_PREMULTIPLIED);
+    // Its image holds premultiplied colour, here half-opaque orange, over half-opaque blue in the layer's own target: the
+    // orange is not weakened by its alpha again, and what shows through the two is a quarter.
+    const covered = blend(quad.material!.alphaMode, [0.5, 0.25, 0, 0.5], [0, 0, 0.5, 0.5]);
+    for (const [channel, value] of [0.5, 0.25, 0.25, 0.75].entries()) expect(covered[channel]).toBeCloseTo(value, 6);
   });
 
   it("clamps a partly off-screen panel's target and clips content of a panel wholly off screen", () => {
