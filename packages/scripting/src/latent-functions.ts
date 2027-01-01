@@ -141,7 +141,7 @@ function addLatentOwner(owners: LatentOwners, key: string): void {
 
 /**
  * The interface method a function runs for: its own, or that of the implementation it overrides, found by the override's
- * member id, or by name in the Class's parents (a Code method that overrides one names no interface).
+ * member id, or by name in its Class and that Class's parents (a Code method's entry can name no interface).
  */
 function implementedMethods(
   sources: readonly LatentFunctionSource[],
@@ -157,11 +157,11 @@ function implementedMethods(
     if (source.implements || byName.size === 0) return source.implements;
     const named = source.overrides && byMember.get(`${source.overrides.classId}:${source.overrides.memberId}`);
     if (named) return named;
-    const seen = new Set<string>([source.classId]);
-    for (let parent = parentOf?.(source.classId); parent && !seen.has(parent); parent = parentOf?.(parent)) {
-      const method = byName.get(latentFunctionKey(parent, source.functionName));
+    const seen = new Set<string>();
+    for (let owner: string | null | undefined = source.classId; owner && !seen.has(owner); owner = parentOf?.(owner)) {
+      const method = byName.get(latentFunctionKey(owner, source.functionName));
       if (method) return method;
-      seen.add(parent);
+      seen.add(owner);
     }
     return undefined;
   };

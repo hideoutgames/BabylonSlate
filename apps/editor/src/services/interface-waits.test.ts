@@ -29,11 +29,11 @@ function talker(name: string, lines: readonly string[], { parent = "Actor", memb
 const ask = (id: string, data: Record<string, unknown> = {}) => node(id, "interface.call", { interfaceGuid: "i-talks", methodId: "m-ask", method: "Ask", implicitSelf: false, pins: PINS, ...data });
 const told = (id: string) => node(id, "debug.log", { category: "Kit" });
 
-/** Main calls Ask, one tick in, on the actor of each of `classes` in turn, and logs what it got, then DONE. */
-function caller(classes: readonly string[], data: Record<string, unknown> = {}): ClassDoc {
+/** Main calls Ask, one tick in, on the actor of each of `classes` in turn, and logs what it got, then DONE. `directly`: with a Call of the function. */
+function caller(classes: readonly string[], data: Record<string, unknown> = {}, directly = false): ClassDoc {
   const nodes: KitNode[] = [node("begin", "flow.event.beginPlay")], edges: KitEdge[] = [], steps: string[] = [];
   classes.forEach((target, index) => {
-    const find = node(`find${index}`, "actor.getOfClass", { "default:classId": target }), call = ask(`call${index}`, data), log = told(`told${index}`);
+    const find = node(`find${index}`, "actor.getOfClass", { "default:classId": target }), call = directly ? callFn(`call${index}`, ASK, target, { implicitSelf: false, ...data }) : ask(`call${index}`, data), log = told(`told${index}`);
     nodes.push(find, call, log);
     edges.push(wire(find.id, "out", call.id, "target"), link(call, "Value", log, "message"));
     steps.push(call.id, log.id);
@@ -98,6 +98,21 @@ describe("Call Interface", () => {
       expect(run.lines).toEqual(["1 B", "3 A C D B", "5 A C D DONE"]);
     });
 
+    it.each([
+      ["fails at once", ["in A fail"], ["1 A 0 DONE"]],
+      ["fails after its wait", ["in d2 A fail"], ["3 A 0 DONE"]],
+      ["fails beside its Output node", ["in seq", "seq:0 d2 A fail", "seq:1 out"], ["1 7 DONE", "3 A"]],
+      ["fails before its Output node, while another output waits", ["in seq", "seq:0 d1 A fail", "seq:1 d3 B"], ["2 A", "4 B 0 DONE"]],
+    ])("goes on with the defaults after a method that %s, which is reported once, as after a Call of it", async (_how, lines, expected) => {
+      const fail = node("fail", "debug.executeScript", { inputs: [], outputs: [], body: 'throw new Error("broken");' });
+      for (const by of ["Call Interface", "Call"]) {
+        const docs = [talker("Talker", lines, { nodes: [fail] }), caller(["Talker"], {}, by === "Call")];
+        const run = await ticks(docs, 6, { ...compile, ...interfaces }, undefined, placed("Talker"));
+        expect([by, run.lines, run.problems]).toEqual([by, expected, ["broken"]]);
+        expect(run.held).toBe(0);
+      }
+    });
+
     it("ends with a caller that is destroyed, and goes on when the object it called is", async () => {
       const gone = (who: string) => async () => {
         const run = await ticks([talker("Talker", ["in A d3 B out"]), caller(["Talker"])], 6, { ...compile, ...interfaces }, (tick, runtime) => {
@@ -149,6 +164,25 @@ describe("Call Interface", () => {
       const run = await ticks([caller(["Quick", "Slow", "Late"])], 8, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Quick", "Slow", "Late"), scripts });
       expect(run.problems).toEqual([]);
       expect(run.lines).toEqual(["1 QUICK 6", "3 SLOW 5", "5 LATE 8 DONE"]);
+    });
+
+    it("waits for an async method that is the interface's only implementation", async () => {
+      const scripts = await compileCode({ Slow: ["Actor", '  async ask(far: boolean): Promise<number> { await Engine.Timers.delay(0.15); this.ctx.log("log", "Kit", "SLOW"); return 5; }'] });
+      const run = await ticks([caller(["Slow"])], 4, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, undefined, { ...placed("Slow"), scripts });
+      expect([run.lines, run.problems]).toEqual([["3 SLOW 5 DONE"], []]);
+    });
+
+    it("ends as after a Call when an async method fails, which is reported once, and reads what it gives when it is destroyed", async () => {
+      const scripts = await compileCode({
+        Broken: ["Actor", '  async ask(far: boolean): Promise<number> { await Engine.Timers.delay(0.15); this.ctx.log("log", "Kit", "LATE"); throw new Error("broken code"); }'],
+      });
+      const outcome = async (directly: boolean, destroy = false) => {
+        const run = await ticks([caller(["Broken"], {}, directly)], 6, { ...interfaces, codeClasses: codeGraphCompileClasses(scripts) }, (tick, runtime) => { if (destroy && tick === 2) runtime.getWorld().destroyActor("Broken"); }, { ...placed("Broken"), scripts });
+        return [run.lines, run.problems];
+      };
+      expect(await outcome(false)).toEqual([["3 LATE"], ["broken code"]]);
+      expect(await outcome(false)).toEqual(await outcome(true));
+      expect(await outcome(false, true)).toEqual(await outcome(true, true));
     });
 
     it("gives Code a Promise of the outputs of a method that waits, and the outputs of one that does not", async () => {
