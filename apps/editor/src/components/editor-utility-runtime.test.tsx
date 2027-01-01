@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { TooltipProvider } from "@haptic/ui/components/tooltip";
 import { EngineObject } from "@haptic/object-model";
-import { EditorToolsProvider } from "../context/editor-tools-context";
+import { useEffect } from "react";
+import { EditorToolsProvider, useEditorTools } from "../context/editor-tools-context";
 import { EditorUtilityRuntime, UNTRUSTED_EDITOR_UTILITIES_MESSAGE } from "./editor-utility-runtime";
 import { RestartToolsButton } from "./restart-tools-button";
 import {
@@ -31,7 +32,7 @@ const { invokeEvent, load, hostServices, docs, trust } = vi.hoisted(() => ({
       settings: { editorUtilityObjects: ["Tools"] },
     } as { settings: { editorUtilityObjects: string[] } } | null,
     openDocuments: [] as Array<{ ref: { kind: string; path?: string }; content?: unknown }>,
-    compileEditorUtilityScripts: vi.fn(async (): Promise<{ scripts: Array<{ classId: string; source?: string }>; sources: string[]; failures: Map<string, string> }> => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
+    compileEditorUtilityScripts: vi.fn<(options?: { check?: boolean }) => Promise<{ scripts: Array<{ classId: string; source?: string; parentClassId?: string }>; sources: string[]; failures: Map<string, string> }>>(async () => ({ scripts: [{ classId: "Tools" }], sources: [], failures: new Map<string, string>() })),
     registryEpoch: 0,
     documentRevisions: {} as Record<string, number>,
     pluginDescriptors: [] as Array<{
@@ -322,7 +323,14 @@ describe("EditorUtilityRuntime", () => {
   describe("Restart Tools", () => {
     beforeEach(() => { vi.useFakeTimers(); });
     afterEach(() => { vi.useRealTimers(); });
-    const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /></EditorToolsProvider></TooltipProvider>;
+    const editor = () => <TooltipProvider><EditorToolsProvider><EditorUtilityRuntime /><RestartToolsButton /><Offered /></EditorToolsProvider></TooltipProvider>;
+    /** What More Actions calls, which is open to a second press. */
+    let offered: (() => Promise<boolean>) | null = null;
+    function Offered() {
+      const { restart } = useEditorTools();
+      useEffect(() => { offered = restart; });
+      return null;
+    }
     const button = () => screen.queryByRole("button", { name: /^Restart Tools/ });
     const events = () => invokeEvent.mock.calls.map((call) => call[1]);
     const looks = () => docs.compileEditorUtilityScripts.mock.calls.length;
@@ -456,11 +464,11 @@ describe("EditorUtilityRuntime", () => {
       }));
       const START = [EDITOR_UTILITY_EVENTS.beginPlay, EDITOR_UTILITY_EVENTS.startup];
       /** Tools and More run; `edit` changes Tools. */
-      async function both() {
+      async function both(compiled: () => unknown = () => compile({ Tools: "1", More: "1" })) {
         docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "More"] } };
         const first = await start();
         first.view.unmount();
-        compile({ Tools: "1", More: "1" });
+        compiled();
         const view = render(editor());
         await settle(0);
         invokeEvent.mockClear();
@@ -494,6 +502,106 @@ describe("EditorUtilityRuntime", () => {
         expect(calls().filter((call) => call.startsWith("Tools"))).toEqual([EDITOR_UTILITY_EVENTS.shutdown, ...START].map((event) => `Tools ${event}`));
       });
 
+      it("leaves a graph tool with errors running too, though its graph still gives a script", async () => {
+        const { edit, press } = await both();
+        compile({ Tools: "2", More: "2" }, { Tools: "Gone is no function" });
+        await edit();
+        docs.compileEditorUtilityScripts.mockClear();
+        await press();
+        // Only what starts is checked: looking for a change compiles alone.
+        expect(docs.compileEditorUtilityScripts.mock.calls).toEqual([[{ check: true }]]);
+        expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
+        expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Tools does not compile: Gone is no function"]);
+        expect(button()).toBeNull();
+      });
+
+      it("is offered again once a tool it left off compiles, though the repair changed no code", async () => {
+        docs.projectDocument = { settings: { editorUtilityObjects: ["Tools", "More"] } };
+        const first = await start();
+        first.view.unmount();
+        // Its graph gives the same script with the error and without it.
+        compile({ Tools: "1", More: "1" }, { Tools: "Gone is no function" });
+        const view = render(editor());
+        await settle(0);
+        expect(trust.appendLog).toHaveBeenCalledWith(editorUtilityNotStartedMessage("Tools"));
+        invokeEvent.mockClear();
+        const edit = async () => {
+          docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === TOOLS ? { ...doc, content: {} } : doc);
+          docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+          view.rerender(editor());
+          await settle(1000);
+        };
+        await edit();
+        expect(button()).toBeNull();
+        compile({ Tools: "1", More: "1" });
+        await edit();
+        fireEvent.click(button()!);
+        await settle(0);
+        expect(calls().filter((call) => call.startsWith("Tools"))).toEqual(START.map((event) => `Tools ${event}`));
+        expect(button()).toBeNull();
+      });
+
+      it("is offered for a tool it kept running once the code that failed compiles as it is, and not when it runs that code", async () => {
+        const { edit, press } = await both();
+        compile({ Tools: "2", More: "1" }, { Tools: "Gone is no function" });
+        await edit();
+        await press();
+        expect(button()).toBeNull();
+        // Undone: Tools still runs this.
+        compile({ Tools: "1", More: "1" });
+        await edit();
+        expect(button()).toBeNull();
+        compile({ Tools: "2", More: "1" });
+        await edit();
+        expect(button()).toBeTruthy();
+      });
+
+      it("keeps a tool running whose parent has errors, though its own code has none", async () => {
+        const { edit, press } = await both();
+        docs.compileEditorUtilityScripts.mockImplementation(async () => ({
+          scripts: [{ classId: "Base", source: "2" }, { classId: "Tools", source: "2", parentClassId: "Base" }, { classId: "More", source: "2" }],
+          sources: [TOOLS], failures: new Map([["Base", "Gone is no function"]]),
+        }));
+        await edit();
+        await press();
+        expect(calls()).toEqual([`More ${EDITOR_UTILITY_EVENTS.shutdown}`, ...START.map((event) => `More ${event}`)]);
+        expect(trust.appendLog.mock.calls.flat()).toEqual([editorUtilityKeptMessage("Tools"), "Base does not compile: Gone is no function"]);
+      });
+
+      it("is not offered again beside a graph library with errors while nothing differs from what runs", async () => {
+        // As a graph's errors, which only a compile that checks for them tells.
+        const library = (source: string, faulty = false) => docs.compileEditorUtilityScripts.mockImplementation(async (options) => ({
+          scripts: [{ classId: "Library", source }, { classId: "Tools", source: "1" }, { classId: "More", source: "1" }],
+          sources: [TOOLS], failures: new Map(faulty && options?.check ? [["Library", "Gone is no function"]] : []),
+        }));
+        const { edit, press } = await both(() => library("1"));
+        library("2", true);
+        await edit();
+        await press();
+        expect(trust.appendLog.mock.calls.flat()).toEqual(["Library does not compile: Gone is no function"]);
+        expect(button()).toBeNull();
+        // An edit of a tool taken back before the look.
+        await edit();
+        expect(button()).toBeNull();
+        // The library as the tools still run it.
+        library("1");
+        await edit();
+        expect(button()).toBeNull();
+        library("3");
+        await edit();
+        expect(button()).toBeTruthy();
+      });
+
+      it("starts each tool once when it is chosen again while it restarts them", async () => {
+        const { edit } = await both();
+        compile({ Tools: "2", More: "2" });
+        await edit();
+        const restart = offered!;
+        const results = await act(async () => Promise.all([restart(), restart()]));
+        expect(results).toEqual([true, false]);
+        for (const classId of ["Tools", "More"]) expect(calls().filter((call) => call.startsWith(classId))).toEqual([EDITOR_UTILITY_EVENTS.shutdown, ...START].map((event) => `${classId} ${event}`));
+      });
+
       it("shuts nothing down when nothing compiles, or when the new code does not load", async () => {
         const { edit, press } = await both();
         compile({}, { Tools: "a", More: "b" });
@@ -517,6 +625,8 @@ describe("EditorUtilityRuntime", () => {
       expect(document.getElementById(button()!.getAttribute("aria-describedby")!)!.textContent).toContain("What they keep in memory is lost.");
       fireEvent.focus(button()!);
       await settle(1000);
+      // Under the label, not beside it.
+      expect(document.querySelector("[data-slot=tooltip-content]")!.className).toContain("flex-col");
       expect(document.querySelector("[data-slot=tooltip-content]")!.textContent).toContain("What they keep in memory is lost.");
     });
 

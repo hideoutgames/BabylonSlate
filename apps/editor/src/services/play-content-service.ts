@@ -116,6 +116,7 @@ import {
   knownClassIdSet,
   uniqueMemberSymbols,
 } from "./graph-validation";
+import { isBlockingError } from "@haptic/scripting";
 import { graphDiagnosticsModule } from "./open-graph-checks";
 import { PlaySourceError } from "./play-asset-problems";
 import type { ProjectService } from "./project-service";
@@ -292,7 +293,7 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
 export interface EditorUtilityCompile {
   scripts: ScriptBundleEntry[];
   sources: string[];
-  /** Why each class that gave no script did not compile, by class id. */
+  /** Why each class that did not compile did not, by class id: one that gave no script, or whose graph has errors (`check`). */
   failures: ReadonlyMap<string, string>;
 }
 
@@ -647,7 +648,12 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     return animDocuments.flatMap(({ path }) => found.get(path) ?? []);
   };
 
-  const compileEditorUtilityScripts = async (): Promise<EditorUtilityCompile> => {
+  /**
+   * The registered editor tools with what they call. `check` also runs the check of each graph's Compiler Results, so a
+   * graph with an error that would stop Play (`isBlockingError`) counts as one that did not compile, as Code with errors
+   * does; its script is among them still.
+   */
+  const compileEditorUtilityScripts = async ({ check = false }: { check?: boolean } = {}): Promise<EditorUtilityCompile> => {
     const assets = projectService.registry?.list() ?? [];
     const headers = Object.fromEntries(
       assets.map((asset) => [
@@ -724,10 +730,24 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
     }
     const graphs = compileGraphDocuments(selected, { ...classes, cache: compileCache,
       onCodegenError: (document, error) => { reasons.set(classIdForGraphPath(document.path), error instanceof Error ? error.message : String(error)); } });
+    const faulty = new Set<string>();
+    if (check && selected.length > 0) {
+      const { openGraphDiagnostics } = await graphDiagnosticsModule();
+      const checks = await openGraphDiagnostics(selected.map(({ path, content }) => {
+        const ref = { kind: "graph" as const, path, label: projectService.registry?.getByPath(path)?.header.name ?? "" };
+        return { id: documentId(ref), ref, content, layout: null, dirty: false };
+      }), { open, project: projectService, projectDocument: options.projectDocument() });
+      for (const { path, rows } of checks) {
+        const errors = rows.filter(isBlockingError).map((row) => row.message);
+        if (errors.length === 0) continue;
+        faulty.add(classIdForGraphPath(path));
+        reasons.set(classIdForGraphPath(path), errors.join(" "));
+      }
+    }
     const scripts = [...graphs, ...code.bundles];
     const compiled = new Set(scripts.map((script) => script.classId));
     const failures = new Map(assets.filter((asset) => read.has(asset.header.guid)).map((asset) => classIdForGraphPath(asset.path))
-      .filter((classId) => !compiled.has(classId)).map((classId) => [classId, reasons.get(classId) ?? "Its file could not be read."]));
+      .filter((classId) => !compiled.has(classId) || faulty.has(classId)).map((classId) => [classId, reasons.get(classId) ?? "Its file could not be read."]));
     return { scripts, sources, failures };
   };
 

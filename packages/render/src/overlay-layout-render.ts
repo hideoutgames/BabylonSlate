@@ -430,6 +430,11 @@ export class OverlayLayoutRenderer {
     return [...entries.values()].filter(e => e.interactive !== false && e.hitTestable !== false && e.scroll && overlayRectContains(e.rect, x, y) && (!e.clip || overlayRectContains(e.clip, x, y)) && reached(e))
       .sort((a, b) => fit(b.scroll!) - fit(a.scroll!) || b.scrollAncestors.length - a.scrollAncestors.length || compareScrollOrder(a, b))[0];
   }
+  /** Whether a scrolling box still takes the player's input: not once it, or what holds it, is turned off, hidden or gone. */
+  scrolls(layerId: string, actorId: string, componentId?: string): boolean {
+    const entry = this.layers.get(layerId)?.get(overlayLayoutKey(actorId, componentId));
+    return !!entry?.scroll && entry.interactive !== false;
+  }
   remove(layerId: string): void {
     this.layers.delete(layerId);
     this.releaseBinding(layerId);

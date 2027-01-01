@@ -73,6 +73,7 @@ Everything the button holds is off with it, as in Unreal: other 2D Buttons, form
 - Buttons and form controls show their **Disabled Material**, where they have one.
 - Their own **Is Enabled** or **Enabled** keeps its value, so they work again as soon as the button is on. The focus does not come back by itself: call **Set Focus**.
 - An image or panel with an empty button on it, or beside it on the same actor, is a button too, so what the image or panel holds is off with that button. A button alone on a child actor only makes its parent clickable: turning it off changes nothing else there.
+- To stop only the taps on a window's background, without turning off what the window holds, put the empty button on a child actor of its own and turn that one off. The panel is then no button itself and no longer centres what it holds, so set the alignment of that. Or leave the button on and set its **Hit Test** to Ignore, which also lets the taps through to what is behind the window.
 
 ## Notes
 
