@@ -39,6 +39,31 @@ describe("what a tap or click on a Scene Layer reaches", () => {
     expect(await checked(-1)).toBe(false);
   });
 
+  it("gives a finger's tap to the control it is on, and between two only to the nearer, on a panel that blocks and on none", async () => {
+    /** A panel of `size` that a button makes clickable. */
+    const sized = (id: string, hitTest: string, size: number, x = 0) => [
+      layerPart(`${id}-look`, "2DPanelComponent", {}, { x, scale: [size / 100, size / 100] }), layerPart(id, "2DButtonComponent", { hitTest }, { parentId: `${id}-look` })];
+    const row = (hitTest: string) => [...sized("first", hitTest, 20, -15), ...sized("second", hitTest, 20, 15)];
+    const tapped = async (parts: ReturnType<typeof layerPart>[], x: number) => {
+      const said: unknown[] = [];
+      for (const panel of [[layerPart("panel", "2DPanelComponent", { hitTest: "block" }, { scale: [2, 2] })], []]) {
+        const game = await layerGame([...panel, ...parts], CLICKED, { handlers: clicks.filter(({ name }) => parts.some(({ id }) => id === name)) });
+        for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0);
+        game.deliver();
+        said.push([...(game.actor.getVariable("clicked") as string[] | undefined) ?? [], ...(parts.some(({ id }) => id === "check") && game.component("check").getVariable("checked") === true ? ["check"] : [])].join());
+      }
+      return said;
+    };
+    // On a Pass Through button, where a Checkbox's 44 points reach over it.
+    const beside = { ...checkbox(), transform: { ...checkbox().transform!, position: [45, 0, 0] as [number, number, number] } };
+    expect(await tapped([...sized("first", "passThrough", 60), beside], 26)).toEqual(["first", "first"]);
+    // In the gap of 10 between two of 20, 2 points beside the second and then the first.
+    for (const hitTest of ["block", "passThrough"]) {
+      expect(await tapped(row(hitTest), 3)).toEqual(["second", "second"]);
+      expect(await tapped(row(hitTest), -3)).toEqual(["first", "first"]);
+    }
+  });
+
   it("clicks with the left mouse button alone", async () => {
     const game = await layerGame([...button("first", "block", 60), layerPart("check", "2DCheckboxComponent", { width: 40, height: 40 }, { x: 80 })], CLICKED, { handlers: clicks });
     const press = (x: number, which: number) => { for (const type of ["pointerdown", "pointerup"]) game.pointer(type, x, 0, { button: which }); game.deliver(); };
