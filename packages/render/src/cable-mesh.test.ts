@@ -190,6 +190,16 @@ describe("cable rendering", () => {
     expect(scaled.getBoundingInfo().boundingBox.minimumWorld.y).toBeCloseTo(-0.2);
   });
 
+  it("measures the end from the cable itself when its Target Actor is not in the scene", () => {
+    const { scene } = setup();
+    const actor = createActor("rig", "Rig", { components: [
+      { id: "cable", classId: "CableComponent", transform: { ...identitySerializedTransform(), position: [0, 30, 0] }, properties: { targetActorId: "gone", endPosition: [5, 0, 0], cableLength: 5, cableWidth: 0.4, numSegments: 2, numSides: 4 } },
+    ] });
+    applySceneToBabylonScene(scene, { ...createDefaultScene(), actors: [actor] });
+    const { minimumWorld, maximumWorld } = scene.getMeshByName(editorComponentMeshName("rig", "cable"))!.getBoundingInfo().boundingBox;
+    expect([minimumWorld.x, maximumWorld.x, minimumWorld.y, maximumWorld.y].map((value) => Number(value.toFixed(3)))).toEqual([0, 5, 29.8, 30.2]);
+  });
+
   it("coalesces pending packets and samples the actor frame across skipped and sleeping frames", () => {
     const { scene } = setup();
     const mesh = createCableMesh(scene, "cable", { numSegments: 2, numSides: 4, cableWidth: 0.4 }, 1);

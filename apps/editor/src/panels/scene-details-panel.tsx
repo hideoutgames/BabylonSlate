@@ -627,6 +627,13 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     () => selectedComponentOwners.some((entry) => entry.components.some((component) => isFocusTargetClass(component.classId))),
     [selectedComponentOwners],
   );
+  // Auto Load of a Scene Streaming component needs one; asked only while such a component is selected.
+  const sceneHasCamera = useMemo(
+    () => scene?.viewportMode === "3d" && selectedComponentOwners.some((entry) => entry.components.some(({ classId }) => classId === "SceneStreamingComponent"))
+      ? scene.actors.some((entry) => entry.components.some(({ classId }) => classId === "CameraComponent"))
+      : undefined,
+    [scene, selectedComponentOwners],
+  );
   const focusTargetsCacheRef = useRef<{
     actorDisplayNames: ReadonlyMap<string, string>;
     actors: readonly SerializedActor[];
@@ -683,6 +690,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           })
         : [{ owner: primaryOwner, component }];
     const componentContext = (owner: ComponentOwner): ComponentPropertyContext => ({
+      sceneHasCamera,
       sortingLayers,
       collisionLayers,
       collisionPresets,
@@ -842,6 +850,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         const typeLabel = componentTypeLabel(component.classId);
         const extraLabels = component.classId === "2DDropdownComponent" ? "Options Items Select Dropdown" :
           component.classId === "2DGridPanelComponent" ? "Column Fill Row Fill" :
+          component.classId === "SceneStreamingComponent" ? "Fit Bounds to Target Scene" :
           component.classId === "NavMeshComponent"
             ? "Bake NavMesh"
             : component.classId === "2DRichTextComponent"
@@ -891,6 +900,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
           entry.showExtras,
       );
   }, [
+    sceneHasCamera,
     classLabel,
     valueRowEditors,
     pickEachValue,

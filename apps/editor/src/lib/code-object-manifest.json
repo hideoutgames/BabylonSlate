@@ -1,7 +1,13 @@
 [
   {"classId":"SaveGameComponent","name":"SaveGameComponent","component":true,"members":[]},
   {"classId":"SceneStreamingComponent","name":"SceneStreamingComponent","component":true,"members":[
-    {"title":"Target Scene","name":"targetScene","type":"Asset<Scene>"}
+    {"title":"Target Scene","name":"targetScene","type":"Asset<Scene>"},
+    {"title":"Auto Load","name":"autoLoad","type":"Bool"},
+    {"title":"Bounds Center","name":"boundsCenter","type":"Vector3"},
+    {"title":"Bounds Size","name":"boundsSize","type":"Vector3"},
+    {"title":"Load Distance","name":"loadDistance","type":"Float"},
+    {"title":"Unload Distance","name":"unloadDistance","type":"Float"},
+    {"title":"Unload Delay","name":"unloadDelay","type":"Float"}
   ]},
   {"classId":"LandscapeComponent","name":"LandscapeComponent","component":true,"members":[]},
   {"classId":"FoliageComponent","name":"FoliageComponent","component":true,"members":[]},

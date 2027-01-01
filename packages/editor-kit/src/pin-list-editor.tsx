@@ -34,7 +34,7 @@ import { AssetPickerControl } from "./asset-picker-control";
 import { SearchDropdown } from "./search-dropdown";
 import {
   PickerIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   typeAssetRowIdentity,
 } from "./picker-identity";
 import {
@@ -319,10 +319,7 @@ export function PinListEditor({
       {rows.map((row, index) => {
         const selected = effectiveSelectedId === row.id;
         const classId = row.typeClassId?.trim() || "Object";
-        const classIdentity = classRowIdentity(
-          classEntries.find((entry) => entry.id === classId),
-          classId,
-        );
+        const classIdentity = pickedClassIdentity(classEntries, classId);
         const typeAsset = typeAssetList.find(
           (asset) => asset.guid === row.typeClassId,
         );

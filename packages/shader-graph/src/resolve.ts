@@ -16,6 +16,7 @@ import { resolveGenericType, type MaterialValueType } from "./types";
 import { APPEND_VECTOR_TYPE, appendVectorDefinition } from "./append-vector";
 import { customGlslDefinition } from "./custom-glsl";
 import { swizzleDefinition, vectorMaskDefinition } from "./vector-mask";
+import { isSpaceTransformType, spaceTransformDefinition } from "./space-transform";
 import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, materialGlobalParameterDefinition } from "./global-parameter";
 import { readMaterialPinType } from "./pin-type";
 
@@ -120,6 +121,7 @@ export function createTypeResolver(
     if (node.type === "custom.glsl") definition = customGlslDefinition(node, definition);
     if (node.type === "vector.mask") definition = vectorMaskDefinition(node, definition);
     if (node.type === "vector.swizzle") definition = swizzleDefinition(node, definition);
+    if (isSpaceTransformType(node.type)) definition = spaceTransformDefinition(node, definition);
     if (node.type === APPEND_VECTOR_TYPE && !appendsInProgress.has(node.id)) {
       appendsInProgress.add(node.id);
       definition = appendVectorDefinition(definition, (pinId) => {

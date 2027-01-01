@@ -280,12 +280,12 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
   /** Reports the value that keeps a tween from starting: a Duration that is no number, else an A or B it cannot tween. */
   const reportTweenValues = (type: TweenValueType, a: unknown, b: unknown, duration: unknown): void => {
     if (!Number.isFinite(duration)) {
-      reportBadValue("tween.invalid_value", `Tween cancelled: its Duration is ${String(duration)}, not a number of seconds.`);
+      reportBadValue("tween.invalid_value", `Tween not started: its Duration is ${String(duration)}, not a number of seconds.`);
       return;
     }
     for (const [name, value] of [["A", a], ["B", b]] as const) {
       if (cloneTweenValue(type, value) !== null) continue;
-      reportBadValue("tween.invalid_value", `Tween cancelled: its ${name} is ${formatValue(value)}, which it cannot tween.`);
+      reportBadValue("tween.invalid_value", `Tween not started: its ${name} is ${formatValue(value)}, which it cannot tween.`);
       return;
     }
   };
@@ -903,11 +903,10 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
         },
         tweenValue(reference, type, a, b, duration, curve) {
           const contextOwner = this.#owner;
-          if (!reference) return Promise.resolve(false);
-          reportTweenValues(type, a, b, duration);
+          if (reference) reportTweenValues(type, a, b, duration);
           if (!services.tween) return Promise.reject(new Error("Tween actions are unavailable in this script host."));
           return services.tween({ reference, type, a, b, duration, curve, owner: contextOwner }).then(completed =>
-            completed && tweenOwnerAlive(contextOwner) && tweenOwnerAlive(reference.owner) && services.isTweenSessionActive?.() !== false);
+            completed && tweenOwnerAlive(contextOwner) && services.isTweenSessionActive?.() !== false);
         },
         tweenProperty(target, property, type, a, b, duration, curve, space) {
           const reference = propertyTweenReference(target, property, type, space, services);

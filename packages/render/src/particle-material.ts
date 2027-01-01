@@ -17,7 +17,7 @@ export function acquireParticleMaterial(
   document: MaterialDocument,
   owner: ParticleMaterialOwner,
 ): ParticleMaterialLease | null {
-  const generation = library.generationOf(document);
+  const generation = library.generationOf(owner.scene, document);
   const options = { instanceKey: generation === null ? owner.instanceKey : `${owner.instanceKey}:${generation}` };
   const acquired = library.acquire(owner.scene, guid, document, options);
   if (materialUnavailable(acquired)) {

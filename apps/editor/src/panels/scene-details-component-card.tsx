@@ -39,6 +39,7 @@ import { useComponentHeaderMenu } from "../components/component-header-menu";
 import { IconActionButton } from "../components/icon-action-button";
 import { NineSlicePreview } from "../components/nine-slice-preview";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
+import { SceneStreamingBoundsField } from "../components/scene-streaming-bounds-field";
 import { RenderTargetCaptureActorsField } from "../components/render-target-capture-actors-field";
 import { ProjectRichTextAppearModesField } from "../components/rich-text-appear-modes-field";
 import { GridPanelFillFields } from "../components/grid-panel-fill-fields";
@@ -343,6 +344,10 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
             ) }] : []),
             ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
               <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === "SceneStreamingComponent" ? [{ after: "boundsSize", node: (
+              <SceneStreamingBoundsField key={`stream-bounds-${actorId}:${component.id}`} componentId={component.id} properties={component.properties}
+                onFit={(bounds) => editComponent((entry) => patchInspectorComponentField(entry, "boundsSize", bounds.boundsSize, bounds))} />
             ) }] : []),
             ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
               <GridPanelFillFields key="grid-fill" properties={component.properties} data-testid={`grid-panel-fill-${component.id}`}

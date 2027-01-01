@@ -688,6 +688,12 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   // The Scene a Load Scene node streams next; a load already running keeps its Scene.
   { classId: "SceneStreamingComponent", variables: [
     { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
+    { name: "Auto Load", typeId: "bool", propertyKey: "autoLoad" },
+    { name: "Bounds Center", typeId: "vec3", propertyKey: "boundsCenter" },
+    { name: "Bounds Size", typeId: "vec3", propertyKey: "boundsSize" },
+    { name: "Load Distance", typeId: "float", propertyKey: "loadDistance" },
+    { name: "Unload Distance", typeId: "float", propertyKey: "unloadDistance" },
+    { name: "Unload Delay", typeId: "float", propertyKey: "unloadDelay" },
   ] },
   { classId: "WaterBuoyancyComponent", variables: [
     { name: "Enabled", typeId: "bool", propertyKey: "enabled" },

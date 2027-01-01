@@ -7,6 +7,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { parseOverlayVisualStyle, type OverlayVisualStyle } from "@haptic/core";
+import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { noteRenderChange, RenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { ObjectTable } from "./object-table";
@@ -72,14 +73,25 @@ function composeStyle(binding: VisualStyleBinding): void {
   binding.style = binding.inherited === 1 ? own : { opacity: own.opacity * binding.inherited, tint: own.tint };
 }
 
+/**
+ * `meshes` now draw on the other side of full opacity: marks the readiness of those that blend differently for it. One
+ * that draws in its Scene's 2D paint order blends at any opacity with the unlit Material and with a Scene Layer
+ * Material, so neither its program nor its list changes (what its draw does with alpha is bound at each draw, `Style`);
+ * a Standard Material blends by the style itself (`OverlayVisualStylePlugin`).
+ */
+function markBlendChange(scene: Scene, meshes: readonly AbstractMesh[]): void {
+  const changed = meshes.filter((mesh) => !drawsInOverlayPaintOrder(mesh) || mesh.material instanceof StandardMaterial);
+  if (changed.length > 0) markSceneReadinessDirty(scene, "layerStyle", changed);
+}
+
 /** Draws `binding` with its current own style and inherited multiplier, telling the journal and readiness of the change. */
 function restyle(binding: VisualStyleBinding, root: AbstractMesh, before: number): void {
   composeStyle(binding);
   if (binding.tinted) for (const tint of binding.tinted) composeLetterTint(tint);
   // Each of its meshes draws the new style: the render change journal hears of each, as a style change.
   for (const mesh of binding.meshes) noteRenderChange(mesh, RenderChange.Style);
-  // Only this component's own meshes blend differently now.
-  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markSceneReadinessDirty(root.getScene(), "layerStyle", binding.meshes);
+  // Only this component's own meshes can blend differently now.
+  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markBlendChange(root.getScene(), binding.meshes);
 }
 
 /**
@@ -184,7 +196,7 @@ export function applyOverlayVisualStyle(root: AbstractMesh, value: unknown): voi
       }
     });
     // A new binding drawn faded by its ancestors blends from the start.
-    if (own.inherited < 1) markSceneReadinessDirty(scene, "layerStyle", own.meshes);
+    if (own.inherited < 1) markBlendChange(scene, own.meshes);
     before = own.style.opacity * own.style.tint[3];
   }
   const style = parseOverlayVisualStyle(value);

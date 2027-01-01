@@ -10,7 +10,7 @@ function manifest(exportScalability: ProjectSettings["exportScalability"]) {
 }
 
 it("names every packaged Scalability row of a project diff as its settings row does", () => {
-  const custom = (["shadows", "resolution", "textures", "geometry", "water", "postprocessing", "lighting"] as const)
+  const custom = (["shadows", "resolution", "textures", "materials", "geometry", "water", "postprocessing", "lighting"] as const)
     .reduce((settings, group) => applyScalabilityPatch(settings, qualitySettingPatch(group, {})), applyScalabilityPatch(defaultScalabilitySettings(), qualityPresetPatch("low")));
   // Every group Custom against none: every field shows.
   const { view } = diffProjectVersions(manifest(null), manifest(custom), EMPTY_PROJECT_DIFF_LOOKUP);

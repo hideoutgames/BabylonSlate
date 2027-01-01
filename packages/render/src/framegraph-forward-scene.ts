@@ -35,7 +35,8 @@ import {
   gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
 } from "./render-settings";
 import { isBuiltInWaterMesh } from "./water-mesh";
-import { WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneWaterSamplesCopy, WaterSceneCopyGraph, waterSceneCopyDemand } from "./water-scene-copy";
+import { sceneHasColorMaterials } from "./material-scene-color";
 import { LateSurfaces, sceneHasDepthMaterials } from "./material-scene-depth";
 import { DecalSplitGraph, FrameGraphDecalTask, sceneDecalHost, sceneHasDecals } from "./decal-pass";
 import { MultisamplePresentTask, presentsMultisampleByBlit } from "./multisample-present";
@@ -901,6 +902,7 @@ export class ForwardSceneFrameGraph {
       setParameter: (id, name, value) => current() && owner.setParameter(id, name, value),
       getParameter: (id, name) => current() ? owner.getParameter(id, name) : null,
       resetParameter: (id, name) => current() && owner.resetParameter(id, name),
+      refreshMaterials: () => !current() || owner.refreshMaterials(),
       dispose: () => {
         if (!current()) return;
         this.releasePostProcessOwner();
@@ -2132,8 +2134,6 @@ export class ForwardSceneFrameGraph {
         const spatialReadsDepth = !!(this.effectsGraph?.spatial?.seeded || this.effectsGraph?.spatial?.readsSceneDepth);
         if (spatialReadsDepth && samples > 1) this.objects.resolveMSAADepth = true;
         if (decalDemand && samples > 1) this.objects.resolveMSAADepth = true;
-        // The water scene copy samples the scene depth after this pass: resolve it too.
-        if (waterDemand > 0 && samples > 1) this.objects.resolveMSAADepth = true;
         if (depthDemand) {
           this.late = LateSurfaces.create({
             frameGraph: this.graph, objects: this.objects, depth: drawDepth, samples, width: renderSize.width, height: renderSize.height,
@@ -2163,12 +2163,13 @@ export class ForwardSceneFrameGraph {
             };
           }
           this.water = WaterSceneCopyGraph.create({
+            multisampled: samples > 1,
             frameGraph: this.graph, camera, scale: waterDemand, width: renderSize.width, height: renderSize.height,
             clear: this.clear, cull: this.cull, objects: this.objects, scene: sampleable,
             output: { color, texture: Boolean(output.color) },
             extraSplitDemand,
             late: this.late,
-          }, (bytes, free) => shortfalls.push({ features: ["waterSceneCopy"], bytes, free }));
+          }, (bytes, free) => shortfalls.push({ features: [...sceneWaterSamplesCopy(scene) ? ["waterSceneCopy"] as const : [], ...sceneHasColorMaterials(scene) ? ["sceneColor"] as const : []], bytes, free }));
         }
         if ((decalDemand || this.late) && !this.water) {
           // No water to split for, or its copy was refused: the decals and late Materials split the objects by themselves.

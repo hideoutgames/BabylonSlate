@@ -50,6 +50,7 @@ import {
 } from "./scene-loader";
 import { createColliderVisualMesh } from "./collider-visual";
 import { markLayerDepthVisual } from "./layer-depth-visuals";
+import { nameVisual } from "./instance-parameters";
 import {
   applyComponentSorting,
   applyWorldVisualGroup,
@@ -245,9 +246,11 @@ export function createPlayVisual(
   const parts = binding.meshParts.get(slotId);
   const meshKind = binding.meshKinds.get(slotId);
   const assetGuid = binding.meshAssetGuids.get(slotId);
+  const actorId = binding.meshSorting.get(slotId)?.actorGuid;
   if (!partsNeedOrigin(parts)) {
     const mesh = createPlayMesh(scene, slotId, meshKind, assetGuid, binding, undefined, undefined, undefined, deferredModels, undefined, targets);
     const componentId = binding.primaryComponentIds.get(slotId);
+    if (actorId && componentId) nameVisual(mesh, actorId, componentId);
     if (componentId) {
       const style = binding.overlayStyles.get(slotId)?.get(componentId);
       if (style) applyOverlayVisualStyle(mesh, style);
@@ -292,6 +295,7 @@ export function createPlayVisual(
         part,
       );
       child.parent = root;
+      if (actorId) nameVisual(child, actorId, part.componentId);
       const style = binding.overlayStyles.get(slotId)?.get(part.componentId);
       if (style) applyOverlayVisualStyle(child, style);
       retainedBitmapBytes += text2DBitmapBytes(child);

@@ -1192,6 +1192,8 @@ export type CommandMessage =
       sceneAssetGuid: string;
       sceneLoadId: number;
     }
+  /** The presented Scene begins only once the Scenes its Auto Load wants from the start have streamed in (`held`), or may now. */
+  | { type: "sceneBeginHeld"; sceneLoadId: number; held: boolean }
   | {
       /**
        * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game
@@ -1717,7 +1719,7 @@ export type CommandMessage =
    */
   | { type: "setFsrDebug"; output: "device" | "view" }
   /** Debug: whether a Scene Layer drawn over the world clears depth and stencil before it draws (the `layerdebug` console command). */
-  | { type: "setLayerDebug"; part: "clears" | "skipclears"; enabled: boolean }
+  | { type: "setLayerDebug"; part: "clears" | "skipclears" | "mixtextures"; enabled: boolean }
   /** Debug: rebuild the view's frame graph, reallocate its shadow maps, or render nothing for 3 s (the `renderreset` console command). */
   | { type: "resetRenderingDebug"; what: "graph" | "shadows" | "idle" }
   /** Debug: start (restart) or stop measuring GPU-busy time per Engine frame (the `gpubusy` console command). */

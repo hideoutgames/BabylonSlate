@@ -92,8 +92,10 @@ export class CableWorldSync implements RuntimeSubsystem {
       if (!properties.enabled || actor.sceneLayerId || !this.host.eligible(actor)) continue;
       if (!cableWorldPoint(this.host.world, actor, component, ZERO, state.start, state.startLocal)) continue;
       const target = properties.targetActorId ? this.host.world.findActor(properties.targetActorId) : actor;
-      const liveTarget = target && !target.destroyed && !target.sceneLayerId ? target : actor;
-      const targetComponent = properties.targetComponentId
+      const found = target && !target.destroyed && !target.sceneLayerId ? target : null;
+      const liveTarget = found ?? actor;
+      // Without its Target Actor the end is measured from the cable itself, as with none picked.
+      const targetComponent = !found ? component : properties.targetComponentId
         ? findComponent(liveTarget, properties.targetComponentId)
         : properties.targetActorId ? null : component;
       if (!cableWorldPoint(this.host.world, liveTarget, targetComponent, properties.endPosition, state.end, state.endLocal)) continue;

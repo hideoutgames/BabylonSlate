@@ -1,4 +1,5 @@
 import { createActor, createDefaultSceneSettings, type PhysicsWorldKind, type SerializedActor, type SerializedComponent, type Vec3 } from "@haptic/core";
+import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime } from "../driver";
 import type { ScriptContext } from "../script-context-types";
 import type { CompiledScript } from "../script-host";
@@ -48,7 +49,7 @@ const EVENTS = { Begin: "onBeginOverlap", End: "onEndOverlap", Hit: "onHit" } as
 const COLLIDERS = [0, 1, 2, 3];
 
 /** Plays the actors. `events()` has every Hit and overlap event since it was last asked, as "Begin zone.collider0 hero", with its count. */
-export async function physicsLab(kind: PhysicsWorldKind, actors: readonly SerializedActor[], options: { fps?: number; gravity?: [number, number, number]; maxSteps?: number } = {}) {
+export async function physicsLab(kind: PhysicsWorldKind, actors: readonly SerializedActor[], options: { fps?: number; gravity?: [number, number, number]; maxSteps?: number; onCommand?: (command: CommandMessage) => void } = {}) {
   const fps = options.fps ?? 60, diagnostics: string[] = [];
   const calls: ((ctx: ScriptContext) => void)[] = [];
   let seen: string[] = [], heard: ((event: string) => void) | undefined;
@@ -62,7 +63,7 @@ export async function physicsLab(kind: PhysicsWorldKind, actors: readonly Serial
   };
   const runtime = createInProcessRuntime({
     seed: 1, physicsWorld: kind, playSceneGuid: "lab",
-    onCommand: (command) => { if (command.type === "diagnostic") diagnostics.push(command.message); },
+    onCommand: (command) => { if (command.type === "diagnostic") diagnostics.push(command.message); options.onCommand?.(command); },
     playScene: {
       name: "Lab", viewportMode: kind, folders: [], actors: [...actors, createActor("lab", "lab", { classId: "Lab" })],
       settings: { ...createDefaultSceneSettings(kind), physicsWorld: kind, ...(options.gravity ? { gravity: options.gravity } : {}) },

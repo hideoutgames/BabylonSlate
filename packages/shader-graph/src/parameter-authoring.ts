@@ -29,7 +29,7 @@ const PARAMETER_FOR_CONSTANT: Readonly<Record<string, string>> = Object.fromEntr
   Object.entries(CONSTANT_FOR_PARAMETER).map(([parameter, constant]) => [constant, parameter]),
 );
 
-/** The value type of a parameter node type, or null for other nodes. */
+/** The value type of a parameter node type, or null for other nodes and for a Static Switch Parameter. */
 export function materialParameterValueType(type: string): MaterialParameterValueType | null {
   for (const [valueType, nodeType] of Object.entries(MATERIAL_PARAMETER_TYPES)) if (nodeType === type) return valueType as MaterialParameterValueType;
   return null;
@@ -173,7 +173,8 @@ export function convertMaterialParameterToConstant<T extends GraphDocument>(doc:
 export function retypeMaterialParameter<T extends GraphDocument>(doc: T, nodeId: string, valueType: MaterialParameterValueType): T {
   const node = doc.nodes.find((entry) => entry.id === nodeId);
   const type = MATERIAL_PARAMETER_TYPES[valueType];
-  if (!node || !isMaterialParameterNode(node.type) || node.type === type) return doc;
+  // A Static Switch Parameter holds no value of any of these types.
+  if (!node || !materialParameterValueType(node.type) || node.type === type) return doc;
   const name = materialParameterName(node);
   const properties: Record<string, unknown> = type === "param.texture"
     ? { name, textureGuid: null }

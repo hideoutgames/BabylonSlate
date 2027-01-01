@@ -83,6 +83,24 @@ describe("Content Browser Create actions", () => {
     ]);
   });
 
+  it("reads the names of downloaded surfaces: a number or a size after the map, and both kinds of normal map", () => {
+    const textures = (...names: string[]) => names.map((name) => ({ guid: name, name }));
+    expect(materialTextureGroups(textures("brick_diff_2k", "brick_nor_dx_2k", "brick_nor_gl_2k", "brick_rough_2k"))).toEqual([
+      // Haptic reads green as up, as gl maps have it: that one is taken, whichever comes first.
+      { name: "brick_2k", maps: { baseColor: "brick_diff_2k", normal: "brick_nor_gl_2k", roughness: "brick_rough_2k" }, firstGuid: "brick_diff_2k" },
+    ]);
+    expect(materialTextureGroups(textures("Bricks001_2K_Color", "Bricks001_2K_NormalGL", "Bricks001_2K_NormalDX", "Bricks001_2K_Roughness"))).toEqual([
+      { name: "Bricks001_2K", maps: { baseColor: "Bricks001_2K_Color", normal: "Bricks001_2K_NormalGL", roughness: "Bricks001_2K_Roughness" }, firstGuid: "Bricks001_2K_Color" },
+    ]);
+    expect(materialTextureGroups(textures("Rock_albedo_01", "Rock_Normal_01", "Rock_rough_01", "Rock_rough_02", "slate_nor_dx_1k"))).toEqual([
+      { name: "Rock_01", maps: { baseColor: "Rock_albedo_01", normal: "Rock_Normal_01", roughness: "Rock_rough_01" }, firstGuid: "Rock_albedo_01" },
+      { name: "Rock_02", maps: { roughness: "Rock_rough_02" }, firstGuid: "Rock_rough_02" },
+      { name: "slate_1k", maps: { normal: "slate_nor_dx_1k" }, firstGuid: "slate_nor_dx_1k" },
+    ]);
+    // A name that is only a map's word and a number keeps the word: the number alone would name nothing.
+    expect(materialTextureGroups(textures("Color_2", "Normal_2"))).toEqual([{ name: "Color_2", maps: { baseColor: "Color_2", normal: "Normal_2" }, firstGuid: "Color_2" }]);
+  });
+
   it("wires each map into a valid Material, and keeps the default Base Color without a color map", () => {
     const rock = textureMaterialDocument({
       name: "Rock",

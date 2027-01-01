@@ -1,7 +1,7 @@
 import { onOffRefusal, parseOnOff } from "./console-command";
 import { normalizeFrameCap } from "./play-frame-cap";
 import { normalizeRenderSettings, type RenderSettings } from "./scalability-settings";
-import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, isAntiAliasingMethod, type QualityGroup, type QualityOverrides } from "./render-quality";
+import { RenderingQualitySession, qualityPresetPatch, qualitySettingPatch, QUALITY_GROUPS, QUALITY_LEVELS, isQualityLevel, WATER_REFLECTION_MODES, WATER_SHADING_DETAILS, ANTI_ALIASING_METHODS, ANTI_ALIASING_QUALITIES, isAntiAliasingMethod, type QualityGroup, type QualityOverrides } from "./render-quality";
 import { SHADOW_FIRST_CASCADE_SCALES, splitShadowOverrides, type ShadowOverrides } from "./shadows";
 import { MIRROR_REFLECTS } from "./mirror";
 import { normalizeCelShadingOverrides, normalizeCelShadingSettings, type CelShadingOverrides } from "./cel-shading";
@@ -54,7 +54,7 @@ const ENUMS: Record<string, readonly unknown[]> = {
   "shadows.filter": ["pcf", "pcss"], "shadows.firstCascadeScale": SHADOW_FIRST_CASCADE_SCALES, "shadows.filterQuality": ["low", "medium", "high"],
   "shadows.localLightMode": ["auto", "manual"], "quality.lighting.localLightMode": ["auto", "manual"],
   "quality.water.shadingDetail": WATER_SHADING_DETAILS, "quality.water.reflections": WATER_REFLECTION_MODES,
-  "quality.geometry.mirrorReflections": MIRROR_REFLECTS,
+  "quality.materials.qualitySwitch": QUALITY_LEVELS, "quality.geometry.mirrorReflections": MIRROR_REFLECTS,
   "antiAliasing.method": ANTI_ALIASING_METHODS, "quality.postprocessing.antiAliasingQuality": ANTI_ALIASING_QUALITIES,
   "water.style": WATER_STYLE_IDS,
   "effects.colorPipeline.mode": ["displaySpace", "sceneLinear"],
@@ -70,6 +70,8 @@ const LIVE_FIELDS = new Set([
   "pixelArt.outlineDistanceFadeEnabled", "pixelArt.outlineFadeStart", "pixelArt.outlineFadeEnd",
   "shadows.softness", "shadows.autoBias", "shadows.depthBias", "shadows.normalBias",
   "quality.textures.anisotropy", "quality.textures.byteBudget",
+  // Each Material is built anew beside the one that draws.
+  "quality.materials.qualitySwitch",
   "quality.geometry.autoLod", "quality.geometry.lodDistanceScale", "occlusionCulling",
   "quality.geometry.mirrorReflections",
   "environmentLighting.enabled", "environmentLighting.intensity", "environmentLighting.rotationYDegrees",

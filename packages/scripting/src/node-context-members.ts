@@ -39,6 +39,7 @@ function probeContextMembers(def: NodeDefinition): Set<string> {
     runOutputIf: scan,
     forkOutputIf: (expression) => { scan(expression); return "_fork"; },
     joinOutput: () => undefined,
+    waitBeside: scan,
     returnValue: scan,
     selectOutput: scan,
     allocTemp: () => "_temp",

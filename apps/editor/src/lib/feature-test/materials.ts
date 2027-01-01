@@ -758,7 +758,10 @@ function foamPoolMaterial(name: string, blendMode: "translucent" | "opaque"): Ma
   return doc;
 }
 
-/** Unlit, masked (alpha clip) Voronoi cells that drift over time; two-sided. */
+/**
+ * Unlit, masked (alpha clip) Voronoi cells that drift over time; two-sided. A Quality Switch gives them one color at Low
+ * in place of the gradient (Scalability's Materials group, `quality materials low`).
+ */
 function noiseMaskedMaterial(name: string): MaterialDocument {
   const doc = blankMaterial(name, "surface", {
     shadingModel: "unlit",
@@ -777,11 +780,15 @@ function noiseMaskedMaterial(name: string): MaterialDocument {
       { position: 1, color: [1, 1, 0.8] },
     ],
   });
-  node(doc, "output", "output.surface", 3, 0);
+  node(doc, "plain", "const.vec3", 2, 1, { value: [0.2, 0.9, 0.6] });
+  node(doc, "quality", "logic.qualitySwitch", 3, 0);
+  node(doc, "output", "output.surface", 4, 0);
   wire(doc, "time", "time", "cells", "offset");
   wire(doc, "density", "out", "cells", "density");
   wire(doc, "cells", "cells", "ramp", "value");
-  wire(doc, "ramp", "out", "output", "baseColor");
+  wire(doc, "ramp", "out", "quality", "default");
+  wire(doc, "plain", "out", "quality", "low");
+  wire(doc, "quality", "out", "output", "baseColor");
   wire(doc, "cells", "out", "output", "alphaClip");
   return doc;
 }
@@ -1257,7 +1264,7 @@ function postDepthEdgesMaterial(name: string): MaterialDocument {
 
 /**
  * Particle domain soft disc for alpha-blended (Normal) emitters: Particle
- * Color × a radial falloff × Intensity, alpha included.
+ * Color × a radial falloff × Intensity × Param 1 of the emitter's Dynamic Parameters, alpha included.
  */
 function particleSoftMaterial(name: string): MaterialDocument {
   // Emitters own blending; Blend Mode here only documents the intent.
@@ -1268,6 +1275,9 @@ function particleSoftMaterial(name: string): MaterialDocument {
   node(doc, "uv", "input.uv", 0, 0);
   node(doc, "particleColor", "input.particleColor", 0, 2);
   node(doc, "intensity", "param.float", 0, 3, { name: "Intensity", value: [1.2] });
+  // What an emitter's Dynamic Parameters give: 1 where it sets none.
+  node(doc, "density", "input.dynamicParameter", 0, 4);
+  node(doc, "dense", "math.multiply", 3, 3);
   node(doc, "distance", "vector.distance", 1, 0, { "default:b": [0.5, 0.5], "pinType:b": "vec2" });
   node(doc, "falloff", "math.remap", 2, 0, {
     "default:fromMin": [0],
@@ -1284,7 +1294,9 @@ function particleSoftMaterial(name: string): MaterialDocument {
   wire(doc, "distance", "out", "falloff", "value");
   wire(doc, "falloff", "out", "clamp", "value");
   wire(doc, "clamp", "out", "boost", "a");
-  wire(doc, "intensity", "out", "boost", "b");
+  wire(doc, "intensity", "out", "dense", "a");
+  wire(doc, "density", "param1", "dense", "b");
+  wire(doc, "dense", "out", "boost", "b");
   wire(doc, "particleColor", "color", "lit", "a");
   wire(doc, "disc", discPin, "lit", "b");
   wire(doc, "lit", "out", "output", "color");

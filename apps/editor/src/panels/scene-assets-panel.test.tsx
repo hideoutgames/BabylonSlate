@@ -132,6 +132,25 @@ describe("SceneAssetsPanel", () => {
     expect(cardIds()).toEqual(["asset-cone", "asset-crate", "asset-door", "asset-stack"]);
   });
 
+  it("shows the folder of each Class whose name another one has, and places it under its name", async () => {
+    const twin = { rootId: "project", path: "assets/gameplay/cave/Door_2.class.hasset", header: { guid: "door-2", name: "Door", type: "Class", parentClass: "Actor" } };
+    ASSETS.push(twin);
+    onTestFinished(() => void ASSETS.splice(ASSETS.indexOf(twin), 1));
+    const scene = renderPanel();
+    const shown = (element: HTMLElement) => [element.textContent, element.title];
+    expect([shown(card("door")), shown(card("door-2")), shown(card("crate"))]).toEqual([
+      ["Door (Content/gameplay)", "Door (Content/gameplay)"],
+      ["Door (Content/gameplay/cave)", "Door (Content/gameplay/cave)"],
+      ["Crate", "Crate"],
+    ]);
+    fireEvent.click(card("door-2"));
+    fireEvent.click(screen.getByTestId("scene-assets-place"));
+    await waitFor(() => expect(applySceneChange).toHaveBeenCalledTimes(1));
+    expect(placedActors(scene).map(([name]) => name)).toEqual(["Door"]);
+    fireEvent.click(screen.getByTestId("scene-assets-view-list"));
+    expect((await screen.findAllByText(/^Door \(/)).map((row) => row.textContent)).toEqual(["Door (Content/gameplay)", "Door (Content/gameplay/cave)"]);
+  });
+
   it("shows Sprites and Tilemaps when turned on in Asset Types and places them with their asset", async () => {
     const scene = renderPanel();
     expect(cardIds()).toEqual(["asset-cone", "asset-crate", "asset-door", "asset-stack"]);

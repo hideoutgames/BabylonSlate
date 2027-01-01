@@ -13,7 +13,9 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { acquireGlbContainer, prepareInstanceMaterials } from "./glb-anim";
 import { DEFAULT_MODEL_IMPORT_SCALE, installAssetBytes, normalizeModelImportScale } from "@haptic/assets";
 import { applyModelMaterialSlots } from "./model-preview";
-import { setMeshFileMatrix } from "./mesh-file-axes";
+import { shareThinInstanceValues } from "./instance-parameters";
+import { placeRandom, setPlantRandoms } from "./instance-random";
+import { setMeshFileMatrix, type ModelPart } from "./mesh-file-axes";
 import { RENDERING_GROUP } from "./sorting";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { VisualBundle } from "./visual-bundle";
@@ -94,6 +96,7 @@ function applyCellLod(cell: FoliageCellRecord, levelIndex: number): void {
   if (!target) return;
   const savedBounds = cell.mesh.getBoundingInfo();
   applyWithSharedIndices(target.geometry, cell.mesh);
+  shareThinInstanceValues(cell.mesh);
   cell.mesh.releaseSubMeshes();
   for (const spec of target.subMeshes) {
     new SubMesh(spec.materialIndex, spec.verticesStart, spec.verticesCount, spec.indexStart, spec.indexCount, cell.mesh);
@@ -542,7 +545,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
       batches.push({ root: batchRoot, batch });
       const scale = normalizeModelImportScale(assets?.modelPayloads?.get(batch.modelGuid)?.importScale);
       // Instance indices by 32 m spatial cell, read straight from the batch's floats.
-      const transforms = batch.transforms;
+      const transforms = batch.transforms, places = new Uint32Array(transforms.buffer, transforms.byteOffset, transforms.length);
       // Found by column and row, so an instance names nothing; a cell is named once, in the order cells first appear.
       const cells = new Map<string, { instances: number[]; mirrored: boolean }>();
       // Plants under a negative scale wind the other way, which one draw cannot mix: they have cells of their own.
@@ -562,10 +565,13 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
         }
       }
       const batchCellRecords: FoliageCellRecord[] = [];
-      for (const sourceMesh of container.meshes) {
+      const parts = container.meshes.flatMap((sourceMesh) => {
         const geometry = sourceMesh instanceof InstancedMesh ? sourceMesh.sourceMesh : sourceMesh;
-        if (!(geometry instanceof Mesh) || !geometry.getTotalVertices()) continue;
-        const modelMatrix = sourceMesh.computeWorldMatrix(true).multiply(Matrix.Scaling(scale, scale, scale));
+        if (!(geometry instanceof Mesh) || !geometry.getTotalVertices()) return [];
+        return [{ sourceMesh, geometry, modelMatrix: sourceMesh.computeWorldMatrix(true).multiply(Matrix.Scaling(scale, scale, scale)) }];
+      });
+      const plant = parts.map(({ geometry, modelMatrix }): ModelPart => ({ geometry: geometry.geometry!, file: modelMatrix }));
+      for (const { sourceMesh, geometry, modelMatrix } of parts) {
         // The loader's root mirrors a glTF model, which its meshes' winding counts on; here that mirror is in the matrix of
         // each instance, where Babylon does not look, so a cell says how its instances wind.
         const outward = modelMatrix.determinant() < 0 ? turnedOver(geometry.sideOrientation) : geometry.sideOrientation;
@@ -573,7 +579,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
           const mesh = geometry.clone(`${name}:foliage:${batchIndex}:${sourceMesh.uniqueId}:${cell}`, batchRoot, true);
           bundle.ownRenderUser(mesh);
           isolateFoliageGeometry(mesh, geometry);
-          setMeshFileMatrix(mesh, modelMatrix);
+          setMeshFileMatrix(mesh, modelMatrix, plant);
           mesh.sideOrientation = mirrored ? turnedOver(outward) : outward;
           mesh.position.setAll(0); mesh.rotation.setAll(0); mesh.rotationQuaternion = Quaternion.Identity(); mesh.scaling.setAll(1);
           mesh.skeleton = null; mesh.morphTargetManager = null;
@@ -596,6 +602,7 @@ export function createFoliageMesh(scene: Scene, name: string, properties: unknow
             largestScale = Math.max(largestScale, matrixScale(matrices, i * 16));
           }
           mesh.thinInstanceSetBuffer("matrix", matrices, 16, true);
+          setPlantRandoms(mesh, () => Float32Array.from(instances, (instance) => placeRandom(places, instance * FOLIAGE_FLOATS_PER_INSTANCE)));
           mesh.thinInstanceRefreshBoundingInfo(true);
           // A cell's instances are final: a view that does not see its bounds draws none of them.
           markBoundsHoldInstances(mesh);

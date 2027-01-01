@@ -1159,6 +1159,18 @@ describe("FeatureTest starter", () => {
     expect(overallQualityLabel(resolveRenderingQuality(packagedScalability(document.settings.exportScalability, device)))).toBe("medium");
   });
 
+  it("shows Scalability's Materials group: a Material in view draws less at Low", async () => {
+    const asset = reopened.registry!.list().find(({ header }) => header.type === "Material" && header.name === "FT_MatNoiseMasked")!;
+    const material = normalizeMaterialDocument(await reopened.loadDocument("material", asset.path));
+    const nodesAt = (quality: "low" | "medium") => {
+      const lowered = lowerMaterialDocument(material, { quality });
+      if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
+      return lowered.plan.operations.map(({ nodeType }) => nodeType);
+    };
+    expect(nodesAt("medium")).toContain("color.gradient");
+    expect(nodesAt("low")).not.toContain("color.gradient");
+  });
+
   it("authors the project-owned rendering choices, and overrides each from an ft_ command", async () => {
     expect(document.settings.render).toMatchObject({
       antiAliasing: { method: "msaa" },
@@ -1358,6 +1370,8 @@ describe("FeatureTest starter", () => {
       "FT_PortalWalker went through a Portal",
       // Disable and Enable Portal and Teleport and Link Portal, their asserts passed.
       "FT_PortalSwitch closed, linked and opened its Portal",
+      // The Scene Streaming actor with Auto Load in the room the character came into.
+      "FT_PortalColumn arrived by Auto Load",
     ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [
