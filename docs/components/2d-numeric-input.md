@@ -14,7 +14,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 
 | Setting | Description |
 | --- | --- |
-| Enabled | Turns input on or off. Default on. |
+| Enabled | Off, the control takes no input. It keeps its place, shows its **Disabled Material** where it has one, and still stops taps from reaching what is behind it; inside a [2D Button](2d-button.md), a tap on it goes to the button. Default on. |
 | Width, Height | Size of the control in pixels. Default 400 by 60. |
 | Min, Max | The range. Default 0 to 100. Both keep the numbers you set; while Min is above Max, the range runs from Max to Min. Their variables are **Minimum** and **Maximum**. |
 | Step | Amount each plus or minus tap changes the value. Typed values snap to multiples of it from Min. 0 allows any typed value, and the buttons then change it by 1. Default 1. |
@@ -25,13 +25,15 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Opacity | Fades the whole control and what it holds, from 0 to 1. Default 1 ([Opacity](../scenes/scene-layers.md#opacity)). |
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background Material, Background Texture | Replace the default look of the control. A Texture, or a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. A Material wins when both are set. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off, or **Is Enabled** of a [2D Button](2d-button.md) that holds it: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. |
 | Indicator Material, Indicator Texture | Replace the caret and the selection highlight. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |
 
 ## Notes
 
 - Scene Layers only.
-- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. A comma counts as the decimal point. Text that is not a number is ignored.
+- Tap the number to type a value. <kbd>Enter</kbd> confirms and <kbd>Escape</kbd> puts back the previous value. A comma counts as the decimal point. Text that is not a number is ignored. Touch devices open the decimal keyboard, or the whole one while Min is below 0, as an iPhone's has no minus key.
+- With focus, <kbd>Enter</kbd>, <kbd>Space</kbd> or a gamepad's bottom face button starts typing too. On a gamepad the next press confirms it.
 - Tap the + button at the upper right to add one Step, and the - button below it to subtract one.
 - With focus, left and right on the keyboard or a gamepad change the value by one Step, and up and down move the focus. <kbd>Home</kbd> and <kbd>End</kbd> jump to Min and Max.
 - A **Focus Left** or **Focus Right** neighbor is only used while the control is Read Only.

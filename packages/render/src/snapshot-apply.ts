@@ -109,6 +109,7 @@ export {
   firstLightOf,
   applyBackgroundBlurCommand,
   applyText2DAppearCommand,
+  applyText2DEffectsPausedCommand,
   applyText2DLetterPosesCommand,
   applyUIControl2DCommand,
   applyPainter2DCommand,
@@ -222,6 +223,7 @@ export function retirePlaySlot(
   binding.skyboxProps.delete(slotId);
   binding.text3dProps.delete(slotId);
   binding.text2dProps.delete(slotId);
+  binding.heldText2DEffects.delete(slotId);
   binding.overlayPanelProps.delete(slotId);
   binding.lights.get(slotId)?.dispose();
   binding.lights.delete(slotId);
@@ -457,7 +459,9 @@ export function applySnapshotToScene(
       const lights2D = binding.lights2D.get(actor.slotId);
       lights2D?.setWorld(mesh.getWorldMatrix());
       lights2D?.setHidden(!visible);
-      binding.occluders2D.get(actor.slotId)?.setWorld(mesh.getWorldMatrix());
+      const occluders = binding.occluders2D.get(actor.slotId);
+      occluders?.setWorld(mesh.getWorldMatrix());
+      occluders?.setHidden(!visible);
     }
     setPlayVisualVisibility(binding, mesh, visible);
     if (!hasUnheldIllumination || !unheldIllumination.has(actor.slotId)) continue;

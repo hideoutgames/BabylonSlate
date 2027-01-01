@@ -13,7 +13,7 @@ import { withNetMaterialChanges } from "./material-change-batch";
 import {
   DEFAULT_SORTING_LAYERS, componentRenderTransformOf, isIdentityRenderTransform, isOverlaySlotBoxClass, normalizeOverlayLayoutSlot, overlayActorRootBox, overlayNamedSlotComponent, POST_PROCESSING_PANEL_CLASS_ID,
   overlayInheritedOpacity, overlayPaintOrder, serializedOverlayOpacityActor, supportsOverlayVisualStyle, resolveOverlayLayout, type OverlayLayoutCanvas, type OverlayLayoutOptions,
-  isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_VISUAL_PARTS, waterKindForClass,
+  isUIControl2DClass, overlayButtonCurrentMaterial, OVERLAY_SURFACE_SIZE, UI_CONTROL_2D_MATERIAL_KEYS, waterKindForClass,
 } from "@haptic/core";
 import { renderLayoutWorldMatrix, setNodeRenderTransform, type RenderTransformBoxFollow } from "./render-transform";
 import { editorOverlayLayoutOptions } from "./text2d-layout-fonts";
@@ -1664,7 +1664,7 @@ export class EditorSceneSync {
     refreshText2DMaterials(root, { resolveMaterial });
     for (const component of actor.components) {
       if (isUIControl2DClass(component.classId)) {
-        const visual = UI_CONTROL_2D_VISUAL_PARTS.some((part) => authoredMaterialGuid(component.properties[`${part}MaterialGuid`]))
+        const visual = UI_CONTROL_2D_MATERIAL_KEYS.some((key) => authoredMaterialGuid(component.properties[key]))
           ? visualForMeshComponent(root, actor.id, component.id) : null;
         if (visual) refreshUIControl2DMaterials(visual, { ...this.assets, resolveMaterial });
         continue;

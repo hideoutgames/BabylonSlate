@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer } from "@haptic/core";
 import type { GraphEdge, GraphNode, LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
+import { createInProcessRuntime } from "./driver";
 import { compileClassScript, graphNode, startGraphScenario, wire, type GraphScenario } from "./testing/graph-scenario";
 
 const registry = createDefaultNodeRegistry();
@@ -89,6 +90,42 @@ async function playWithGameInstance(tickOnPause: boolean | undefined): Promise<G
 }
 
 describe("Set Game Paused", () => {
+  it("holds the letter effects of what does not tick on pause, of a text that comes during the pause too", async () => {
+    const richText = (id: string) => ({ ...createActor(id, id, { components: [{ id: `${id}-text`, classId: "2DRichTextComponent", properties: { text: "[shake]!!![/shake]" } }] }), classId: "SceneLayerActor" });
+    const layer = (name: string, tickOnPause: boolean) => {
+      const base = createDefaultSceneLayer();
+      return { ...base, name, settings: { ...base.settings, tickOnPause }, actors: [richText(name)] };
+    };
+    const commands: CommandMessage[] = [];
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playScene: { ...createDefaultScene(), actors: [] }, onCommand: (command) => commands.push(command),
+      sceneLayerLibrary: { hud: layer("hud", false), menu: layer("menu", true), late: layer("late", false) },
+    });
+    try {
+      runtime.realizePlayWorld();
+      runtime.start();
+      const world = runtime.getWorld();
+      /** What the view was told since the last call, by the text's Scene Layer. */
+      const told = () => commands.splice(0).flatMap((command) => {
+        if (command.type !== "setText2DEffectsPaused") return [];
+        const actor = [...world.liveActorsByGuid().values()].find((entry) => runtime.actorSlot(entry) === command.slotId);
+        return [`${world.findSceneLayer(actor!.sceneLayerId!)!.assetGuid} ${command.paused ? "holds" : "goes on"}`];
+      });
+      for (const guid of ["hud", "menu"]) runtime.createSceneLayer(guid);
+      runtime.tick(); runtime.tick();
+      expect(told()).toEqual([]);
+      runtime.setGamePaused(true);
+      runtime.tick(); runtime.tick();
+      expect(told()).toEqual(["hud holds"]);
+      runtime.createSceneLayer("late");
+      runtime.tick(); runtime.tick();
+      expect(told()).toEqual(["late holds"]);
+      runtime.setGamePaused(false);
+      runtime.tick(); runtime.tick();
+      expect(told()).toEqual(["hud goes on", "late goes on"]);
+    } finally { runtime.stop(); }
+  });
+
   it("keeps ticking only actors with Tick on Pause, with their Delays, holding game time but not real time", async () => {
     const scenario = await play();
     expect(printed(scenario)).toEqual(["true"]);

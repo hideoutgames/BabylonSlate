@@ -12,6 +12,7 @@ import {
 import {
   materialParameterTextureAssetGuids,
   applyTexturePixelSizeToSprite,
+  applyTexturePixelSizeToTileset,
   hydrateSpriteAnimations,
   hydrateSpritePixelSizes,
   parseSpritePayload,
@@ -33,6 +34,7 @@ import {
   normalizeTilesetPayload,
   parseSpriteAnimationPayload,
   refreshStaleTilemaps,
+  texturePixelSizeLookup,
   spriteAnimationDurationMs,
   spriteAnimationFrameStarts,
   animationClipEvents,
@@ -369,6 +371,9 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       applyTexturePixelSizeToSprite(payload, (textureGuid) => texturePixelSizes.get(textureGuid))])),
     game.textureBytes,
   );
+  // Tiles are cut from the Texture as it is now, not as it was when the Tileset was last open.
+  const textureSize = texturePixelSizeLookup(texturePixelSizes, game.textureBytes);
+  const sizedTilesets = new Map([...tilesetPayloads].map(([guid, payload]) => [guid, applyTexturePixelSizeToTileset(payload, textureSize)]));
   // Sprite frames take their Sprite's Texture, size, pivot and collision; sheet cells their UVs.
   const sizedSpriteAnimations = hydrateSpriteAnimations(spriteAnimationPayloads, {
     sprites: sizedSprites,
@@ -447,8 +452,8 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
     spriteAnimationPayloads: sizedSpriteAnimations,
     waterPayloads,
     // Play, Simulate, Preview Build and exported games draw, collide and send the maps as the current Tilesets resolve them.
-    tilemapPayloads: refreshStaleTilemaps(tilemapPayloads, tilesetPayloads),
-    tilesetPayloads,
+    tilemapPayloads: refreshStaleTilemaps(tilemapPayloads, sizedTilesets),
+    tilesetPayloads: sizedTilesets,
     animGraphs: resolvedAnimGraphs,
     behaviourTrees,
     blackboards,

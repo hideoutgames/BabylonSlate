@@ -58,6 +58,8 @@ export interface SnapshotSceneBinding extends MeshAssetContext {
   skyboxProps: Map<number, SkyboxProperties>;
   text3dProps: Map<number, Text3DProperties>;
   text2dProps: Map<number, Text2DProperties>;
+  /** Slots whose 2D Rich Texts' built-in letter effects hold (`setText2DEffectsPaused`); a retired slot leaves. */
+  heldText2DEffects: Set<number>;
   overlayPanelProps: Map<number, OverlayPanelMeshOptions>;
   overlayStyles: Map<number, Map<string, OverlayVisualStyle>>;
   /** Each slot's Sprite components' Tint and flips by component id (`assignMesh` `spriteLook`, `setSpriteLook`). */
@@ -283,6 +285,7 @@ export function createSnapshotSceneBinding(): SnapshotSceneBinding {
     skyboxProps: new Map(),
     text3dProps: new Map(),
     text2dProps: new Map(),
+    heldText2DEffects: new Set(),
     overlayPanelProps: new Map(),
     overlayStyles: new Map(),
     spriteLooks: new Map(),

@@ -39,8 +39,8 @@ export interface SortingLayerResolution {
 }
 
 /**
- * Layers named after a reserved rendering group land in it; everything else is
- * world geometry, which is where an unrecognised layer is least surprising.
+ * The group a layer's name asks for: its own for a reserved name, else world geometry.
+ * `listedLayerGroup` keeps the groups in the order of the project's list.
  */
 export function renderingGroupForLayer(layerName: string): number {
   const key = layerName.trim().toLowerCase();
@@ -48,6 +48,21 @@ export function renderingGroupForLayer(layerName: string): number {
   if (key === "foreground") return RENDERING_GROUP.foreground;
   if (key === "ui" || key === "overlay") return RENDERING_GROUP.ui;
   return RENDERING_GROUP.world;
+}
+
+/**
+ * Groups draw in number order before any sort key counts, so a layer's group is never above that of a layer listed
+ * after it. Default keeps `world`, which 3D visuals draw in and a Scene Layer draws above its 2D elements: a layer
+ * listed before it takes the lowest group asked for from there up to Default, a later one the highest since. Layers
+ * sharing a group order by sort key, and the built-in list gets the reserved groups as they are.
+ */
+function listedLayerGroup(sortingLayers: readonly string[], layerIndex: number): number {
+  const groups = sortingLayers.map(renderingGroupForLayer);
+  const listedDefault = sortingLayers.indexOf("Default");
+  const pivot = listedDefault >= 0 ? listedDefault : Math.max(0, groups.lastIndexOf(RENDERING_GROUP.background));
+  return layerIndex < pivot
+    ? Math.min(...groups.slice(layerIndex, pivot + 1))
+    : Math.max(...groups.slice(pivot, layerIndex + 1));
 }
 
 /** Resolve a layer name against the project's ordered sorting-layer list. */
@@ -62,7 +77,7 @@ export function resolveSortingLayer(
   // editor can flag it.
   return {
     layerIndex,
-    renderingGroupId: renderingGroupForLayer(layerName),
+    renderingGroupId: layerIndex >= 0 ? listedLayerGroup(sortingLayers, layerIndex) : RENDERING_GROUP.world,
     sortKey: sortingLayerSortKey(sortingLayers, layerName, orderInLayer),
   };
 }

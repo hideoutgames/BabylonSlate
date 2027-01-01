@@ -230,6 +230,11 @@ export function flushTextAppear(rt: RuntimeComposition): void {
     const slotId = component.owner ? rt.actorSlot(component.owner) : undefined;
     if (slotId !== undefined) rt.emit({ type: "setText2DLetterPoses", slotId, componentId: component.guid, poses });
   });
+  rt.textAppear.syncHeldEffects(rt.world, rt.world.gamePaused, (actor) => !rt.world.ticksWhilePaused(actor), (actor, paused) => {
+    const slotId = rt.actorSlot(actor);
+    if (slotId !== undefined) rt.emit({ type: "setText2DEffectsPaused", slotId, paused });
+    return slotId !== undefined;
+  });
 }
 
 /** The main Scene and each loaded Scene Layer copy: the owners of Timeline Clips. */

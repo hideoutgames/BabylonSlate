@@ -55,7 +55,7 @@ export type { UnlitBinding } from "./unlit-material-blocks";
 
 /**
  * The render state an unlit Material instance carries (Babylon keeps it on the Material): every mesh drawing with the
- * same key shares one instance, and every instance with the same texturing (`textured`, `msdf`) shares one program.
+ * same key shares one instance, and every instance with the same texturing (`textured`, `msdf`, `premultiplied`) shares one program.
  */
 export type UnlitMaterialKey = {
   /** Samples the mesh's bound texture. */
@@ -65,6 +65,8 @@ export type UnlitMaterialKey = {
    * fill in the binding's colour and its outline in `UnlitBinding.msdf`'s. Requires `textured`.
    */
   msdf?: boolean;
+  /** The bound texture holds its colour times its alpha: the surface draws the colour itself. Requires `textured`. */
+  premultiplied?: boolean;
   backFaceCulling: boolean;
   /** The scene's fog applies (editor helpers draw without it). */
   fog: boolean;
@@ -125,17 +127,17 @@ function matrixInput(name: string, value: NodeMaterialSystemValues, blocks: Node
 }
 
 /** What a surface samples (nothing, the bound texture, or the bound texture as an MSDF atlas) and how it is lit. */
-type SurfaceKind = { textured: boolean; msdf: boolean; lighting: "2d" | "3d" | null };
+type SurfaceKind = { textured: boolean; msdf: boolean; premultiplied: boolean; lighting: "2d" | "3d" | null };
 
 function surfaceKind(key: UnlitMaterialKey): SurfaceKind {
-  return { textured: key.textured, msdf: key.textured && key.msdf === true, lighting: key.lighting ?? null };
+  return { textured: key.textured, msdf: key.textured && key.msdf === true, premultiplied: key.textured && key.premultiplied === true, lighting: key.lighting ?? null };
 }
 
 /**
  * The surface's colour graph: position, UV and colour; lattice-deformable through a constant normal, or, lit in 3D,
  * through the mesh's own.
  */
-function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: SurfaceKind, blocks: NodeMaterialBlock[]): void {
+function buildSurface(material: NodeMaterial, { textured, msdf, premultiplied, lighting }: SurfaceKind, blocks: NodeMaterialBlock[]): void {
   const scene = material.getScene();
   const position = new InputBlock(`${NAME}_position`, undefined, Types.Vector3);
   position.setAsAttribute("position");
@@ -182,6 +184,7 @@ function buildSurface(material: NodeMaterial, { textured, msdf, lighting }: Surf
   surface.coverage = true;
   surface.textured = textured;
   surface.msdf = msdf;
+  surface.premultiplied = premultiplied;
   if (textured) {
     const uv = new InputBlock(`${NAME}_uv`, undefined, Types.Vector2);
     uv.setAsAttribute("uv");
@@ -413,7 +416,7 @@ function createVariant(owner: NodeMaterial, surface: SurfaceKind, kind: Authored
 }
 
 function instanceId(key: UnlitMaterialKey): string {
-  return JSON.stringify([key.textured, key.msdf === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
+  return JSON.stringify([key.textured, key.msdf === true, key.premultiplied === true, key.backFaceCulling, key.fog, key.role, key.imageProcessing ?? "scene", key.wireframe === true, key.lighting ?? null]);
 }
 
 function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): UnlitInstance {
@@ -462,7 +465,7 @@ function createInstance(scene: Scene, key: UnlitMaterialKey, owned = false): Unl
   rebindPerMesh(material, blocks);
   // CEL and Screen-Space Shadows are the light block's scene-level defines, set from the Scene's settings.
   if (kind.lighting === "3d") followLightingDefines(material);
-  shareCompiledProgram(material, JSON.stringify([NAME, "surface", kind.textured, kind.msdf, kind.lighting, material.shaderLanguage]));
+  shareCompiledProgram(material, JSON.stringify([NAME, "surface", kind.textured, kind.msdf, kind.premultiplied, kind.lighting, material.shaderLanguage]));
   // Opaque unlit meshes keep the cached stock shadow path. Registered with the build's final id (the build finishes
   // once its blocks' shader code has loaded), after the bind observers it snapshots.
   material.onBuildObservable.addOnce(() => registerCacheableShadowMaterial(material));

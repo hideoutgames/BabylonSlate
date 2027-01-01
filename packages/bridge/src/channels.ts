@@ -541,6 +541,8 @@ export type ControlMessage =
        * `setUIControl2D.answers`: always, also when the game refuses it.
        */
       serial?: number;
+      /** With a `blur`: the newest `setUIControl2D.focusCount` the view had heard of. A focus the game gave after that stays. */
+      focusCount?: number;
       /** The host takes no input for the game now (a Simulation that is paused or in Edit mode): the game refuses it. */
       refused?: true;
     }
@@ -809,10 +811,12 @@ export type CommandMessage =
   | ({ type: "sessionBoundaryResult" } & SessionBoundaryResult)
   | { type: "saveStorageRequest"; request: import("@haptic/core").SaveStorageRequest }
   | { type: "setUIControl2D"; slotId: number; componentId: string; uiControl: { classId: string; properties: import("@haptic/core").UIControl2DProperties }; focused?: boolean;
+      /** With `focused: true`: how many times a form control had been given the focus by then, this time included. */
+      focusCount?: number;
       /** The control was pressed and may not take the focus: it draws as unfocused and leaves the keys to the game. */
       focusRefused?: true;
-      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing). */
-      editing?: "select" | "caret" | "end";
+      /** Asks the host for the field's native editor: `select` opens it with its text selected (Tab), `caret` with the caret at the end (Begin Editing), `end` confirms and closes it, whether or not the field has the focus (End Editing), `toggle` opens it as `select` does, or confirms the one that is open (a gamepad's activation). */
+      editing?: "select" | "caret" | "end" | "toggle";
       /** Opens or closes a Dropdown's list, as focus navigation's activation does. */
       expanded?: boolean;
       /** The `sceneLayerControl` serial this is the outcome of. */
@@ -948,8 +952,12 @@ export type CommandMessage =
       hasButton?: boolean;
       /** Prefab / live guid of the sole `2DButtonComponent` when there is one. */
       buttonComponentId?: string;
+      /** The actor that button is clicked on, where it is not this one: a parent whose button holds this actor, which is off. */
+      buttonActorGuid?: string;
       /** Its Visibility, or that of something holding it, takes no pointer input: a form control or joystick, which has no Hit Test, takes none either. */
       notHitTestable?: true;
+      /** It is a form control or joystick in a 2D Button, off by its own Enabled or by a button's that holds it: the button takes the pointer in its place, and the control shows its disabled look. */
+      disabledInButton?: true;
       /** Primitive mesh kind from MeshComponent (`box`, `sphere`, …). */
       meshKind?: string | null;
       /** Sprite / tilemap sorting layer name (project `twoD.sortingLayers`). */
@@ -1008,7 +1016,7 @@ export type CommandMessage =
         /** Set Visibility turned this component off: it keeps its place (children still follow it) but draws nothing. */
         hidden?: boolean;
         /** How this component takes a hit and which 2D Button it clicks, where that is not what `hitTest`, `hasButton` and `buttonComponentId` say of the actor. */
-        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; notHitTestable?: true };
+        pick?: { hitTest: "ignore" | "block" | "passThrough"; hasButton: boolean; buttonComponentId?: string; buttonActorGuid?: string; notHitTestable?: true; disabledInButton?: true };
         overlayStyle?: import("@haptic/core").OverlayVisualStyle;
         castShadows?: boolean;
         receiveShadows?: boolean;
@@ -1306,8 +1314,8 @@ export type CommandMessage =
    * while the cursor is hidden, or for `ask` at once where the browser allows it (`play-mouse-lock.ts`).
    */
   | { type: "setMouseLock"; allowed: boolean; ask?: boolean; frameId: number }
-  /** Whether a Scene Layer shows anything focus can move to, so the host knows whose Tab is. Sent on a change only; false until then. */
-  | { type: "sceneLayerFocusTargets"; available: boolean }
+  /** Whether something on a Scene Layer has the focus, so the host knows whose Tab is: on a change, and as the answer to each `sceneLayerFocusNavigate`; false until then. */
+  | { type: "sceneLayerFocusHeld"; held: boolean }
   /** The worker finished its `stop` phase (End Play, On Game End and their save writes). */
   | { type: "runtimeStopped" }
   /** The runtime stopped itself (console `quit`); the host ends the session as its Stop control does. */
@@ -1368,6 +1376,11 @@ export type CommandMessage =
       componentId: string;
       progress: number;
     }
+  /**
+   * The built-in letter effects of an actor's 2D Rich Texts hold, or go on where they were: they hold while the game is
+   * paused (Set Game Paused) unless the actor ticks on pause. Sent when that changes; a slot starts with them going.
+   */
+  | { type: "setText2DEffectsPaused"; slotId: number; paused: boolean }
   /** Scripted Rich Text letter poses (`TEXT2D_LETTER_POSE_STRIDE` numbers per reveal character); empty puts every letter at rest. */
   | {
       type: "setText2DLetterPoses";

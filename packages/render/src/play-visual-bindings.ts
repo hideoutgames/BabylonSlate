@@ -299,6 +299,7 @@ export function createPlayVisualBindings({
       const mesh = binding.meshes.get(command.slotId);
       if (mesh) group.setWorld(mesh.getWorldMatrix());
       group.update(command.shapes, command.bodyShapes);
+      group.setHidden(isPlaySlotHidden(binding, command.slotId));
     } else if (group) { group.dispose(); binding.occluders2D.delete(command.slotId); }
     scheduler.invalidate("asset");
   }
