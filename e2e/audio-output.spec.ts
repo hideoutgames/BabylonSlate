@@ -68,10 +68,14 @@ async function inGame(page: Page, code: string): Promise<unknown> {
   return undefined;
 }
 
-/** How loud a frequency is on the left and the right, 1 as the sound's file has it, from what the page sends to the speakers. */
-const heard = (page: Page, hz: number) => page.evaluate((hz) => (window as unknown as { __heard(hz: number): [number, number] }).__heard(hz), hz);
+/**
+ * How loud a frequency is on the left and the right, 1 as the sound's file has it, from what the page sends to the
+ * speakers: each in the older and the newer half of the last 0.17 seconds, which differ while it is changing.
+ */
+const heard = (page: Page, hz: number) => page.evaluate((hz) => (window as unknown as { __heard(hz: number): [number, number][] }).__heard(hz), hz);
+const audioTime = (page: Page) => page.evaluate(() => (window as unknown as { __audioTime(): number }).__audioTime());
 const expectHeard = (page: Page, hz: number, [left, right]: [number, number]) =>
-  expect.poll(() => heard(page, hz), { message: `${hz} Hz`, timeout: 15_000 }).toEqual([expect.closeTo(left, 1), expect.closeTo(right, 1)]);
+  expect.poll(() => heard(page, hz), { message: `${hz} Hz`, timeout: 15_000 }).toEqual([left, right].map((level) => [expect.closeTo(level, 1), expect.closeTo(level, 1)]));
 
 test("a game's sounds come out as loud, and on the side, as its volumes, its mixer and their places say", async ({ page }) => {
   await page.addInitScript(() => {
@@ -89,16 +93,17 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
       }
       return result;
     } as typeof AudioNode.prototype.connect;
-    (window as unknown as { __heard: unknown }).__heard = (hz: number) => [0, 1].map((side) => taps.reduce((sum, { context, sides }) => {
+    (window as unknown as { __audioTime: unknown }).__audioTime = () => taps[0]!.context.currentTime;
+    (window as unknown as { __heard: unknown }).__heard = (hz: number) => [0, 1].map((side) => [0, 4096].map((from) => taps.reduce((sum, { context, sides }) => {
       const data = new Float32Array(8192);
       sides[side]!.getFloatTimeDomainData(data);
       let re = 0, im = 0, total = 0;
-      data.forEach((value, i) => {
-        const share = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / data.length), turn = (2 * Math.PI * hz * i) / context.sampleRate;
-        re += value * share * Math.cos(turn); im += value * share * Math.sin(turn); total += share;
-      });
+      for (let i = 0; i < 4096; i++) {
+        const share = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 4096), turn = (2 * Math.PI * hz * i) / context.sampleRate;
+        re += data[from + i]! * share * Math.cos(turn); im += data[from + i]! * share * Math.sin(turn); total += share;
+      }
       return sum + (2 * Math.hypot(re, im)) / total / 0.5;
-    }, 0));
+    }, 0)));
   });
   await openMinimalTestProject(page, await project());
   await openMainScene(page);
@@ -121,6 +126,9 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
   await expectHeard(page, SONG_HZ, [0, 0]);
   await song(`ctx.setSoundVolume(song, 0.5); ctx.setGlobalVolume(1);`);
   await expect.poll(() => song(`return [ctx.getSoundVolume(song), ctx.getGlobalVolume()];`)).toEqual([0.5, 1]);
+  // Long enough on the audio clock for a ramp to those volumes to have passed unheard.
+  const set = await audioTime(page);
+  await expect.poll(() => audioTime(page)).toBeGreaterThan(set + 0.2);
   await song(`ctx.resumeSound(song);`);
   await expectHeard(page, SONG_HZ, [0.5, 0.5]);
   await song(`ctx.stopSoundHandle(song);`);
