@@ -761,7 +761,7 @@ export class SaveGameWorld {
         // An actor may be of another Class now than the variable, or a field of its Structure, names.
         if (entry[2]) kept = withoutOtherClasses(variableSlot(entry[2]), kept, this.savedValueSchemas().game?.structs ?? {}, (reference, classId) => {
           const object = reference.$saveReference === "map" ? undefined : referenced(reference, targets);
-          return !object || !classRegistry.has(classId) || classRegistry.isA(object.classId, classId);
+          return !object || classRegistry.isA(object.classId, classId);
         });
         if (kept === entry[1]) continue;
         entry[1] = kept;
