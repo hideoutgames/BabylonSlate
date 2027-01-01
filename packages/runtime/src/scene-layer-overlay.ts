@@ -745,7 +745,7 @@ export class SceneLayerOverlay {
    */
   refreshComponent(owner: Actor, component: ActorComponent, propertyName?: string): boolean {
     if (!owner.sceneLayerId) return false;
-    if (component.classId === "2DButtonComponent") this.buttonHelpers.note();
+    if (component.classId === "2DButtonComponent") this.buttonHelpers.noteButton(owner);
     // Which button a tap on a disabled button or joystick goes to.
     if (propertyName === "enabled" && (component.classId === "2DButtonComponent" || component.classId === "2DJoystickComponent")) this.buttonHelpers.noteSlot(owner);
     if (component.classId === OVERLAY_NAMED_SLOT_CLASS_ID && propertyName === "slotName") this.noteSeat(owner);
