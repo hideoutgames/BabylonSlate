@@ -22,6 +22,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 
 | Setting | Description |
 | --- | --- |
+| Type | **Static** never changes in Play. **Dynamic Obstacles** bakes a mesh that [NavMesh Blockers](nav-mesh-blocker.md) and [Add Obstacle](../scripting/class/add-obstacle.md) can cut holes in during Play; it is always baked in tiles. Bake again after you change it. Default Static. |
 | Plane | The plane characters walk on: **Ground (X/Z)**, with Y up, or **2D (X/Y)**. A new NavMesh takes the plane of the Scene's **Physics World**; after that only you change it. The Scene's **Viewport** and Physics World do not. |
 | Cell Size | Grid cell width, in world units. Smaller is more precise and slower. 5 or more. Default 20. |
 | Cell Height | Ground only. Grid cell height, in world units, 5 or more. Default 20. The baked ground is rounded up to whole cells, so agents stand up to this much above the real ground: a smaller value brings them closer and bakes more slowly. |
@@ -29,8 +30,7 @@ The baked mesh is stored with the Scene. Bake again after you change level geome
 | Walkable Height | Ground only. Least headroom an agent needs, in world units. Default 200. |
 | Walkable Climb | Ground only. Tallest step an agent can climb, in world units. Default 40. |
 | Walkable Radius | Distance kept from walls, in world units. Default 50, which closes gaps narrower than about 120. |
-| Generate | **Solo** or **Tiled**. Tiled bakes in tiles, which suits large levels. Default Solo. |
-| Support Dynamic Obstacles | Bakes a mesh that obstacles can cut at runtime. Always tiled. Default off. |
+| Generate | Static only. **Solo** or **Tiled**. Tiled bakes in tiles, which suits large levels. Default Solo. |
 | Auto Bake on Save | Bakes whenever the Scene is saved. Default off. |
 | Bake Bounds | Limits the bake to a box. Default off. |
 | Bake Bounds Min, Bake Bounds Max | Corners of that box, in world units; X and Y only on the 2D plane. Defaults -5000, -1000, -5000 and 5000, 1000, 5000. |
@@ -48,9 +48,8 @@ Advanced shape settings, which you can usually leave alone: **Max Edge Length** 
 - The advanced shape settings are counted in cells, so they scale with Cell Size and Cell Height.
 - On **Ground (X/Z)** the bake uses the geometry of Mesh components that affect navigation (by default those on actors that stay in place: not on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Mesh](mesh.md)'s **Affects Navigation**), the shapes of Colliders whose **Affects Navigation** is **Always**, and static [NavMesh Blockers](nav-mesh-blocker.md). On **2D (X/Y)** it uses Colliders with a 2D or Box shape that affect navigation (by default those that stay in place: not triggers, Light Only Colliders, or Colliders on a dynamic or kinematic Rigid Body, a Movement actor or a Nav Agent; see the [Collider](collider.md)'s **Affects Navigation**), Tilemaps with collision (where each Tilemap actor places its map), and those blockers.
 - **Frame Selection** (<kbd>F</kbd>) on a NavMesh shows what it covers: its Bake Bounds when they are on, else the navmesh it baked while **Show Navmesh** draws it, else the geometry it bakes from.
-- Dynamic blockers are not baked. They apply in Play.
-- Runtime obstacles from [Add Obstacle](../scripting/class/add-obstacle.md) need Support Dynamic Obstacles.
-- Scripts can read **Cell Size**, **Cell Height**, the four **Walkable** settings and **Support Dynamic Obstacles**, as they are stored. They cannot change them: the mesh is baked in the editor.
+- Dynamic blockers are not baked. They apply in Play. Unwalkable ones, and obstacles from [Add Obstacle](../scripting/class/add-obstacle.md), need a NavMesh of Type **Dynamic Obstacles**.
+- Scripts can read **Type** (as `static` or `dynamicObstacles`), **Cell Size**, **Cell Height** and the four **Walkable** settings, as they are stored. They cannot change them: the mesh is baked in the editor.
 
 ## Related
 

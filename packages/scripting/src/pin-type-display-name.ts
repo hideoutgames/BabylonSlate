@@ -26,6 +26,8 @@ const PIN_TYPE_LABEL: Record<string, string> = {
   frame: "Frame",
   resolvingWildcard: "Wildcard",
   wildcard: "Wildcard",
+  textureCube: "Cube Texture",
+  attributes: "Material Attributes",
 };
 
 type PinTypeLike = { kind: string; [key: string]: unknown };

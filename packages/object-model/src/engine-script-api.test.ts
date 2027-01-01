@@ -108,7 +108,8 @@ describe("engine script API catalog", () => {
   it("exposes NavMesh bake settings, the Mesh Component's Inside Frustum and the 2D Joystick's vector read-only, and Scene Streaming's settings", () => {
     const names = (classId: string) =>
       engineScriptApiFor(classId)?.variables?.map((variable) => `${variable.name}${variable.getOnly ? " (get)" : ""}`);
-    expect(names("NavMeshComponent")).toContain("Walkable Radius (get)");
+    expect(names("NavMeshComponent")).toEqual(["Type (get)", "Cell Size (get)", "Cell Height (get)", "Walkable Slope Angle (get)",
+      "Walkable Height (get)", "Walkable Climb (get)", "Walkable Radius (get)"]);
     expect(names("NavMeshBlockerComponent")).toEqual(["Dynamic (get)", "Kind", "Area", "Cost"]);
     // Measured by the renderer, so scripts read it and never write it.
     expect(names("MeshComponent")).toContain("Inside Frustum (get)");

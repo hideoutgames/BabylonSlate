@@ -1192,13 +1192,13 @@ Class: `NavMeshComponent`. See [NavMesh](../components/nav-mesh.md).
 
 | In graphs | In code | Type |
 | --- | --- | --- |
+| Type | `type` | `String`, read-only |
 | Cell Size | `cellSize` | `Float`, read-only |
 | Cell Height | `cellHeight` | `Float`, read-only |
 | Walkable Slope Angle | `walkableSlopeAngle` | `Float`, read-only |
 | Walkable Height | `walkableHeight` | `Float`, read-only |
 | Walkable Climb | `walkableClimb` | `Float`, read-only |
 | Walkable Radius | `walkableRadius` | `Float`, read-only |
-| Support Dynamic Obstacles | `supportDynamicObstacles` | `Bool`, read-only |
 
 ## NavMesh Blocker
 

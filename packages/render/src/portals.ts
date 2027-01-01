@@ -57,7 +57,8 @@ import { isMaterialFallback } from "./material-fallback";
 import { setPixelArtTextureFilter } from "./nearest-textures";
 import { drawWhateverTheView } from "./play-view-culling";
 import { notePassListed } from "./pass-list-signal";
-import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch, type TargetArea } from "./planar-mirror";
+import type { TargetArea } from "./draw-area";
+import { drawsInsidePlanes, obliqueNearPlane, type ObliqueScratch } from "./planar-mirror";
 import {
   bindPortalSurface, createPortalSurfaceBinding, markBuiltInPortalMaterial, portalFallbackTexture, registerPortalEyes, registerPortalViewDrawer, SCENE_VIEWER, withPortalViewer,
   type PortalPicture, type PortalSurfaceBinding,

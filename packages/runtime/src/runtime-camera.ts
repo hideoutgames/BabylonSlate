@@ -148,8 +148,18 @@ export class RuntimeCamera implements RuntimeSubsystem {
    */
   possessStartCamera(): void {
     if (this.possessedByScript) return;
+    const start = this.startCamera();
+    if (start) this.lookThrough(start.actor, start.slotId, start.component);
+  }
+
+  /** The actor the main Scene's view looks through now, or will once `possessStartCamera` runs; null for the Layer Camera. */
+  startViewActor(): Actor | null {
+    return this.possessedByScript ? this.cameraActor() : this.startCamera()?.actor ?? null;
+  }
+
+  private startCamera(): { actor: Actor; slotId: number; component: ActorComponent | null } | null {
     const scene = this.host.playScene();
-    if (!scene) return;
+    if (!scene) return null;
     const candidates: { guid: string; componentId?: string }[] = [];
     const defaultActor = sceneDefaultCameraActor(scene);
     if (defaultActor) candidates.push({ guid: defaultActor.id });
@@ -163,9 +173,9 @@ export class RuntimeCamera implements RuntimeSubsystem {
       if (slotId === undefined) continue;
       const live = this.host.slotOwner(slotId);
       if (!live || !liveCameraComponent(live)) continue;
-      this.lookThrough(live, slotId, componentId === undefined ? null : live.components.find((component) => component.guid === componentId) ?? null);
-      return;
+      return { actor: live, slotId, component: componentId === undefined ? null : live.components.find((component) => component.guid === componentId) ?? null };
     }
+    return null;
   }
 
   /**

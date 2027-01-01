@@ -55,7 +55,7 @@ Distance fog is set per scene in **Scene Settings**. A new 3D scene, and a **Bas
 
 The horizon of an **Atmosphere** is hazy too: the sky fades into the fog's color, its own with **Match Sky** on or else **Fog Color**, over about the lowest 7 degrees, and with Match Sky higher up beside a low sun. Far ground and the sea then end without a line. Keep Fog Color close to the sky's own colors, or it shows as a band. The haze is as strong as the fog on ground at the camera's **Far Clip**: thin fog leaves the sky nearly clear. The editor's 3D viewport sees 10 km and a Camera 1 km by default, so thin fog looks stronger at the horizon in the editor than in Play, on the ground and in the sky alike. Reflection Probes and the light the sky gives do not change with this haze.
 
-Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only.
+Every surface fades alike: Materials, water, 3D Text and sprites take the same amount of fog at the same distance, and what you see through water keeps its own fog only. A surface with the **Additive** or **Multiply** Blend Mode fades out instead, without the fog's color: far away it adds nothing, or darkens nothing.
 
 Scene Layers (2D overlays) are never fogged, and neither is a 2D view: the scene's [Layer Camera](cameras.md#layer-camera) in Play and the editor's 2D viewport.
 

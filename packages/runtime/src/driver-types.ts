@@ -184,6 +184,7 @@ export interface RuntimeDriverOptions {
   /** Every Global Parameter Collection's parameters by collection guid. */
   globalParameterCatalog?: import("@haptic/core").GlobalParameterCatalog;
   materialTextureAssetGuids?: readonly string[];
+  materialCubeTextureAssetGuids?: readonly string[];
   renderTargets?: Readonly<Record<string, RenderTargetPayload>>;
   renderTargetTextures?: Readonly<Record<string, RenderTargetTexturePayload>>;
   /** Animation / Sprite Animation clip metadata for BT Play Animation. */

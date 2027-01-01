@@ -8,7 +8,7 @@ import {
   type RuntimeDriver,
   type SessionDiagnosticAggregator,
 } from "@haptic/runtime";
-import { buildParticleParameterCatalog, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { buildParticleParameterCatalog, materialParameterTextures } from "@haptic/assets";
 import { packedPlayControls } from "@haptic/exporter";
 import { editorThirdPartyNoticesUrl } from "../lib/public-engine-assets";
 import { snapshotVerificationRequested } from "../lib/snapshot-verification-setting";
@@ -204,7 +204,7 @@ export function playSessionLoad(options: PlaySessionOptions, sceneSourcesAvailab
     audioAssetGuids: options.audioAssetGuids ?? [...(options.audioLibrary?.audio.keys() ?? [])],
     materialParameterCatalog: buildMaterialParameterCatalogCached(options.materialDocuments ?? new Map(), options.materialFunctions),
     particleParameterCatalog: options.particleLibrary ? buildParticleParameterCatalog(options.particleLibrary) : {},
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(options.textureBytes, options.renderTargetTextures),
+    ...materialParameterTextures(options.textureBytes, options.renderTargetTextures),
     animClipCatalog,
     renderTargets: Object.fromEntries(options.renderTargets ?? []),
     renderTargetTextures: Object.fromEntries(options.renderTargetTextures ?? []),

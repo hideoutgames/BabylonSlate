@@ -144,7 +144,7 @@ describe("material node catalog", () => {
     expect(parseMaterialDomain("decal")).toBe("decal");
     expect(materialNodeDefinition("output.decal")).toMatchObject({ title: "Decal Output", terminal: "decal" });
     expect(materialNodeDefinition("output.decal")?.inputs.map((pin) => pin.name))
-      .toEqual(["Base Color", "Opacity", "Normal", "Roughness", "Metallic", "Emissive"]);
+      .toEqual(["Base Color", "Opacity", "Normal", "Roughness", "Metallic", "Ambient Occlusion", "Emissive"]);
     for (const type of ["input.uv", "input.worldPosition", "input.worldNormal", "input.worldTangent", "input.viewDirection",
       "input.cameraPosition", "input.objectPosition", "shading.normalMap", "shading.fresnel", "texture.triplanar", "texture.sample",
       "input.screenUv", "math.mix", "noise.voronoi"]) expect(nodeIsLegalInDomain(type, "decal"), type).toBe(true);

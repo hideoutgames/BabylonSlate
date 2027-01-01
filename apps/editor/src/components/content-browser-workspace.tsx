@@ -250,6 +250,8 @@ function ContentBrowserWorkspaceBody({
   const [referenceGuid, setReferenceGuid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
+  /** What to know of the assets the last Create made, such as a Material whose bumps look upside down. */
+  const [createNotice, setCreateNotice] = useState<string | null>(null);
   const [forceUnlockTarget, setForceUnlockTarget] = useState<FileLock | null>(null);
   // Open tabs mutate in place, so the dialogs that read their unsaved content
   // follow the document revisions, but only while one of them is showing.
@@ -873,6 +875,7 @@ function ContentBrowserWorkspaceBody({
     noteAssetsCreated,
     setBusy,
     setOperationError,
+    setCreateNotice,
     folderAssetCount,
     runCopySteps,
     startRename,
@@ -1340,6 +1343,8 @@ function ContentBrowserWorkspaceBody({
         importErrors={importErrors}
         setImportErrors={setImportErrors}
         importedFileCount={importedFileCount}
+        createNotice={createNotice}
+        setCreateNotice={setCreateNotice}
         openError={openError}
         setOpenError={setOpenError}
       />
