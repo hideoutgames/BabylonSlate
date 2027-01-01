@@ -26,6 +26,10 @@ const event = (name: string, timeMs: number, durationMs = 0): AnimClipEvent => (
 const WALK = { bone: "hips", track: { durationMs: 1000, stepMs: 500, x: [0, 0, 0], z: [0, 1, 2], yaw: [0, 0, 0] } };
 const clip = { assetGuid: "walk", clipName: "walk", durationMs: 1000, loop: true, rootMotion: WALK, events: [event("Early", 250), event("Late", 750), event("Swish", 400, 200)] };
 
+const BLEND_SPACE = { eventMode: "highestWeight", axes: [{ min: 0, max: 2, wrap: false, smoothingSeconds: 0 }], samples: [
+  { animationGuid: "walk", clipName: "walk", durationMs: 1000, x: 0, y: 0, rateScale: 1, events: clip.events, rootMotion: WALK }, { animationGuid: "run", clipName: "run", durationMs: 1000, x: 2, y: 0, rateScale: 1 },
+] };
+
 /** One state of one player into the output. */
 function graph(data: Record<string, unknown>, type?: string, dimension: AnimGraphDimension = "3d"): AnimGraphDocument {
   const frame = dimension === "2d", output = { id: ANIM_POSE_OUTPUT_NODE_ID, type: frame ? "anim.frame.output" : "anim.pose.output", position: { x: 0, y: 0 }, data: { __protected: true } };
@@ -90,11 +94,8 @@ describe("a Play Rate below 0", () => {
   });
 
   it("plays Blend Spaces backwards from the end of their cycle, in 3D and as sprites", () => {
-    const blendSpace = { eventMode: "highestWeight", axes: [{ min: 0, max: 2, wrap: false, smoothingSeconds: 0 }], samples: [
-      { animationGuid: "walk", clipName: "walk", durationMs: 1000, x: 0, y: 0, rateScale: 1, events: clip.events, rootMotion: WALK }, { animationGuid: "run", clipName: "run", durationMs: 1000, x: 2, y: 0, rateScale: 1 },
-    ] };
     for (const [type, dimension] of [[ANIM_POSE_BLEND_SPACE_PLAYER_TYPE, "3d"], [ANIM_FRAME_SPRITE_BLEND_SPACE_PLAYER_TYPE, "2d"]] as const) {
-      const states = run(graph({ assetGuid: "space", blendSpace, "default:playRate": -1, "default:x": 0 }, type, dimension), 7);
+      const states = run(graph({ assetGuid: "space", blendSpace: BLEND_SPACE, "default:playRate": -1, "default:x": 0 }, type, dimension), 7);
       expect(at(states)).toEqual([0.8, 0.6, 0.4, 0.2, 1, 0.8, 0.6]);
       expect(fired(states)).toEqual(["Late", "Swish begin", "Swish end", "Early", "Late", "Swish begin"]);
       if (dimension === "3d") expect(states.reduce((sum, state) => sum + (state.rootMotion?.z ?? 0), 0)).toBeCloseTo(-2.8, 6);
@@ -125,6 +126,20 @@ describe("a Play Rate below 0", () => {
     const states = run(graph(clip), 7, 0.25, (tick) => rate(tick < 4 ? -1 : tick < 6 ? 0 : -1));
     expect(at(states)).toEqual([0.75, 0.5, 0.25, 1, 1, 1, 0.75]);
     expect(states.map((state) => [state.facts.loopCount, state.facts.justLooped])).toEqual([[0, false], [0, false], [0, false], [1, true], [1, false], [1, false], [1, false]]);
+  });
+
+  it.each<[string, number, Record<string, unknown>, string?]>([
+    ["a clip", 0.4, { ...clip, loop: false }],
+    // A group turns a tick after its leader.
+    ["a looping clip that leads a Sync Group", 0.3, { ...clip, syncGroup: "feet" }],
+    ["a Blend Space", 0.4, { assetGuid: "space", blendSpace: BLEND_SPACE, "default:x": 0 }, ANIM_POSE_BLEND_SPACE_PLAYER_TYPE],
+  ])("keeps counting the way %s last played while its rate is 0, as on a ladder whose climber rests", (_what, played, data, type) => {
+    // Up for eight ticks, two back down, then at rest near the top.
+    const rate = (tick: number) => (tick < 8 ? 1 : tick < 10 ? -1 : 0);
+    const states = run(graph(data, type), 14, 0.1, (tick) => ({ poseData: () => ({ player: { playRate: rate(tick) } }) }));
+    const facts = states.slice(10).map((state) => [state.facts.elapsedSeconds / state.facts.durationSeconds, state.facts.remainingRatio].map((value) => Number(value.toFixed(2))));
+    expect(facts).toEqual(Array.from({ length: 4 }, () => [played, 1 - played]));
+    expect(states.slice(10).map((state) => animExitTimeReached(state.facts, 0.55))).toEqual([false, false, false, false]);
   });
 
   it("leaves a state by its exit rules when it has played through", () => {

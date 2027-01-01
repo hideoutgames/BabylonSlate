@@ -563,9 +563,9 @@ function cameRound(from: number, phase: number, backwards: boolean): boolean {
   return backwards ? from > 1e-9 && (phase <= 1e-9 || phase > from + 1e-9) : phase + 1e-9 < from;
 }
 
-/** One cycle's length at a Play Rate, in ms: below 0 for one that runs backwards, and next to endless at 0. */
-function cycleAt(durationMs: number, playRate: number): number {
-  return durationMs / (playRate < 0 ? Math.min(-0.001, playRate) : Math.max(0.001, playRate));
+/** One cycle's length at a Play Rate, in ms: below 0 for one that runs backwards (`runsBackwards`), and next to endless at 0. */
+function cycleAt(durationMs: number, playRate: number, backwards: boolean): number {
+  return durationMs / (backwards ? Math.min(-0.001, playRate) : Math.max(0.001, playRate));
 }
 
 /**
@@ -734,12 +734,17 @@ interface Clock extends AnimPlayerClock {
   justFinished: boolean;
 }
 
+/** At a Play Rate of 0 a clip keeps the direction it last played in. */
+function runsBackwards(playRate: number, previous: AnimPlayerClock): boolean {
+  return playRate < 0 || (playRate === 0 && previous.backwards === true);
+}
+
 /**
  * Moves a clock on by `dtMs` at its Play Rate: below 0 it runs from the clip's end to its start, and a loop starts over
  * at the end; at 0 it holds.
  */
 function advanceClock(previous: AnimPlayerClock, dtMs: number, { playRate, durationMs, loop }: { playRate: number; durationMs: number; loop: boolean }): Clock {
-  const moved = Number.isFinite(dtMs * playRate) ? Math.abs(dtMs * playRate) : 0, backwards = playRate < 0;
+  const moved = Number.isFinite(dtMs * playRate) ? Math.abs(dtMs * playRate) : 0, backwards = runsBackwards(playRate, previous);
   if (moved === 0) {
     const timeMs = loop && previous.timeMs > durationMs ? previous.timeMs % durationMs : Math.min(durationMs, previous.timeMs);
     return { timeMs, normalised: timeMs / durationMs, loopCount: previous.loopCount, justLooped: false, justFinished: false, backwards };
@@ -795,6 +800,7 @@ function factsFor(clock: Clock, cycleMs: number, loop: boolean, from: { loopCoun
     loopCount: clock.loopCount,
     justLooped: clock.justLooped,
     justFinished: clock.justFinished,
+    backwards: clock.backwards,
     totalNormalisedTime: totalNormalisedTime(loop, clock.loopCount, progress),
     previousTotalNormalisedTime: totalNormalisedTime(loop, from.loopCount, progressOf(from.normalised, clock.backwards, loop)),
   };
@@ -1214,9 +1220,9 @@ function visitPoseGraph(
       // A looping player in a Sync Group runs at the group's phase.
       const joins = joinsSyncGroup(ctx, node, kept);
       const clock = timing.loop
-        ? syncedClock(ctx, node, kept, advanced, timing.durationMs, cycleAt(timing.durationMs, timing.playRate), weight)
+        ? syncedClock(ctx, node, kept, advanced, timing.durationMs, cycleAt(timing.durationMs, timing.playRate, advanced.backwards), weight)
         : advanced;
-      ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised };
+      ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised, backwards: clock.backwards };
       const clip = poseClipData(node);
       if (clip.assetGuid) {
         emit({ clipAssetGuid: clip.assetGuid, clipName: clip.clipName, clipKind: node.type.startsWith("anim.frame.") ? "sprite" : "animation", normalisedTime: clock.normalised });
@@ -1246,10 +1252,10 @@ function visitPoseGraph(
           { playRate, durationMs: tick.cycleMs, loop: true },
         ),
         tick.cycleMs,
-        cycleAt(tick.cycleMs, playRate),
+        cycleAt(tick.cycleMs, playRate, runsBackwards(playRate, prior)),
         weight,
       );
-      ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised };
+      ctx.players[key] = { timeMs: clock.timeMs, loopCount: clock.loopCount, normalised: clock.normalised, backwards: clock.backwards };
       if (!kept) pending.push({ restart: key });
       const sweep = animClipSweep(joins ? clock : prior, clock, true, !kept, clock.backwards);
       // A sample's events, at their positions in its own pass, which the shared phase runs through.
@@ -1555,7 +1561,7 @@ function syncedStateClock(
   if (!player || !timing.loop) return clock;
   const group = poseSyncGroup(player);
   if (!group) return clock;
-  const phase = syncGroupPhase(ctx, group, cycleAt(timing.durationMs, timing.playRate), 1);
+  const phase = syncGroupPhase(ctx, group, cycleAt(timing.durationMs, timing.playRate, clock.backwards), 1);
   if (phase === null) return clock;
   const backwards = groupRunsBackwards(ctx, group), wrapped = cameRound(start.normalised, phase, backwards);
   return {
@@ -1585,12 +1591,12 @@ function leavingClock(
   const timing = stateTiming(ctx, key, state, data, dtSeconds, false);
   const start = timing.restart
     ? { ...stateStart(state, data, timing), loopCount: facts.loopCount }
-    : { timeMs: facts.normalisedTime * timing.durationMs, loopCount: facts.loopCount, normalised: facts.normalisedTime };
+    : { timeMs: facts.normalisedTime * timing.durationMs, loopCount: facts.loopCount, normalised: facts.normalisedTime, backwards: facts.backwards };
   const clock = syncedStateClock(ctx, state,
     advanceClock(start, dtSeconds * 1000, timing), start, timing);
   return {
     clock,
-    facts: factsFor(clock, cycleAt(timing.durationMs, timing.playRate), timing.loop,
+    facts: factsFor(clock, cycleAt(timing.durationMs, timing.playRate, clock.backwards), timing.loop,
       { loopCount: facts.loopCount, normalised: facts.normalisedTime }),
   };
 }
@@ -1806,6 +1812,7 @@ function evaluateMachine(
           timeMs: timing.synced ? previous.normalisedTime * timing.durationMs : previous.timeMs,
           loopCount: previous.loopCount,
           normalised: previous.normalisedTime,
+          backwards: previous.facts.backwards,
         }
     : stateStart(current, currentData, timing);
   const clock = syncedStateClock(
@@ -1816,7 +1823,7 @@ function evaluateMachine(
     timing,
   );
   // A Blend Space that starts over counts from where it was.
-  const currentFacts = factsFor(clock, cycleAt(timing.durationMs, timing.playRate), timing.loop,
+  const currentFacts = factsFor(clock, cycleAt(timing.durationMs, timing.playRate, clock.backwards), timing.loop,
     sameState ? { loopCount: previous.loopCount, normalised: previous.normalisedTime } : start);
   const currentVisit = visitPoseGraph(ctx, currentKey, current.stateGraph, currentData, dtSeconds, entered, stateId);
 
@@ -1860,7 +1867,7 @@ function evaluateMachine(
     // Entering a state whose player shares a Sync Group picks up the group's phase, so a stride carries on.
     nextClock = syncedStateClock(ctx, next, { ...nextStart, justLooped: false, justFinished: false, backwards: nextTiming.playRate < 0 }, nextStart, nextTiming);
     nextClock = { ...nextClock, justLooped: false };
-    nextFacts = factsFor(nextClock, cycleAt(nextTiming.durationMs, nextTiming.playRate), nextTiming.loop, nextStart);
+    nextFacts = factsFor(nextClock, cycleAt(nextTiming.durationMs, nextTiming.playRate, nextClock.backwards), nextTiming.loop, nextStart);
     // A self-transition restarts the state, and its blend crossfades from the frame it left.
     nextVisit = visitPoseGraph(ctx, nextKey, next.stateGraph, nextData, 0, true, nextId);
     break;

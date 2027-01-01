@@ -191,6 +191,8 @@ export interface AnimStateFacts {
   loopCount: number;
   justLooped: boolean;
   justFinished: boolean;
+  /** It plays backwards, or last did and rests at a Play Rate of 0: all but `normalisedTime` counts that way. */
+  backwards?: boolean;
   /**
    * How far the state has played: completed loops plus how far through this
    * pass, which is `normalisedTime`, or 1 less it for a clip that plays
@@ -268,6 +270,8 @@ export interface AnimPlayerClock {
   timeMs: number;
   loopCount: number;
   normalised: number;
+  /** Which way it last played, which a Play Rate of 0 keeps. */
+  backwards?: boolean;
 }
 
 /** The whole graph's evaluation: the State Machine's, with its players, selectors and clip layers. */
