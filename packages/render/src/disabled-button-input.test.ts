@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { createActor, type SerializedActor } from "@haptic/core";
-import { layerGame, layerPart } from "./test-support/layer-game";
+import { endLayerGamesAfterEach, layerGame, layerPart } from "./test-support/layer-game";
+
+endLayerGamesAfterEach();
 
 type Part = ReturnType<typeof layerPart>;
 const sized = (size: number, properties: Record<string, unknown> = {}) => ({ layoutSize: { minWidth: size, maxWidth: size, minHeight: size, maxHeight: size }, ...properties });
