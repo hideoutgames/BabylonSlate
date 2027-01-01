@@ -15,7 +15,7 @@ import type { PlayerDiagnostic, PlayerTestHandle } from "./boot";
 import { mountPlayerHud, mountPlayerDebuggerOverlays, type PlayerHudStats } from "./hud";
 import { applyPlayerLayout } from "./layout";
 import { clearPlayerFatalError, showPlayerFatalError } from "./fatal-error";
-import { createGameStop } from "./game-stop";
+import { createGameStop, hearPreviewHost } from "./game-stop";
 import { endGameOnQuit } from "./quit";
 import { createStartupRestart } from "./startup-restart";
 import {
@@ -390,11 +390,7 @@ async function launchLoaded(
     }
   };
   gameStop.started(stop);
-  function onSessionMessage(event: MessageEvent) {
-    if (!isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin))
-      return;
-    // A game that has ended still answers the console, that it stopped: the editor's Stop waits for an answer.
-    if (stopped && event.data?.type !== PREVIEW_CONSOLE_REQUEST_MESSAGE) return;
+  const receiveFromHost = (event: MessageEvent) => {
     if (previewMode && session.previewDiagnostics && event.data?.type === "haptic-preview-diagnostic-control") {
       if (previewDiagnostics) { previewDiagnostics.receive(event); return; }
       if (event.data?.action !== "open" || preparingDiagnostics) return;
@@ -431,8 +427,12 @@ async function launchLoaded(
       });
       return;
     }
-  }
-  window.addEventListener("message", onSessionMessage);
+  };
+  hearPreviewHost(window, {
+    isHost: (event) => isExpectedPreviewHostMessage(event, window.parent, previewHostOrigin),
+    ended: () => stopped,
+    receive: receiveFromHost,
+  });
 }
 
 function bootFailure(error: unknown): void {
