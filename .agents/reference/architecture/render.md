@@ -424,7 +424,7 @@ V = 0 at the top of every surface the engine makes, as in glTF, imported models 
 | Dynamic runtime mesh, fog volumes | `dynamic-runtime-mesh.ts`, `fog-volumes.ts` | Limits live in core (1M vertices / 6M indices; 8 admitted fog volumes). |
 | Play debug draw | `play-debug-draw.ts` | Off until used: the worker sends a `debugDraw` command only when a node or Code draws, and the view observes the Scene's renders from the first one on, so a Play that draws none pays nothing per tick or frame. Duration 0 is one sim tick, not one present. A dropped duration-0 draw's line systems wait hidden, by line layout, for the next tick's draws to rewrite; the next render's end disposes what none took, and so does the tick after, so ticks that no render follows hold one tick's hidden line systems at most. Thick lines are rebuilt. |
 | Audio | `audio-service.ts`, `babylon-audio-backend.ts` | AudioV2 behind `AudioPlaybackBackend`; PCM cache separate from `ResourceCache`. |
-| Scene streaming | `scene-stream-*.ts`, `scene-streaming-readiness.ts` | Pending instances stay out of visible/readiness sets until their batch is ready; children use the parent's physics kind, navmesh and environment. |
+| Scene streaming | `scene-stream-*.ts`, `scene-streaming-readiness.ts` | Pending instances stay out of visible/readiness sets until their batch is ready; while one loads, a mesh outside every slot is admitted only as what it stands for (`admitSceneMeshWith`: a Portal traveler's copy, a Portal's cap) or as a Play debug overlay; children use the parent's physics kind, navmesh and environment. |
 
 ## Instancing
 

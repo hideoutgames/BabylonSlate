@@ -65,7 +65,7 @@ import { isRenderTargetCaptureCandidate } from "./render-target-capture-state";
 import { managedRenderTargetResources, renderTargetAllocationBytes } from "./render-target-resource-cost";
 import { registerSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
-import { admittedSceneMeshes, admittedSceneParticles } from "./scene-stream-admission";
+import { admitSceneMeshWith, admittedSceneMeshes, admittedSceneParticles } from "./scene-stream-admission";
 import { findSceneShadowController, type ViewShadows } from "./shadow-controller";
 import { createSurfacePlumbing } from "./surface-material-plumbing";
 
@@ -913,6 +913,7 @@ function createCap(surface: Mesh, binding: PortalSurfaceBinding): Mesh {
   cap.renderingGroupId = surface.renderingGroupId;
   // It belongs to the one eye it is laid out for: no capture, reflection, probe or pick may take it for part of the world.
   cap.metadata = { playHelperVisual: true };
+  admitSceneMeshWith(cap, surface);
   bindPortalSurface(cap, binding);
   cap.onBeforeBindObservable.add(() => scene.resetCachedMaterial());
   // Where it covers, all that shows is behind the opening, though the wall it hangs on may be nearer than this plane:
