@@ -1,4 +1,5 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
@@ -8,7 +9,9 @@ import { buildFloatDdsCubeFixture } from "@haptic/test-kit/environment-fixtures"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileMaterialPlan } from "./material-compiler";
 import { MaterialLibrary } from "./material-library";
+import { sceneRenderingSettings } from "./render-settings";
 import { assetTextureSampling, acquireMaterialTexture, materialTextureSampling, ResourceCache } from "./resource-cache";
+import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 
 const disposers: (() => void)[] = [];
 afterEach(() => { while (disposers.length) disposers.pop()!(); vi.restoreAllMocks(); });
@@ -119,6 +122,31 @@ describe("Cube Texture Sample", () => {
     library.dispose();
     cache.flushUnreferenced();
     expect(cache.accountedBytes()).toBe(0);
+  });
+
+  it("gives back a picture that another replaced, also where its sample draws with the Scene's own anisotropy", async () => {
+    const { engine, scene, cache, library } = host();
+    engine.getCaps().maxAnisotropy = 8;
+    sceneRenderingSettings(scene).textureAnisotropy = 8;
+    const doc = createDefaultMaterialDocument("surface"), position = { x: 0, y: 0 };
+    doc.nodes.push({ id: "picture", type: "param.texture", position, properties: { name: "Picture", textureGuid: "first" } }, { id: "read", type: "texture.sample", position, properties: {} });
+    doc.edges = doc.edges.filter(({ targetPinId }) => targetPinId !== "baseColor");
+    doc.edges.push({ id: "picture", sourceNodeId: "picture", sourcePinId: "out", targetNodeId: "read", targetPinId: "texture" }, { id: "read", sourceNodeId: "read", sourcePinId: "rgb", targetNodeId: "output", targetPinId: "baseColor" });
+    const acquired = library.acquire(scene, "a", doc);
+    if (!acquired.ok) throw new Error(JSON.stringify(acquired.diagnostics));
+    expect(await acquired.ready).toEqual([]);
+    const material = acquired.material as NodeMaterial;
+    const effect = { setTexture: vi.fn(), setFloat: vi.fn(), setMatrix: vi.fn() } as unknown as Effect;
+    const draw = () => { for (const block of material.attachedBlocks) if (block instanceof QualityTextureBlock || block instanceof QualityImageSourceBlock) block.bind(effect, material); };
+    draw();
+    const sample = material.attachedBlocks.find((block) => block instanceof QualityTextureBlock)!;
+    expect(sample.texture!.anisotropicFilteringLevel).toBe(8);
+    const one = cache.resourceStats(), first = sample.sourceTexture;
+    library.setParameter(scene, "a", "Picture", { kind: "texture", textureAssetGuid: "second" });
+    await vi.waitFor(() => expect(sample.sourceTexture).not.toBe(first));
+    draw();
+    cache.flushUnreferenced();
+    expect(cache.resourceStats()).toEqual(one);
   });
 
   it("leaves the mip level to the GPU, takes the one it is given, and the sharpest where there are no pixels", async () => {

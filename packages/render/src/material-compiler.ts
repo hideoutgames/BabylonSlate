@@ -40,7 +40,7 @@ import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
-import { QualityImageSourceBlock } from "./texture-quality";
+import { QualityImageSourceBlock, QualityTextureBlock } from "./texture-quality";
 import { ImageSourceBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/imageSourceBlock";
 import type {
   MaterialBuildPlan,
@@ -336,9 +336,12 @@ function isEngineErrorSampler(texture: Texture): boolean {
   return internal === engine.emptyTexture;
 }
 
-/** Every texture a block of `material` draws, the cubes too, which Babylon's `getAllTextureBlocks` leaves out: it goes by class name. */
+/**
+ * Every texture a block of `material` was given, the cubes too, which Babylon's `getAllTextureBlocks` leaves out: it goes
+ * by class name. Not the anisotropy variant a sample draws with, which can be of a texture that was just replaced.
+ */
 export function nodeMaterialTextures(material: NodeMaterial): Texture[] {
-  return material.attachedBlocks.flatMap((block) => (block as { texture?: Texture | null }).texture ?? []);
+  return material.attachedBlocks.flatMap((block) => (block instanceof QualityTextureBlock ? block.sourceTexture : (block as { texture?: Texture | null }).texture) ?? []);
 }
 
 /** True when a TextureBlock can sample authored texels, not Babylon's error sampler. */
