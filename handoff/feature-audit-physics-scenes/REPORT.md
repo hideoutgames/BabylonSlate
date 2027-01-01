@@ -207,7 +207,17 @@ Branch to take: `agent/scenes-audit-clean-s15h`, head `ef7eebcdf4`. It is cut fr
 
 ## Follow-ups to the destroyed parent
 
-Branch to take: `agent/scenes-followups-s15l`, head `bbcc5853f2`, cut from `ef7eebcdf4`. It can be merged whole.
+Branch to take: `agent/scenes-followups-s15l`, head `0119d88c8b`, cut from `ef7eebcdf4`. `41bac6808d` and `8714d89be3` are accepted. `bbcc5853f2` was wrong and `0119d88c8b` mends it, so take both or neither.
+
+**The mend, `0119d88c8b`.** You were right: I worked every local value back from an approximated place, also where nothing was slanted.
+- The code compares the child's exact matrix with the location, rotation and scale it keeps. Only when they differ is anything attached to it touched.
+- Then only its **location** is put back, from the exact matrix. Its rotation and scale stay as they are. I tried working those back too, for 16 pairs of angles: on average it came no nearer to the old shape than leaving them alone.
+- Tests: an unturned rider with a hat turned by 30 degrees, a rider turned by a quarter, and an unturned hat. Every corner and every value stays as it was. All three failed before. A rider slanted by 30, 45 and 60 degrees keeps its place, and so does the hat.
+- Left alone, the hat's place would shift by 23 to 44 units in this ride. That shift is gone. The slant itself goes, of the rider and of the hat, and the page says so. **Unreal Engine does not show this**, because it never slants anything: there the hat looks the same before and after, but it never looked slanted either.
+
+Checks at `0119d88c8b`: the runtime and the object model, 300 files, 4,452 passed, 31 skipped. Tooling (315 of 315), types, eslint, public hygiene and import cycles are clean.
+
+What follows was written before that review.
 
 | Commit | What | Its test before |
 | --- | --- | --- |
