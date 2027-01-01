@@ -77,7 +77,7 @@ describe("exportGame", () => {
     expect(preview.value.files.has("player-preview-diagnostics.js")).toBe(true);
     expect(preview.value.manifest).not.toHaveProperty("includePreviewDiagnostics");
   });
-  it("marks enabled project render dependencies as startup systems while deferred assets remain catalog-only", async () => {
+  it("makes the project's LUT load with the Scene that shows it while deferred assets remain catalog-only", async () => {
     const result = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", scripts: [],
       renderSettings: normalizeRenderSettings({ ...DEFAULT_RENDER_PROJECT_SETTINGS, effects: { ...DEFAULT_RENDER_EFFECTS, colorGrading: { enabled: true, lutTextureGuid: "lut" } } }),
       assets: [
@@ -87,9 +87,8 @@ describe("exportGame", () => {
       ],
     });
     if (!result.ok) throw new Error(result.error);
-    expect(result.value.manifest.assets.find(asset => asset.guid === "lut")?.startupRequired).toBe(true);
-    expect(result.value.manifest.assets.find(asset => asset.guid === "later")?.startupRequired).toBeUndefined();
-    expect(result.value.manifest.assets.find(asset => asset.guid === "scene")).toMatchObject({ dependencies: ["later"], requiredDependencies: [] });
+    for (const guid of ["lut", "later"]) expect(result.value.manifest.assets.find(asset => asset.guid === guid)?.startupRequired).toBeUndefined();
+    expect(result.value.manifest.assets.find(asset => asset.guid === "scene")).toMatchObject({ dependencies: ["later", "lut"], requiredDependencies: ["lut"] });
   });
   it("makes the project LUT load with the Scene that turns Color Grading on over it, not with one that does not", async () => {
     const scene = (effectsOverrides: object) => new TextEncoder().encode(JSON.stringify({ settings: { effectsOverrides } }));

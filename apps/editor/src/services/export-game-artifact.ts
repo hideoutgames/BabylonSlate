@@ -240,16 +240,22 @@ export async function exportProjectGameArtifact(
   const missingBuiltIn = missingBuiltInAssetError(reachability.unresolvedRefs, rootSettings.defaultFontGuid);
   if (missingBuiltIn) return { ok: false as const, error: missingBuiltIn };
   const grading = exportDocument?.settings.render.effects?.colorGrading;
-  const lutShown = grading?.enabled === true || reachability.guids.some((guid) => {
+  /** The LUT each Scene of the game shows, by the Scene's guid: a header does not tell where the project's switch decides. */
+  const shownLuts = new Map(reachability.guids.flatMap((guid) => {
     const lut = assetByGuid.get(guid)?.header.type === "Scene" ? sceneLut(preloadedJson.get(guid), grading) : null;
-    return lut?.shown === true && lut.guid === grading?.lutTextureGuid;
-  });
+    return lut?.shown ? [[guid, lut.guid]] : [];
+  }));
+  const projectLut = grading?.lutTextureGuid, lutShown = [...shownLuts.values()].some((guid) => guid === projectLut);
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
   const everyPlugin = namesOutside ? await listEveryPlugin() : available;
   const references = leftOutReferenceProblems({
     reachability,
-    assets: indexedAssets,
+    // The project's LUT is its setting's to answer for, a Scene's own the Scene's.
+    assets: indexedAssets.map((asset) => {
+      const lut = shownLuts.get(asset.guid);
+      return lut && lut !== projectLut ? { ...asset, requiredDependencies: [...new Set([...(asset.requiredDependencies ?? []), lut])] } : asset;
+    }),
     leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId) || unsavedPaths.has(asset.path))),
     unsavedPaths,
     plugins,

@@ -1,5 +1,5 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, DEFAULT_LOOP_COUNT, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
 import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
@@ -449,9 +449,8 @@ export async function exportGame(
   const complexCollision = complexCollisionSidecars(sourceAssets, parse);
   sourceAssets.push(...complexCollision.sidecars);
 
-  // Project-level assets Play reads from its first frame: the LUT and the Scene Layer post-processing passes.
-  const projectAssetGuids = new Set([...renderEffectsAssetGuids(options.renderSettings?.effects),
-    ...sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack)]);
+  // Project-level assets Play reads from its first frame: the Scene Layer post-processing passes.
+  const projectAssetGuids = new Set(sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack));
   const prepared = dependencyCatalog(sourceAssets, parse).map(asset => {
     const lut = asset.type === "Scene" ? sceneLut(parse(asset), options.renderSettings?.effects?.colorGrading) : null;
     return { ...asset,
