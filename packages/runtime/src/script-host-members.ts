@@ -679,9 +679,6 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       ? services.timelineClips?.(target, { documentGuid: String(documentGuid), clipId: String(clipId) })[0] ?? null
       : null,
     getLoadedTimelineClips: (target) => target instanceof TimelineObject && !target.destroyed ? services.timelineClips?.(target) ?? [] : [],
-    createTimelineClip: (target, assetGuid, inputs) => target instanceof TimelineObject && !target.destroyed
-      ? services.createTimelineClip?.(target, String(assetGuid), inputs ?? {}) ?? null
-      : null,
     timelineProxy: (target, action, proxyId, args) => {
       if (target instanceof TimelineClipInstance && !target.destroyed) services.timelineProxy?.(target, String(action), String(proxyId), args ?? {});
     },

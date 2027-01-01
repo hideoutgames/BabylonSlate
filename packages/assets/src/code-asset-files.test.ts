@@ -371,6 +371,25 @@ describe("registry: a Code asset's dependencies are its .ts's, after every opera
   });
 });
 
+it("still names a class's members when storage fails just after its folder moved to another content root", async () => {
+  const disk = await createDisk();
+  const registry = await registryOn(disk);
+  await disk.mkdir("plugins/tools/assets", true);
+  await registry.mountRoot({ id: "plugin:tools", kind: "plugin", pathPrefix: "plugins/tools/assets" });
+  await registry.createAsset("project", "Code/Mover.code.hasset", { ...codeResult("mover", "Mover"), payload: { functions: [{ id: "code:takeHP", pins: [] }] } });
+  const names = () => (registry.getByGuid("mover")!.header.payload!.functions as Array<{ name?: string }>).map((row) => row.name);
+  expect(names()).toEqual(["Take HP"]);
+  // The files are in place; the moved source is read again after that.
+  const read = disk.readBinaryRange.bind(disk);
+  vi.spyOn(disk, "readBinaryRange").mockImplementation(async (path, ...range) => {
+    if (path === "plugins/tools/assets/Code/Mover.ts" && !(await disk.exists("assets/Code/Mover.ts"))) throw new Error("storage failed");
+    return read(path, ...range);
+  });
+  await expect(registry.moveFolder("project", "Code", "", undefined, "plugin:tools")).rejects.toThrow("storage failed");
+  expect(registry.getByGuid("mover")!.path).toBe("plugins/tools/assets/Code/Mover.code.hasset");
+  expect(names()).toEqual(["Take HP"]);
+});
+
 describe("project and plugin packages carry the .ts", () => {
   it("includes the .ts in a project ZIP", async () => {
     const disk = await createDisk();

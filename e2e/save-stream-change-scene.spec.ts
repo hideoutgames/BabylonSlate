@@ -5,7 +5,7 @@ import {
   type GraphClassMember, type SaveGameDefinition, type SerializedActor, type SerializedGraph,
 } from "../packages/core/src/index";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
-import { createDefaultAudioPayload } from "../packages/assets/src/audio-payload";
+import { createDefaultAudioChannelPayload, createDefaultAudioPayload } from "../packages/assets/src/audio-payload";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
 import { openMinimalTestProject } from "./minimal-project";
@@ -16,7 +16,7 @@ import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
 const HUB = "00000000-0000-4000-8000-000000000001";
 const CAVE = "20000000-0000-4000-8000-000000000001";
 const ROOM = "20000000-0000-4000-8000-000000000002";
-const MUSIC = "20000000-0000-4000-8000-000000000003";
+const MUSIC = "20000000-0000-4000-8000-000000000003", MIXER = "60000000-0000-4000-8000-000000000001", SONGS = "60000000-0000-4000-8000-000000000002";
 const variable = (id: string, name: string, typeId: string, defaultValue: unknown): GraphClassMember => ({ id, kind: "variable", name, typeId, defaultValue });
 
 /** Runs `body` on `event`. */
@@ -46,6 +46,8 @@ const outcome = (result) => result.ok ? "ok" : result.error.code;
 const FLOW: SerializedGraph = {
   ...((parts) => ({ nodes: parts.flatMap((part) => part.nodes), edges: parts.flatMap((part) => part.edges) }))([
     script("flow.event.firstSceneLoaded", `${SAY}
+ctx.setGlobalVolume(0.5);
+ctx.setChannelVolume(ctx.getVariableFrom(game, "Songs"), 0.4);
 ctx.setVariableOn(game, "Playing", ctx.playSound(ctx.getVariableFrom(game, "Music"), 1).Id);
 const loaded = await ctx.loadGame();
 if (loaded.ok) {
@@ -97,6 +99,7 @@ say("done");
     // What the scripts name reaches the game through these: a Preview Build holds only what something refers to.
     { ...variable("cave", "Cave", "asset", CAVE), typeClassId: "Scene" }, { ...variable("gem", "Gem", "class", "Gem"), typeClassId: "Actor" },
     { ...variable("music", "Music", "asset", MUSIC), typeClassId: "Audio" }, variable("playing", "Playing", "int", 0),
+    { ...variable("songs", "Songs", "asset", SONGS), typeClassId: "AudioChannel" },
   ],
 };
 
@@ -109,6 +112,7 @@ async function gameFiles() {
   const project = JSON.parse(new TextDecoder().decode(files.get(PROJECT_FILE)!));
   project.settings.gameInstanceClass = "Flow";
   project.settings.saveGame = { definitionGuid: definition.id, defaultSlot: "default", defaultProfile: "default", wipeOnPlay: false };
+  project.settings.audio = { ...project.settings.audio, audioMixerGuid: MIXER };
   files.set(PROJECT_FILE, new TextEncoder().encode(JSON.stringify(project)));
   files.set("assets/Progress.savegame.hasset", await encodeAssetDocument({ guid: definition.id, name: "Progress", type: "SaveGame", version: 1, payload: { ...definition } }));
   const saved = (...variables: string[]) => ({ id: "save", classId: "SaveGameComponent", properties: { saveTransform: true, persistDestruction: true, actorVariables: variables } });
@@ -136,10 +140,16 @@ async function gameFiles() {
     files.set(path, await encodeAssetDocument({ guid, type: "Scene", name, version: versions.currentVersion("Scene"), payload: document as unknown as Record<string, unknown> }));
   };
   const box = (id: string) => createMeshComponent(id, "box");
+  files.set("assets/Mixer.audiomixer.hasset", await encodeAssetDocument({
+    guid: MIXER, type: "AudioMixer", name: "Mixer", version: versions.currentVersion("AudioMixer"), payload: { globalVolume: 1, channels: [{ channelGuid: SONGS, volume: 1 }] },
+  }, { dependencies: [SONGS] }));
+  files.set("assets/Songs.audiochannel.hasset", await encodeAssetDocument({
+    guid: SONGS, type: "AudioChannel", name: "Songs", version: versions.currentVersion("AudioChannel"), payload: { ...createDefaultAudioChannelPayload() },
+  }));
   files.set("assets/Music.audio.hasset", await encodeAssetDocument({
     guid: MUSIC, type: "Audio", name: "Music", version: versions.currentVersion("Audio"),
-    payload: { ...createDefaultAudioPayload(), loop: true, clips: [{ chunkId: "source", name: "beep", weight: 1 }] },
-  }, { extraChunks: [{ id: "source", kind: "audio", mime: "audio/wav", data: new Uint8Array(await readFile(new URL("./fixtures/beep.wav", import.meta.url))) }] }));
+    payload: { ...createDefaultAudioPayload(), loop: true, audioChannelGuid: SONGS, clips: [{ chunkId: "source", name: "beep", weight: 1 }] },
+  }, { dependencies: [SONGS], extraChunks: [{ id: "source", kind: "audio", mime: "audio/wav", data: new Uint8Array(await readFile(new URL("./fixtures/beep.wav", import.meta.url))) }] }));
   // The Hub hums while it is there; the music of the Game Instance goes on in the Cave.
   await scene(MAIN_SCENE_FILE, HUB, "Hub", [
     createSceneStreamingActor("door", ROOM, "Room", at(150)),
@@ -159,14 +169,14 @@ async function expectTranscript(page: Page, preview: boolean, transcript: string
   expect((await overlay.innerText()).trim()).toBe(transcript.trim());
 }
 
-/** In the Cave the music plays, and the hum of the Hub no longer does: one sound, once a click has let it out. */
+/** In the Cave the music plays, and the hum of the Hub no longer does: one sound, once a click has let it out, at the volumes set in the Hub. */
 async function expectMusicAlone(page: Page, preview: boolean) {
   const root = (preview ? page.frameLocator('[data-testid="preview-build-iframe"]') : page).locator("body");
   await (preview ? root.locator("canvas").first() : page.getByTestId("play-overlay").locator("canvas").first()).click({ position: { x: 40, y: 200 } });
   await expect.poll(() => root.evaluate(() => {
-    const { unlocked, queued, voices } = (window as Window & { __hapticAudioStats?: { unlocked: boolean; queued: number; voices: number } }).__hapticAudioStats!;
-    return { unlocked, queued, voices };
-  })).toEqual({ unlocked: true, queued: 0, voices: 1 });
+    const { unlocked, queued, voices, lastGain } = (window as Window & { __hapticAudioStats?: { unlocked: boolean; queued: number; voices: number; lastGain: number | null } }).__hapticAudioStats!;
+    return { unlocked, queued, voices, gain: Math.round((lastGain ?? 0) * 100) };
+  })).toEqual({ unlocked: true, queued: 0, voices: 1, gain: 20 });
 }
 
 test("a game streams a room, changes Scene, saves and comes back to its save the same in Play and in a Preview Build", async ({ page }) => {

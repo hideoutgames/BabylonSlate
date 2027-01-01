@@ -1442,7 +1442,6 @@ export function AnimGraphDetailsPanel(props: IDockviewPanelProps) {
           kind: "number",
           label: "Speed",
           value: playRate,
-          min: 0,
           onChange: (speed) => patchPlayer(state.id, { playRate: speed }, `anim-graph:state:${state.id}:speed`),
         },
         {

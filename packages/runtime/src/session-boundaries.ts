@@ -225,6 +225,7 @@ export class SessionBoundaries {
         },
       },
       onValuesNotRestored: (message) => this.host.reportWarning("save.values_not_restored", `The loaded save has values the game no longer takes. ${message}`),
+      onSaved: () => state.reportLeftOut(),
       // No graph is left to run Failed once the session has stopped.
       onSaveFailed: (error) => {
         if (this.host.stopped()) this.host.reportWarning("save.not_saved", `The game ended without saving. ${error.message}`);
@@ -273,7 +274,7 @@ export class SessionBoundaries {
       stageState: (saved, data) => {
         settleMembership();
         const staged = state.stage(saved);
-        if (staged.restores) state.validateDataReferences(data, options.definition, staged);
+        if (staged.restores) state.resolveDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);
         return staged;
       },

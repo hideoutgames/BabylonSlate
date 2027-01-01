@@ -6,6 +6,7 @@ import {
   SkyboxCreatorEditor,
   SkyboxCreatorPreview,
 } from "./skybox-creator-editor";
+import { whatEdits } from "../testing/try-every-command";
 
 const PNG_MAGIC = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
 
@@ -610,3 +611,15 @@ describe("SkyboxCreatorCubemap", () => {
     }
   });
 });
+
+it("takes no edit of a read-only Skybox Creator, and creates no Textures from it", async () => {
+  const payload = {
+    ...createDefaultSkyboxCreatorPayload(), sourceTextureGuid: "tex-1", sourcePlacement: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+  } as unknown as Record<string, unknown>;
+  const onChange = vi.fn(), onCreate = vi.fn();
+  const { readOnly, unreached } = await whatEdits(() => <>
+    <SkyboxCreatorPreview payload={payload} onCreate={onCreate} onChange={onChange} />
+    <SkyboxCreatorEditor payload={payload} helperPath="assets/Day.skyboxcreator.hasset" onChange={onChange} />
+  </>, () => onChange.mock.calls.length + onCreate.mock.calls.length + createAsset.mock.calls.length, ["field: Position X", "field: Rotation", "field: Scale", "Fit to Net", "Create Skybox Textures", "choice: NoneClear reference"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
+}, 15_000);

@@ -39,8 +39,6 @@ export class RuntimeVoices {
   private rng: Rng | null = null;
   private clockSeconds = 0;
   private nextScriptVoice = 1;
-  /** The load of the active Scene (`activeScene`'s `sceneLoadId`), once one is active. */
-  private activeSceneLoadId: number | undefined;
   /** The last `setGlobalVolume` (Set Global Volume or the console's `volume`), null while the Audio Mixer's applies. */
   private sessionGlobalVolume: number | null = null;
   /** Set Channel Volume's volumes this session, by Audio Channel guid, for channels the Audio Mixer lists. */
@@ -241,14 +239,6 @@ export class RuntimeVoices {
     } else if (command.type === "setGlobalVolume") {
       // As the host applies it.
       this.sessionGlobalVolume = command.volume === null ? null : clampAudioGain(command.volume);
-    } else if (command.type === "activeScene") {
-      // Hosts return the volumes to the Audio Mixer's for every Scene load after the boot Scene's, the same Scene loaded
-      // again (a level restart) included. The sounds that ended with the last Scene were stopped one by one.
-      if (this.activeSceneLoadId !== undefined && command.sceneLoadId !== this.activeSceneLoadId) {
-        this.sessionGlobalVolume = null;
-        this.sessionChannelVolumes.clear();
-      }
-      this.activeSceneLoadId = command.sceneLoadId;
     }
   }
 

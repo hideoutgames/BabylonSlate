@@ -96,7 +96,7 @@ it("shows a numeric editing draft and cancels it without publishing a value", ()
   expect(document.querySelector("[data-testid=scene-layer-native-input]")).toBeNull();
 });
 
-it("leaves Tab to the game, without the page moving its focus, unless something in a layer can take focus", () => {
+it("leaves Tab to the game, without the page moving its focus, unless something in a layer has the focus", () => {
   const requests: boolean[] = [];
   const field = editing("2DTextInputComponent", (reverse) => requests.push(reverse));
   const { canvas, input } = field;
@@ -113,7 +113,7 @@ it("leaves Tab to the game, without the page moving its focus, unless something 
   };
   expect(tab()).toBe(true);
   expect([heard, requests]).toEqual([["Tab"], []]);
-  input.focusTargets = true;
+  input.focusHeld = true;
   expect(tab()).toBe(true);
   expect([heard, requests]).toEqual([["Tab"], [false]]);
 });
@@ -280,6 +280,11 @@ it.each([
   const { native } = editing("2DTextInputComponent", undefined, { text: "", inputType });
   expect(native.type).toBe(type);
   expect(native.inputMode).toBe(inputMode);
+});
+
+it.each([[-10, 10, "text"], [10, -10, "text"], [0, 10, "decimal"]])("asks for a keyboard with a minus key for a number from %i to %i", (min, max, inputMode) => {
+  const { native } = editing("2DNumericInputComponent", undefined, { min, max });
+  expect([native.inputMode, native.getAttribute("aria-label")]).toEqual([inputMode, "Numeric Input"]);
 });
 
 it("keeps only a Number's characters as the player types and hides a Password behind bullets", () => {
@@ -532,7 +537,7 @@ function hiddenField() {
 
 it("keeps the focus and the edit the game gives a control whose layer is not in the picture, and opens the edit once it is", () => {
   const { visual, mesh, input, events, navigated, key, native, show } = hiddenField();
-  input.focusTargets = true;
+  input.focusHeld = true;
   input.syncFocus(mesh, true, "caret");
   input.refresh();
   expect(events).toEqual([]);

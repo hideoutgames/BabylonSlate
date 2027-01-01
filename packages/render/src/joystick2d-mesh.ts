@@ -8,6 +8,7 @@ import type { MeshAssetContext } from "./mesh-assets";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
 import { VisualBundle } from "./visual-bundle";
+import { sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 
 export interface Joystick2DMesh {
@@ -60,10 +61,11 @@ export function createJoystick2DMesh(
     // both surfaces explicit priorities (Babylon defaults to Number.MAX_VALUE).
     mesh.alphaIndex = 0;
     thumb.alphaIndex = 1;
-    thumb.position.z = -0.01;
+    // Only a scene without the paint order the priorities feed needs a depth: in a layer the stick would cover what comes after it.
+    thumb.position.z = sceneOverlayPaintOrder(scene) ? 0 : -0.01;
     thumb.isPickable = false;
     thumb.metadata = { joystick2DThumb: true };
-    mesh.metadata = { overlayJoystickMeshName: name, overlayHitTest: properties.enabled ? "block" : "ignore" };
+    mesh.metadata = { overlayJoystickMeshName: name, overlayHitTest: "block" };
     mesh.isPickable = true;
     joysticks.set(mesh, { mesh, thumb, properties, fallbacks: { background: background.fallback, joystick: joystick.fallback } });
     refreshJoystick2DMaterials(mesh, assets);

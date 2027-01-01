@@ -401,6 +401,25 @@ describe("AnimGraphRuntime slots", () => {
   };
   const request = { animation: "swing", slot: "", blendInSeconds: 0, blendOutSeconds: 0.1, playRate: 1, loopCount: 1, startSeconds: 0 };
 
+  it("forgets a play that ended long ago in a pause too, but not while the pause holds its actor", () => {
+    for (const held of [false, true]) {
+      const { actors, runtime } = setup(slottedGraph());
+      runtime.replaceAnimClipCatalog(catalog);
+      const control = runtime.control(actors[0]!.components[0]!)!;
+      const play = () => {
+        const handle = control.playSlotAnimation(request);
+        for (let tick = 0; tick < 5; tick++) runtime.tick(0.1);
+        return handle;
+      };
+      const handles = [play(), play()];
+      const pause = (ticks: number) => { for (let tick = 0; tick < ticks; tick++) runtime.tick(0.01, () => !held); };
+      pause(300);
+      expect(runtime.waitSlot(handles[0]!, "completed")).toBe(true);
+      pause(301);
+      expect(runtime.waitSlot(handles[1]!, "completed")).toBe(held);
+    }
+  });
+
   it("plays a slot Animation through the Slot node, and resolves its blend out, then its completion", () => {
     const { actors, emitted, runtime } = setup(slottedGraph());
     runtime.replaceAnimClipCatalog(catalog);

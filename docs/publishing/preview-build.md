@@ -36,6 +36,8 @@ There is no Pause or Step button and no Inspector. Use the `pause`, `resume` and
 
 If the game stops with an error while it runs, the preview shows the same error screen and **Copy Error Details** button as a packaged game ([When the game stops with an error](index.md#when-the-game-stops-with-an-error)).
 
+If the graphics are lost while the Startup Scene loads, the preview starts again once, as a packaged game does ([When the game loses its graphics while it starts](index.md#when-the-game-loses-its-graphics-while-it-starts)), and the **Preview Session Report** says so.
+
 When you stop a preview that reported errors or warnings, the **Preview Session Report** lists them and opens the asset behind each one. See [After Play](../debugging/index.md).
 
 ## How it differs from Play and Packaging

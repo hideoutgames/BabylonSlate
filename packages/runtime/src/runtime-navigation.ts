@@ -353,6 +353,16 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!actor || actor.destroyed) return false;
     // A new destination, from a graph or a Behaviour Tree, supersedes the move the actor was carrying out.
     this.endMove(actorGuid, "Aborted");
+    const started = this.sendAgent(actor, target);
+    // One that cannot start leaves the actor where it is, not on its way to the last destination: a physical agent off
+    // the mesh would set out for it once a place in the crowd frees.
+    if (!started) this.haltAgent(actorGuid);
+    return started;
+  }
+
+  /** Sends the actor's agent to `target`, or warns why it cannot go and answers false. */
+  private sendAgent(actor: Actor, target: NavPoint): boolean {
+    const actorGuid = actor.guid;
     const nav = this.nav;
     if (!nav || !this.hasNavAgent(actor)) {
       this.warnMoveBlocked(actor);
@@ -371,8 +381,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const agentId = this.navAgentByActor.get(actorGuid);
     if (!agentId && nav.crowdFull()) {
       this.warnMove(actor, "nav.too_many_agents");
-      // A physical agent off the mesh keeps the target of its last move: it must not go there once a place frees.
-      this.haltAgent(actorGuid);
       return false;
     }
     if (!agentId && !dynamic) return false;

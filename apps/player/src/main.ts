@@ -30,6 +30,7 @@ import {
   PREVIEW_ERROR_MESSAGE,
   PREVIEW_READY_MESSAGE,
   PREVIEW_REQUEST_PACK_MESSAGE,
+  PREVIEW_RESTARTING_MESSAGE,
   PREVIEW_STOP_MESSAGE,
   PREVIEW_STOPPED_MESSAGE,
   isPreviewConsoleRequest,
@@ -57,8 +58,16 @@ const previewHosted = previewMode && window.parent !== window;
 const PREVIEW_CONSOLE_EVENTS: ReadonlySet<string> = new Set([
   "log", "print", "diagnostic", "setBehaviourTreeDebug", "behaviourTreeSnapshot", "traceStarted", "trace", "setShowFps", "setStat", "sessionEnded",
 ]);
-/** A standalone game's one restart after a graphics context lost in its startup load; the editor's Preview Build has none. */
-const startupRestart = previewMode ? undefined : createStartupRestart();
+/** The one restart after a graphics context lost in the startup load, of an exported game and of a Preview Build's frame alike. */
+const pageRestart = createStartupRestart();
+const startupRestart: typeof pageRestart = {
+  ...pageRestart,
+  begin() {
+    // The host's tools and its Stop follow the page that comes.
+    if (previewHosted) window.parent.postMessage({ type: PREVIEW_RESTARTING_MESSAGE }, previewHostOrigin);
+    pageRestart.begin();
+  },
+};
 const startupAbort = new AbortController();
 /** The build identity a boot failure reports, once the download has read it. */
 let bootManifest: GameManifest | undefined;
@@ -72,6 +81,7 @@ function reportToPreviewHost(): void {
     previewHostOrigin,
   );
 }
+if (startupRestart.restarted) pageDiagnostics.push({ code: "player.restarted", severity: "warning", message: "The graphics were lost while the Startup Scene loaded, so the game started again." });
 /** The running game's stop, and its end (Event On End, its saves). */
 const gameStop = createGameStop((error) => {
   console.error("[player] The game did not stop cleanly.", error);
@@ -439,8 +449,8 @@ function bootFailure(error: unknown): void {
   if (startupAbort.signal.aborted) return;
   const message = withNames(error instanceof Error ? error.message : String(error), { assets: bootManifest?.assets });
   rootEl().dataset.error = message;
-  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart?.restarted });
-  startupRestart?.end();
+  showPlayerFatalError({ kind: "boot", error, manifest: bootManifest, restarted: startupRestart.restarted });
+  startupRestart.end();
   if (window.parent !== window) {
     window.parent.postMessage(
       { type: PREVIEW_ERROR_MESSAGE, message },
@@ -450,6 +460,8 @@ function bootFailure(error: unknown): void {
 }
 
 if (previewMode) {
+  // What the page already knows: that it is a restart.
+  if (pageDiagnostics.length > 0) reportToPreviewHost();
   let launched = false;
   window.addEventListener("message", (event) => {
     const pack = previewPackFromExpectedHostMessage(

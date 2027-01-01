@@ -15,6 +15,10 @@ export function uiControl2DVisualParts(classId: string): readonly UIControl2DVis
   }
 }
 type VisualAssets = Record<`${UIControl2DVisualPart}${"Material" | "Texture"}Guid`, string | null>;
+/** The Material a control draws its background with while it is off (`uiControl2DPartAssets`). */
+export const UI_CONTROL_2D_DISABLED_MATERIAL_KEY = "disabledMaterialGuid";
+/** Every property of a control that names a Material. */
+export const UI_CONTROL_2D_MATERIAL_KEYS = [...UI_CONTROL_2D_VISUAL_PARTS.map((part) => `${part}MaterialGuid` as const), UI_CONTROL_2D_DISABLED_MATERIAL_KEY] as const;
 
 /** What a 2D Text Input accepts: the on-screen keyboard it asks for, the characters it keeps and how it shows them. */
 export const UI_TEXT_INPUT_TYPES = ["text", "number", "integer", "email", "password", "url", "phone"] as const;
@@ -30,6 +34,7 @@ export function parseUITextInputType(value: unknown): UITextInputType {
 /** Shared serialized control state. Dimensions and font size use SceneLayer units. */
 export interface UIControl2DProperties extends OverlayVisualStyle, VisualAssets {
   enabled: boolean;
+  disabledMaterialGuid: string | null;
   width: number;
   height: number;
   min: number;
@@ -164,6 +169,15 @@ export function authoredUIControl2DRange(classId: string, source: { readonly min
   return { min: finite(source.min, 0), max: finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1) };
 }
 
+/**
+ * What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled
+ * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`).
+ */
+export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled): { materialGuid: string | null; textureGuid: string | null } {
+  if (part === "background" && !enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
+  return { materialGuid: properties[`${part}MaterialGuid`], textureGuid: properties[`${part}TextureGuid`] };
+}
+
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
   const authored = authoredUIControl2DRange(classId, source);
   const min = Math.min(authored.min, authored.max);
@@ -176,14 +190,15 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   const maxLength = numberInRange(source.maxLength, 0, UI_CONTROL_2D_RANGES.maxLength);
   const inputType = parseUITextInputType(source.inputType);
   const compact = classId === "2DCheckboxComponent" || classId === "2DRadioButtonComponent";
-  const assets = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => ["Material", "Texture"].map((kind) => {
-    const key = `${part}${kind}Guid` as keyof VisualAssets;
+  const guid = (key: keyof VisualAssets | typeof UI_CONTROL_2D_DISABLED_MATERIAL_KEY) => {
     const value = source[key];
-    return [key, typeof value === "string" && value.trim() ? value.trim() : null];
-  }))) as VisualAssets;
+    return typeof value === "string" && value.trim() ? value.trim() : null;
+  };
+  const assets = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => (["Material", "Texture"] as const).map((kind) => [`${part}${kind}Guid`, guid(`${part}${kind}Guid`)]))) as VisualAssets;
   return {
     ...parseOverlayVisualStyle(source), ...assets,
     enabled: source.enabled !== false,
+    disabledMaterialGuid: guid(UI_CONTROL_2D_DISABLED_MATERIAL_KEY),
     width: positive(source.width, compact ? 60 : classId === "2DToggleComponent" ? 120 : 400),
     height: positive(source.height, 60),
     ...range,

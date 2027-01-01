@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, uiControl2DValueAt } from "./ui-controls2d";
+import { clampUIControl2DValue, stepUIControl2DValue, normalizeUIControl2DText, parseUIControl2DProperties, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DValueAt } from "./ui-controls2d";
 
 describe("SceneLayer controls", () => {
   it("snaps to steps relative to the minimum without losing the final partial step", () => {
@@ -71,6 +71,17 @@ describe("SceneLayer controls", () => {
     expect(normalizeUIControl2DText("First\r\nSecond", { maxLength: 0 })).toBe("First Second");
     expect(parseUIControl2DProperties("2DDropdownComponent", { options: ["Easy", 4, "Hard"], selectedIndex: 10 })).toMatchObject({ options: ["Easy", "Hard"], selectedIndex: 1 });
     expect(parseUIControl2DProperties("2DDropdownComponent", { options: [], selectedIndex: 0 }).selectedIndex).toBe(-1);
+  });
+
+  it("gives a control that is off its Disabled Material for the background, and nothing else another look", () => {
+    const slider = { backgroundTextureGuid: "back", trackMaterialGuid: "track", disabledMaterialGuid: " gray " };
+    const drawn = (properties: Record<string, unknown>) => (["background", "track"] as const).map((part) => uiControl2DPartAssets(parseUIControl2DProperties("2DSliderComponent", properties), part));
+    const track = { materialGuid: "track", textureGuid: null }, back = { materialGuid: null, textureGuid: "back" };
+    expect(drawn(slider)).toEqual([back, track]);
+    expect(drawn({ ...slider, enabled: false })).toEqual([{ materialGuid: "gray", textureGuid: null }, track]);
+    expect(drawn({ ...slider, enabled: false, disabledMaterialGuid: null })).toEqual([back, track]);
+    // On itself, in a 2D Button that is off.
+    expect(uiControl2DPartAssets(parseUIControl2DProperties("2DSliderComponent", slider), "background", false)).toEqual({ materialGuid: "gray", textureGuid: null });
   });
 
   it("retains every visual override", () => {

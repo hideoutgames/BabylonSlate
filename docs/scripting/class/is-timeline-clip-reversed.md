@@ -20,4 +20,5 @@ Returns true when a Timeline Clip plays, or last played, in reverse.
 
 ## Notes
 
+- It tells which node played it last: false after **Play Timeline Clip**, true after **Reverse Timeline Clip**. A [**Play Rate**](get-timeline-clip-play-rate.md) below 0 turns either around and does not change it. A **Ping Pong** clip changes it at each turn.
 - See [Play clips in the game](../../scenes/timeline.md#play-clips-in-the-game).

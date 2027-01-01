@@ -12,7 +12,8 @@ import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
  * A colour moved between linear and display space on its RGB, alpha kept: `display` encodes (`toGammaSpace`, the
  * encoding a fragment output's `convertToGammaSpace` applies), `linear` decodes (`toLinearSpace`). Every Material
  * graph's colour is linear; this is where a display-space colour enters one (Particle Color) or where the graph's
- * colour meets display colours (a glyph's span colour, the particle blend). Binds nothing, so draws still batch.
+ * colour meets display colours (a glyph's span colour, the particle blend). A colour below 0 has no encoding (its power
+ * is no number) and counts as 0. Binds nothing, so draws still batch.
  */
 export class ColorEncodingBlock extends NodeMaterialBlock {
   readonly to: "display" | "linear";
@@ -28,8 +29,8 @@ export class ColorEncodingBlock extends NodeMaterialBlock {
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
     state._emitFunctionFromInclude("helperFunctions", `//${this.name}`);
-    const convert = this.to === "display" ? "toGammaSpace" : "toLinearSpace";
-    state.compilationString += `${state._declareOutput(this.output)} = ${convert}(${this.input.associatedVariableName});\n`;
+    const convert = this.to === "display" ? "toGammaSpace" : "toLinearSpace", color = this.input.associatedVariableName;
+    state.compilationString += `${state._declareOutput(this.output)} = ${convert}(vec4(max(${color}.rgb, vec3(0.0)), ${color}.a));\n`;
     return this;
   }
 }

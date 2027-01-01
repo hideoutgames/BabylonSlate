@@ -25,6 +25,7 @@ Everything on the actor and under it in the Outliner is the panel's content: its
 - The panel is the actor's square, sized by the actor's scale as a [2D Panel](2d-panel.md) is. Resize it with the box around the actor in the viewport. Placed inside another element it has no size of its own, as a 2D Panel: it is its children plus its **Content Padding**, and **Size Limits**, a Fill alignment or a [2D Size Box](2d-size-box.md) give it a fixed size.
 - In the game, the content draws into an image the size of the panel's rectangle on screen, in screen pixels. The Material runs over that image, and the result takes the panel's place in the layer, in Z-Order with the layer's other elements. Read the content with [Scene Color](../scripting/material/scene-color.md); where nothing is drawn it is transparent.
 - Content outside the rectangle is cut off.
+- A turned panel (**Rotation** on its actor, on one above it or on the Layer Camera) draws its content upright into the image, and the result is drawn turned: the effect covers the turned rectangle, and a Material with a direction, such as a gradient, turns with it.
 - A panel inside another panel draws first. Its result is part of the outer panel's content.
 - The [Scene Layer post-processing](../scenes/scene-layers.md#scene-layer-post-processing) passes run afterwards over every layer, the panel's result included, as they do without panels.
 - Taps and clicks reach the content where it shows: inside the rectangle, as if the Material were not there.

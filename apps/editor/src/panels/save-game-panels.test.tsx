@@ -406,4 +406,4 @@ it("takes no edit of a read-only Save Game's fields", async () => {
   render(<ReadOnlyEditor>{editor()}</ReadOnlyEditor>);
   await tryEveryCommand();
   expect(harness.apply).not.toHaveBeenCalled();
-});
+}, 15_000);

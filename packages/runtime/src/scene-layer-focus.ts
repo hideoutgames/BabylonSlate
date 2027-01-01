@@ -1,5 +1,5 @@
 import {
-  compareSceneLayerStacking, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
+  overlayComponentOff, compareSceneLayerStacking, overlayVisibilityChildrenHitTestable, overlayVisibilityDrawn, overlayVisibilitySelfHitTestable,
   isFocusTargetClass, normalizeFocusNavigationSettings, parseFocusTargetProperties,
   type FocusDirection, type FocusNavigationSettings, type FocusTargetProperties, type InputValueState,
 } from "@haptic/core";
@@ -49,6 +49,7 @@ interface ParsedFocusProperties { values: unknown[]; properties: FocusTargetProp
 /** The parser reads exactly the keys it returns, so `focused` and other writes never invalidate. */
 const FOCUS_PROPERTY_KEYS = Object.keys(parseFocusTargetProperties());
 
+/** The keys and buttons of a project that names none. */
 function fallbackResolver(): InputResolver {
   const directions: AxisBinding[] = [
     ...["ArrowLeft", "KeyA"].map((code): AxisBinding => ({ device: "key", code, component: "x", digitalValue: -1 })),
@@ -81,7 +82,7 @@ function directionOf(value: InputValueState["value"] | undefined): FocusDirectio
     : value.y > 0 ? "up" : "down";
 }
 function available(object: Actor | ActorComponent): boolean {
-  return !object.destroyed && object.getVariable("visible") !== false && object.getVariable("enabled") !== false && overlayVisibilityDrawn(layerVisibilityOf(object));
+  return !object.destroyed && object.getVariable("visible") !== false && !overlayComponentOff(object.classId, object.getVariable("enabled")) && overlayVisibilityDrawn(layerVisibilityOf(object));
 }
 /** Whether what a Scene Layer element holds may take focus: not Not Hit-Testable (Self and All Children) (`visible` already says it draws). */
 const holdsFocus = (object: Actor | ActorComponent) => overlayVisibilityChildrenHitTestable(layerVisibilityOf(object));
@@ -100,11 +101,15 @@ export class SceneLayerFocusNavigation {
   private pressed: Candidate | null = null;
   /** Counts the `setFocus` calls that found their target: one made by an event of a running transition replaces it. */
   private requests = 0;
+  /** The direction held at the last tick, whether or not something had the focus. */
   private direction: FocusDirection | null = null;
+  /**
+   * A direction held as something gets the focus from nothing, or from another layer, is the game's: the player walks as a
+   * menu opens. It moves nothing until it is let go and pushed again.
+   */
+  private awaitsRelease = false;
   private repeatRemaining = 0;
   private initialLayer: string | null = null;
-  /** Whether the last tick that took input found something focus can move to: Tab is the navigation's key then, else the game's. */
-  hasTargets = false;
   private targets: FocusTargets = { byActor: new Map(), byLayer: new Map(), unset: [] };
   private readonly structure: SceneLayerStructureChanges;
   private readonly layerScratch: SceneLayer[] = [];
@@ -329,6 +334,7 @@ export class SceneLayerFocusNavigation {
     const live = this.candidates(this.hidden(target)).find((entry) => entry.component === target.component);
     if (!live) return;
     this.focused = live;
+    if (previous?.actor.sceneLayerId !== live.actor.sceneLayerId) this.awaitsRelease = this.direction !== null;
     live.component.setVariable("focused", true);
     this.host.onFocusChange?.(live.actor, live.component);
     this.emit(live, "onFocusEnter");
@@ -350,6 +356,9 @@ export class SceneLayerFocusNavigation {
 
   getFocused(): ActorComponent | null { this.refresh(); return this.focused?.component ?? null; }
 
+  /** Whether `component` has the focus as it stands: no revalidation, which in a paused game would take it from what may not run. */
+  holds(component: ActorComponent): boolean { return this.focused?.component === component; }
+
   setFocus(target: unknown): boolean {
     const asked = (entry: Candidate) => target instanceof ActorComponent ? entry.component === target : target instanceof Actor && entry.actor === target;
     const candidate = this.candidates().find(asked) ?? this.candidates(true).find(asked);
@@ -359,33 +368,35 @@ export class SceneLayerFocusNavigation {
     return this.focused?.component === candidate.component;
   }
 
-  /** Tab order shares the same live, top-layer candidate set as gamepad focus. */
+  /** Tab: moves the focus that something has to the next in order, among the same live elements of the top layer as a direction. */
   advance(reverse = false): ActorComponent | null {
     const candidates = this.refreshed();
-    if (!candidates.length || this.hidden(this.focused)) return null;
+    if (!this.focused || this.hidden(this.focused)) return null;
     this.initialLayer = candidates[0]!.actor.sceneLayerId;
     const index = candidates.findIndex((entry) => entry.component === this.focused?.component);
-    let next = index < 0 ? reverse ? candidates.length - 1 : 0 : index + (reverse ? -1 : 1);
+    let next = index + (reverse ? -1 : 1);
     if (next < 0 || next >= candidates.length) next = this.settings.wrap ? (next + candidates.length) % candidates.length : index;
     this.transition(candidates[next] ?? null);
     return this.getFocused();
   }
 
+  /** Whether something has the focus, as far as the last call knows: Tab is the navigation's key then, else the game's. */
+  get hasFocus(): boolean { return this.focused !== null; }
+
   clearFocus(target?: unknown): void {
     if (target !== undefined && target !== this.focused?.component && target !== this.focused?.actor) return;
     this.transition(null);
-    this.direction = null;
   }
 
-  private initial(candidates: Candidate[]): Candidate | undefined {
-    return candidates.find((entry) => entry.properties.focusInitial) ?? [...candidates].sort((a, b) => b.bounds.y - a.bounds.y || a.bounds.x - b.bounds.x)[0];
-  }
-
+  /**
+   * Moves the focus that something has. While nothing has it a direction gives none (owner decision): the player walks with
+   * the same keys and stick under a HUD, and the next Activate, a jump, would click its button.
+   */
   move(direction: FocusDirection): void {
     const candidates = this.refreshed();
     if (this.hidden(this.focused)) return;
     const current = this.focused;
-    if (!current) { this.transition(this.initial(candidates) ?? null); return; }
+    if (!current) return;
     const horizontal = direction === "left" || direction === "right";
     const sign = direction === "right" || direction === "up" ? 1 : -1;
     // Before an authored neighbor, as an arrow key on the focused control in the view never reaches navigation.
@@ -451,20 +462,23 @@ export class SceneLayerFocusNavigation {
     // A tick without focus input only revalidates the focus; where that needs the focused target alone, it reads no other.
     const idle = this.direction === null && !navigate?.held && !navigate?.started && !navigate?.released &&
       !activate?.started && !activate?.released;
-    if (idle && this.revalidateFocusedAlone()) { this.hasTargets = true; return; }
-    if (idle && this.unfocusedOwnerHolds()) { this.hasTargets = this.initialLayer !== null; return; }
+    // Without a focus no input does anything here, so such a tick is as cheap while the player walks and jumps.
+    if (idle && this.revalidateFocusedAlone()) return;
+    const direction = directionOf(navigate?.held ? navigate.value : undefined);
+    if (this.unfocusedOwnerHolds()) { this.direction = direction; return; }
     const candidates = this.refreshed();
-    this.hasTargets = candidates.length > 0;
     const layer = candidates[0]?.actor.sceneLayerId ?? null;
     if (layer !== this.initialLayer) {
       this.initialLayer = layer;
       const initial = candidates.find((entry) => entry.properties.focusInitial);
       if (initial) this.transition(initial);
     }
-    const direction = directionOf(navigate?.held ? navigate.value : undefined);
     const pulse = !navigate?.held && navigate?.started ? directionOf(navigate.activeValue) : null;
+    // Let go is no direction: a worn stick rests a little off its middle, which an input without a dead zone reports for good.
+    if (!direction || navigate?.started) this.awaitsRelease = false;
     if (pulse) this.move(pulse);
-    if (direction !== this.direction || direction !== null && navigate?.started) {
+    if (this.awaitsRelease) this.direction = direction;
+    else if (direction !== this.direction || direction !== null && navigate?.started) {
       this.direction = direction;
       this.repeatRemaining = this.settings.repeatDelay;
       if (direction) this.move(direction);
@@ -480,8 +494,8 @@ export class SceneLayerFocusNavigation {
     const releaseBeforeStart = activate?.started && activate.released && (activate.held || this.pressed !== null);
     if (releaseBeforeStart) this.releaseActivation(activate.cancelled);
     if (activate?.started) {
+      // While nothing has the focus the press is the game's alone, as in Unreal: a jump with Space clicks nothing in a HUD.
       this.refresh();
-      if (!this.focused) this.transition(this.initial(this.candidates()) ?? null);
       this.pressed = this.hidden(this.focused) ? null : this.focused;
       if (this.pressed) this.host.activation?.(this.pressed.component, true);
       if (this.pressed?.component.classId === "2DButtonComponent") this.emit(this.pressed, "onPressStart");
@@ -531,7 +545,7 @@ export class SceneLayerFocusNavigation {
   }
 
   /**
-   * An idle tick's answer while nothing has the focus, as in every touch HUD: there is no focus to revalidate, so the
+   * A tick's answer while nothing has the focus, as in every touch HUD, whatever the input: there is no focus to revalidate or move, so the
    * walk settles only which layer owns navigation, and the first candidate from the top names it without the others
    * being collected. False when the owner changed: the full walk then gives its Initial Focus.
    */
@@ -546,7 +560,7 @@ export class SceneLayerFocusNavigation {
     return true;
   }
 
-  /** One actor's candidates, collected by an idle tick (`revalidateFocusedAlone`, `unfocusedOwnerHolds`) or in Scene Only (`hasCandidate`). */
+  /** One actor's candidates, collected by a tick that reads no more (`revalidateFocusedAlone`, `unfocusedOwnerHolds`) or in Scene Only (`hasCandidate`). */
   private readonly focusedScratch: Candidate[] = [];
 
   /** `cancelled`: the window lost focus or the gamepad went while the press was held, so it ends without an activation. */

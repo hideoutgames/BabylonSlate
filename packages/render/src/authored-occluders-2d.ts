@@ -20,7 +20,7 @@ export type AuthoredBodyPose = { scale: { x: number; y: number }; angle: number 
  * The editor's 2D shadow casters of one actor, from its document, as Play builds them: `shapes`
  * (`SpriteTileColliders.lightOutlines`) are each solid Collider whose Blocks casts (only with `colliders2D`, a 2D
  * physics Scene), its Sprite image's Light Only shapes (and its Physics and Light ones while a non-trigger Sprite
- * Collision Collider makes them collide) and its Tilemap's Blocks Light layers, in the actor's frame before its world
+ * Collision Collider makes them collide) and its Tilemaps' Blocks Light layers, in the actor's frame before its world
  * scale, which `Occluder2DGroup` applies with its pose. `bodyShapes` (`PhysicsWorldSync.bodyLightOutlines`, 2D
  * physics only) are a Blocking Volume's box and a Movement capsule, in the body's frame and world size.
  */
@@ -57,15 +57,15 @@ export function authoredOccluders2D(
     const shapes = spritePayload.collision.filter((shape) => shape.blocks === "light" || (spriteCollider && shape.blocks === "physicsAndLight"));
     outlines.push(...transformOutlines2D(collision2DLightOutlines(shapes, frame), local(authoredComponentActorTransform(actor, sprite))));
   }
-  const tilemapComponent = actor.components.find((component) => component.classId === "TilemapComponent");
-  const tilemap = tilemapComponent ? assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid)) : undefined;
-  const tilesets = assets?.tilesets;
-  if (tilemapComponent && tilemap && tilesets && tilemapTilesetGuids(tilemap).length > 0) {
+  const maps = actor.components.filter((component) => component.classId === "TilemapComponent"), tilesets = assets?.tilesets;
+  for (const tilemapComponent of maps) {
+    const tilemap = assets?.tilemaps?.get(guid(tilemapComponent.properties.assetGuid));
+    if (!tilemap || !tilesets || tilemapTilesetGuids(tilemap).length === 0) continue;
     const ppu = resolvePixelsPerUnit(assets?.pixelsPerUnit);
     const shapes = tilemapLightOutlines(tilemap, tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu);
     outlines.push(...transformOutlines2D(shapes, local(authoredComponentActorTransform(actor, tilemapComponent))));
   }
-  return { shapes: outlines, bodyShapes: colliders2D ? bodyOccluders(actor, pose, solid || !!tilemapComponent) : [] };
+  return { shapes: outlines, bodyShapes: colliders2D ? bodyOccluders(actor, pose, solid || maps.length > 0) : [] };
 }
 
 /**

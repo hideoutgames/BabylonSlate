@@ -20,6 +20,7 @@ Select an actor, then choose **Add Component > Animation > Animation Graph**.
 ## Notes
 
 - Works in world scenes and in Scene Layers.
+- While the [game is paused](../scripting/class/set-game-paused.md) the graph plays on if its actor ticks on pause, and holds otherwise.
 - The actor needs something to animate: a [Mesh](mesh.md) whose Model is on the 3D graph's Skeleton, or a [Sprite](sprite.md) for a 2D graph.
 - One graph animates every Mesh of its actor whose Model is on that Skeleton, such as a body and its clothing.
 - An actor can have several Animation Graph components. If two play at once, the last one in the component list poses and moves the actor. The other keeps running unseen, and its Animation Events still fire. One whose **Tick Mode** is **Never** does not count.

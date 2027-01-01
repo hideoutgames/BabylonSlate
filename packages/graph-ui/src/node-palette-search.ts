@@ -2,7 +2,8 @@ import { humanizePropertyLabel } from "@haptic/editor-kit";
 import { paletteWeight } from "./graph-connect";
 import type { PaletteNode } from "./graph-types";
 
-const compact = (text: string) => text.toLowerCase().replace(/\s+/g, "");
+/** Without what may stand between words: a space, or the underscore of a name such as Blend_Overlay. */
+const compact = (text: string) => text.toLowerCase().replace(/(?<=\S)[\s_]+(?=\S)/g, "");
 const wordsOf = (text: string) =>
   text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const startsAnyWord = (words: readonly string[], word: string) =>
@@ -26,7 +27,9 @@ const SHORT_WORD = 3;
 function matcherFor(needle: string): (node: PaletteNode) => number | null {
   const formula = compact(needle);
   const symbolsOnly = /^[^\p{L}\p{N}\s]+$/u.test(formula);
-  const queryWords = needle.split(/\s+/);
+  // An underscore may be part of a name (Door_2) or stand between two words (Blend_Overlay): either reading finds it.
+  const readings = [needle.split(/\s+/), ...(needle.includes("_") ? [needle.split(/[\s_]+/).filter(Boolean)] : [])];
+  const everyWord = (fits: (word: string) => boolean) => readings.some((words) => words.length > 0 && words.every(fits));
   const inside = (text: string, words: readonly string[], word: string) =>
     word.length > SHORT_WORD ? text.includes(word) : startsAnyWord(words, word);
 
@@ -35,21 +38,21 @@ function matcherFor(needle: string): (node: PaletteNode) => number | null {
     if (symbolsOnly) return aliases.some((alias) => compact(alias) === formula) ? MATCH.exactAlias : null;
     // Spaces are optional against the Title Case title, so `BeginPlay`
     // finds Event Begin Play.
-    const title = compact(node.title);
+    const title = compact(node.title), spelled = node.title.toLowerCase().replace(/\s+/g, "");
     if (title === formula) return MATCH.exactTitle;
     if (aliases.some((alias) => compact(alias) === formula)) return MATCH.exactAlias;
     if (title.startsWith(formula)) return MATCH.titlePrefix;
     const titleWords = wordsOf(node.title);
-    if (queryWords.every((word) => startsAnyWord(titleWords, word))) return MATCH.wordPrefixes;
+    if (everyWord((word) => startsAnyWord(titleWords, word))) return MATCH.wordPrefixes;
     if (aliases.some((alias) => {
       const aliasWords = wordsOf(alias);
-      return queryWords.every((word) => startsAnyWord(aliasWords, word));
+      return everyWord((word) => startsAnyWord(aliasWords, word));
     })) return MATCH.aliasWords;
-    if (queryWords.every((word) => inside(title, titleWords, word))) return MATCH.wordsInTitle;
+    if (everyWord((word) => inside(word.includes("_") ? spelled : title, titleWords, word))) return MATCH.wordsInTitle;
     const detail = `${node.title} ${node.category} ${humanizePropertyLabel(node.category)} ${node.description ?? ""}`.toLowerCase();
     const detailWords = wordsOf(detail);
     if (needle.length > SHORT_WORD && detail.includes(needle)) return MATCH.detail;
-    if (queryWords.every((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
+    if (everyWord((word) => startsAnyWord(detailWords, word))) return MATCH.detail;
     return null;
   };
 }
@@ -72,7 +75,7 @@ export function betterPaletteMatch(
 
 /**
  * Ranks nodes for a typed query, best first:
- * 1. the title is the query (spaces optional);
+ * 1. the title is the query (spaces and underscores optional);
  * 2. an alias is the query (`if` for Branch, `to int` for Parse Int), so a name another tool uses wins over titles
  *    that merely contain its words;
  * 3. the title starts with the query;

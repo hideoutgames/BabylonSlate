@@ -193,8 +193,27 @@ export class TransparentDepthPrePass {
 
 const blendKeyCenter = new Vector3();
 
+/** Where sorted 2D visuals at Z 0 sort in a view along Z: every depth stays above their own keys, below `Number.MAX_VALUE`. */
+const SORTED_2D_BASE = 2 ** 36;
+const SORTED_2D_DEPTH_LIMIT = 2 ** 35;
+
 /**
- * Populates a transparent submesh's sort keys (`_alphaIndex`, `_distanceToCamera`).
+ * How much farther a sorted 2D visual (`applyComponentSorting`) is in a view along Z than one at Z 0: there its Z-Order
+ * comes before its sort key, as the depth test has it for opaque ones. None in a view at an angle, where one plane has
+ * many depths and the sort key alone tells what lies on what.
+ */
+function sorted2DDepth(mesh: AbstractMesh, z: number, camera: Camera | null | undefined): number | undefined {
+  if (!camera || typeof (mesh.metadata as { sortingGroupId?: unknown } | null)?.sortingGroupId !== "string") return undefined;
+  const forward = camera.getViewMatrix().m[10]! * (camera.getScene().useRightHandedSystem ? -1 : 1);
+  // A shake that tips the camera a little changes no order.
+  if (!(Math.abs(forward) > 0.99) || !Number.isFinite(z)) return undefined;
+  return Math.max(-SORTED_2D_DEPTH_LIMIT, Math.min(SORTED_2D_DEPTH_LIMIT, quantizeOverlayDepth(z * Math.sign(forward))));
+}
+
+/**
+ * Populates a transparent submesh's sort keys (`_alphaIndex`, `_distanceToCamera`): Babylon draws the lowest index
+ * first, then the farthest. Sorted 2D visuals in a view along Z put their depth in the index and their sort key in the
+ * distance, which orders them by Z-Order first.
  * Perspective views sort back-to-front by radial distance from `eye`; orthographic views sort by signed view-space
  * depth along the camera's forward axis so translating 2D/HUD elements in X/Y never disturbs draw order.
  */
@@ -206,6 +225,12 @@ export function setTransparentBlendKeys(subMesh: SubMesh, camera: Camera | null 
   // A partial submesh created without bounds has none until its mesh synchronizes them: its key is its mesh's position.
   const bounds = subMesh.getBoundingInfo() as ReturnType<SubMesh["getBoundingInfo"]> | null;
   const center = bounds ? bounds.boundingSphere.centerWorld : mesh.getWorldMatrix().getTranslationToRef(blendKeyCenter);
+  const sorted = ordered ? undefined : sorted2DDepth(mesh, center.z, camera);
+  if (sorted !== undefined) {
+    subMesh._alphaIndex = SORTED_2D_BASE - sorted;
+    subMesh._distanceToCamera = -mesh.alphaIndex;
+    return;
+  }
   if (camera && camera.mode === Camera.ORTHOGRAPHIC_CAMERA) {
     const view = camera.getViewMatrix().m;
     const sign = camera.getScene().useRightHandedSystem ? -1 : 1;

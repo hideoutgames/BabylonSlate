@@ -55,6 +55,7 @@ export function GradientEditor({
   "data-testid": testId = "gradient-editor",
 }: GradientEditorProps) {
   const readOnly = useEditorReadOnly();
+  // Where the editor is read-only a stop can still be selected and its values read; only a host's own `disabled` stops that.
   const disabled = disabledByHost || readOnly;
   const committed = editorKeys("color", value);
   const [draft, setDraftState] = useState<EditorKey[] | null>(null);
@@ -216,7 +217,7 @@ export function GradientEditor({
                   style={{ left: `${((key.time - start) / span) * 100}%`, "--gradient-stop-hit": `${hitFraction(index) * 100}%` } as CSSProperties}
                   aria-label={`Stop ${index + 1}, Location ${key.time.toFixed(2)}`}
                   aria-pressed={isSelected}
-                  disabled={disabled}
+                  disabled={disabledByHost}
                   onPointerDown={(event) => onStopPointerDown(event, index)}
                   onPointerMove={onStopPointerMove}
                   onPointerUp={(event) => endStopDrag(event, true)}

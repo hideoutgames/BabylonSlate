@@ -615,6 +615,7 @@ export function createUIControls(rt: RuntimeComposition): UIControls2DRuntime {
       if (slotId !== undefined) rt.emit({ type: "setUIControl2D", slotId, componentId: component.guid,
         uiControl: { classId: component.classId, properties: controls.payload(component) }, expanded });
     },
+    edit: (component) => rt.overlay.toggleEditing(component),
     event: (component, event, args) => {
       const actor = component.owner;
       if (actor && !actor.destroyed && !component.destroyed && rt.admission.canTickActor(actor)) {

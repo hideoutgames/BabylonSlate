@@ -19,6 +19,7 @@ import {
 import { MaterialLibrary } from "./material-library";
 import { AuthoredPostProcessTask } from "./framegraph-post-process";
 import type { PostProcessStackDiagnostic } from "./post-process-material";
+import { completeRawUploads } from "./test-support/null-engine-uploads";
 import { nodeBlockName } from "./test-support/material-node-blocks";
 
 const dispose: Array<() => void> = [];
@@ -128,6 +129,7 @@ function host(
   vi.spyOn(engine, "createMultipleRenderTarget").mockImplementation((size) =>
     engine._createHardwareRenderTargetWrapper(true, false, size),
   );
+  completeRawUploads(engine);
   const source = RawTexture.CreateRGBATexture(
     new Uint8Array(16 * 16 * 4).fill(128),
     16,
@@ -137,8 +139,6 @@ function host(
     false,
     Texture.NEAREST_SAMPLINGMODE,
   );
-  // NullEngine creates the raw storage but never completes a GPU upload.
-  source.getInternalTexture()!.isReady = true;
   const resolveTexture = vi.fn(() => source);
   const library = new MaterialLibrary({
     functions: () => functions,
@@ -598,6 +598,52 @@ it("waits for an authored texture and copies through a terminal texture failure"
       message: expect.stringContaining("failed to load"),
     }),
   ]);
+});
+
+/** `textureDocument` whose sample reads the Texture Parameter "Picture", which starts empty. */
+function pictureDocument() {
+  const document = textureDocument();
+  document.nodes = document.nodes.map((node) => node.id === "gain" ? { ...node, properties: {} } : node);
+  document.nodes.push({ id: "picture", type: "param.texture", properties: { name: "Picture" }, position: { x: 0, y: 0 } });
+  document.edges.push({ id: "picture-gain", sourceNodeId: "picture", sourcePinId: "out", targetNodeId: "gain", targetPinId: "texture" });
+  return document;
+}
+
+it("decodes a Texture Parameter's picture once whichever kind it is given at run time, and compiles again only for another kind", async () => {
+  const { graph, tasks, engine, scene, resolveTexture, diagnostics } = host([pictureDocument()]);
+  const picture = (srgb: boolean) => {
+    const texture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene, false, false, Texture.NEAREST_SAMPLINGMODE);
+    texture.getInternalTexture()!._useSRGBBuffer = srgb;
+    return texture;
+  };
+  // Images are in an sRGB format, which the GPU decodes; a Render Target Texture's colors are decoded by the shader.
+  const textures: Record<string, Texture> = { image: picture(true), another: picture(true), capture: picture(false), encoded: picture(true) };
+  (resolveTexture as ReturnType<typeof vi.fn>).mockImplementation((guid: string) => textures[guid]!);
+  await graph.buildAsync();
+  const created = vi.spyOn(NodeMaterial.prototype, "createEffectForPostProcess");
+  const applied: boolean[] = [];
+  const give = (textureAssetGuid: string | null) => expect(tasks[0]!.setParameter("Picture", { kind: "texture", textureAssetGuid })).toBe(true);
+  /** Whether the program that draws now decodes the picture. */
+  const decodes = async () => {
+    await vi.waitFor(() => expect(graph.isReady()).toBe(true));
+    graph.execute();
+    return /#define ISGAMMA/.test(engine.postProcesses[0]!.getEffect()!.defines);
+  };
+  for (const guid of ["image", "another", null, "capture", "image", "capture", null]) { give(guid); applied.push(await decodes()); }
+  expect(applied).toEqual([false, false, false, true, false, true, false]);
+  // Once for each change of kind.
+  expect(created).toHaveBeenCalledTimes(4);
+
+  // A device without the sRGB twin of an encoded Texture's format uploads the plain one, which shows as it loads.
+  const ready = vi.spyOn(textures.encoded!, "isReady").mockReturnValue(false);
+  give("encoded");
+  expect(graph.isReady()).toBe(false);
+  textures.encoded!.getInternalTexture()!._useSRGBBuffer = false;
+  ready.mockRestore();
+  textures.encoded!.onLoadObservable.notifyObservers(textures.encoded!);
+  expect(await decodes()).toBe(true);
+  expect(created).toHaveBeenCalledTimes(5);
+  expect(diagnostics).toEqual([]);
 });
 
 it("releases owned shader sources while a sibling graph remains usable", async () => {

@@ -26,7 +26,7 @@ Samples a texture along the three world axes and blends the results by the surfa
 
 | Setting | Description |
 | --- | --- |
-| Color Space | Color (sRGB) converts the texture to linear. Data (Linear) leaves the values unchanged. |
+| Color Space | Color (sRGB) converts the texture to linear light before its pixels are blended. Data (Linear) leaves the values unchanged. |
 
 ## Notes
 

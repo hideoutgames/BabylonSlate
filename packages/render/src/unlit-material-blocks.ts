@@ -15,6 +15,7 @@ import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/node
 import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { ALPHA_COVERAGE_UNIFORM, coverageClip, drawsAlphaCoverage, samplesSteppedAlpha } from "./alpha-to-coverage";
+import { emitSceneColorLimit } from "./scene-color-limit";
 import { drawsInOverlayPaintOrder, overlayHardCutouts } from "./overlay-paint-order";
 import { declareNormalizedViewDepth, geometryOutputWrite } from "./geometry-surface-output-block";
 import { geometryViewDepthGlsl } from "./geometry-view-depth";
@@ -317,6 +318,8 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
   textured = false;
   /** Build-time: the bound texture is an MSDF atlas (`UnlitMaterialKey.msdf`). */
   msdf = false;
+  /** Build-time: the bound texture holds its colour times its alpha (`UnlitMaterialKey.premultiplied`). */
+  premultiplied = false;
   /** Build-time: the colour graph, which writes alpha-to-coverage for an alpha-tested mesh under MSAA. */
   coverage = false;
   private fallback: BaseTexture | null = null;
@@ -404,6 +407,7 @@ export class UnlitSurfaceBlock extends NodeMaterialBlock {
     state.compilationString += `${state._declareLocalVar(sample, Types.Vector4)} = ${this.textured
       ? `texture2D(${U.sampler}, ${uv})`
       : `${vec4}(1.0)`};\n`;
+    if (this.premultiplied) state.compilationString += `${sample}.rgb /= max(${sample}.a, 1.0 / 255.0);\n`;
     const rgb = this.rgb.associatedVariableName, a = this.a.associatedVariableName;
     if (this.msdf) {
       // Text2D's MSDF glyph (`msdfCoverage`): the fill in the colour, over the outline in the outline colour.
@@ -474,6 +478,8 @@ RegisterClass("BABYLON.UnlitFinishBlock", UnlitFinishBlock);
  * front one, so the turn on a back face puts it right.
  */
 export class UnlitOutputBlock extends FragmentOutputBlock {
+  /** Lit by the Scene's lights, which can be brighter than a scene color holds. Set before the build. */
+  lit = false;
   constructor(name: string) {
     super(name);
     /** View-space position, transformed per vertex as Standard's `vViewPos` is. */
@@ -492,6 +498,7 @@ export class UnlitOutputBlock extends FragmentOutputBlock {
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
+    if (this.lit) emitSceneColorLimit(state);
     state._emitUniformFromString(U.geometryCutout, Types.Float);
     const vec4 = state._getShaderType(Types.Vector4);
     const color = this.rgba.isConnected ? this.rgba.associatedVariableName : "";

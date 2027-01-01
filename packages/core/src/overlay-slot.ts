@@ -339,6 +339,11 @@ const FILL_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: 
 const CENTER_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "center", verticalAlignment: "center", ...SLOT_FIELD_DEFAULTS });
 /** Top-left: Overlay Box and Uniform Grid. */
 const LEFT_TOP_DEFAULTS: ResolvedOverlaySlot = Object.freeze({ horizontalAlignment: "left", verticalAlignment: "top", ...SLOT_FIELD_DEFAULTS });
+/**
+ * Whether a component whose `enabled` holds `enabled` takes no input, with what it holds: a Post-Processing Panel's
+ * Enabled only stops its Material, so its content takes input as under any other element. All keep their cell.
+ */
+export const overlayComponentOff = (classId: string, enabled: unknown): boolean => enabled === false && classId !== "2DPostProcessingPanelComponent";
 /** Scale-sized visuals that frame what they hold, as Unreal's Border: their children fill them by default. */
 const PANEL_LIKE_CLASSES: ReadonlySet<string> = new Set(["2DPanelComponent", "2DTextureComponent", "2DMaterialComponent", "2DBackgroundBlurComponent", "2DPostProcessingPanelComponent"]);
 const FILL_BOX_CLASSES: ReadonlySet<string> = new Set([OVERLAY_SIZE_BOX_CLASS_ID, "2DSafeAreaComponent"]);
@@ -474,6 +479,10 @@ function holdersOf(component: SlotActorComponent, components: readonly SlotActor
 const holdingButton = (component: SlotActorComponent, components: readonly SlotActorComponent[]) =>
   holdersOf(component, components).find((holder) => holder.classId === OVERLAY_BUTTON_CLASS_ID);
 
+/** Whether a 2D Button of its actor that is off holds the component, and so turns it off with itself, as Unreal does with what a disabled widget holds. */
+export const overlayInDisabledButton = (component: SlotActorComponent, components: readonly SlotActorComponent[]): boolean =>
+  holdersOf(component, components).some((holder) => holder.classId === OVERLAY_BUTTON_CLASS_ID && holder.properties?.enabled === false);
+
 /** Whether an actor draws a visual (a 2D surface, a sprite, a mesh) of its own, not one of its 2D Buttons' content: what a button can make clickable. */
 export const overlayActorDraws = (actor: Pick<SlotActor, "components">): boolean => actor.components.some((component) =>
   !component.destroyed && SURFACE_CLASSES.has(component.classId) && !holdingButton(component, actor.components));
@@ -493,9 +502,11 @@ export interface OverlayButtons {
   /**
    * The buttons a click on a component goes to (several are ambiguous): the button itself, else the nearest one that holds
    * it or makes it or its holder clickable. `behind`: that button, or among several the visual it makes clickable, lies
-   * behind the component, a label or caption, which so lets a hit through unless its own Hit Test takes it.
+   * behind the component, a label or caption, which so lets a hit through unless its own Hit Test takes it. `holds`: it
+   * holds the component, or makes what holds it clickable. One that is `off` is passed for the next that holds it, where
+   * there is one.
    */
-  clicked(component: SlotActorComponent): { readonly buttons: readonly string[]; readonly behind: boolean };
+  clicked(component: SlotActorComponent, off?: (buttonId: string) => boolean): { readonly buttons: readonly string[]; readonly behind: boolean; readonly holds: boolean };
 }
 
 /**
@@ -525,13 +536,18 @@ export function overlayButtons(actor: Pick<SlotActor, "components">, around: { p
     elements, areas: ids(areas),
     drawn: new Set(ids(buttons.filter((button) => elements.has(button.id!) ||
       (draws || SURFACE_CLASSES.has(parentClass(button))) && overlayButtonHasMaterial(button.properties)))),
-    clicked(component) {
+    clicked(component, off = () => false) {
+      let nearest: ReturnType<OverlayButtons["clicked"]> | undefined;
       for (const at of [component, ...holdersOf(component, components)]) {
         const found = at.classId === OVERLAY_BUTTON_CLASS_ID ? [at] : areas.filter((button) => button.parentId === at.id);
-        if (found.length) return { buttons: ids(found), behind: at !== component && (found[0] === at || buttons.length > 1) };
+        if (!found.length) continue;
+        const click = { buttons: ids(found), behind: at !== component && (found[0] === at || buttons.length > 1), holds: at !== component };
+        if (!click.buttons.every(off)) return click;
+        nearest ??= click;
       }
+      if (nearest) return nearest;
       // An actor's only button makes all it draws clickable; among several, one on a visual only that visual.
-      return { buttons: ids(buttons.length < 2 ? areas : areas.filter((button) => !SURFACE_CLASSES.has(parentClass(button)))), behind: false };
+      return { buttons: ids(buttons.length < 2 ? areas : areas.filter((button) => !SURFACE_CLASSES.has(parentClass(button)))), behind: false, holds: false };
     },
   };
 }

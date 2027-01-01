@@ -9,13 +9,14 @@ import { createUIControl2DMesh, refreshUIControl2DMaterials, uiControl2DMesh } f
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { SNAPSHOT_FLAG_VISIBLE } from "@haptic/bridge";
 import { applyAssignMesh, applySnapshotToScene, applyUIControl2DCommand, createSnapshotSceneBinding, type AssignMeshCommand } from "./snapshot-apply";
-import { applySceneToBabylonScene } from "./scene-loader";
+import { actorVisualFingerprint, applySceneToBabylonScene } from "./scene-loader";
 import type { MeshAssetContext } from "./mesh-assets";
 import type { TextureResources } from "./resource-cache";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { isUnlitMaterial } from "./unlit-material";
 import { unlitBinding } from "./unlit-material-blocks";
 import { text2DMeshLayout } from "./text2d-mesh";
+import { OverlayLayoutRenderer, overlayClipOf } from "./overlay-layout-render";
 
 describe("SceneLayer controls", () => {
   const engines: NullEngine[] = [];
@@ -252,6 +253,62 @@ describe("SceneLayer controls", () => {
     expect(events.filter(event => event.action === "change").at(-1)?.value).toBe(1);
   });
 
+  describe("a Dropdown's list with too little room", () => {
+    const options = ["a", "b", "c", "d", "e", "f"];
+    /** A Dropdown `y` units above the middle of a view 18 high, whose rows are 1 high, with its list open. */
+    const opened = (y: number, extra: Record<string, unknown> = {}) => {
+      const set = setup("2DDropdownComponent", { options, ...extra });
+      set.visual.mesh.position.y = y;
+      const at = (row: number) => 225 - (y + row) * 25;
+      const tap = (row: number, pointer: number) => { set.input.down(pointer, set.hits(400, at(row)), 400, at(row)); set.input.release(pointer); };
+      const rows = () => set.visual.mesh.getChildMeshes().flatMap((mesh) => {
+        const index = /:option:(\d+)$/.exec(mesh.name)?.[1];
+        return index && mesh.isEnabled() ? [[options[Number(index)], Math.round(mesh.position.y)] as const] : [];
+      });
+      tap(0, 1);
+      return { ...set, at, tap, rows };
+    };
+
+    it("opens below where it fits, and above in the same order where only that has room", () => {
+      expect(opened(0).rows()).toEqual([["a", -1], ["b", -2], ["c", -3], ["d", -4], ["e", -5], ["f", -6]]);
+      const { rows, tap, visual } = opened(-6);
+      expect(rows()).toEqual([["a", 6], ["b", 5], ["c", 4], ["d", 3], ["e", 2], ["f", 1]]);
+      tap(4, 2);
+      expect([visual.properties.selectedIndex, visual.expanded]).toEqual([2, false]);
+    });
+
+    it("shows as many rows as fit where neither side has room for all, and scrolls to the others by wheel, by drag and to the one selected by key", () => {
+      const { rows, tap, input, hits, at, key, visual } = opened(0.5, { height: 3 });
+      // Two rows of 3 fit above and below; it opens below.
+      const shown = () => rows().map(([option]) => option);
+      expect(shown()).toEqual(["a", "b"]);
+      expect(input.scrollList(400, at(-3), 75, () => hits(400, at(-3))[0])).toBe(true);
+      expect(shown()).toEqual(["b", "c"]);
+      expect(input.scrollList(400, at(0), 75, () => hits(400, at(0))[0])).toBe(false);
+      input.down(2, hits(400, at(-3)), 400, at(-3)); input.move(2, 400, at(0.5)); input.release(2, false, 400, at(0.5));
+      expect([shown(), visual.expanded, visual.properties.selectedIndex]).toEqual([["c", "d"], true, 0]);
+      input.syncFocus(visual.mesh, true);
+      key("End");
+      expect(shown()).toEqual(["e", "f"]);
+      key("ArrowUp"); key("ArrowUp");
+      expect([shown(), visual.properties.selectedIndex]).toEqual([["d", "e"], 3]);
+      tap(-6, 3);
+      expect([visual.properties.selectedIndex, visual.expanded]).toEqual([4, false]);
+    });
+
+    it("draws and takes taps outside a Scroll Box or Clip that cuts its control", () => {
+      const { layer, hits, input, visual } = setup("2DDropdownComponent", { options });
+      const layouts = new OverlayLayoutRenderer(() => layer.scene);
+      layouts.apply({ type: "sceneLayerLayout", layerId: "controls", entries: [{ actorId: "control-actor", componentId: "control", slotId: 1, rect: { x: 0, y: 0, width: 4, height: 1 }, clip: { x: 0, y: 0, width: 6, height: 2 }, scrollAncestors: [] }] });
+      input.down(1, hits(), 400, 225); input.release(1);
+      layer.scene.onBeforeRenderObservable.notifyObservers(layer.scene);
+      expect(hits(400, 300)).toHaveLength(1);
+      const third = visual.mesh.getChildMeshes().find((mesh) => mesh.name.endsWith(":option:2"))!;
+      expect([overlayClipOf(third), overlayClipOf(visual.mesh)]).toEqual([null, { x: 0, y: 0, width: 6, height: 2 }]);
+      layouts.dispose();
+    });
+  });
+
   it("cuts a long Dropdown option, and the one selected, to one line with an ellipsis inside the control", () => {
     const long = "A Very Long Option Name That Will Not Fit In The Control";
     const { input, visual, hits } = setup("2DDropdownComponent", { width: 200, options: ["Low", long], selectedIndex: 1 });
@@ -346,6 +403,15 @@ describe("SceneLayer controls", () => {
     }
   });
 
+  it("keeps taps from what is behind a disabled control, as a disabled 2D Button does, also after a script switches it off", () => {
+    const { binding, visual, compositor } = setup("2DCheckboxComponent");
+    const blocked = () => walkOverlayPointerHits(compositor.pickHits(400, 225)).blocked;
+    expect(blocked()).toBe(true);
+    applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, enabled: false } } });
+    expect(blocked()).toBe(true);
+    expect(walkOverlayPointerHits(setup("2DCheckboxComponent", { enabled: false }).compositor.pickHits(400, 225)).blocked).toBe(true);
+  });
+
   it("accepts graph focus without echoing navigation and edits numeric values through keyboard and spinner buttons", () => {
     const { visual, input, key, events, hits } = setup("2DNumericInputComponent", { value: 3 });
     input.syncFocus(visual.mesh, true);
@@ -367,7 +433,7 @@ describe("SceneLayer controls", () => {
     applyAssignMesh(layer.scene, binding, { ...command, hitTest: "ignore", notHitTestable: true });
     applyUIControl2DCommand(binding, { type: "setUIControl2D", slotId: 1, componentId: "control", uiControl: { classId: visual.classId, properties: { ...visual.properties, selectedIndex: 1 } } });
     expect([hits(), hits(400, 275)].map(({ length }) => length)).toEqual([0, 0]);
-    applyAssignMesh(layer.scene, binding, command);
+    applyAssignMesh(layer.scene, binding, { ...command, hitTest: "block", notHitTestable: undefined });
     expect(hits()).toHaveLength(1);
   });
 
@@ -405,6 +471,56 @@ describe("SceneLayer controls", () => {
     visual.update(bar(8, null));
     expect(isUnlitMaterial(part("track").material)).toBe(true);
     expect(part("fill").material).toBe(own);
+  });
+
+  it("draws the Disabled Material in place of a disabled control's background, on a square also where the control is round, in the view and in the editor", () => {
+    const { layer } = setup();
+    const own = (name: string) => Object.assign(new StandardMaterial(name, layer.scene), { metadata: { materialDomain: "ui" } });
+    const materials = new Map(["gray", "normal"].map((name) => [name, own(name)]));
+    const resolveMaterial = (guid: string) => materials.get(guid) ?? null;
+    const radio = (enabled: boolean, properties: Record<string, unknown> = {}) => ({ classId: "2DRadioButtonComponent", properties: { enabled, disabledMaterialGuid: "gray", ...properties } });
+    const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "radio", radio(true), { resolveMaterial } as MeshAssetContext))!;
+    const look = () => [visual.mesh.material?.name, visual.mesh.getTotalVertices() === 4];
+    const plain = look();
+    expect(plain[1]).toBe(false);
+    visual.update(radio(false));
+    expect(look()).toEqual(["gray", true]);
+    visual.update(radio(true));
+    expect(look()).toEqual(plain);
+    visual.update(radio(false, { disabledMaterialGuid: null, backgroundMaterialGuid: "normal" }));
+    expect(look()).toEqual(["normal", true]);
+
+    const scene = createDefaultScene();
+    scene.actors = [createActor("editor-control", "Checkbox", { classId: "SceneLayerActor", components: [{ id: "check", classId: "2DCheckboxComponent", properties: { enabled: false, disabledMaterialGuid: "gray" } }] })];
+    applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
+    expect(layer.scene.meshes.find((mesh) => mesh.name.includes("editor-control") && uiControl2DMesh(mesh))!.material).toBe(materials.get("gray"));
+  });
+
+  it("draws the Disabled Material of a control that is on in a 2D Button that is off, in the view and in the editor", () => {
+    const { layer } = setup();
+    const gray = Object.assign(new StandardMaterial("gray", layer.scene), { metadata: { materialDomain: "ui" } });
+    const resolveMaterial = (guid: string) => (guid === "gray" ? gray : null);
+    const check = { id: "check", classId: "2DCheckboxComponent", parentId: "box", properties: { disabledMaterialGuid: "gray" } };
+    const visual = uiControl2DMesh(createUIControl2DMesh(layer.scene, "check", check, { resolveMaterial } as MeshAssetContext))!;
+    const plain = visual.mesh.material;
+    // As an assignment stamps it (`stampOverlayPick`): the button takes its taps, and then not any more.
+    visual.setHitTestable(true, "block");
+    expect([visual.enabled, visual.mesh.material]).toEqual([false, gray]);
+    visual.update({ ...check, properties: { ...check.properties, checked: true } });
+    expect(visual.mesh.material).toBe(gray);
+    visual.setHitTestable(true);
+    expect([visual.enabled, visual.mesh.material === gray, visual.mesh.material?.name]).toEqual([true, false, plain?.name]);
+
+    const actor = (enabled: boolean) => createActor("editor-menu", "Menu", { classId: "SceneLayerActor",
+      components: [{ id: "button", classId: "2DButtonComponent", properties: { enabled } }, { id: "box", classId: "2DVerticalBoxComponent", parentId: "button", properties: {} }, check] });
+    const drawn = (enabled: boolean) => {
+      const scene = createDefaultScene();
+      scene.actors = [actor(enabled)];
+      applySceneToBabylonScene(layer.scene, scene, { resolveMaterial });
+      return layer.scene.meshes.find((mesh) => mesh.name.includes("editor-menu") && uiControl2DMesh(mesh))!.material === gray;
+    };
+    expect([drawn(true), drawn(false)]).toEqual([false, true]);
+    expect(actorVisualFingerprint(actor(true))).not.toBe(actorVisualFingerprint(actor(false)));
   });
 
   it("renders controls in the editor, refreshes borrowed per-part materials, and releases texture leases on disposal", () => {

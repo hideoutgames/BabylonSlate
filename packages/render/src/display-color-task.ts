@@ -19,6 +19,7 @@ import "@babylonjs/core/Shaders/postprocess.vertex";
 import { retireReplacedEffect, type OwnedEffectRetirement } from "./owned-effect-retirement";
 import { EffectCompileFailure } from "./effect-compile-failure";
 import { gpuDebugOff } from "./render-settings";
+import { readSceneColorGlsl } from "./scene-color-limit";
 import type { FrameGraphSharedOutlineTask } from "./shared-outline-task";
 import type { DisplaySpatialEffects } from "./spatial-effects-graph";
 import { spatialTermsGlsl, type SpatialComposeTerms } from "./spatial-compose-shader";
@@ -75,6 +76,8 @@ result.rgb = color;
 ` : ""}#ifdef BLOOM
   vec3 blurred = texture2D(bloomBlur, vUV).rgb;
   result.rgb = result.rgb + (blurred.rgb * bloomWeight);
+  // A surface at the limit and its own glow pass it together, and are kept to half floats below.
+  result.rgb = ${readSceneColorGlsl("result.rgb")};
 #ifdef BLOOM_UNORM8
   result = roundEven(clamp(result, 0.0, 1.0) * 255.0) / 255.0;
 #endif
@@ -83,6 +86,7 @@ result.rgb = color;
 #endif
 #endif
 #ifdef DISPLAY_COLOR
+  result.rgb = ${readSceneColorGlsl("result.rgb")};
   result.rgb = max(result.rgb, vec3(0.));
 #ifdef IMAGEPROCESSING
 #ifndef FROMLINEARSPACE

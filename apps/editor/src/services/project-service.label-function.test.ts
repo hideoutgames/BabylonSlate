@@ -225,6 +225,33 @@ it("runs a graph Class's custom event through its Call, its override, Call Paren
   expect(shown.nodes.find((node) => node.id === "call")!.data).toMatchObject({ title: "Call Shown On Told", name: "On Told" });
 }, 30_000);
 
+it("still runs an event placed without a member through its Call, once names are shown another way and it is bound", async () => {
+  const storage = new MemoryStorageAdapter("documents");
+  await storage.openDocumentsProject("Bound");
+  const { editor, service, scenePath, play, canvas } = await openProject(storage);
+  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data: { __nodeType: type, ...data } });
+  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) => ({ id: `${source}:${sourceHandle}:${target}`, source, sourceHandle, target, targetHandle });
+  const ring: GraphClassMember = { id: "ring", kind: "dispatcher", name: "On Ring", pins: [{ id: "word", name: "Word", typeId: "string", direction: "in" }] };
+  let graph: SerializedGraph = { nodes: [
+    node("begin", "flow.event.beginPlay"), node("heard", "flow.event.custom", { name: "Heard It", title: "Event Heard It", pins: [] }), node("print", "debug.print", { "default:value": "heard" }),
+  ], edges: [], members: [ring] };
+  graph = editor.addCallEventNode(graph, { id: "heard", name: "Heard It", pins: [] }, { classId: "Bell", idFactory: () => "call" });
+  graph = editor.addDispatcherNodes(graph, ring, "bind", { classId: "Bell", idFactory: () => "bind" });
+  graph = { ...graph, edges: [wire("begin", "execOut", "call", "execIn"), wire("heard", "execOut", "print", "execIn")] };
+  const path = "assets/Bell.class.hasset";
+  await service.saveDocument("graph", path, canvas(graph, "Bell"), { parentClass: "Actor" });
+  const scene = await service.loadDocument("scene", scenePath) as SerializedScene;
+  await service.saveDocument("scene", scenePath, { ...scene, actors: [createActor("bell", "Bell", { classId: "Bell" })] });
+  expect(await play()).toEqual(["heard"]);
+
+  const reopened = await openProject(storage, "Shown");
+  const shown = reopened.canvas(await reopened.service.loadDocument("graph", path) as SerializedGraph, "Bell");
+  const bound = reopened.editor.adoptBoundEventSignatures({ ...shown, edges: [...shown.edges, wire("call", "execOut", "bind", "execIn"), wire("heard", "OutputDelegate", "bind", "event")] }, "Bell");
+  await reopened.service.saveDocument("graph", path, reopened.canvas(bound, "Bell"));
+  expect(await reopened.play()).toEqual(["heard"]);
+  expect(bound.members!.find((member) => member.id === "heard")).toMatchObject({ name: "Heard It", pins: [{ name: "Word" }] });
+}, 30_000);
+
 it("waits for a Code class's async method and reads its result once names are shown another way", async () => {
   const storage = new MemoryStorageAdapter("documents");
   await storage.openDocumentsProject("Waits");

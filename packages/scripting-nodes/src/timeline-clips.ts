@@ -14,7 +14,7 @@ import { subject } from "./self-pin";
 export const TIMELINE_CLIP_CATEGORY = "timeline";
 
 /** What a Timeline Clip control node asks the runtime to do (`ctx.timelineClipControl`). */
-type TimelineClipAction = "play" | "playFromStart" | "reverse" | "pause" | "stop" | "setPosition" | "setPlayRate" | "setLoopMode";
+type TimelineClipAction = "play" | "playFromStart" | "reverse" | "reverseFromEnd" | "pause" | "stop" | "setPosition" | "setPlayRate" | "setLoopMode";
 /** What a Timeline Clip read returns (`ctx.timelineClipState`). */
 type TimelineClipField = "position" | "length" | "playRate" | "playing" | "reversed";
 
@@ -57,6 +57,7 @@ export const timelineClipNodes: NodeDefinition[] = [
   control("play", "Play Timeline Clip"),
   control("playFromStart", "Play Timeline Clip From Start"),
   control("reverse", "Reverse Timeline Clip"),
+  control("reverseFromEnd", "Reverse Timeline Clip From End"),
   control("pause", "Pause Timeline Clip"),
   control("stop", "Stop Timeline Clip"),
   control("setPosition", "Set Timeline Clip Position", [
