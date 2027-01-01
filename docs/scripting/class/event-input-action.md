@@ -21,7 +21,7 @@ Runs when a chosen Input Action starts, stays held or is released.
 | Released | Exec | Runs once when the action stops being active. |
 | Value | Bool | True while the action is active: with **Started** and **Held**, also for a tap shorter than a tick. False with **Released**. Several bindings of one action combine. |
 | Held Seconds | Float | Seconds the current hold has lasted. Zero on the first tick and while the action is inactive. |
-| Last Held Seconds | Float | Length in seconds of the most recent hold that ended. |
+| Last Held Seconds | Float | Length in seconds of the most recent hold that ended, from its **Started** to its **Released**. Zero after a tap shorter than a tick. |
 
 ## Settings
 
