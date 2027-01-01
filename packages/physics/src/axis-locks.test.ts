@@ -100,6 +100,56 @@ describe.each(BACKENDS)("$label axis locks", (setup) => {
     } finally { backend.dispose(); }
   });
 
+  it.runIf(setup.kind === "3d").each(["x", "y", "z"] as const)("never turns about %s, locked alone, while it spins about the others and hits the ground", async (axis) => {
+    const backend = await world();
+    try {
+      backend.createBody({
+        id: "plank", actorId: "plank", motionType: "dynamic", mass: 1, linearDamping: 0, angularDamping: 0, gravityScale: 1,
+        transform: { position: { x: 0, y: 6 * M, z: 0 }, rotation: IDENTITY }, axisLocks: locks({ [`rotation${axis.toUpperCase()}`]: true }),
+      });
+      backend.createCollider({
+        id: "plank:shape", bodyId: "plank", friction: 0.5, restitution: 0.4, isTrigger: false, layer: 1, mask: 0xffffffff,
+        shape: { kind: "box", halfExtents: { x: M, y: 0.1 * M, z: 0.4 * M } },
+      });
+      box(backend, "floor", 0, -20 * M, "static", undefined, 20 * M);
+      backend.setBodyAngularVelocity("plank", { x: 3, y: 4, z: 5 });
+      let turned = 0, others = 0, last = { ...backend.getBodyTransform("plank")!.rotation };
+      for (let step = 0; step < 300; step++) {
+        run(backend, 1);
+        const now = { ...backend.getBodyTransform("plank")!.rotation };
+        // The turn of one step about the world's axes, small enough to be read off the quaternion between the two.
+        const { x, y, z, w } = last;
+        const by = { x: 2 * (now.x * w - now.w * x - now.y * z + now.z * y), y: 2 * (now.y * w - now.w * y - now.z * x + now.x * z), z: 2 * (now.z * w - now.w * z - now.x * y + now.y * x) };
+        turned += by[axis];
+        expect(Math.abs(turned)).toBeLessThan(0.05);
+        others += Math.hypot(by.x, by.y, by.z);
+        last = now;
+      }
+      if (setup.preferSoftware) return;
+      // It spun for more than a second in the air, and lies still in the end.
+      expect(others).toBeGreaterThan(4);
+      const { linear, angular } = backend.getBodyVelocity("plank")!;
+      expect(Math.hypot(linear.x, linear.y, linear.z)).toBeLessThan(1);
+      expect(Math.hypot(angular.x, angular.y, angular.z)).toBeLessThan(0.05);
+      expect(backend.didBodyMoveLastStep?.("plank")).toBe(false);
+    } finally { backend.dispose(); }
+  });
+
+  it.runIf(setup.kind === "3d")("lets a body with one turn locked spin on in free space, as one without a lock does", async () => {
+    const backend = await world();
+    try {
+      backend.setGravity({ x: 0, y: 0, z: 0 });
+      box(backend, "top", 0, 0, "dynamic", locks({ rotationZ: true }));
+      backend.setBodyAngularVelocity("top", { x: 0, y: 4, z: 0 });
+      for (let step = 0; step < 600; step++) {
+        const before = { ...backend.getBodyTransform("top")!.rotation };
+        run(backend, 1);
+        const after = backend.getBodyTransform("top")!.rotation;
+        expect(Math.abs(before.x * after.x + before.y * after.y + before.z * after.z + before.w * after.w)).toBeLessThan(Math.cos(0.03));
+      }
+    } finally { backend.dispose(); }
+  });
+
   it("stops a body along the axes locked while it moves and spins, and a velocity set on a locked axis moves nothing", async () => {
     const backend = await world();
     try {

@@ -9,7 +9,7 @@ import type {
   Quaternion as HavokQuat,
   Vector3 as HavokVec3,
 } from "@babylonjs/havok";
-import { KeptRotation, KeptVector, UNITS_PER_METRE } from "@haptic/core";
+import { KeptRotation, KeptVector, multiplyQuats, UNITS_PER_METRE } from "@haptic/core";
 import type { PhysicsBackend, SphereSweepQuery } from "./backend";
 import type {
   BodyVelocity,
@@ -26,6 +26,7 @@ import type {
   PhysicsBackendOptions,
   PhysicsContactEvent,
   PhysicsTransform,
+  Quat,
   RigidBodyDesc,
   RigidBodyTuning,
   TeleportOptions,
@@ -43,6 +44,7 @@ import {
 } from "./collider-validation";
 import { listDebugCollidersFromRecords } from "./debug-colliders";
 import { PlacedBodies } from "./placed-bodies";
+import { inertiaWithoutTurn, soleLockedTurn, type TurnAxis } from "./turn-lock";
 import { loadHavokModule } from "./havok-loader";
 import { rotateQuatVec } from "./collider-bake";
 import { copyConstraintDesc } from "./constraint-validation";
@@ -64,6 +66,7 @@ import { HavokCharacters } from "./havok-characters";
 import {
   checked,
   checkedValue,
+  conjugateQuat,
   NULL_SHAPE_ID,
   readBodyBufferTransform,
   fromHavokLength,
@@ -93,6 +96,10 @@ const DEFAULT_FIXED_STEP_SECONDS = 1 / 60;
  */
 export const HAVOK_MAX_LINEAR_SPEED = 200 * UNITS_PER_METRE;
 export const HAVOK_MAX_ANGULAR_SPEED = 100;
+/** Slower than this (radians per second) about its locked axis, a body is left alone. */
+const TURN_LOCK_SPIN = 1e-3;
+/** Cosine of half the turn (a quarter of a degree) that a body's inertia may be behind it with a turn locked. */
+const TURN_LOCK_COSINE = Math.cos((0.25 * Math.PI) / 360);
 /** Havok's own density for a new shape. */
 const SOLID_DENSITY = 1000;
 /**
@@ -249,6 +256,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.queries.dispose();
     this.characterControllers.dispose();
     for (const record of this.bodies.values()) this.releaseAxisLock(record);
+    this.turnLocks.clear();
     for (const record of this.constraints.values()) {
       disposeHavokConstraint(this.havok, record.jointId);
     }
@@ -323,6 +331,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
           mass: desc.motionType === "static" ? 0 : Math.max(desc.mass, 1e-6),
           lockRotation: desc.lockRotation === true && desc.motionType === "dynamic",
         },
+        shapeMass: [[0, 0, 0], 1, [1, 1, 1], [0, 0, 0, 1]],
         reporting: desc.reportContacts !== false,
         colliders: new Map(),
         container: null,
@@ -359,6 +368,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     this.contacts.retireTriggerPairs(record);
     for (const id of record.colliders.keys()) this.colliders.delete(id);
     this.characterControllers.destroyForBody(bodyId);
+    this.turnLocks.delete(record);
     this.releaseAxisLock(record);
     this.disposeBodyRecord(record);
     this.bodies.delete(bodyId);
@@ -731,11 +741,47 @@ export class HavokPhysicsBackend implements PhysicsBackend {
   /** Rebuild the body's axis lock at its current pose: none unless it is dynamic and locks an axis. */
   private applyAxisLocks(record: BodyRecord): void {
     this.releaseAxisLock(record);
+    if (this.turnLocks.delete(record)) this.updateMassProperties(record);
     const locks = record.desc.axisLocks;
     if (record.desc.motionType !== "dynamic" || !locks || sameAxisLocks(locks, NO_AXIS_LOCKS)) return;
+    // A joint holds two turns or three, but one alone it only holds while the body hardly turns about the others.
+    const turn = soleLockedTurn(locks);
+    if (turn) this.turnLocks.set(record, { axis: turn, heldAt: null });
+    const joined = turn ? { ...locks, rotationX: false, rotationY: false, rotationZ: false } : locks;
+    if (sameAxisLocks(joined, NO_AXIS_LOCKS)) return;
     const anchor = this.lockAnchor ?? this.createLockAnchor();
-    record.axisLock = createHavokAxisLock(this.havok, anchor, record.hpBodyId, record.pose, locks);
+    record.axisLock = createHavokAxisLock(this.havok, anchor, record.hpBodyId, record.pose, joined);
     this.lockedBodies++;
+  }
+
+  /** Bodies that lock one turn alone, and the rotation at which their inertia last left that turn out. */
+  private readonly turnLocks = new Map<BodyRecord, { axis: TurnAxis; heldAt: Quat | null }>();
+
+  /**
+   * Before a step: leaves the locked world axis out of what can turn each such body, so neither its spin nor a contact
+   * turns it about that axis. The inertia is fixed to the body and the axis to the world, so it is set anew as the body
+   * turns, and the spin with it: Havok lets a body that only gets new mass properties sleep as it spins. One that hardly
+   * turns gets neither, as both would keep it from coming to rest.
+   */
+  private holdLockedTurns(): void {
+    for (const [record, lock] of this.turnLocks) {
+      const { rotation } = record.pose, { axis, heldAt } = lock;
+      const spin = checkedValue(this.havok, this.havok.HP_Body_GetAngularVelocity(record.hpBodyId), "read angular velocity");
+      const index = axis === "x" ? 0 : axis === "y" ? 1 : 2;
+      const turned = !heldAt || Math.abs(heldAt.x * rotation.x + heldAt.y * rotation.y + heldAt.z * rotation.z + heldAt.w * rotation.w) < TURN_LOCK_COSINE;
+      if (!turned && Math.abs(spin[index]!) < TURN_LOCK_SPIN) continue;
+      if (turned) {
+        const [center, mass, inertia, orientation] = record.shapeMass;
+        const held = inertiaWithoutTurn(inertia, multiplyQuats(rotation, { x: orientation[0], y: orientation[1], z: orientation[2], w: orientation[3] }), axis);
+        const local = multiplyQuats(conjugateQuat(rotation), held.frame);
+        checked(this.havok, this.havok.HP_Body_SetMassProperties(record.hpBodyId,
+          [center, mass, held.inertia, [local.x, local.y, local.z, local.w]]), "locked turn mass properties");
+        lock.heldAt = { ...rotation };
+      }
+      spin[index] = 0;
+      checked(this.havok, this.havok.HP_Body_SetAngularVelocity(record.hpBodyId, spin), "locked turn");
+      if (turned) checked(this.havok, this.havok.HP_Body_SetActivationState(record.hpBodyId, this.havok.ActivationState.ACTIVE), "locked turn activation");
+    }
   }
 
   private releaseAxisLock(record: BodyRecord): void {
@@ -1002,6 +1048,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     }
     // No caller code runs until `step` returns, so no mutation interleaves with the native step.
     try {
+      if (this.turnLocks.size > 0) this.holdLockedTurns();
       checked(this.havok, this.havok.HP_World_Step(this.worldId, stepTime), "world step");
       this.syncSteppedBodyTransforms();
       this.contacts.drainNativeEvents();
@@ -1350,6 +1397,9 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       computed[3],
     ];
     checked(this.havok, this.havok.HP_Body_SetMassProperties(record.hpBodyId, next), "mass properties");
+    record.shapeMass = next;
+    const lock = this.turnLocks.get(record);
+    if (lock) lock.heldAt = null;
   }
 
   private disposeBodyRecord(record: BodyRecord): void {

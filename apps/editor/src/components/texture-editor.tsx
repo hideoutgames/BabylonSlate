@@ -214,8 +214,8 @@ export const TexturePreview = memo(function TexturePreview({
     };
   }, [attempt, environment, path, readAssetChunk]);
 
-  const payloadWidth = typeof payload.sourceWidth === "number" ? payload.sourceWidth : null;
-  const payloadHeight = typeof payload.sourceHeight === "number" ? payload.sourceHeight : null;
+  const payloadWidth = typeof payload.width === "number" ? payload.width : null;
+  const payloadHeight = typeof payload.height === "number" ? payload.height : null;
   const width = naturalSize?.width ?? payloadWidth;
   const height = naturalSize?.height ?? payloadHeight;
   const usage = typeof payload.usage === "string" ? payload.usage : "albedo";

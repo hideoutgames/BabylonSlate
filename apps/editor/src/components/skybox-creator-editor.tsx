@@ -60,6 +60,7 @@ import {
 } from "./skybox-creator-preview-canvas";
 import { SkyboxCreatorSourceOverlay } from "./skybox-creator-source-overlay";
 import { asRecord } from "../lib/as-record";
+import { texturePixelSizeFromHeader } from "../lib/collect-gpu-texture-bytes";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
 import { usePanZoomDrive } from "../lib/use-pan-zoom-drive";
 
@@ -742,13 +743,9 @@ export function SkyboxCreatorEditor({
     else onChange(normalized);
   };
   // Before the image is first moved it sits contain-fitted; the Texture's own size gives that fit.
-  const sourceHeader = assets.find((asset) => asset.header.guid === helper.sourceTextureGuid)?.header as
-    | { payload?: { sourceWidth?: unknown; sourceHeight?: unknown } }
-    | undefined;
-  const sourceWidth = Number(sourceHeader?.payload?.sourceWidth);
-  const sourceHeight = Number(sourceHeader?.payload?.sourceHeight);
+  const sourceSize = texturePixelSizeFromHeader(assetRegistry?.list().find((asset) => asset.header.guid === helper.sourceTextureGuid));
   const placement = helper.sourcePlacement ??
-    (sourceWidth > 0 && sourceHeight > 0 ? defaultSkyboxCreatorSourcePlacement(sourceWidth, sourceHeight) : null);
+    (sourceSize ? defaultSkyboxCreatorSourcePlacement(sourceSize.width, sourceSize.height) : null);
   const place = (next: SkyboxCreatorSourcePlacement, field: string) =>
     commit({ ...helper, sourcePlacement: next }, `skybox-creator-placement:${field}`);
   const placementRows: PropertyRow[] = placement

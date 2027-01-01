@@ -513,6 +513,31 @@ describe("collectAndExportGame", () => {
     ]);
   });
 
+  it("ships a placed actor's Class that holds only a variable, and the empty Class it extends", async () => {
+    const parents: Record<string, string> = { Keeper: "Actor", NightKeeper: "Keeper", Unused: "Actor" };
+    const lamp = { id: "var-lamp", kind: "variable" as const, name: "Lamp", typeId: "string", defaultValue: "lantern" };
+    const graphs: Record<string, SerializedGraph> = { NightKeeper: { nodes: [], edges: [], members: [lamp] } };
+    const graphOf = (guid: string): SerializedGraph => graphs[guid.slice("class-".length)] ?? { nodes: [], edges: [] };
+    const scene = createDefaultScene();
+    scene.actors = [createActor("keeper", "Keeper", { classId: "NightKeeper" })];
+    const result = await collectAndExportGame({
+      platform: "web", startupSceneGuid: "scene-main", plugins: [], projectPluginOverrides: {},
+      assets: [
+        asset({ guid: "scene-main", type: "Scene", name: "Main" }),
+        ...Object.entries(parents).map(([name, parentClass]) => asset({ guid: `class-${name}`, type: "Class", name, parentClass })),
+      ],
+      parentOf: (id) => parents[id] ?? null,
+      sceneByGuid: (guid) => (guid === "scene-main" ? scene : null),
+      graphByGuid: (guid) => (guid.startsWith("class-") ? graphOf(guid) : null),
+      bytesByGuid: (guid) => new TextEncoder().encode(JSON.stringify(guid === "scene-main" ? scene : graphOf(guid))),
+      renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), playFrameCap: 60, physicsWorld: "3d", playerFiles,
+    });
+    expect(result.ok).toBe(true);
+    if (!isOk(result)) return;
+    expect(compiledScripts(result.value).map(({ classId, parentClassId, variables }) => [classId, parentClassId, variables?.map(({ name, defaultValue }) => [name, defaultValue]) ?? []]).sort())
+      .toEqual([["Keeper", "Actor", []], ["NightKeeper", "Keeper", [["Lamp", "lantern"]]]]);
+  });
+
   it("ships the unreferenced assets of Always Package Folders with their authored paths", async () => {
     const scene = createDefaultScene();
     const run = (alwaysPackageFolders: string[]) =>

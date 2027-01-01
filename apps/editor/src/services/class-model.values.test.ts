@@ -52,6 +52,26 @@ async function logs(docs: readonly ClassDoc[], actors: SerializedActor[]): Promi
   }
 }
 
+describe("a Class without events of its own", () => {
+  const LOOT: GraphClassMember = { id: "var-loot", kind: "variable", name: "Loot", typeId: "string", defaultValue: "gold" };
+  const bare = (name: string, parent: string, members?: GraphClassMember[]): ClassDoc => ({ name, parent, graph: { nodes: [], edges: [], ...(members ? { members } : {}) } });
+
+  it("runs its parent's events, placed and spawned, and holds its own variables", async () => {
+    const begin = beginPlay("begin"), show = node("show", "debug.executeScript", { inputs: [], outputs: [], body: `
+      const loot = (object) => object ? object.classId + " " + object.getVariable("Loot") : "none";
+      const placed = [...ctx.self.world.getActors()].filter((actor) => actor !== ctx.self).map(loot);
+      ctx.log("log", "Kit", [...placed, loot(ctx.spawnActor("Goblin", { x: 0, y: 0, z: 0 })), loot(ctx.createObject("Potion"))].join(", "));` });
+    const docs = [
+      base(), bare("Marker", "Base"), bare("Goblin", "Base", [LOOT]), bare("Item", "Object", [LOOT]), bare("Potion", "Item"),
+      { name: "Reader", parent: "Actor", graph: { nodes: [begin, show], edges: chain(begin, show) } },
+    ];
+    expect(await logs(docs, [
+      createActor("a0", "Marker", { classId: "Marker" }), createActor("a1", "Goblin", { classId: "Goblin", variables: { [LOOT.id]: "gems" } }),
+      createActor("a2", "Reader", { classId: "Reader" }),
+    ])).toEqual(["health=[100]", "health=[100]", "health=[100]", "Marker undefined, Goblin gems, Goblin gold, Potion gold"]);
+  });
+});
+
 describe("Class variable values by member id", () => {
   it("rename a parent variable: a value on a placed child actor survives", async () => {
     const placed = createActor("a0", "Hero 1", { classId: "Child", variables: { [HEALTH.id]: 50 } });

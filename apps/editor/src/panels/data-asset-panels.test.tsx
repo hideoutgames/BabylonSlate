@@ -544,6 +544,27 @@ it("finds an entry by words in another order, over its path and values together"
   expect(screen.queryByTestId("data-tree-entry-armor")).toBeNull();
 });
 
+it("finds an entry by what its cells show, not by the ids its values are stored under", () => {
+  state.assets.push(
+    indexed("rarity", "Rarity", "Enum", { kind: "enum", members: [{ id: "m3", name: "Rare" }, { id: "m4", name: "Epic" }] }),
+    indexed("guid-3a", "Water", "Texture", {}), indexed("guid-3b", "Stone", "Texture", {}),
+  );
+  configureEntries([
+    { id: "field-3", name: "Damage", typeId: "int" }, { id: "field-3e", name: "Rarity", typeId: "enum", typeClassId: "rarity" },
+    { id: "field-3i", name: "Icon", typeId: "asset", typeClassId: "Texture" }, { id: "field-3t", name: "Kind", typeId: "tag" },
+  ], [
+    { id: "one", name: "One", values: { "field-3": 30, "field-3e": "m3", "field-3i": "guid-3a", "field-3t": 1 } },
+    { id: "two", name: "Two", values: { "field-3": 12, "field-3e": "m4", "field-3i": "guid-3b", "field-3t": 2 } },
+  ]);
+  const tags = ["Weapon", "Shield"].map((path, index) => ({ id: index + 1, path, parentId: 0 }));
+  render(<TagProvider entries={tags}><TreeViewFixture /></TagProvider>);
+  const found = (value: string) => {
+    fireEvent.change(screen.getByRole("textbox", { name: "Search Entries" }), { target: { value } });
+    return ["one", "two"].filter((id) => screen.queryByTestId(`data-tree-entry-${id}`));
+  };
+  for (const [query, ids] of [["3", ["one"]], ["rare", ["one"]], ["stone", ["two"]], ["shield", ["two"]], ["field", []], ["guid", []]] as const) expect(found(query), query).toEqual(ids);
+});
+
 it("finds a branch by the words of its path in another order", () => {
   configureEntries(fields, [{ id: "weapons", name: "Weapons", values: { damage: 5 } }, { id: "sword", name: "Sword", values: { damage: 25 } }, { id: "armor", name: "Armor", values: { damage: 0 } }]);
   tree().entries[1]!.parentId = "weapons";

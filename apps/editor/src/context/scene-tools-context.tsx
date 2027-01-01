@@ -56,7 +56,12 @@ function useSceneToolsState() {
       set(value);
     };
     return {
-      setTimelineClipId: showTimeline(setClipIdState),
+      // A clip that is chosen, the one shown included, is the selection: no key or row chosen before stays selected.
+      setTimelineClipId: (value: SetStateAction<string | null>) => {
+        showTimeline(setClipIdState)(value);
+        setKeySelectionState((current) => (current.size ? NO_KEYS : current));
+        setRowIdState(null);
+      },
       setTimelineKeySelection: showTimeline(setKeySelectionState),
       setTimelineRowId: showTimeline(setRowIdState),
     };

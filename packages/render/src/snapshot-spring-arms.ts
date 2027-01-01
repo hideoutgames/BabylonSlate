@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { mapPortalPoint, mapPortalRotation, parseSpringArmProperties, type PortalMap } from "@haptic/core";
+import { mapPortalPoint, mapPortalRotation, parseSpringArmProperties, type PortalMap, type SpringArmPose } from "@haptic/core";
 import { updateAuthoredCameraTransform } from "./scene-illumination";
 import {
   attachmentParentFor,
@@ -121,12 +121,13 @@ export function updatePlaySpringArms(binding: SnapshotSceneBinding, nowMs: numbe
 export function carrySpringArmLag(binding: SnapshotSceneBinding, slotId: number, map: PortalMap): void {
   const state = springArmStates.get(binding);
   if (!state) return;
-  for (const key of slotKeysOf(state.store, slotId)) {
-    const { position: [x, y, z], rotation: [qx, qy, qz, qw] } = state.store.get(key)!;
+  const through = ({ position: [x, y, z], rotation: [qx, qy, qz, qw] }: SpringArmPose): SpringArmPose => {
     const position = mapPortalPoint(map, { x, y, z }), rotation = mapPortalRotation(map, { x: qx, y: qy, z: qz, w: qw });
-    state.store.set(key, {
-      position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w],
-    });
+    return { position: [position.x, position.y, position.z], rotation: [rotation.x, rotation.y, rotation.z, rotation.w] };
+  };
+  for (const key of slotKeysOf(state.store, slotId)) {
+    const lag = state.store.get(key)!;
+    state.store.set(key, { ...through(lag), target: through(lag.target) });
   }
 }
 

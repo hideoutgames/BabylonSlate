@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { createFontPayload } from "@haptic/assets";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
 import type { MsdfAtlasReport } from "@haptic/assets/msdf-atlas-options";
 import { FontInspector, FontPreview } from "./font-editor";
 
@@ -288,6 +289,11 @@ describe("Font editor", () => {
     fireEvent.click(screen.getByTestId("font-remove-msdf"));
     fireEvent.click(await screen.findByTestId("font-remove-msdf-confirm-action"));
     await vi.waitFor(() => expect(fontHarness.removeFontMsdfAtlas).toHaveBeenCalledWith("font-1"));
+  });
+  it("offers no change to the fallbacks where the editor is read-only", () => {
+    fontHarness.content = createFontPayload("Display", { fallbackGuids: ["font-2"] }) as unknown as Record<string, unknown>;
+    render(<EditorReadOnlyContext.Provider value><FontInspector path={PATH} payload={payload()} onChange={commit} /></EditorReadOnlyContext.Provider>);
+    for (const id of ["font-fallback-0", "font-fallbacks-0-remove", "font-fallbacks-add"]) expect(screen.getByTestId<HTMLButtonElement>(id).disabled, id).toBe(true);
   });
   it("disables every MSDF atlas action for a Font in a read-only root and says why", () => {
     fontHarness.content = createFontPayload("Display", { representations: { source: true, msdfJson: true, msdfPng: true } }) as unknown as Record<string, unknown>;
