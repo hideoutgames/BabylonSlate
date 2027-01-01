@@ -8,7 +8,7 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 
 - **Folders** on the left shows the folder tree. Drag the divider (**Resize Folders**) to change its width. With **Filter** set, the tree lists only assets of the ticked types; every folder still shows. Double-tap an asset's row anywhere except its name, or select it and press <kbd>Enter</kbd>, to open it as from the grid.
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
-- Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
+- Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - An asterisk (**\***) after an asset's name, on its tile and in **Folders**, means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). Folders are never marked.
 - On a phone, choose the folder button above the grid to open **Folders**. Choosing a row closes it again and shows the folder, or the asset selected, in the grid.
 
@@ -21,7 +21,7 @@ The toolbar above the grid has:
 | Search assets… | Filter the grid by name, path or the type its tile shows, such as `scene layer` or `actor`; several words match in any order. In the top **Content** folder, the search also finds assets and folders in every sub-folder of the project; in any other folder it searches only that folder. Plugin and extension folders are not searched from **Content**. |
 | Filter | Show only the asset types you tick under **Asset Types**, in the grid and the folder tree. It lists each type in the project by name, in alphabetical order. Folders always show. |
 | Sort | **Name A–Z**, **Name Z–A**, **Type A–Z**, **Type Z–A**, **Date Modified (Newest)** or **Date Modified (Oldest)**, in the grid and the folder tree. Numbers in names count (`Run_2` before `Run_10`), and types go by what the tiles show. |
-| Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **New Asset**. |
+| Select | Turn on Select mode to pick several assets and folders by tapping them (see [Select assets](#select-assets)). While it is on, the button reads **Cancel**. On a phone it is the circled check icon next to **Import**. |
 
 ## Select assets
 
@@ -110,7 +110,7 @@ A `-`, `.` or space works in place of `_`, or a capital starts the word, and cas
 
 **New Folder** creates a folder named `NewFolder` (`NewFolder_2`, `_3`, … when that name is taken) in the current folder, selects it and opens its name for editing, with no dialog. On a touch screen the on-screen keyboard opens with it. Type a name and press <kbd>Enter</kbd>, or tap elsewhere. <kbd>Esc</kbd> keeps `NewFolder`. A name that is invalid or already used opens **Rename Folder** with the reason.
 
-Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the folder tree, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
+Create a folder with **Folder** in the **New Asset** menu, **New Folder** in the empty-space menu of the grid or the folder tree, or <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>. From the tree's empty space, the name opens in the tree; otherwise it opens on the folder's tile in the grid.
 
 ## Asset names
 

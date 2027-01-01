@@ -8,7 +8,7 @@ Haptic is built for touch first: buttons, taps and gestures cover the editor, an
 | --- | --- |
 | Tap | Select or activate. |
 | Hold still about half a second | Open the context menu (same as right-click). Moving your finger first cancels it. Change the hold with **Hold Time** in **Engine Settings > Accessibility**. |
-| Hold a window's tab, then drag | Move the window to another dock position. |
+| Drag a window's tab | Move the window to another dock position. Holding the tab still opens its menu instead. |
 | Hold a document tab, then drag sideways | Reorder document tabs. |
 | Swipe the tab strip | Scroll through open documents. |
 | Pinch | Zoom what is under your fingers: a viewport, graph, preview or curve plot. It never zooms the editor itself; enlarge that with **Text Size** in **Engine Settings > Accessibility**. |

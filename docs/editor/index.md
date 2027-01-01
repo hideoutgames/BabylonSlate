@@ -17,7 +17,7 @@ Closing a document with unsaved changes asks whether to save. When you reopen th
 
 ## Arrange windows
 
-- Drag a window's tab to dock it beside, above or below another window, or into another window's tab group. On a touch screen, hold the tab first.
+- Drag a window's tab to dock it beside, above or below another window, or into another window's tab group. With a finger, drag at once: holding the tab still opens its menu.
 - Drag the divider between windows to resize them. A window keeps a minimum width and height, so no divider, window size or saved arrangement squeezes it too small to use.
 - When a window closes or is hidden, the window that shared its divider takes its space; every other window keeps its size.
 - Each document keeps its own arrangement.
@@ -40,7 +40,7 @@ Focus is not available in the phone layout.
 
 ## Narrow toolbars
 
-The toolbar measures the room it has. When it cannot show everything, controls move into the **More Actions** menu (the ⋮ button), in this order: **Focus**, **Windows**, **Search Project**, **Settings**, **Undo** and **Redo**, **Return to Scene**, the scene mode picker, **Debug Instance**, the compilation error indicator, then **Compile** or **Render** and [Restart Tools](../scripting/editor-scripting.md#create-an-editor-utility-object). **Save All**, **Play** or **Simulate**, the Simulation's **Pause**, **Stop** and **Game** / **Edit** input toggle and the **Debug** menu always stay. Menu entries keep their shortcuts and disabled state, and the controls come back when the window widens.
+The toolbar measures the room it has. When it cannot show everything, controls move into the **More Actions** menu (the ⋮ button), in this order: **Focus**, **Windows**, **Search Project**, **Settings**, **Undo** and **Redo**, **Return to Scene**, the scene mode picker, **Debug Instance**, what a [breakpoint](../debugging/index.md#breakpoints) or an error stopped in, **Step Back** and **Step Forward**, the compilation error indicator, then **Compile** or **Render** and [Restart Tools](../scripting/editor-scripting.md#create-an-editor-utility-object). **Save All**, **Play** or **Simulate**, the Simulation's **Pause**, **Stop** and **Game** / **Edit** input toggle and the **Debug** menu always stay. Menu entries keep their shortcuts and disabled state, and the controls come back when the window widens.
 
 ## Phone layout
 
@@ -50,7 +50,7 @@ On phones, and in narrow windows, the editor switches to a compact layout:
 - Windows cannot be dragged, and Focus is not available.
 - The Content Browser button and the **Open Documents** menu replace the tab strip.
 - **More Tools** (the ⋯ button) holds the Debug menu, Windows, Search Project and Settings.
-- The toolbar's **More Actions** menu (the ⋮ button) appears when a running Simulation or a Class leaves too little room, and holds the controls that no longer fit.
+- The toolbar's **More Actions** menu (the ⋮ button) appears when a running Simulation leaves too little room, and holds the controls that no longer fit.
 
 Widening the window, for example leaving Split View on iPad, returns to the full layout.
 

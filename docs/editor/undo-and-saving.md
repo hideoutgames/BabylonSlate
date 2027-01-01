@@ -40,7 +40,7 @@ These actions change files or settings directly and cannot be undone:
 
 ## Save All
 
-Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved. A value you are still typing in a field is saved too, with the caret still in it: an **Inspector** row, a default on a graph node, a name you are renaming, a **Math Expression** formula or a **Data Table** cell. Nothing is left unsaved when you then click away. A value the field would refuse, such as a name already in use or text that is not a number, is not saved: the field keeps it, or gives back its last value, as it does when you click away. Closing a tab, closing the project and leaving the page also count what you are typing, so their prompts list it.
+Choose **Save All** in the toolbar or press <kbd>Mod</kbd>+<kbd>S</kbd>. It saves every changed document, every new asset not saved yet, and the project settings. A dot on the button means something is unsaved. A value you are still typing in a field is saved too, with the caret still in it: an **Inspector** row, a default on a graph node, a name you are renaming, a **Math Expression** formula or a cell in a **Data Tree**'s **Entries**. Nothing is left unsaved when you then click away. A value the field would refuse, such as a name already in use or text that is not a number, is not saved: the field keeps it, or gives back its last value, as it does when you click away. Closing a tab, closing the project and leaving the page also count what you are typing, so their prompts list it.
 
 If a save fails partway, for example because the device is out of storage space, the documents saved before the failure stay saved and the rest stay unsaved; a full device says **There is not enough storage space on this device**. Free some space, then choose **Save All** again. A new asset whose file can't be written is listed in **Save Failed** with the reason; it stays in the editor, unsaved, until a later **Save All** or auto-save writes it. An asset you rename or move while **Save All** is still writing can be left out too: **Save Failed** names it, it stays unsaved in its tab, and the next **Save All** or auto-save writes it where it is now.
 
@@ -85,10 +85,7 @@ While a Simulation runs, or while Play is stopped at a breakpoint or error ([Sto
 
 ## Recovery after a crash
 
-Haptic records your edits as you work. If the app closes before you save, you can get them back:
-
-- In the Project Browser, **Recover Previous Session?** offers **Recover** and **Dismiss**.
-- In the editor, **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. It lists the documents it can restore edits to, by name. Edits to saved assets are restored; assets created but never saved are not. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
+Haptic records your edits as you work. If the app closes before you save, open the project again to get them back: **Recover Unsaved Edits?** opens before you can edit and offers **Recover Edits** and **Discard**. It lists the documents it can restore edits to, by name. Edits to saved assets are restored; assets created but never saved are not. Until you choose, nothing is saved, auto-save included; saving resumes as soon as you do.
 
 Recovered edits are replayed onto your saved files. If a document changed after the project opened (for example, you edited it before choosing), **Replace Changes Since Opening?** lists it: **Recover Edits** replaces those changes with the recovered edits, and **Cancel** goes back to the choice. A document saved since the project opened can't be recovered, and its edits from the last session are discarded. Edits to a document whose file was deleted since, for example by a pull or another app, can't be recovered either: **Recover Edits** discards them, and you are not asked about them again.
 
