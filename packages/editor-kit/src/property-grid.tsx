@@ -1557,8 +1557,9 @@ export function PropertyGrid({
           );
           const linkable = orientation === "vertical";
           // A curve's keys can still be selected and read: its editor takes read-only from the context, not from the row.
-          const control = readOnly && (row.kind === "value-curve" || row.kind === "curve" || row.kind === "gradient") ? (
-            <EditorReadOnlyContext.Provider value>
+          // Under the context either way, so that an open one stays open when read-only starts or ends.
+          const control = row.kind === "value-curve" || row.kind === "curve" || row.kind === "gradient" ? (
+            <EditorReadOnlyContext.Provider value={readOnly}>
               <RowControl row={{ ...row, disabled: source.disabled }} controlId={controlId} name={name} linkable={linkable} />
             </EditorReadOnlyContext.Provider>
           ) : <RowControl row={row} controlId={controlId} name={name} linkable={linkable} />;

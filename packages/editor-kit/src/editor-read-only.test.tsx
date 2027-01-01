@@ -118,6 +118,22 @@ describe("a control that edits a document, where the editor is read-only", () =>
     }
   });
 
+  it.each(["value-curve", "curve", "gradient"] as const)("keeps an open %s row open when read-only starts and ends", (kind) => {
+    const row = {
+      "value-curve": { id: "c", label: "C", kind: "value-curve", curveKind: "float", value: curve(0, 1), onChange: () => {} },
+      curve: { id: "c", label: "C", kind: "curve", value: [{ t: 0, value: 0 }, { t: 1, value: 1 }], onChange: () => {} },
+      gradient: { id: "c", label: "C", kind: "gradient", value: [{ t: 0, color: [0, 0, 0, 1] }, { t: 1, color: [1, 1, 1, 1] }], onChange: () => {} },
+    }[kind] as PropertyRow;
+    const grid = (readOnly: boolean) => <EditorReadOnlyContext.Provider value={readOnly}><PropertyGrid rows={[row]} /></EditorReadOnlyContext.Provider>;
+    const view = render(grid(false));
+    fireEvent.click(screen.getByTestId("property-c-toggle"));
+    for (const readOnly of [true, false]) {
+      view.rerender(grid(readOnly));
+      expect(screen.getByTestId("property-c-toggle").getAttribute("aria-expanded"), String(readOnly)).toBe("true");
+      expect(screen.getByRole("button", { name: /^(Key|Stop) 2,/ })).toBeTruthy();
+    }
+  });
+
   it("offers no rename in a tree, whose rows still open", () => {
     const rename = vi.fn(), activate = vi.fn();
     render(
