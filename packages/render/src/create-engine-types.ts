@@ -346,8 +346,8 @@ export interface EngineHandle {
   whenWorldShown: (sceneLoadId: number) => Promise<void>;
   /** Unlock AudioV2 after a user gesture and drain the pre-unlock queue. */
   unlockAudio: () => Promise<void>;
-  /** Clear session mixer volumes and stop voices (scene change / Play stop). */
-  resetAudioSession: () => void;
+  /** Another Scene became active: the Audio Mixer's volumes apply again. The game stops the sounds that end with the last one. */
+  startAudioScene: () => void;
   /** Replace the active scene's baked audio field; null restores dry acoustics. */
   setAudioReverbField: (bytes: Uint8Array | null) => void;
   /** Dispose live particle systems (scene change / Play stop). GPU stop still draws leftovers. */

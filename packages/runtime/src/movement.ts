@@ -21,6 +21,8 @@ type MovementState = {
   /** The last step was in free movement (its gravity was zero): it steered every axis, and its speed includes Y. */
   free: boolean;
   sinceGround: number;
+  /** A Teleport put the actor elsewhere since the last step: `grounded` is of the ground it had there. */
+  arrived: boolean;
   jumpRemaining: number;
   jumpRequested: boolean;
   /** A script wrote `velocity` since the last step; a steered Rigid Body takes it instead of its own. */
@@ -114,6 +116,8 @@ export class MovementWorldSync {
   private readonly settings = parsedMovementProperties;
   private readonly host: MovementHost;
   private scripted = false;
+  /** Scratch of `step`: the motors whose own capsule walks. */
+  private readonly walkers: ActorComponent[] = [];
 
   constructor(host: MovementHost) { this.host = host; }
 
@@ -137,7 +141,7 @@ export class MovementWorldSync {
     let state = this.states.get(component);
     if (!state) {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
-        climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
+        climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, arrived: false, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
         placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS } };
       this.states.set(component, state);
@@ -204,11 +208,17 @@ export class MovementWorldSync {
     }
   }
 
-  /** Teleport with Reset Velocity: the actor arrives at rest. Input and a jump it still owes stay. */
-  resetVelocity(actor: Actor): void {
+  /**
+   * A Teleport put the actor elsewhere, with Reset Velocity at rest. The ground it stood on or has just left (Coyote
+   * Time) is gone, so it jumps only if it stands on some there, as Unreal's TeleportTo looks for the floor anew. One
+   * that only turned it, or put it where it was, is not `elsewhere`. Input and a jump it still owes stay.
+   */
+  arrive(actor: Actor, atRest: boolean, elsewhere: boolean): void {
     for (const component of actor.components) {
       const state = this.states.get(component);
       if (!state) continue;
+      if (elsewhere) { state.sinceGround = Infinity; state.arrived = true; }
+      if (!atRest) continue;
       state.velocity = zero(); state.velocityWritten = false;
       state.climb = 0; state.lift = 0;
       this.publish(component, state);
@@ -301,30 +311,64 @@ export class MovementWorldSync {
   step(dt: number, physics: PhysicsWorldSync): boolean {
     this.scripted = false;
     if (!(dt > 0) || !Number.isFinite(dt)) return false;
+    const { walkers } = this;
+    walkers.length = 0;
     // Creation hooks register motors, so scenes without Movement pay no actor scan.
     for (const [component, state] of this.states) {
-      const actor = component.owner;
-      if (component.destroyed || !actor || actor.destroyed || actor.world !== this.host.world || !this.place(actor, component, state.placement).listed) {
-        this.states.delete(component);
-        continue;
-      }
-      if (this.host.physics(actor) !== physics || !this.host.eligible(actor)) continue;
-      // Keep later registrations available if the first motor is removed.
-      // Physics rejects duplicates; only one motor may attempt to move the actor.
-      if (component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor)) continue;
-      const props = this.settings.get(component);
-      // An active ragdoll has the actor: Movement rests as with Enabled off, and goes on from there when it is let go.
-      if (!props.enabled || physics.isActorBodySuppressed(actor)) {
-        state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
-        state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
-        state.climb = 0; state.lift = 0;
-        state.jumpRequested = false; state.jumpRemaining = 0;
-        this.transitions(component, state, state.grounded, false);
-        continue;
-      }
-      this.advance(actor, component, state, props, dt);
+      const actor = this.moved(component, state, physics);
+      if (!actor) continue;
+      if (physics.movementDrive(actor)?.dynamic === true) this.run(actor, component, state, dt, physics);
+      else walkers.push(component);
     }
+    if (walkers.length === 0) return this.scripted;
+    // The step carries a steered Rigid Body along with the lift it stands on. The others go where the lift will be.
+    for (const component of walkers) this.expect(component, dt, physics);
+    physics.lookAhead();
+    for (const component of walkers) {
+      const state = this.states.get(component), actor = state && this.moved(component, state, physics);
+      if (actor) this.run(actor, component, state, dt, physics);
+    }
+    walkers.length = 0;
     return this.scripted;
+  }
+
+  /** Tells physics how far a motor that is about to walk may take its actor in this step, so what it may meet looks ahead. */
+  private expect(component: ActorComponent, dt: number, physics: PhysicsWorldSync): void {
+    const state = this.states.get(component), actor = component.owner, props = this.settings.get(component);
+    if (!state || !actor || actor.destroyed || !props.enabled || physics.isActorBodySuppressed(actor)) return;
+    const { velocity: v, frameRootMotion: root } = state;
+    const speed = Math.hypot(v.x, v.y, v.z) + props.maxSpeed + props.jumpSpeed + (root ? Math.hypot(root.x, root.z) : 0);
+    physics.expectWalker(actor, component, speed * dt + props.groundSnapDistance);
+  }
+
+  /** The actor `component` moves in this step of `physics`, or null; a motor whose component or actor is gone is forgotten. */
+  private moved(component: ActorComponent, state: MovementState, physics: PhysicsWorldSync): Actor | null {
+    const actor = component.owner;
+    if (component.destroyed || !actor || actor.destroyed || actor.world !== this.host.world || !this.place(actor, component, state.placement).listed) {
+      this.states.delete(component);
+      return null;
+    }
+    if (this.host.physics(actor) !== physics || !this.host.eligible(actor)) return null;
+    // Keep later registrations available if the first motor is removed.
+    // Physics rejects duplicates; only one motor may attempt to move the actor.
+    return component.classId !== "MovementComponent" || anyLive(state.placement.ahead, actor) ? null : actor;
+  }
+
+  private run(actor: Actor, component: ActorComponent, state: MovementState, dt: number, physics: PhysicsWorldSync): void {
+    const props = this.settings.get(component);
+    // An active ragdoll has the actor: Movement rests as with Enabled off, and goes on from there when it is let go.
+    if (!props.enabled || physics.isActorBodySuppressed(actor)) {
+      state.input = zero(); state.addedInput = zero(); state.frameInput = zero(); state.velocity = zero();
+      state.velocityWritten = false; state.rootMotion = null; state.frameRootMotion = null;
+      state.climb = 0; state.lift = 0;
+      state.jumpRequested = false; state.jumpRemaining = 0;
+      // Turned off, Movement steers a Dynamic body no more, but that goes on with the speed it has.
+      const body = props.enabled ? null : this.unsteeredVelocity(actor, state, props, physics);
+      if (body) state.velocity = body;
+      this.transitions(component, state, state.grounded, body !== null && speedOf(body, state.free) > MOVING_SPEED);
+      return;
+    }
+    this.advance(actor, component, state, props, dt);
   }
 
   /**
@@ -361,7 +405,9 @@ export class MovementWorldSync {
     if (drive?.dynamic) { this.advanceBody(actor, component, state, props, dt, physics, free); return; }
     const is2D = physics.getBackend().kind === "2d";
     state.velocityWritten = false;
-    this.steer(state, state.velocity, props, is2D, state.grounded, free, dt);
+    const onGround = state.grounded && (!state.arrived || physics.standsOnGround(actor, props));
+    state.arrived = false;
+    this.steer(state, state.velocity, props, is2D, onGround, free, dt);
     if (state.frameRootMotion) {
       state.velocity.x = state.frameRootMotion.x;
       state.velocity.z = is2D ? 0 : state.frameRootMotion.z;
@@ -369,12 +415,12 @@ export class MovementWorldSync {
 
     let jumped = false;
     if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
-    else if (state.jumpRequested && (state.grounded || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
+    else if (state.jumpRequested && (onGround || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = true;
     }
     if (!free) {
-      if (jumped || state.grounded) state.velocity.y = takeOff(state, props, jumped);
+      if (jumped || onGround) state.velocity.y = takeOff(state, props, jumped);
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
@@ -479,6 +525,14 @@ export class MovementWorldSync {
     const factor = distance > 0 ? Math.min(1, rate * dt / distance) : 0;
     velocity.x += deltaX * factor;
     velocity.z = is2D ? 0 : velocity.z + deltaZ * factor;
+  }
+
+  /** The speed of the Dynamic body Movement would steer; null where its own capsule stands still instead. */
+  private unsteeredVelocity(actor: Actor, state: MovementState, props: MovementProperties, physics: PhysicsWorldSync): Vec3 | null {
+    const drive = physics.movementDrive(actor), body = drive?.dynamic ? physics.movementBody(actor, props, false) : null;
+    if (!body) return null;
+    state.free = this.free(actor, props, drive);
+    return physics.getBackend().kind === "2d" ? { ...body.velocity, z: 0 } : body.velocity;
   }
 
   /** Movement cannot move this actor (another motion owner, or no body): warns once and stands still. */

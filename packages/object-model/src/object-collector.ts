@@ -129,6 +129,11 @@ export class ObjectCollector {
     return this.collectables.length;
   }
 
+  /** The collectable object of that guid, while it is alive. */
+  find(guid: string): EngineObject | undefined {
+    return this.collectables.find((object) => object.guid === guid && !object.destroyed);
+  }
+
   /** Whether an incremental cycle has begun and not finished. */
   get collecting(): boolean {
     return this.cycleActive;

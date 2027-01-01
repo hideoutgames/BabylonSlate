@@ -52,13 +52,14 @@ async function play(scenery: SerializedActor[] = [FLOOR], extra: SerializedCompo
   await runtime.loadScripts([{
     assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
     entryPoints: [
-      { name: "call", event: "call", isAsync: false }, { name: "enable", event: "enable", isAsync: false }, { name: "place", event: "place", isAsync: false }, { name: "face", event: "face", isAsync: false },
+      { name: "call", event: "call", isAsync: false }, { name: "enable", event: "enable", isAsync: false }, { name: "place", event: "place", isAsync: false }, { name: "face", event: "face", isAsync: false }, { name: "collide", event: "collide", isAsync: false },
       ...Object.entries(heard).map(([name, event]) => ({ name, event, isAsync: false, componentId: "motor" })),
     ],
     source: `
       export function call(ctx) { ctx.callComponentFunction(ctx.getComponentById(ctx.self, ctx.args.on), ctx.args.name, ctx.args.values); }
       export function enable(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "ragdoll"), "enabled", ctx.args.enabled); }
       export function place(ctx) { ctx.setActorLocation(ctx.self, ctx.args.location); }
+      export function collide(ctx) { ctx.setActorCollisionEnabled(ctx.self, ctx.args.enabled); }
       export function face(ctx) { ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ctx.args.yaw, roll: 0 }); }
       ${Object.keys(heard).map((name) => `export function ${name}() { globalThis.__events.push("${name}"); }`).join("\n")}`,
   }]);
@@ -387,5 +388,49 @@ describe("Movement beside a Ragdoll", () => {
       tick(30, RIGHT);
       expect(motor().getVariable("speed")).toBeCloseTo(500, 0);
     } finally { runtime.stop(); }
+  });
+});
+
+describe("Set Actor Enable Collision on an actor whose Ragdoll is active", () => {
+  /** Ticks on for two seconds and tells how high the root bone lies, and how far the furthest bone is from it. */
+  const lie = ({ runtime, actor, backend, tick }: Awaited<ReturnType<typeof play>>) => {
+    tick(120);
+    const bones = [0, 1, 2].map((bone) => backend().getBodyTransform(`${(runtime as unknown as { ragdolls: { states: Map<unknown, { requestId: string }> } }).ragdolls.states.get(actor)!.requestId}:bone:${bone}`)!.position);
+    return { height: bones[0]!.y, reach: Math.max(...bones.map((bone) => Math.hypot(bone.x - bones[0]!.x, bone.y - bones[0]!.y, bone.z - bones[0]!.z))) };
+  };
+
+  it.each(["before it goes limp", "while it is limp"])("lets the body fall through the floor when the collision is turned off %s, its bones still joined, and traces pass through it", async (when) => {
+    const game = await play([FLOOR], [], [0, STANDING, 0], false);
+    const { runtime, actor, goLimp } = game;
+    const collide = (enabled: boolean) => runtime.invokeScriptEvent("Hero", "collide", actor, { enabled });
+    try {
+      if (when === "before it goes limp") collide(false);
+      goLimp();
+      if (when !== "before it goes limp") {
+        expect(lie(game).height).toBeGreaterThan(-5);
+        collide(false);
+      }
+      const { height, reach } = lie(game);
+      expect(height).toBeLessThan(-500);
+      expect(reach).toBeLessThan(105);
+      const { x, y, z } = actor.transform.position;
+      expect(runtime.getPhysicsSync()!.sphereOverlap({ x, y, z }, 200).actorIds).not.toContain("hero");
+    } finally { runtime.stop(); }
+  });
+
+  it("lands the body when the collision is turned on again in the air", async () => {
+    const game = await play([FLOOR], [], [0, 600, 0], false);
+    const collide = (enabled: boolean) => game.runtime.invokeScriptEvent("Hero", "collide", game.actor, { enabled });
+    try {
+      collide(false);
+      game.goLimp();
+      game.tick(10);
+      const before = game.actor.transform.position.y;
+      collide(true);
+      game.tick(1);
+      // It goes on at the speed it has.
+      expect(before - game.actor.transform.position.y).toBeGreaterThan(1.5);
+      expect(lie(game).height).toBeGreaterThan(-5);
+    } finally { game.runtime.stop(); }
   });
 });

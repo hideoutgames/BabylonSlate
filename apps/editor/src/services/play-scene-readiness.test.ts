@@ -54,7 +54,7 @@ function playReadiness() {
     presentFirstFrame: (owner?: { layerId: string }) => owner ? layerFrame.promise : Promise.resolve(),
     loadScene() {},
     applySceneEnvironment() {},
-    resetAudioSession() {},
+    startAudioScene() {},
     resetParticleSession() {},
   } as unknown as EngineHandle;
   const loading: Array<SceneLoadProgress | null> = [];
@@ -131,7 +131,7 @@ describe("Play Scene readiness", () => {
     const loadScene = vi.fn(), releaseInitialSources = vi.fn();
     const preparedScenes = new Map<string, unknown>();
     const readiness = createPlaySceneReadiness({
-      handle: { loadScene, applySceneEnvironment() {}, resetAudioSession() {}, resetParticleSession() {}, engine: {} } as unknown as EngineHandle,
+      handle: { loadScene, applySceneEnvironment() {}, startAudioScene() {}, resetParticleSession() {}, engine: {} } as unknown as EngineHandle,
       options: { sceneAssetGuid: "world", scene: started, acquireSceneSources: vi.fn() } as unknown as PlaySessionOptions,
       sources: { preparedScenes, preparedSceneReverbs: new Map(), releaseInitialSources } as unknown as PlaySourceTracker,
       hostDiagnostics: { push: vi.fn() } as unknown as SessionDiagnosticAggregator, worker: () => null, runtime: () => null,

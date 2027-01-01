@@ -9,7 +9,7 @@ import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import type { FactorGradient } from "@babylonjs/core/Misc/gradients";
+import { GradientHelper, type ColorGradient, type FactorGradient } from "@babylonjs/core/Misc/gradients";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import { GPUParticleSystem } from "@babylonjs/core/Particles/gpuParticleSystem";
 import { ParticleSystem } from "@babylonjs/core/Particles/particleSystem";
@@ -31,6 +31,7 @@ import type {
 } from "@haptic/assets";
 import { prewarmMaterial } from "./material-compiler";
 import { applyBasicGravity, turnWorldGravity } from "./particle-world-gravity";
+import { faceParticlesToView } from "./particle-facing";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
 import { creatingParticleTextures } from "./particle-own-textures";
@@ -101,6 +102,57 @@ type GpuRandomInternals = {
 };
 
 /** Babylon 9.40 GPU internals behind the ring claim and in-place gradient edits. */
+/** What Babylon 9.40's GPU system bakes its colour over life into. */
+type GpuColorInternals = {
+  _colorGradients: ColorGradient[] | null;
+  _colorGradientsTexture: RawTexture | null;
+  _hasColorGradientColor2: boolean;
+  _rawTextureWidth: number;
+  _createColorGradientTexture: () => void;
+  _rebakeColorGradientTexture: () => boolean;
+};
+
+/** Whether a colour lies outside what 8 bits a channel hold: a Color Tint above 1, which glows. */
+const outsideBytes = (gradients: readonly ColorGradient[] | null): boolean => !!gradients?.some(({ color1, color2 }) =>
+  [color1, color2].some((color) => color && [color.r, color.g, color.b, color.a].some((channel) => channel < 0 || channel > 1)));
+
+/** The colour over life as Babylon bakes it, a row for each of the two colours a range has, unclamped. */
+function brightColorRows(system: GpuColorInternals, rows: number): Float32Array {
+  const width = system._rawTextureWidth, data = new Float32Array(width * 4 * rows), color = new Color4();
+  for (let row = 0; row < rows; row += 1) for (let x = 0; x < width; x += 1) {
+    GradientHelper.GetCurrentGradient(x / width, system._colorGradients!, (from, to, share) => {
+      const [a, b] = [from, to].map((gradient) => { const key = gradient as ColorGradient; return row && key.color2 || key.color1; });
+      Color4.LerpToRef(a!, b!, share, color);
+    });
+    color.toArray(data, (row * width + x) * 4);
+  }
+  return data;
+}
+
+/**
+ * Bakes the colours of a GPU system that holds one above 1 into a float texture. Babylon bakes every colour into bytes,
+ * where 1.01 wraps round to nearly 0; the CPU path keeps them, and brighter than white they glow.
+ */
+function keepBrightColors(system: GpuColorInternals, scene: Scene): void {
+  const create = system._createColorGradientTexture.bind(system), rebake = system._rebakeColorGradientTexture.bind(system);
+  const rows = () => system._hasColorGradientColor2 ? 2 : 1;
+  system._createColorGradientTexture = () => {
+    if (system._colorGradientsTexture || !outsideBytes(system._colorGradients)) return create();
+    const texture = system._colorGradientsTexture = new RawTexture(brightColorRows(system, rows()), system._rawTextureWidth, rows(),
+      Constants.TEXTUREFORMAT_RGBA, scene, false, false, Constants.TEXTURE_NEAREST_SAMPLINGMODE, Constants.TEXTURETYPE_FLOAT);
+    texture.name = "colorGradients";
+  };
+  system._rebakeColorGradientTexture = () => {
+    const texture = system._colorGradientsTexture, bright = outsideBytes(system._colorGradients);
+    // Another kind of texture: Babylon lets this one go and the next bake makes it.
+    if (texture && bright !== (texture.textureType === Constants.TEXTURETYPE_FLOAT)) return false;
+    if (!texture || !bright) return rebake();
+    if (texture.getSize().height !== rows()) return false;
+    texture.update(brightColorRows(system, rows()));
+    return true;
+  };
+}
+
 type GpuInternals = {
   _currentActiveCount: number;
   _writePointer: number;
@@ -176,6 +228,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
       own._randomTexture = sharedTextureView(random.tables[0], scene, "GPUParticleSystem_random1");
       own._randomTexture2 = sharedTextureView(random.tables[1], scene, "GPUParticleSystem_random2");
       own._randomTextureSize = random.size;
+      keepBrightColors(this as unknown as GpuColorInternals, scene);
     } catch (error) {
       // The base constructor already joined the scene and allocated its textures.
       this.dispose();
@@ -604,6 +657,7 @@ export function bindParticleMaterial(system: IParticleSystem, material: NodeMate
 function createParticleEffects(system: IParticleSystem, material: NodeMaterial): void {
   prepareNodeMaterialParticleBindings(material);
   material.createEffectForParticles(system);
+  faceParticlesToView(system);
   // Only now: before its Material's effect exists, a ready system would compile Babylon's default particle program.
   adoptLoadedParticleShaders(system);
 }

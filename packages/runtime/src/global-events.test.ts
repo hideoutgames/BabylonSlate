@@ -568,7 +568,7 @@ describe("Global Event receivers that run as another object", () => {
     }
   });
 
-  it("reach a Behaviour Tree Task while it runs, with its own Finish Execute", async () => {
+  it.each(["its own", "an inherited"])("reach a Behaviour Tree Task with no other event while it runs, through %s event node, with its own Finish Execute", async (whose) => {
     const commands: CommandMessage[] = [];
     const task = graph([
       pingNode("ping", "event"),
@@ -589,13 +589,14 @@ describe("Global Event receivers that run as another object", () => {
         })],
       },
       behaviourTrees: { "tree-1": { name: "Listen", rootId: "listen", blackboardGuid: null, nodes: [
-        { id: "listen", kind: "task", classId: "BTTask_Listen", children: [], decorators: [], services: [], properties: {} },
+        { id: "listen", kind: "task", classId: whose === "its own" ? "BTTask_Listen" : "BTTask_Child", children: [], decorators: [], services: [], properties: {} },
       ] } },
       onCommand: (command) => commands.push(command),
     });
     try {
       await runtime.loadScripts([
         compileClassScript({ registry, classId: "BTTask_Listen", parentClassId: "BTTask", graph: task }),
+        compileClassScript({ registry, classId: "BTTask_Child", parentClassId: "BTTask_Listen", graph: graph([], []) }),
         tickCaller("Guard"),
       ]);
       runtime.start();

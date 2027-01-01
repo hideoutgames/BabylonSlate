@@ -1,4 +1,4 @@
-import { multiplyQuatsRaw } from "@haptic/core";
+import { FrameMap, multiplyQuatsRaw, namePlaces } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import { parseMeshCollisionMode } from "@haptic/assets";
 import type { Transform } from "@haptic/core";
@@ -265,7 +265,7 @@ interface CompositionSlots {
  */
 export class PhysicsChainComposer implements CompositionSlots {
   readonly resolving: Actor[] = [];
-  private readonly resolved = new Map<string, Transform>();
+  private readonly resolved = new FrameMap<string, Transform>(namePlaces());
   private readonly pool: Transform[] = [];
   private used = 0;
   private readonly resolve: (actor: Actor) => Transform;
@@ -283,7 +283,7 @@ export class PhysicsChainComposer implements CompositionSlots {
   }
 
   /** Current world poses of `actors` and their ancestor chains; throws on a parent cycle or unsupported shear. */
-  compose(actors: readonly Actor[]): ReadonlyMap<string, Transform> {
+  compose(actors: readonly Actor[]): FrameMap<string, Transform> {
     this.resolved.clear();
     this.resolving.length = 0;
     this.used = 0;
@@ -304,7 +304,7 @@ export class PhysicsChainComposer implements CompositionSlots {
 function physicsTransformResolver(
   lookup: (guid: string) => Actor | undefined,
   kind: "2d" | "3d",
-  resolved: Map<string, Transform>,
+  resolved: Pick<FrameMap<string, Transform>, "get" | "set">,
   bodyPoses?: Pick<ReadonlyMap<string, PhysicsTransform>, "get">,
   scratch?: CompositionSlots,
   localTransform?: (actor: Actor) => Transform | undefined,
