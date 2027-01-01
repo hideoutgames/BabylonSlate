@@ -26,7 +26,7 @@ import { beginProjectionOverscan, endProjectionOverscan } from "./pixel-art-over
 import { encodeRgbaPng } from "./png-encode";
 import { ResourceCache } from "./resource-cache";
 import { drawOnlySeamlessArea, type SeamlessView } from "./seamless-view";
-import { applyAssignMesh, applySnapshotToScene, applySpriteLookCommand, createSnapshotSceneBinding, disposeSnapshotBinding } from "./snapshot-apply";
+import { applyAssignMesh, applySnapshotToScene, applySpriteLookCommand, applyTilemapCellsCommand, createSnapshotSceneBinding, despawnPlaySlot, disposeSnapshotBinding, notePlaySnapshotReceived } from "./snapshot-apply";
 import { applyComponentSorting, configureCutoutSorting, RENDERING_GROUP } from "./sorting";
 import { isWorldSpriteBatchMesh } from "./sprite-batch-block";
 import { sceneCoverPlanner, setSceneCoverPlanner, SpriteCoverPlan } from "./sprite-cover-order";
@@ -41,7 +41,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => { vi.restoreAllMocks(); dispose?.(); dispose = undefined; });
 
 /** One visual of the world: 100 units wide and high about its place, opaque unless `alpha` is below 1. */
-interface Visual { name: string; x?: number; y?: number; z?: number; order?: number; layer?: string; alpha?: number; map?: "map" | "wide"; image?: "a" | "b"; shading?: "3d" }
+interface Visual { name: string; x?: number; y?: number; z?: number; order?: number; layer?: string; alpha?: number; map?: "map" | "wide"; image?: "a" | "b"; shading?: "3d"; /** Hidden in the game, or not spawned. */ hidden?: boolean; gone?: boolean }
 
 const IMAGE = encodeRgbaPng(4, 4, new Uint8Array(64).fill(255));
 const sprite = (textureGuid: string): SpritePayload => ({
@@ -71,19 +71,20 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   binding.pixelsPerUnit = 1;
   binding.textureBytes = new Map([["tex-a", IMAGE], ["tex-b", IMAGE]]);
   binding.spritePayloads = new Map([["a", sprite("tex-a")], ["b", sprite("tex-b")]]);
-  const tiles = { tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 1 }] };
+  const tiles = { tilesets: [{ guid: "tiles", firstGid: 1, tileCount: 2 }] };
   binding.tilemaps = new Map([["map", { ...setTile(createDefaultTilemapPayload(), "layer-1", 0, 0, 1), ...tiles }],
     // Two cells with one between them, each in a chunk of its own.
     ["wide", { ...setTile(setTile({ ...createDefaultTilemapPayload(), chunkSize: 2 }, "layer-1", 0, 0, 1), "layer-1", 2, 0, 1), ...tiles }]]);
-  binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "tex-b", atlasWidth: 4, atlasHeight: 4, tileWidth: 4, tileHeight: 4 })]]);
+  binding.tilesets = new Map([["tiles", normalizeTilesetPayload({ textureGuid: "tex-b", atlasWidth: 8, atlasHeight: 4, tileWidth: 4, tileHeight: 4 })]]);
   const graph = new ForwardSceneFrameGraph(scene, {});
   dispose = () => { graph.dispose(); disposeSnapshotBinding(binding); resourceCache.dispose(); scene.dispose(); engine.dispose(); };
-  visuals.forEach((visual, slotId) => {
+  const assign = (visual: Visual, slotId = visuals.indexOf(visual)) => {
     applyAssignMesh(scene, binding, {
       type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ?? visual.image ?? "a",
       actorGuid: visual.name, sortingLayer: visual.layer ?? "Default", orderInLayer: visual.order ?? 0, castShadows: false, shadingMode: visual.shading ?? "unlit", primaryComponentId: "sprite",
     });
-  });
+  };
+  visuals.forEach((visual, slotId) => assign(visual, slotId));
   const fade = (name: string, alpha: number) => {
     const slotId = visuals.findIndex((visual) => visual.name === name);
     if (visuals[slotId]!.map) for (const mesh of scene.meshes) { if (new RegExp(`^actor-${slotId}\\b`).test(mesh.name)) mesh.visibility = alpha; }
@@ -91,9 +92,9 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   };
   let frameId = 0;
   const place = () => applySnapshotToScene(scene, binding, {
-    frameId: ++frameId, tickIndex: frameId, actorCount: visuals.length,
-    actors: visuals.map((visual, slotId) => ({
-      slotId, flags: SNAPSHOT_FLAG_VISIBLE, position: new Vector3(visual.x ?? 0, visual.y ?? 0, visual.z ?? 0),
+    frameId: ++frameId, tickIndex: frameId, actorCount: visuals.filter((visual) => !visual.gone).length,
+    actors: visuals.map((visual, slotId) => ({ visual, slotId })).filter(({ visual }) => !visual.gone).map(({ visual, slotId }) => ({
+      slotId, flags: visual.hidden ? 0 : SNAPSHOT_FLAG_VISIBLE, position: new Vector3(visual.x ?? 0, visual.y ?? 0, visual.z ?? 0),
       // A quad of one texture pixel, and a map's cell of four.
       rotation: Quaternion.Identity(), scale: new Vector3(visual.map ? 25 : 100, visual.map ? 25 : 100, 1),
     })),
@@ -123,7 +124,7 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
     applyComponentSorting(scene.getMeshByName(`actor-${slotId}`) as Mesh, DEFAULT_SORTING_LAYERS, visual.layer ?? "Default", visual.order ?? 0, name);
   };
   return {
-    scene, camera, graph, fade, place, sort, now, visuals, binding,
+    scene, camera, graph, fade, place, sort, now, visuals, binding, assign,
     /** What a frame draws, in draw order, in `into`: each draw the visuals it holds. `noted` hears of each as it is made. */
     async draws(into: string[][] = [], noted?: (names: string[], mesh: Mesh) => void): Promise<string[][]> {
       // The Null Engine decodes no image: each texture counts as loaded.
@@ -444,33 +445,53 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     const rng = createSeededRng(batching ? 5 : 6), pick = <T,>(values: readonly T[]): T => values[Math.floor(rng.nextFloat() * values.length)]!;
     const game = world(batching, [...Array.from({ length: 9 }, (_, index): Visual => ({ name: `s${index}`, x: (index % 3) * 60 - 60, y: Math.floor(index / 3) * 60 - 60, order: index % 2, alpha: index % 3 ? 1 : 0.5 })),
       { name: "tiles", map: "map", order: 1, x: 30 }, { name: "mist", map: "wide", alpha: 0.5, x: -40 }]);
-    const { scene, visuals, camera } = game, engine = scene.getEngine();
+    const { scene, visuals, camera, binding } = game, engine = scene.getEngine();
     vi.spyOn(engine, "getRenderWidth").mockReturnValue(1600);
     vi.spyOn(engine, "getRenderHeight").mockReturnValue(900);
-    const clips: string[] = [], made = vi.spyOn(SpriteCoverPlan.prototype, "begin"), end = CoverInputs.prototype.end, same = vi.spyOn(CoverInputs.prototype, "end");
+    const clips: string[] = [], made = vi.spyOn(SpriteCoverPlan.prototype, "begin"), end = CoverInputs.prototype.end;
+    /** Has the next frames make their plans afresh. */
+    let afresh = false;
+    vi.spyOn(CoverInputs.prototype, "end").mockImplementation(function (this: CoverInputs) { const same = end.call(this); return same && !afresh; });
     vi.spyOn(engine, "enableScissor").mockImplementation((...clip) => { clips.push(clip.join()); });
     vi.spyOn(engine, "disableScissor").mockImplementation(() => {});
     await game.draws();
     /** What a frame draws, and the plans it makes. */
     const frame = () => { clips.length = 0; made.mockClear(); const names = game.now().map((draw) => draw.join()); return { picture: [...names, ...clips].join(" "), plans: made.mock.calls.length }; };
     frame();
+    /** One the game assigned anew: what its look and its Order in Layer were. */
+    const assigned = async (visual: Visual) => { game.assign(visual); game.place(); if (visual.alpha !== undefined) game.fade(visual.name, visual.alpha); await game.draws(); };
     let kept = 0, covered = 0;
-    for (let step = 0; step < 150; step += 1) {
-      const visual = pick(visuals), edit = pick(["move", "move", "fade", "order", "depth", "camera", "nothing", "nothing"]);
+    const edited = new Map<string, number>();
+    for (let step = 0; step < 400; step += 1) {
+      const slotId = Math.floor(rng.nextFloat() * visuals.length), visual = visuals[slotId]!;
+      // One that is gone comes back, and a third of them never get the Opaque Material, which ends what shows through.
+      const edit = visual.gone ? "remove" : pick(["move", "move", "fade", "order", "depth", "camera", "hide", "remove", "tiles", "image", slotId % 3 ? "material" : "fade", "nothing", "nothing"]);
       if (edit === "move") { visual.x = pick([-90, -30, 0, 30, 90, 2000]); visual.y = pick([-60, 0, 60]); }
-      else if (edit === "fade") game.fade(visual.name, pick([0.5, 1]));
+      else if (edit === "fade") game.fade(visual.name, (visual.alpha = pick([0.5, 1])));
       else if (edit === "order") { visual.order = pick([0, 1, 2]); game.sort(visual.name); }
       else if (edit === "depth") visual.z = pick([0, 0, 10]);
       else if (edit === "camera") camera.position.x = pick([0, 15, 40]);
+      else if (edit === "hide") visual.hidden = !visual.hidden && rng.nextFloat() < 0.5;
+      else if (edit === "remove" && !visual.gone) { despawnPlaySlot(binding, slotId); visual.gone = true; }
+      else if (edit === "remove") { notePlaySnapshotReceived(binding, 1); visual.gone = false; await assigned(visual); }
+      else if (edit === "tiles" && visual.map) {
+        applyTilemapCellsCommand(binding, { type: "setTilemapCells", slotId, componentId: "sprite", assetGuid: visual.map, writes: [{ layerId: "layer-1", x: pick([0, 1, 2]), y: pick([0, 1]), gid: pick([0, 1, 1, 2, 2]) }] });
+        game.fade(visual.name, visual.alpha ?? 1);
+        await game.draws();
+      } else if (edit === "image" && !visual.map) { visual.image = visual.image === "b" ? "a" : "b"; await assigned(visual); }
+      else if (edit === "material") { opaqueMaterial(game, visual.name); await game.draws(); }
       game.place();
       const { picture, plans } = frame();
-      if (picture.includes(",") && clips.length > 0) covered += 1;
+      if (clips.length > 0) { covered += 1; edited.set(edit, (edited.get(edit) ?? 0) + 1); }
       if (edit === "nothing" && plans === 0) kept += 1;
       if (edit === "nothing") expect([step, plans]).toEqual([step, 0]);
-      same.mockImplementationOnce(function (this: CoverInputs) { end.call(this); return false; });
+      afresh = true;
       expect([step, edit, frame().picture]).toEqual([step, edit, picture]);
+      afresh = false;
     }
-    expect([kept > 20, covered > 50]).toEqual([true, true]);
+    // Each kind of change was made with something covered in view, and most with much of it.
+    const least = Math.min(...["move", "fade", "order", "depth", "camera", "hide", "remove", "tiles", "image", "material"].map((edit) => edited.get(edit) ?? 0));
+    expect([kept > 40, covered > 200, least > 5], `${kept} kept, ${covered} covered, ${[...edited]}`).toEqual([true, true, true]);
   });
 
   it("keeps its place while the console switches the order off", async () => {
