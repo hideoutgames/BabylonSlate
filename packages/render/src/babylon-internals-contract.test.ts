@@ -509,6 +509,7 @@ const INVENTORY: Record<string, Row[]> = {
     field("SubMesh", "_drawWrappers", "array"), field("DrawWrapper", "_wasPreviouslyReady", "boolean"),
     field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
+  "mesh-file-axes.ts": [field("AbstractMesh", "_masterMesh", "null")],
   "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [
