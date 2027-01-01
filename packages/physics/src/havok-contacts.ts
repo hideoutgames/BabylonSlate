@@ -386,7 +386,8 @@ export class HavokContacts {
    */
   private hitCollider(record: BodyRecord, shapeHpId: number, path: number, pathHigh: number): ColliderRecord | undefined {
     if (!record.container || record.colliders.size === 1) return shapeCollider(record, BigInt(shapeHpId));
-    let collider = record.hitPaths.get(path);
+    const key = (pathHigh >>> 0) * 0x1_0000_0000 + (path >>> 0);
+    let collider = record.hitPaths.get(key);
     if (!collider) {
       const { havok } = this.host;
       const whole = BigInt(path >>> 0) | (BigInt(pathHigh >>> 0) << 32n);
@@ -394,9 +395,10 @@ export class HavokContacts {
       const [result, next] = havok.HP_Shape_PathIterator_GetNext([[BigInt(shapeHpId)], whole] as never);
       const [[child]] = checkedValue(havok, [result, next as unknown as [[bigint], bigint]], "contact shape path");
       collider = shapeCollider(record, child);
-      if (!collider) return undefined;
+      // Past 2^53 two paths could share a key.
+      if (!collider || !Number.isSafeInteger(key)) return collider;
       if (record.hitPaths.size >= MAX_HIT_PATHS) record.hitPaths.clear();
-      record.hitPaths.set(path, collider);
+      record.hitPaths.set(key, collider);
     }
     return collider;
   }
