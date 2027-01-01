@@ -68,7 +68,8 @@ describe("a loop that ends by itself after more passes than the default Loop Cou
       const run = await ticks([doc], 1, compile, undefined, { options });
       expect([build, run.lines, run.problems]).toEqual([build, problems.length ? [] : ["0 DONE"], problems.map((text) => expect.stringContaining(text))]);
     }
-  });
+    // Three runs of a million passes each: a coverage run took 16 s for them, so the default 15 s is too short here.
+  }, 60_000);
 });
 
 describe("the warning of an execution loop", () => {
