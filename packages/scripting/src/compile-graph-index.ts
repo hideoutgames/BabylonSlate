@@ -152,12 +152,13 @@ export function entryPinMatches(
  * - `live`: an output of a node that runs (or a dangling wire's missing end is not this).
  * - `literal`: the unwired passthrough input `pin` of a skipped node, read as that node's literal.
  * - `default`: nothing passes through (a skipped node without a passthrough input, a dangling
- *   wire or a passthrough cycle): the reader gets its type's default value.
+ *   wire or a passthrough cycle): the reader gets the default value of the skipped output it is wired to (`pin`), or of
+ *   its own type where there is none.
  */
 export type ResolvedDataSource =
   | { kind: "live"; node: GraphNode; pin: GraphPin }
   | { kind: "literal"; node: GraphNode; pin: GraphPin }
-  | { kind: "default" };
+  | { kind: "default"; pin?: GraphPin };
 
 const DEFAULT_SOURCE: ResolvedDataSource = { kind: "default" };
 
@@ -171,14 +172,15 @@ export function resolveDataSource(
   skipped: (node: GraphNode) => boolean,
 ): ResolvedDataSource {
   const seen = new Set<string>();
-  let current = edge;
+  let current = edge, read: GraphPin | undefined;
   for (;;) {
     const node = index.node(current.sourceNodeId);
     const pin = node && findPin(node, current.sourcePinId);
     if (!node || !pin) return DEFAULT_SOURCE;
     if (!skipped(node)) return { kind: "live", node, pin };
+    read ??= pin;
     const through = skippedNodePassthroughPin(node, pin);
-    if (!through) return DEFAULT_SOURCE;
+    if (!through) return { kind: "default", pin: read };
     const key = `${node.id}\0${through.id}`;
     if (seen.has(key)) return DEFAULT_SOURCE;
     seen.add(key);
@@ -223,8 +225,8 @@ export function withSkippedDataResolved(
 
 /**
  * Static type of the value wired into `pinId`, looking through skipped nodes: the live source's
- * type, or a skipped node's passthrough input type when its literal is read. Undefined when
- * disconnected or when the reader gets its type default.
+ * type, or a skipped node's passthrough input type when its literal is read, or its output's type when
+ * that one's default is. Undefined when disconnected or when the reader gets its own type's default.
  */
 export function wiredSourceType(
   index: GraphIndex,
@@ -235,7 +237,7 @@ export function wiredSourceType(
   const incoming = index.incoming(node.id, pinId);
   if (!incoming) return undefined;
   const source = resolveDataSource(index, incoming, skipped);
-  return source.kind === "default" ? undefined : source.pin.type;
+  return source.pin?.type;
 }
 
 export function pinForCodegen(
