@@ -24,6 +24,7 @@ import {
   BehaviourTreeDetailsPanel,
   BehaviourTreeGraphPanel,
 } from "./behaviour-tree-editor";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -1081,6 +1082,19 @@ describe("BehaviourTreeEditor", () => {
     expect(new Set(fromMenu.map((row) => row.id)).size).toBe(3);
   });
 
+  it("moves a decorator up or down only where one stands above or below it", () => {
+    const doc = ["blackboardIsSet", "loop", "cooldown"].reduce((tree, kind) => addDecorator(tree, "root", `bt.decorator.${kind}`), createDefaultBehaviourTree());
+    renderTree(doc);
+    const ids = doc.nodes.find((node) => node.id === "root")!.decorators.map((row) => row.id);
+    const moves = ids.map((id) => {
+      fireEvent.click(screen.getByTestId(`bt-decorator-${id}`));
+      return ["bt-attachment-up", "bt-attachment-down"].map((button) => !screen.getByTestId<HTMLButtonElement>(button).disabled);
+    });
+    expect(moves).toEqual([[false, true], [true, true], [true, false]]);
+    fireEvent.click(screen.getByTestId("bt-attachment-up"));
+    expect(lastCommit().nodes.find((node) => node.id === "root")!.decorators.map((row) => row.id)).toEqual([ids[0], ids[2], ids[1]]);
+  });
+
   describe("Duplicate and Delete keys", () => {
     const press = (key: string, code: string, ctrlKey = false) => fireEvent.keyDown(document.body, { key, code, ctrlKey });
     const nodes = () => (store.getSnapshot() as unknown as BehaviourTreeDocument).nodes;
@@ -1337,4 +1351,16 @@ describe("BehaviourTreeEditor", () => {
     expect(screen.getByTestId("behaviour-tree-compiler-results")).toBeTruthy();
     expect(screen.getByTestId("bt-details")).toBeTruthy();
   });
+});
+
+it("takes no edit of a read-only Behaviour Tree, whose nodes still take a breakpoint", async () => {
+  store.reset(treeWithWait() as unknown as Record<string, unknown>);
+  render(<ReadOnlyEditor><TreePanels /></ReadOnlyEditor>);
+  store.applyAssetDocumentChange.mockClear();
+  await tryEveryCommand(screen.getByTestId("bt-details"));
+  fireEvent.contextMenu(screen.getByTestId("bt-node-task"));
+  // A node's own menu keeps only what changes no tree.
+  expect(["bt-menu-add-decorator", "bt-menu-wrap", "bt-menu-duplicate", "bt-menu-delete"].filter((id) => !screen.getByTestId(id).matches(":disabled, [aria-disabled=true], [data-disabled]"))).toEqual([]);
+  expect((screen.getByTestId("bt-add-decorator") as HTMLButtonElement).disabled).toBe(true);
+  expect(store.applyAssetDocumentChange).not.toHaveBeenCalled();
 });

@@ -85,15 +85,23 @@ export interface CodeCompileInput {
   ancestorDispatchers?: readonly string[];
 }
 
-/** A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's name and type, in order. */
-export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "values">, types?: CodeTypeNames): ClassHeaderPin[] {
+/**
+ * A dispatcher's inputs as a graph Class's dispatcher member stores them: each value's id, name and type, in order. The
+ * id comes from its label in the source, as a method parameter's does, or from its place among those without one, so a
+ * graph's wires and typed values never hang on the name shown.
+ */
+export function codeDispatcherPins(dispatcher: Pick<CodeDispatcher, "name" | "values">, types?: CodeTypeNames): ClassHeaderPin[] {
   const used: string[] = [];
+  let unlabelled = 0;
   return dispatcher.values.map((value) => {
     // An unlabelled value is named as graphs name a new input: NewInput, NewInput_1, …
     const name = value.label ? formatMemberName(value.label) : nextCopyName("NewInput", used);
     used.push(name);
     const { typeId, typeClassId, container } = codePinValueType(value.annotation, types);
-    return { name, typeId, ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const };
+    return {
+      id: `code:${dispatcher.name}:${value.label || unlabelled++}`, name, typeId,
+      ...(typeClassId ? { typeClassId } : {}), ...(container ? { container } : {}), direction: "in" as const,
+    };
   });
 }
 
@@ -488,8 +496,6 @@ export function compileCodeAsset(input: CodeCompileInput): CodeCompileResult {
 
 /** A saved Code asset's header payload: its class members, its fields' values and its root engine base. */
 export type CodeHeaderMeta = ClassHeaderMeta & {
-  /** Each field's value as the class starts with it (the asset's default, else a literal initialiser), by variable name. */
-  variableDefaults: Record<string, unknown>;
   /** The engine base at the root of its parents (`Actor`, `ActorComponent`, …). */
   rootClass: string;
   /** Its public methods that are not engine members, as `super` completion and validation in a child read them. */
@@ -519,10 +525,6 @@ export function codeHeaderMeta(
   const ownMembers = new Set(codeBaseMembersFor(rootClass).members.map((member) => member.name));
   const methods = analysis.methods.filter((method) => !engineMembers.has(method.name) && !ownMembers.has(method.name) && !method.isGenerator);
   const implementing = codeInterfaceFunctions([...interfaces.declared ?? [], ...interfaces.inherited ?? []]);
-  const variableDefaults: Record<string, unknown> = {};
-  for (const field of analysis.fields) {
-    if (!field.computed) variableDefaults[field.variable] = codeDefaultValue(field.literal);
-  }
   return {
     ...classHeaderMeta({
       members: [
@@ -581,7 +583,6 @@ export function codeHeaderMeta(
         }),
       ],
     }),
-    variableDefaults,
     rootClass,
     codeMethods: methods.map((method) => ({ name: method.name, params: method.params, returnAnnotation: method.returnAnnotation, ...(method.sealed ? { sealed: true as const } : {}) })),
     codeFields: analysis.fields.map((field) => ({ name: field.name, annotation: field.annotation })),

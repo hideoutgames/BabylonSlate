@@ -430,9 +430,10 @@ export function createEditorViewportTools({
   // Locked actors are not pickable; keep the gizmo off them so lock is
   // more than a pick filter. Attach to the first pickable selection root
   // so a selected child is not the group handle when its parent is too.
+  let readOnly = false;
   const attachable = (id: string) => {
     const mesh = editorSync.meshForActor(id);
-    if (!mesh) return false;
+    if (!mesh || readOnly) return false;
     const locked = editorSync.lastSceneActor(id)?.locked;
     if (locked) return false;
     return mesh.isPickable || isEditorModelPlaceholder(mesh);
@@ -486,7 +487,7 @@ export function createEditorViewportTools({
   };
   onRollback(() => splineHandles.dispose());
   const syncShapeHandles = (actorIds: readonly string[]) => {
-    const selected = selectedShapeComponent(editorSync.serializedScene(), actorIds, lastSelectedComponentIds);
+    const selected = readOnly ? undefined : selectedShapeComponent(editorSync.serializedScene(), actorIds, lastSelectedComponentIds);
     const { actor, component } = selected ?? {};
     const kind = component ? waterKindForClass(component.classId) : null;
     waterHandles.attach(actor && component && kind ? {
@@ -512,7 +513,7 @@ export function createEditorViewportTools({
   const pilot = createGameCameraPilot({
     mode: () => cameraController.mode,
     target: () => {
-      if (!previewGameCamera || options.editorFlyEnabled?.() === false) return null;
+      if (!previewGameCamera || readOnly || options.editorFlyEnabled?.() === false) return null;
       const sceneData = editorSync.serializedScene();
       const actor = sceneData ? sceneDefaultCameraActor(sceneData) : null;
       if (!actor || actor.locked) return null;
@@ -767,6 +768,13 @@ export function createEditorViewportTools({
     setLinkedScaleActors: (actorIds) => {
       linkedScaleActorIds = new Set(actorIds);
       syncLinkedScale();
+    },
+    setReadOnly: (next) => {
+      if (next === readOnly) return;
+      readOnly = next;
+      syncShapeHandles(lastSelectedActorIds);
+      attachSelectionGizmo();
+      scheduler.invalidate("selection");
     },
     setSelectedActors: (actorIds: string[]) => {
       if (actorIds.length !== lastSelectedActorIds.length || actorIds.some((id, index) => id !== lastSelectedActorIds[index])) lastSelectedComponentIds = [];

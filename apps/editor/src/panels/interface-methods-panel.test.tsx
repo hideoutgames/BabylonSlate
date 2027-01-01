@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
 import { InterfaceMethodsPanel } from "./interface-methods-panel";
 import { InterfacePreviewPanel } from "./interface-preview-panel";
 import { InterfaceDetailsPanel } from "./interface-details-panel";
+import { KeybindProvider } from "../context/keybind-context";
 import { TypeAssetEditingProvider } from "../context/type-asset-editing-context";
+import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
   class PointerEventPolyfill extends MouseEvent {
@@ -111,15 +113,26 @@ describe("ScriptInterface methods and preview", () => {
     harness.content = original;
   });
 
-  it("asks before removing a method that is called and implemented, then removes it from the Interface as edited meanwhile", () => {
+  it("asks before removing a method that is called and implemented, then removes it from the Interface as edited meanwhile", async () => {
     const original = harness.content;
     const panel = () => (
-      <TypeAssetEditingProvider>
-        <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
-      </TypeAssetEditingProvider>
+      <KeybindProvider>
+        <TypeAssetEditingProvider>
+          <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+        </TypeAssetEditingProvider>
+      </KeybindProvider>
     );
     const { rerender } = render(panel());
-    fireEvent.click(screen.getByTestId("interface-method-0"));
+    const row = screen.getByTestId("interface-method-0");
+    fireEvent.click(row);
+    // Delete on the chosen row asks what the trash button asks; anywhere else it is left alone.
+    fireEvent.keyDown(document.body, { key: "Delete", code: "Delete" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    act(() => row.focus());
+    fireEvent.keyDown(row, { key: "Delete", code: "Delete" });
+    expect(screen.getByRole("heading", { name: "Delete OnHit?" })).toBeTruthy();
+    fireEvent.click(screen.getByTestId("delete-references-cancel"));
+    await waitFor(() => expect(screen.queryByTestId("delete-references-dialog")).toBeNull());
     fireEvent.click(screen.getByTestId("interface-remove-method"));
     expect(screen.getByRole("heading", { name: "Delete OnHit?" })).toBeTruthy();
     expect(screen.getByTestId("delete-references-list").textContent).toBe("Door2");
@@ -202,4 +215,16 @@ describe("ScriptInterface methods and preview", () => {
       }));
     });
   });
+});
+
+it("takes no edit of a read-only Script Interface", async () => {
+  render(
+    <ReadOnlyEditor>
+      <TypeAssetEditingProvider>
+        <InterfaceMethodsPanel {...({} as IDockviewPanelProps)} />
+      </TypeAssetEditingProvider>
+    </ReadOnlyEditor>,
+  );
+  await tryEveryCommand();
+  expect(applyAssetDocumentChange).not.toHaveBeenCalled();
 });

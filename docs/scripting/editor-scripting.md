@@ -4,7 +4,7 @@ Editor Utility Objects and Editor Function Libraries are classes that run inside
 
 ## Create an Editor Utility Object
 
-1. Create a Class with **EditorUtilityObject** as its parent. See [Classes](classes.md). Its graph starts with the editor events below.
+1. Create a Class with **Editor Utility Object** as its parent. See [Classes](classes.md). Its graph starts with the editor events below.
 2. Build the tool's logic.
 3. In **Project Settings > General**, find **Editor Utility Objects**, choose **Add Class** and pick your class.
 
@@ -28,7 +28,7 @@ An Editor Utility Object can also be written as a [Code](code.md#what-each-paren
 
 ## Editor function libraries
 
-An **EditorFunctionLibrary** is a [Function Library](functions.md#function-libraries) for editor tools. Its functions appear in **Add Node** only in Editor Utility Object and Editor Function Library graphs.
+An **Editor Function Library** is a [Function Library](functions.md#function-libraries) for editor tools. Its functions appear in **Add Node** only in Editor Utility Object and Editor Function Library graphs.
 
 ## Editor-only nodes
 

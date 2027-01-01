@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { useEditorReadOnly } from "./editor-read-only";
 import { LabelHint } from "./label-hint";
 import { ChevronDownIcon } from "lucide-react";
 import { Button } from "@haptic/ui/components/button";
@@ -83,6 +84,7 @@ export function ModuleCard({
 }: ModuleCardProps) {
   const rootId = testId ?? `module-card-${id}`;
   const bodyId = useId();
+  const readOnly = useEditorReadOnly();
   const toggleable = enabled !== undefined;
   const off = enabled === false;
   const expanded = open && !off;
@@ -127,6 +129,7 @@ export function ModuleCard({
             size="sm"
             className="mr-1 pointer-coarse:after:-inset-y-[15px]"
             checked={!off}
+            disabled={readOnly}
             aria-label={`${title} Enabled`}
             onCheckedChange={(checked) => onEnabledChange?.(checked)}
             data-testid={`${rootId}-enabled`}

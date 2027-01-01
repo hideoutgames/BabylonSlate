@@ -22,7 +22,7 @@ Results are grouped:
 | Functions | Functions of a Class, of a scene's or Scene Layer's Script, and of a [Script Interface](../scripting/interfaces.md), and the methods a [Code](../assets/code.md) class adds, by their name in the source or in graphs | Opens the function, the Script Interface, or the Code asset at the method. |
 | Variables | Variables, local variables and Event Dispatchers of a Class or of a scene's or Scene Layer's Script | Opens the Class or Script and selects the variable; a local variable opens its function. |
 | Graph Nodes | Nodes by the title their graph shows, such as **Get Health**, in the Event Graph and every function, or by their type or short text | Opens the graph the node is in and focuses the node. |
-| Classes | Your Classes and the engine's built-in classes | Opens your Class. Built-in classes are listed for reference. |
+| Classes | Your Classes, and the engine's built-in classes by the name the editor shows (**Save Game Component**) or by the one code uses (`SaveGameComponent`) | Opens your Class. Built-in classes are listed for reference. |
 
 A result in a Scene Script or Scene Layer Script opens its Scene or Scene Layer in [Script mode](../scripting/scene-scripts.md).
 

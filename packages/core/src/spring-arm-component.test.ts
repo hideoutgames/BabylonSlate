@@ -5,6 +5,7 @@ import {
   springArmChildOffset,
   stepSpringArmLag,
   stepSpringArmProbeLength,
+  type SpringArmLag,
   type SpringArmPose,
 } from "./spring-arm-component";
 import { normalizeScene } from "./scene";
@@ -15,6 +16,9 @@ const YAW_90: SpringArmPose["rotation"] = [0, Math.SQRT1_2, 0, Math.SQRT1_2];
 function lagged(overrides: Partial<typeof DEFAULT_SPRING_ARM_PROPERTIES>) {
   return { ...DEFAULT_SPRING_ARM_PROPERTIES, enableLocationLag: true, enableRotationLag: true, ...overrides };
 }
+
+/** An arm that lags at `position`, unturned, toward a `target` that has stood where it is. */
+const at = (position: SpringArmPose["position"], target: SpringArmPose): SpringArmLag => ({ position, rotation: IDENTITY, target });
 
 describe("spring arm component", () => {
   it("bounds authored values and normalizes them on scene load", () => {
@@ -53,15 +57,13 @@ describe("spring arm component", () => {
 
   it("snaps on the first step and follows exactly when lag is disabled", () => {
     const target: SpringArmPose = { position: [4, 0, 0], rotation: YAW_90 };
-    expect(stepSpringArmLag(null, target, 1 / 60, lagged({}))).toEqual(target);
-    const previous: SpringArmPose = { position: [0, 0, 0], rotation: IDENTITY };
-    expect(stepSpringArmLag(previous, target, 1 / 60, DEFAULT_SPRING_ARM_PROPERTIES)).toEqual(target);
+    expect(stepSpringArmLag(null, target, 1 / 60, lagged({}))).toMatchObject(target);
+    expect(stepSpringArmLag(at([0, 0, 0], target), target, 1 / 60, DEFAULT_SPRING_ARM_PROPERTIES)).toMatchObject(target);
   });
 
   it("closes the location gap exponentially regardless of frame rate", () => {
     const properties = lagged({ locationLagSpeed: 5, enableRotationLag: false });
-    const start: SpringArmPose = { position: [0, 0, 0], rotation: IDENTITY };
-    const target: SpringArmPose = { position: [10, 0, 0], rotation: IDENTITY };
+    const target: SpringArmPose = { position: [10, 0, 0], rotation: IDENTITY }, start = at([0, 0, 0], target);
     const oneStep = stepSpringArmLag(start, target, 0.05, properties);
     const twoSteps = stepSpringArmLag(stepSpringArmLag(start, target, 0.025, properties), target, 0.025, properties);
     expect(oneStep.position[0]).toBeCloseTo(10 * (1 - Math.exp(-0.25)), 10);
@@ -69,16 +71,35 @@ describe("spring arm component", () => {
     expect(stepSpringArmLag(start, target, 0, properties).position).toEqual([0, 0, 0]);
   });
 
+  it.each([
+    ["15 frames a second", [1 / 15]], ["60 frames a second", [1 / 60]], ["240 frames a second", [1 / 240]], ["uneven frames", [1 / 144, 1 / 40, 1 / 90, 1 / 30]],
+  ])("trails an actor that moves and turns evenly by its speed over the lag speed, at %s", (_rate, frames) => {
+    const properties = lagged({ locationLagSpeed: 10, rotationLagSpeed: 5 });
+    const pose = (t: number): SpringArmPose => ({ position: [500 * t, 0, 0], rotation: [0, Math.sin(t / 2), 0, Math.cos(t / 2)] });
+    let lag = stepSpringArmLag(null, pose(0), 0, properties), time = 0;
+    for (let frame = 0; time < 3; frame++) {
+      const dt = frames[frame % frames.length]!;
+      time += dt;
+      lag = stepSpringArmLag(lag, pose(time), dt, properties);
+      if (time < 2.5) continue;
+      // 500 units a second behind a speed of 10, and 1 radian a second behind a speed of 5.
+      expect(500 * time - lag.position[0]).toBeCloseTo(50, 3);
+      expect(time - 2 * Math.atan2(lag.rotation[1], lag.rotation[3])).toBeCloseTo(0.2, 4);
+    }
+  });
+
   it("keeps the lagged pivot within the maximum lag distance", () => {
     const properties = lagged({ locationLagSpeed: 1, maxLocationLagDistance: 2, enableRotationLag: false });
-    const next = stepSpringArmLag({ position: [0, 0, 0], rotation: IDENTITY }, { position: [0, 0, 10], rotation: IDENTITY }, 1 / 60, properties);
+    const target: SpringArmPose = { position: [0, 0, 10], rotation: IDENTITY };
+    const next = stepSpringArmLag(at([0, 0, 0], target), target, 1 / 60, properties);
     expect(next.position[0]).toBe(0);
     expect(next.position[2]).toBeCloseTo(8, 10);
   });
 
   it("slerps rotation partway toward the target and keeps it normalized", () => {
     const properties = lagged({ rotationLagSpeed: Math.log(2) / 0.05, enableLocationLag: false });
-    const next = stepSpringArmLag({ position: [0, 0, 0], rotation: IDENTITY }, { position: [1, 2, 3], rotation: YAW_90 }, 0.05, properties);
+    const target: SpringArmPose = { position: [1, 2, 3], rotation: YAW_90 };
+    const next = stepSpringArmLag(at([0, 0, 0], target), target, 0.05, properties);
     expect(next.position).toEqual([1, 2, 3]);
     const yaw = 2 * Math.atan2(next.rotation[1], next.rotation[3]);
     expect(yaw).toBeCloseTo(Math.PI / 4, 6);

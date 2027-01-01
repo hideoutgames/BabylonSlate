@@ -16,8 +16,8 @@ import {
   type SoundAttenuationPayload,
 } from "@haptic/assets";
 import { Alert, AlertDescription, AlertTitle } from "@haptic/ui/components/alert";
-import { Button } from "@haptic/ui/components/button";
 import { useDocumentActions, useOpenDocument, useRegistryState } from "../context/document-context";
+import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { audioPickerAssets } from "../lib/audio-picker-assets";
 import { audioParentChannelChoices } from "../lib/audio-routing-tree";
@@ -146,7 +146,7 @@ export function SoundAttenuationDetailsPanel(_props: IDockviewPanelProps) {
         <PropertyGrid rows={rows} />
         {attenuation.falloff !== "custom" && createAsset?.canCreate("FloatCurve") ? (
           <div>
-            <Button
+            <EditButton
               size="sm"
               variant="outline"
               className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -155,7 +155,7 @@ export function SoundAttenuationDetailsPanel(_props: IDockviewPanelProps) {
               data-testid="sound-attenuation-create-curve"
             >
               Create Curve From {SOUND_ATTENUATION_FALLOFF_LABELS[attenuation.falloff]}
-            </Button>
+            </EditButton>
           </div>
         ) : null}
         {deriving && deriving !== "busy" ? (
