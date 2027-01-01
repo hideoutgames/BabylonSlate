@@ -475,13 +475,13 @@
     {"title":"Stop Movement","name":"stopMovement","type":"void","params":[]}
   ]},
   {"classId":"NavMeshComponent","name":"NavMeshComponent","component":true,"members":[
+    {"title":"Type","name":"type","type":"String","readOnly":true},
     {"title":"Cell Size","name":"cellSize","type":"Float","readOnly":true},
     {"title":"Cell Height","name":"cellHeight","type":"Float","readOnly":true},
     {"title":"Walkable Slope Angle","name":"walkableSlopeAngle","type":"Float","readOnly":true},
     {"title":"Walkable Height","name":"walkableHeight","type":"Float","readOnly":true},
     {"title":"Walkable Climb","name":"walkableClimb","type":"Float","readOnly":true},
-    {"title":"Walkable Radius","name":"walkableRadius","type":"Float","readOnly":true},
-    {"title":"Support Dynamic Obstacles","name":"supportDynamicObstacles","type":"Bool","readOnly":true}
+    {"title":"Walkable Radius","name":"walkableRadius","type":"Float","readOnly":true}
   ]},
   {"classId":"NavMeshBlockerComponent","name":"NavMeshBlockerComponent","component":true,"members":[
     {"title":"Dynamic","name":"dynamic","type":"Bool","readOnly":true},

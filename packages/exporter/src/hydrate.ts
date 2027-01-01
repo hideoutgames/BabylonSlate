@@ -10,7 +10,7 @@ import {
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
 import {
-  materialParameterTextureAssetGuids,
+  materialParameterTextures,
   applyTexturePixelSizeToSprite,
   applyTexturePixelSizeToTileset,
   hydrateSpriteAnimations,
@@ -603,7 +603,7 @@ export function packedSourceControls(game: GameSourceContent, content = packedCo
     dataAssets: content.dataAssets, curveAssets: content.curveAssets, cameraShakeAssets: content.cameraShakeAssets, globalParameterCatalog: content.globalParameterCatalog, timelineClipAssets: content.timelineClipAssets, audioAssetGuids: game.manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
     materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
     particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+    ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
     renderTargets: Object.fromEntries(content.renderTargets), renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
   }, ...packedPlayControls(content).filter(control => control.type !== "loadNavMesh")];

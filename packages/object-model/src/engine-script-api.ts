@@ -677,10 +677,10 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   ] },
   // Baked in the editor: readable in Play, never re-baked from a graph.
   { classId: "NavMeshComponent", variables: [
+    { name: "Type", typeId: "string", propertyKey: "type", getOnly: true },
     ...[["Cell Size", "cellSize"], ["Cell Height", "cellHeight"], ["Walkable Slope Angle", "walkableSlopeAngle"],
       ["Walkable Height", "walkableHeight"], ["Walkable Climb", "walkableClimb"], ["Walkable Radius", "walkableRadius"]]
       .map(([name, propertyKey]) => ({ name: name!, propertyKey: propertyKey!, typeId: "float", getOnly: true })),
-    { name: "Support Dynamic Obstacles", typeId: "bool", propertyKey: "supportDynamicObstacles", getOnly: true },
   ] },
   // Kind, Area and Cost apply in Play to Dynamic blockers, which the runtime re-reads every tick.
   { classId: "NavMeshBlockerComponent", variables: [

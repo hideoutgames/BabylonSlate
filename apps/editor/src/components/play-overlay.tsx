@@ -127,6 +127,8 @@ import { usePlay } from "../context/play-context";
 /** Play without a project's settings (tests, a closed project): the defaults with the default Scalability. */
 const DEFAULT_PLAY_RENDER_SETTINGS = normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS);
 export interface PlayOverlayProps {
+  /** What the Behaviour Tree Debugger calls a custom task, decorator or service, as the tree's editor does. */
+  treeClassTitle?: (classId: string) => string;
   sessionOwner?: GameSessionOwner<PlaySessionResult>;
   sessionTicket?: GameSessionTicket;
   embedded?: boolean;
@@ -428,6 +430,7 @@ function emptyPlayResult(): PlaySessionResult {
 }
 
 function PlayOverlayView({
+  treeClassTitle,
   sessionOwner,
   sessionTicket,
   embedded = false,
@@ -1884,6 +1887,7 @@ function PlayOverlayView({
             );
         }}
         trees={trees}
+        classTitle={treeClassTitle}
       />
       <ConnectedDebugInspectDialog
         open={inspectorOpen}

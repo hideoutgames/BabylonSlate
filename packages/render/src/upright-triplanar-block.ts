@@ -1,5 +1,7 @@
 import { TriPlanarBlock } from "@babylonjs/core/Materials/Node/Blocks/triPlanarBlock";
+import type { NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { NodeMaterialBuildState } from "@babylonjs/core/Materials/Node/nodeMaterialBuildState";
+import { defineGreenTurn, noGreenTurn, turnGreen } from "./green-channel";
 
 /** Babylon 9.40's projections as its lookup declares them: the normal, then each axis's UV as two world coordinates. */
 const PROJECTIONS = /vec3 (\w+) = [^;]+;\s*vec2 (\w+) = (\w+)\.yz;\s*vec2 (\w+) = \w+\.zx;\s*vec2 (\w+) = \w+\.xy;/;
@@ -12,6 +14,11 @@ const PROJECTIONS = /vec3 (\w+) = [^;]+;\s*vec2 (\w+) = (\w+)\.yz;\s*vec2 (\w+) 
  * growing up on the Z walls, V growing sideways on the X walls and every far side mirrored.
  */
 export class UprightTriPlanarBlock extends TriPlanarBlock {
+  private readonly greenTurn = noGreenTurn();
+  override prepareDefines(defines: NodeMaterialDefines): void {
+    super.prepareDefines(defines);
+    defineGreenTurn(this.greenTurn, defines, this.texture, this.texture?._texture?.getEngine() ?? undefined);
+  }
   protected override _generateTextureLookup(state: NodeMaterialBuildState): void {
     const before = state.compilationString;
     state.compilationString = "";
@@ -21,6 +28,6 @@ export class UprightTriPlanarBlock extends TriPlanarBlock {
     state.compilationString = before + lookup.replace(PROJECTIONS, (declared, normal: string, x: string, position: string, y: string, z: string) => `${declared}
             ${x} = vec2(${normal}.x < 0.0 ? -${position}.z : ${position}.z, -${position}.y);
             ${y} = vec2(${normal}.y < 0.0 ? -${position}.x : ${position}.x, -${position}.z);
-            ${z} = vec2(${normal}.z < 0.0 ? ${position}.x : -${position}.x, -${position}.y);`);
+            ${z} = vec2(${normal}.z < 0.0 ? ${position}.x : -${position}.x, -${position}.y);`) + `\n${turnGreen(this, this.greenTurn, state)}`;
   }
 }

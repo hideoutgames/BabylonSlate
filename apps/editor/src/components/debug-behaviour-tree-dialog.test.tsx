@@ -49,6 +49,15 @@ describe("behaviour tree debugger", () => {
     expect(["root", "inner", "move", "done", "later"].map(status)).toEqual(["Running", "Running", "Running", "Success", "Idle"]);
   });
 
+  it("names custom tasks, decorators and services as the tree's editor does", () => {
+    const named: Record<string, string> = { Gate_c477a4: "日本 Gate", Night_2: "Night", Look_2: "Look" };
+    const trees = [{ ...patrol, nodes: [{ ...patrol.nodes[0]!, decorators: [{ id: "d", classId: "Night_2" }], services: [{ id: "s", classId: "Look_2" }] }, { ...patrol.nodes[1]!, classId: "Gate_c477a4" }] }];
+    const view = render(<DebugBehaviourTreeDialog open onOpenChange={vi.fn()} trees={trees} classTitle={(classId) => named[classId] ?? classId} />);
+    expect(view.getByTestId("bt-debug-node-move").textContent).toContain("日本 Gate");
+    const root = view.getByTestId("bt-debug-node-root").textContent;
+    for (const text of ["Children: 日本 Gate", "Decorator: Night,", "Service: Look,"]) expect(root).toContain(text);
+  });
+
   it("shows readonly Tag names for typed blackboard values and collection entries", () => {
     const view = render(
       <TagProvider entries={[

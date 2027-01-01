@@ -437,6 +437,19 @@ void hapticShadowFrom(vec3 toLight, inout vec3 P, inout vec3 dPdx, inout vec3 dP
 export const HAPTIC_LIGHTING_FUNCTIONS_GLSL = `
 #define HAPTIC_PI 3.1415926535897932
 #define HAPTIC_EPSILON 0.0000001
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+// The Material's Ambient Occlusion at this pixel: the share of the light from all around that reaches it. It takes from
+// the fill and the environment, whose light has no one direction, and never from a light that has one.
+float hapticOpenness = 1.0;
+// What is left of that light on a surface of \`color\`, with what the walls of the crease pass on to each other: more on a
+// bright one (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion").
+vec3 hapticOccluded(vec3 color, float open) {
+  vec3 a = 2.0404 * color - 0.3324;
+  vec3 b = -4.7951 * color + 0.6417;
+  vec3 c = 2.7552 * color + 0.6903;
+  return max(vec3(open), ((open * a + b) * open + c) * open);
+}
+#endif
 #ifdef HAPTIC_LIGHT_LOOP_PROOF
 // Point and spot lights the loops visited, and those in range (\`setHapticLightLoopProof\`).
 int hapticLoopVisited = 0;
@@ -683,7 +696,11 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   // where the surface faces between it and the camera, under the camera on a floor, and follow it.
   if (hapticFillDirection.w > 0.0) {
     float NdotL = hapticSaturateEps(dot(N, normalize(hapticFillDirection.xyz)) * 0.5 + 0.5);
-    diffuse += mix(hapticFillGround.rgb, hapticFillSky.rgb, NdotL);
+    vec3 fill = mix(hapticFillGround.rgb, hapticFillSky.rgb, NdotL);
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+    fill *= hapticOccluded(surface.diffuse, hapticOpenness);
+#endif
+    diffuse += fill;
   }
   // The sun's two cascade lookups, then the lights of P's cluster (\`light-clusters.ts\`), points before spots, in one
   // loop, so the shadow lookup has one call site: the Direct3D compiler inlines every call, and each copy of the
@@ -925,6 +942,9 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
   vec3 ambient = vec3(0.0);
   if (hapticFillDirection.w > 0.0) {
     ambient = mix(hapticFillGround.rgb, hapticFillSky.rgb, hapticCelBand(dot(N, normalize(hapticFillDirection.xyz)) * 0.5 + 0.5));
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+    ambient *= hapticOpenness;
+#endif
   }
   // The sun's two cascade lookups, then the lights of P's cluster (\`light-clusters.ts\`), points before spots, in one
   // loop with one shadow lookup, as \`hapticDirectLights\` has.
@@ -1024,6 +1044,9 @@ vec3 hapticCelLighting(vec3 P, vec3 N, vec3 V, vec3 base, float environmentInflu
     hapticCelAdd(result, diffuse, 1.0);
     if (highlights) hapticCelHighlight(result, min(hapticCelStrength(areaSpecular) - hapticCelSpecular.z, hapticCelStrength(diffuse) - hapticCelBands.w), color * areaSpecular);
   }
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+  environmentInfluence *= hapticOpenness;
+#endif
   if (hapticCelEnvironment.x > 0.0) hapticCelAdd(result, hapticCelEnvironmentLight(N) * environmentInfluence, 1.0);
   // After the loop, in uniform control flow: the ramp, its edge as wide as the unshadowed light's change across the
   // pixel, then the fill, then the shadow's and the highlight's anti-aliased edges.
@@ -1087,7 +1110,7 @@ vec3 hapticRadiance(vec3 P, vec3 N, vec3 V, float alpha) {
 /** The block's fragment code: its four outputs (declared zero) from the surface inputs. Arguments are GLSL expressions. */
 export function hapticLightingGlsl(input: {
   worldPosition: string; worldNormal: string; normal: string; cameraPosition: string; viewDirection: string;
-  baseColor: string; metallic: string; specular: string; roughness: string; environmentInfluence: string; frontFacing: string;
+  baseColor: string; metallic: string; specular: string; roughness: string; environmentInfluence: string; ambientOcclusion: string; frontFacing: string;
 }, output: { diffuseDirect: string; specularDirect: string; diffuseIndirect: string; specularIndirect: string }): string {
   return `vec3 hapticN = normalize(${input.normal});
 vec3 hapticGeometricN = normalize(${input.worldNormal}.xyz);
@@ -1101,6 +1124,9 @@ hapticVertexN = ${input.worldNormal}.xyz;
 // The view vector the graph's View Direction and Fresnel read (\`hapticViewVector\`): parallel under an orthographic camera.
 vec3 hapticV = normalize(${input.viewDirection});
 float hapticInfluence = clamp(${input.environmentInfluence}, 0.0, 1.0);
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+hapticOpenness = clamp(${input.ambientOcclusion}, 0.0, 1.0);
+#endif
 #ifdef HAPTIC_CEL
 // CEL lights in display space; the Material's display conversion encodes this back to the same colour.
 ${output.diffuseDirect} = hapticToLinear(max(hapticCelLighting(hapticP, hapticN, hapticV, hapticCelTextureToDisplay(${input.baseColor}), hapticInfluence,
@@ -1139,10 +1165,17 @@ float hapticEnvironmentScale = hapticEnvironment.w * hapticInfluence;
 // Zero where no environment lights the mesh (the Scene has none, or its intensity or the Material's influence is zero).
 if (hapticEnvironmentScale > 0.0) {
   ${output.diffuseIndirect} = hapticIrradiance(hapticN) * hapticEnvironmentScale * hapticS.diffuse;
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+  ${output.diffuseIndirect} *= hapticOccluded(hapticS.diffuse, hapticOpenness);
+#endif
   float hapticHorizon = clamp(1.0 + 1.1 * dot(reflect(-hapticV, hapticN), hapticGeometricN), 0.0, 1.0);
   float hapticOcclusion = hapticHorizon * hapticHorizon * clamp((hapticNdotVUnclamped + 1.0) * (hapticNdotVUnclamped + 1.0), 0.0, 1.0);
   vec3 hapticReflectance = (vec3(1.0) - hapticS.F0) * hapticBrdf.x + hapticS.F0 * hapticBrdf.y;
   ${output.specularIndirect} = hapticRadiance(hapticP, hapticN, hapticV, hapticAlpha(hapticS.roughness)) * hapticEnvironmentScale * hapticReflectance * hapticOcclusion * hapticEnergy;
+#ifdef HAPTIC_MATERIAL_OCCLUSION
+  // A crease hides less of a smooth surface's narrow reflection, seen head-on, than of a rough one's (Lagarde and de Rousiers 2014).
+  ${output.specularIndirect} *= hapticOccluded(hapticS.F0, clamp(pow(hapticS.NdotV + hapticOpenness, hapticAlpha(hapticS.roughness)) - 1.0 + hapticOpenness, 0.0, 1.0));
+#endif
 }
 #endif
 #endif

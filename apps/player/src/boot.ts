@@ -2,7 +2,7 @@ import { browserDeviceFacts, classIdForAssetPath, isClassAssetType, createSaveSt
 import { createSaveGameStorage } from "@haptic/vfs/save-game-storage";
 import type { ScalabilityAcknowledgement, RenderProjectSettings, RenderSettings, RuntimeAssetSchedulerPriority } from "@haptic/core";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
-import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextureAssetGuids } from "@haptic/assets";
+import { buildParticleParameterCatalog, cookComplexCollisionMesh, materialParameterTextures } from "@haptic/assets";
 import { captureShadowDiagnostics, isRenderingContextLostError, lightsDebugText, measureText2DGlyphs, measureText2DLayoutFonts, setGlobalParameterCatalog, unlockAudioOnUserActivation } from "@haptic/render";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { createSessionBoundaryClient, endGameWorker, gameLoadControl, type SessionBoundaryRequest, type SessionBoundaryResult } from "@haptic/bridge";
@@ -610,7 +610,7 @@ function initializePlayer(
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
     materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
     particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+    ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
     renderTargets: Object.fromEntries(content.renderTargets),
     renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,

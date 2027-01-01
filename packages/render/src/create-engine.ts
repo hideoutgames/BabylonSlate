@@ -123,7 +123,7 @@ import { setSceneRenderSettings } from "./scene-render-mode";
 import { liveMeshCount } from "./model-lod";
 import { spatialEffectsUnsupported } from "./spatial-effects";
 import { applyMaterialTextureAnisotropy, excludeSceneSpatialEffects, excludeSceneWorldPostEffects, followSceneRenderSettings, gpuDebugFingerprint, setSceneGpuDebug, pinFullRenderQuality, sceneMaterialQuality, sceneRenderingSettings, sceneWaterQualityDeviceClamp, sceneWaterQualityRevision, resolveSceneRenderingQuality, setSceneEffectsEnabled, setSceneFsrOutputDebug, allowSceneScreenShadows, sceneMultisampleCount } from "./render-settings";
-import { cookComplexCollisionMesh, environmentTextureContainer, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
+import { cookComplexCollisionMesh, gltfGeometryDecodersReady, textureSourceBytes } from "@haptic/assets";
 import {
   isPublishedSnapshot,
   readSnapshotHeader,
@@ -178,7 +178,7 @@ import {
   ALBEDO_2D_TEXTURE_SAMPLING,
   bindResourceCacheToHandle,
   acquireMaterialTexture,
-  assetTextureSampling, materialTextureSampling,
+  assetTextureSampling, environmentContainer, materialTextureSampling,
   releaseResourceCacheForEngine,
   ResourceCache,
   resourceCacheForEngine,
@@ -1500,6 +1500,7 @@ function initializeEngine(
   onRollback(releaseGlobalParameters);
   const materialLibrary = new MaterialLibrary({
     globalParameters,
+    isCubeTexture: (guid) => { const source = binding.textureBytes?.get(guid); return source !== undefined && environmentContainer(source) !== null; },
     // A Render Target Texture is one texture whatever its asset says (`RenderTargetCaptures.acquireTexture`).
     textureIdentity: (guid) => { if (binding.renderTargetTextures?.has(guid)) return "renderTargetTexture"; const source = binding.textureBytes?.get(guid); return source ? `${assetByteFingerprint(source)}${textureSamplerIdentity(engine, guid)}` : undefined; },
     functions: () => materialFunctionRecord,
@@ -5105,9 +5106,7 @@ function initializeEngine(
           const albedo2D = albedo2DTextureGuids(prepared.assets);
           type TexturePreparation = { guid: string; bytes: Uint8Array | Blob; isCube: boolean; sampling: TextureSamplingOptions };
           const textures = [...prepared.assets?.textureBytes ?? []].flatMap(([guid, bytes]): TexturePreparation[] => {
-            const isCube = bytes instanceof Blob
-              ? bytes.type === "application/vnd.babylon.env" || bytes.type === "image/vnd-ms.dds"
-              : environmentTextureContainer(bytes) !== null;
+            const isCube = environmentContainer(bytes) !== null;
             if (isCube) return [{ guid, bytes, isCube, sampling: { isCube } as TextureSamplingOptions }];
             const samplings = [...materialSamplings.get(guid)?.values() ?? []];
             if (albedo2D.has(guid)) samplings.push(ALBEDO_2D_TEXTURE_SAMPLING);

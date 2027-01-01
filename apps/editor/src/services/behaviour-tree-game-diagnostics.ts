@@ -1,5 +1,5 @@
 import { documentId } from "@haptic/core";
-import { parseBehaviourTreeDocument, parseBlackboardDocument, validateBehaviourTree } from "@haptic/behaviour-tree";
+import { parseBehaviourTreeDocument, parseBlackboardDocument, validateBehaviourTree, type BehaviourTreeClasses } from "@haptic/behaviour-tree";
 import type { Diagnostic } from "@haptic/scripting";
 
 /** The asset fields the check reads. */
@@ -10,12 +10,12 @@ type TreeAsset = { path: string; header: { guid: string; type: string } };
  * open documents' Compiler Results: every tree among `assets` (Play's closure, a game's documents, or the whole project),
  * each checked against its Blackboard's keys, as the tree's editor checks it. Rows name the tree's asset and document,
  * so they group under it and open it. `read` returns a document's content, open or stored; a tree or Blackboard that
- * cannot be read is left to the loader that reports it. `hasClass` knows the whole project's Classes (`knownClassLookup`).
+ * cannot be read is left to the loader that reports it. `classes` knows the whole project's (`behaviourTreeClasses`).
  */
 export async function behaviourTreeGameDiagnostics(
   assets: readonly TreeAsset[],
   read: (kind: "behaviour-tree" | "blackboard", path: string) => Promise<unknown>,
-  hasClass: (classId: string) => boolean,
+  classes: BehaviourTreeClasses,
 ): Promise<Diagnostic[]> {
   const trees = assets.filter((asset) => asset.header.type === "BehaviourTree");
   const pathByGuid = new Map(assets.map((asset) => [asset.header.guid, asset.path]));
@@ -27,7 +27,7 @@ export async function behaviourTreeGameDiagnostics(
     return validateBehaviourTree(tree, {
       assetGuid: asset.path,
       graphId: documentId({ kind: "behaviour-tree", path: asset.path }),
-      hasClass,
+      classes,
       ...(blackboard ? { blackboardKeyEntries: blackboard.keys } : {}),
     });
   }));

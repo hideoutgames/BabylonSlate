@@ -1,0 +1,272 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { FloatArray, IntArray, Raw, RecastChunkyTriMesh, recastConfigDefaults } from "@recast-navigation/core";
+import { buildTiledNavMeshRcConfig, generateTileNavMeshData } from "@recast-navigation/generators";
+import { solidBlockerMesh } from "./blockers";
+import { DynamicNavMesh } from "./dynamic-navmesh";
+import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
+import { createNavigationBackend, initNavigation } from "./recast-backend";
+import { navMeshRecastConfig } from "./recast-config";
+import { NavTileBuilder, tileBorderCells } from "./tile-builder";
+import { NavTileInput, type NavTileSource } from "./tile-input";
+import { NavHeightSource, NavTriangleSource } from "./tile-sources";
+import { DEFAULT_NAV_MESH_SETTINGS, type NavigationBackend, type NavPoint } from "./types";
+
+/** A flat floor in centimetres, facing up. */
+const floor = (x0: number, z0: number, x1: number, z1: number, y = 0) =>
+  new NavTriangleSource([x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1], [0, 3, 2, 0, 2, 1]);
+const box = (x: number, z: number, sx: number, sz: number, height = 200) => {
+  const { positions, indices } = solidBlockerMesh({ kind: "box", pose: { x, y: height / 2, z }, size: { x: sx, y: height, z: sz } });
+  return new NavTriangleSource(positions, indices);
+};
+const at = (x: number, z: number, y = 0): NavPoint => ({ x, y, z });
+
+const open: Array<{ nav: NavigationBackend; mesh: DynamicNavMesh }> = [];
+function dynamic(properties: Record<string, unknown> = {}) {
+  const faults: string[] = [];
+  const nav = createNavigationBackend(), mesh = new DynamicNavMesh(nav, properties, (fault, place) => { faults.push(place ? `${fault} ${place.x}, ${place.z}` : fault); });
+  open.push({ nav, mesh });
+  return { nav, mesh, faults };
+}
+beforeAll(() => initNavigation());
+afterEach(async () => {
+  for (const { nav, mesh } of open.splice(0)) { mesh.dispose(); nav.dispose(); }
+  // The last backend that lets go unloads Recast.
+  await initNavigation();
+});
+
+describe("a tile", () => {
+  const config = navMeshRecastConfig(DEFAULT_NAV_MESH_SETTINGS), side = 32 * 20;
+  /** A floor over four tiles with boxes, as plain triangles for Recast's own generator and as sources. */
+  const parts: Array<{ positions: number[]; indices: number[] }> = [
+    { positions: [-900, 0, -900, 900, 0, -900, 900, 0, 900, -900, 0, 900], indices: [0, 3, 2, 0, 2, 1] },
+    ...[[-300, -200], [40, 10], [610, -560], [-20, 620]].map(([x, z]) =>
+      solidBlockerMesh({ kind: "box", pose: { x: x!, y: 60, z: z! }, size: { x: 130, y: 120, z: 90 } })),
+  ];
+
+  /** The same tile from Recast's generator, which gets the whole level at once. */
+  function reference(x: number, z: number): Uint8Array | null {
+    const merged = { positions: [] as number[], indices: [] as number[] };
+    for (const part of parts) {
+      const base = merged.positions.length / 3;
+      merged.positions.push(...part.positions);
+      merged.indices.push(...part.indices.map((index) => index + base));
+    }
+    const positions = new FloatArray(), indices = new IntArray(), chunks = new RecastChunkyTriMesh();
+    positions.copy(merged.positions);
+    indices.copy(merged.indices);
+    chunks.init(positions, indices, merged.indices.length / 3, 1024);
+    const low: [number, number, number] = [-900, 0, -900], high: [number, number, number] = [900, 140, 900];
+    const made = buildTiledNavMeshRcConfig({ recastConfig: { ...recastConfigDefaults, ...config, tileSize: 32 }, navMeshBounds: [low, high] });
+    const result = generateTileNavMeshData(positions, indices, made.config, chunks,
+      { x, y: z, bmin: [x * side, 0, z * side], bmax: [(x + 1) * side, 140, (z + 1) * side] }, { buildBvTree: true });
+    return result.success && result.data ? result.data.toTypedArray() as Uint8Array : null;
+  }
+
+  it("is byte for byte the one Recast's own generator makes, one after the other from the same buffers", () => {
+    const builder = new NavTileBuilder(config, 32, 512), input = new NavTileInput(), border = tileBorderCells(config) * 20;
+    const sources = parts.map(({ positions, indices }) => new NavTriangleSource(positions, indices));
+    let walkable = 0;
+    for (let z = -2; z <= 1; z++) for (let x = -2; x <= 1; x++) {
+      input.clear();
+      for (const source of sources) {
+        if (source.maxX < x * side - border || source.minX > (x + 1) * side + border || source.maxZ < z * side - border || source.minZ > (z + 1) * side + border) continue;
+        source.write(input);
+      }
+      const data = builder.build(input, x, z, 0, 120);
+      const expected = reference(x, z);
+      if (!data || data === "polygons") { expect([data, expected]).toEqual([null, null]); continue; }
+      walkable += 1;
+      const pointer = data.getDataPointer();
+      expect(Raw.Module.HEAPU8.slice(pointer, pointer + data.size), `tile ${x}, ${z}`).toEqual(expected);
+      Raw.destroy(data);
+    }
+    expect(walkable).toBe(16);
+    builder.dispose();
+  });
+
+  it("frees what it made: the next block of Recast's memory lies where it did after thousands of tiles", () => {
+    const { mesh } = dynamic(), crate = box(300, 300, 100, 100);
+    mesh.add(floor(0, 0, 600, 600));
+    const around = () => { mesh.add(crate); mesh.build(9); mesh.remove(crate); mesh.build(9); };
+    const block = () => { const pointer = Raw.Module._malloc(4_000_000); Raw.Module._free(pointer); return pointer; };
+    for (let round = 0; round < 50; round++) around();
+    const before = block();
+    for (let round = 0; round < 500; round++) around();
+    expect(mesh.built).toBeGreaterThan(1000);
+    // A leak of one 16-byte object a tile would move it by more.
+    expect(block() - before).toBeLessThan(mesh.built * 8);
+  }, 30_000);
+});
+
+describe("DynamicNavMesh", () => {
+  it("joins tiles into one mesh, at negative places and across a turned floor's tiles too", () => {
+    const { nav, mesh } = dynamic();
+    // The same strip, turned by 30 degrees.
+    const [cos, sin] = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+    const turned = (x: number, z: number) => [x * cos - z * sin, 0, x * sin + z * cos];
+    mesh.add(new NavTriangleSource([...turned(-2500, -200), ...turned(2500, -200), ...turned(2500, 200), ...turned(-2500, 200)], [0, 3, 2, 0, 2, 1]));
+    mesh.build(Infinity);
+    const [fromX, , fromZ] = turned(-2400, 0), [toX, , toZ] = turned(2400, 0);
+    const path = nav.findPath(at(fromX!, fromZ!), at(toX!, toZ!));
+    expect(path.at(-1)!.x).toBeCloseTo(toX!, 0);
+    expect(path.at(-1)!.z).toBeCloseTo(toZ!, 0);
+  });
+
+  it("closes ground a source stands on and opens it again, building the tiles it touches and no other", () => {
+    const { nav, mesh } = dynamic(), crate = box(960, 960, 200, 200);
+    mesh.add(floor(0, 0, 1910, 1910));
+    mesh.build(Infinity);
+    const whole = mesh.built, revision = nav.navMeshRevision();
+    expect(nav.closestPoint(at(960, 960))).toMatchObject({ x: 960, z: 960 });
+    mesh.add(crate);
+    expect(mesh.waiting).toBe(1);
+    mesh.build(Infinity);
+    expect(mesh.built - whole).toBe(1);
+    expect(nav.navMeshRevision()).toBeGreaterThan(revision);
+    expect(Math.abs(nav.closestPoint(at(960, 960))!.x - 960) + Math.abs(nav.closestPoint(at(960, 960))!.z - 960)).toBeGreaterThan(100);
+    mesh.remove(crate);
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(960, 960))).toMatchObject({ x: 960, z: 960 });
+  });
+
+  it("takes ground away with its source, and leaves none where nothing is walkable", () => {
+    const { nav, mesh } = dynamic(), room = floor(0, 0, 600, 600);
+    mesh.add(room);
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(300, 300))).not.toBeNull();
+    mesh.remove(room);
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(300, 300))).toBeNull();
+  });
+
+  it("still finds ways over a tile that was built more often than Detour's tile counter reaches", () => {
+    const { nav, mesh } = dynamic(), crate = box(300, 300, 50, 50);
+    mesh.add(floor(0, 0, 1200, 600));
+    mesh.build(Infinity);
+    for (let round = 0; round < 1100; round++) {
+      if (round % 2) mesh.remove(crate);
+      else mesh.add(crate);
+      mesh.build(Infinity);
+      if (round % 100 === 1) expect(nav.findPath(at(100, 300), at(1100, 300)).at(-1)?.x, `round ${round}`).toBeCloseTo(1100, 0);
+    }
+  }, 30_000);
+
+  it("lets an agent walk on while every tile of its mesh is built again under it", () => {
+    const { nav, mesh } = dynamic(), ground = floor(0, 0, 2500, 600);
+    mesh.add(ground);
+    mesh.build(Infinity);
+    const agent = nav.addAgent(at(200, 300));
+    nav.setAgentTarget(agent, at(2300, 300));
+    let last = 200;
+    for (let second = 0; second < 5; second++) {
+      for (let tick = 0; tick < 60; tick++) {
+        nav.stepCrowd(1 / 60);
+        if (tick % 10 === 0) { mesh.remove(ground); mesh.add(ground); mesh.build(Infinity); }
+      }
+      const { x } = nav.agentPosition(agent)!;
+      expect(x - last, `second ${second + 1}`).toBeGreaterThan(200);
+      last = x;
+    }
+  });
+
+  it("builds only inside its Bounds, and leaves out what lies over or under them", () => {
+    const { nav, mesh } = dynamic({ bakeBoundsEnabled: true, bakeBoundsMin: { x: 0, y: -100, z: 0 }, bakeBoundsMax: { x: 640, y: 100, z: 640 } });
+    mesh.add(floor(-2000, -2000, 2000, 2000));
+    mesh.add(floor(0, 0, 600, 600, 900));
+    expect(mesh.waiting).toBe(1);
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(300, 300, 900))).toBeNull();
+    expect(nav.closestPoint(at(300, 300))).not.toBeNull();
+  });
+
+  it("leaves a tile that cannot be built empty, says where once, and goes on with the others", () => {
+    const { nav, mesh, faults } = dynamic();
+    mesh.add(floor(0, 0, 3000, 600));
+    const create = vi.spyOn(Raw.Recast, "createHeightfield").mockReturnValueOnce(false).mockReturnValueOnce(false);
+    mesh.demand.near.push(1000, 300);
+    expect(mesh.build(1)).toBe(1);
+    expect([faults, mesh.unknownNear(1000, 300, 0), nav.closestPoint(at(1000, 300))]).toEqual([["failed 960, 320"], false, null]);
+    mesh.build(Infinity);
+    create.mockRestore();
+    expect([mesh.waiting, faults.length]).toEqual([0, 1]);
+    expect(nav.closestPoint(at(2600, 300))).not.toBeNull();
+    const built = mesh.built;
+    mesh.build();
+    expect(mesh.built).toBe(built);
+    // What comes near it has it built again.
+    mesh.add(floor(900, 200, 1100, 400));
+    mesh.build(Infinity);
+    expect(nav.closestPoint(at(1000, 300))).not.toBeNull();
+  });
+
+  it("takes away the ground of a tile that Detour takes no more", () => {
+    const { nav, mesh, faults } = dynamic(), crate = box(300, 300, 100, 100);
+    mesh.add(floor(130, 130, 500, 500));
+    mesh.build(Infinity);
+    const put = vi.spyOn(nav, "putTile").mockImplementationOnce(() => { throw new Error("full"); });
+    mesh.add(crate);
+    expect(() => mesh.build(Infinity)).not.toThrow();
+    put.mockRestore();
+    expect([mesh.waiting, faults, nav.closestPoint(at(450, 450))]).toEqual([0, ["failed 320, 320"], null]);
+  });
+
+  it("says once when the level has more tiles than the mesh holds", () => {
+    const { mesh, faults } = dynamic();
+    mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
+    mesh.add(floor(-60_000, -60_000, 60_000, 60_000));
+    expect([mesh.waiting, faults]).toEqual([DYNAMIC_NAVMESH.maxTiles, ["tiles"]]);
+  });
+
+  it("asks each source once for each of its tiles, whatever the level's size", () => {
+    const { mesh } = dynamic();
+    const asked = { near: 0, far: 0 };
+    const counting = (source: NavTriangleSource, name: keyof typeof asked): NavTileSource =>
+      Object.assign(source, { write(input: NavTileInput) { asked[name] += 1; NavTriangleSource.prototype.write.call(source, input); } });
+    mesh.add(counting(floor(130, 130, 500, 500), "near"));
+    for (let n = 0; n < 50; n++) mesh.add(counting(floor(10_370 + n * 640, 130, 10_740 + n * 640, 500), "far"));
+    mesh.demand.near.push(300, 300);
+    mesh.build(1);
+    expect(asked).toEqual({ near: 1, far: 0 });
+    mesh.build(Infinity);
+    expect(asked).toEqual({ near: 1, far: 50 });
+  });
+});
+
+describe("NavHeightSource", () => {
+  const SAMPLES = 65, SIZE = 6400;
+  const identity = (x = 0, y = 0, z = 0) => [1, 0, 0, 0, 1, 0, 0, 0, 1, x, y, z];
+  const hills = Float32Array.from({ length: SAMPLES * SAMPLES }, (_, i) => 60 * Math.sin((i % SAMPLES) / 5) * Math.cos(Math.floor(i / SAMPLES) / 7));
+  const landscape = (world = identity(), local = identity(), heights = hills) =>
+    new NavHeightSource({ heights, samplesX: SAMPLES, samplesZ: SAMPLES, width: SIZE, depth: SIZE, world, local });
+
+  it("gives a tile the cells under it, its border included, and no others", () => {
+    const input = new NavTileInput();
+    // 1 m cells from -3200: a tile from 0 to 640 with a border of 120 reaches into 10 cells a side.
+    landscape().write(input, -120, -120, 760, 760);
+    expect([input.triangleCount, input.vertexCount]).toEqual([2 * 10 * 10, 11 * 11]);
+    input.clear();
+    landscape().write(input, 4000, 0, 4640, 640);
+    expect(input.triangleCount).toBe(0);
+  });
+
+  it("is ground agents walk on, at its heights, moved, turned and mirrored", () => {
+    for (const [name, world, local] of [
+      ["in place", identity(1000, 300, -500), identity(-1000, -300, 500)],
+      // A quarter turn about Y takes local X to -Z and local Z to X.
+      ["turned", [0, 0, -1, 0, 1, 0, 1, 0, 0, 1000, 300, -500], [0, 0, 1, 0, 1, 0, -1, 0, 0, -500, -300, -1000]],
+      ["mirrored", [-1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, 300, -500], [-1, 0, 0, 0, 1, 0, 0, 0, 1, 1000, -300, 500]],
+    ] as const) {
+      const { nav, mesh } = dynamic();
+      mesh.add(landscape([...world], [...local]));
+      mesh.build(Infinity);
+      // Sample (40, 20) lies at local 800, -1200.
+      const height = hills[20 * SAMPLES + 40]!;
+      const [x, y, z] = [0, 1, 2].map((axis) => 800 * world[axis]! + height * world[3 + axis]! - 1200 * world[6 + axis]! + world[9 + axis]!);
+      const ground = nav.closestPoint({ x: x!, y: y!, z: z! });
+      expect(ground, name).not.toBeNull();
+      // Recast rounds ground up by at most a cell height, and its detail mesh may be one more off.
+      expect(Math.abs(ground!.y - y!), name).toBeLessThan(40);
+      expect(nav.findPath(at(-1500, -2500, 300), at(3500, 1500, 300)).length, name).toBeGreaterThan(0);
+    }
+  });
+});

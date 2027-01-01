@@ -1,6 +1,5 @@
 import type { CommandMessage } from "@haptic/bridge";
 import { assertUniqueSceneActorIds, type SerializedActor, type SerializedScene } from "@haptic/core";
-import { initNavigation } from "@haptic/navigation";
 import { Actor, ActorComponent, hydrateScenePropertyReferences, type EngineObject, type LifecycleHooks, type Scene, type SceneLayer, type World } from "@haptic/object-model";
 import { isInfiniteLoopError } from "@haptic/debugger";
 import type { OwnerAdmission } from "./owner-admission";
@@ -66,7 +65,7 @@ interface SceneRealizerHost {
   /** Calls `expire` when the host's page has not answered in time (`LoadingDeadlines.start`); the result ends it. */
   loadingDeadline(expire: () => void): () => void;
   physics(): Pick<RuntimePhysicsWorlds, "kind" | "gravity" | "main" | "syncLayers" | "replacesNative" | "acquireNative" | "installScene" | "prepareScene">;
-  navigation(): Pick<RuntimeNavigation, "needsInitialization" | "prepareScene" | "registerAgents" | "registerObstacles">;
+  navigation(): Pick<RuntimeNavigation, "needsInitialization" | "initialize" | "prepareScene" | "startGround" | "registerAgents" | "registerObstacles">;
   layers(): Pick<SceneLayers, "createSteps" | "ownedReady" | "leave">;
   scripts(): Pick<ScriptHost, "bindInterfaceHandlers">;
   /** Lifecycle of the Scene object's SceneScript (`Scene:<guid>`). */
@@ -315,7 +314,7 @@ export class SceneRealizer implements RuntimeSubsystem {
           this.host.physics().installScene(backend, () => this.checkRealization(work));
         }
         if (initializeNavigation) {
-          await waitForSceneWork(initNavigation(), work.controller.signal);
+          await waitForSceneWork(this.host.navigation().initialize(work.guid), work.controller.signal);
         }
         this.prepareSceneBackends(work);
         await runSceneRealizationWork(steps, work.controller.signal, this.host.cooperativeLoading() ?? {});
@@ -500,6 +499,10 @@ export class SceneRealizer implements RuntimeSubsystem {
       this.sceneLoadingProgress = SCENE_ACTORS_PROGRESS;
     }
     checkpoint();
+    for (const ground = this.host.navigation().startGround(); !ground.next().done;) {
+      checkpoint();
+      yield;
+    }
     this.host.navigation().registerAgents();
     this.host.navigation().registerObstacles();
     this.host.possessStartCamera();

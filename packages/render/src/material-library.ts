@@ -18,6 +18,9 @@ import {
   type MaterialDomain,
   type MaterialFunctionDocument,
   type MaterialLowerResult,
+  isMaterialTextureParameter,
+  materialNodeTakesCubeTexture,
+  materialParameterKind,
   materialTextureReads,
   type MaterialTextureRead,
   lowerMaterialDocumentCached,
@@ -203,6 +206,8 @@ interface MaterialLibraryOptions {
   /** Whether the texture `acquireTexture` would lease is already uploaded and ready, so leasing it decodes nothing. */
   textureReady?: (guid: string, read?: MaterialTextureRead) => boolean;
   textureIdentity?: (guid: string) => string | undefined;
+  /** Whether an installed Texture is a cube, for a host that can tell: one of the other kind is never set on a texture parameter. */
+  isCubeTexture?: (guid: string) => boolean;
   resolveTexture?: (guid: string, read?: MaterialTextureRead) => Texture | null;
   /** The Material Functions by guid. Replace a function document to change it: lowering is memoized on the
    * identity of each function a document reaches, so in-place mutation is not observed. */
@@ -711,7 +716,7 @@ export class MaterialLibrary {
       if (!diagnostics.length && !engine.isDisposed)
         enginePreparedSet(engine).add(preparedGenerationKey(unlit, options?.logicalSceneBuffers, hash));
     });
-    const textureParameters = lowered.plan.operations.filter((operation) => operation.nodeType === "param.texture" && operation.source.callPath.length === 0);
+    const textureParameters = lowered.plan.operations.filter((operation) => isMaterialTextureParameter(operation.nodeType) && operation.source.callPath.length === 0);
     const textureReads = new Map(textureParameters.map((operation) => [String(operation.properties.name ?? "").trim(), materialTextureReads(operation)]));
     const textureDefaults = new Map(textureParameters
       .map((operation) => {
@@ -1057,16 +1062,17 @@ export class MaterialLibrary {
     name: string,
     parameter: MaterialParameterValue,
   ): boolean {
-    return (
-      doc.nodes.some(
-        (node) =>
-          node.type === `param.${parameter.kind}` &&
-          typeof node.properties.name === "string" &&
-          node.properties.name.trim() === name,
-      ) && (parameter.kind === "texture" && this.options.textureIdentity
-        ? !parameter.textureAssetGuid || this.options.textureIdentity(parameter.textureAssetGuid) !== undefined
-        : validMaterialParameterValue(parameter, this.options.resolveTexture))
+    const node = doc.nodes.find(
+      (node) =>
+        materialParameterKind(node.type) === parameter.kind &&
+        typeof node.properties.name === "string" &&
+        node.properties.name.trim() === name,
     );
+    if (!node) return false;
+    const cube = materialNodeTakesCubeTexture(node.type);
+    if (parameter.kind !== "texture" || !this.options.textureIdentity) return validMaterialParameterValue(parameter, this.options.resolveTexture, [cube ? "cube" : undefined]);
+    const guid = parameter.textureAssetGuid;
+    return !guid || (this.options.textureIdentity(guid) !== undefined && (this.options.isCubeTexture?.(guid) ?? cube) === cube);
   }
 
   /**

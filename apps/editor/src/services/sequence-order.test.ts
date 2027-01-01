@@ -46,6 +46,11 @@ const CASES: ReadonlyArray<readonly [title: string, lines: readonly string[], ex
   ["starts a loop again after the pass for a wire back that the pass reaches once an output waits", ["begin loop2", "loop2:loopBody branch", "loop2:completed DONE", "branch:true X once loop2", "branch:false set seq", "seq:0 A d2 B", "seq:1 C branch"], ["0 A C X", "2 B X X DONE"]],
   ["starts a loop again after the pass from a loop in it", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A d2 B", "seq:1 loop1", "loop1:loopBody C once loop2"], ["0 A C", "2 B A C", "4 B A C", "6 B DONE"]],
   ["starts a loop again after the pass from a loop in it that waits too", ["begin loop2", "loop2:loopBody seq", "loop2:completed DONE", "seq:0 A d3 B", "seq:1 loop1", "loop1:loopBody seqi", "seqi:0 d1 C", "seqi:1 D once loop2"], ["0 A D", "1 C", "3 B A D", "4 C", "6 B A D", "7 C"]],
+  ["leaves a loop by a wire back to a node before it", ["begin set branch", "branch:true once loop3", "branch:false E", "loop3:loopBody C once", "loop3:completed DONE"], ["0 C"]],
+  // The limit (sequence.md): what follows a place where two ways meet does not know which way led there. By the rule the
+  // first would give "0 N A B N" and the second "0 C", as the row above.
+  ["limit: follows a wire back into one of two ways that met before the Sequence at once", ["begin set branch", "branch:true N once A seq", "branch:false A", "seq:0 N", "seq:1 B"], ["0 N A N B"]],
+  ["limit: does not leave a loop by a wire back into one of two ways that met before it", ["begin set branch", "branch:true once loop3", "branch:false loop3", "loop3:loopBody C once", "loop3:completed DONE"], ["0 C C C DONE"]],
   ["starts over from a node before it, each output that leads there on its own", ["begin A seq", "seq:0 d2 B", "seq:1 d5 C A"], ["0 A", "2 B", "5 C A", "7 B"]],
   ["runs a wire back inside one output there alone", ["begin seq", "seq:0 X d2 X", "seq:1 C d3 D"], ["0 X C", "2 X", "3 D", "4 X", "6 X"]],
   ["keeps both chains that lead back to the same node", ["begin N seq", "seq:0 d2 A N", "seq:1 d3 B N"], ["0 N", "2 A N", "3 B N", "4 A N", "5 B A N N", "6 B A N N", "7 B A A N N N"]],

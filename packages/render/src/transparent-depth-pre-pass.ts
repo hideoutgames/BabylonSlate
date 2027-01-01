@@ -8,8 +8,12 @@ import type { SmartArray } from "@babylonjs/core/Misc/smartArray";
 import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { isPresortedPass, isRetiredQueueEntry, noteSortedPass, sceneDrawBatcher } from "./draw-batching";
+import { drawCoveredInOrder } from "./covered-draws";
 import { drawsInOverlayPaintOrder, overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { isMeshFrameReady } from "./scene-perf";
+import { compareMeshDrawIdentity } from "./sprite-batch-handle";
+import { isSorted2DVisual, planeDepth } from "./sprite-cover-order";
+import { sortStable } from "./stable-sort";
 import { waterDebugOff } from "./water-debug";
 import { isWaterSurfaceMesh } from "./water-mesh-surface";
 
@@ -51,6 +55,7 @@ export class TransparentDepthPrePass {
   private readonly scene: Scene;
   /** Per frame: the transparent submeshes in draw order, cleared after drawing. */
   private readonly sorted: (SubMesh | null)[] = [];
+  private readonly room: (SubMesh | null)[] = [];
   private disposed = false;
   /** Whether the group drawing now draws pre-passes (its `disableDepthPrePass` is off). */
   private prePass = true;
@@ -115,7 +120,7 @@ export class TransparentDepthPrePass {
    * place a vertex alike (`invariant gl_Position`), so the colour is nowhere nearer than its own pre-pass, except where that
    * was discarded, and there the colour discards too (it keeps the whole cut: another surface can lie at the very same depth).
    */
-  private readonly drawOne = (subMesh: SubMesh): void => {
+  readonly drawOne = (subMesh: SubMesh): void => {
     if (isRetiredQueueEntry(subMesh)) return;
     if (this.prePass && subMesh.getMaterial()?.needDepthPrePass && (this.waterPrePass || !isWaterSurfaceMesh(subMesh.getMesh()))) {
       const engine = this.scene.getEngine(), pass = engine.currentRenderPassId;
@@ -146,10 +151,24 @@ export class TransparentDepthPrePass {
     subMesh.render(true);
   };
 
-  /** What the group drawing now asks of its pre-passes. */
-  private setGroup(group: RenderingGroup | undefined): void {
+  /** What the group drawing now asks of its pre-passes: before `drawOne` draws one of its submeshes. */
+  setGroup(group: RenderingGroup | undefined): void {
     this.prePass = !(group as SortedGroup | undefined)?.disableDepthPrePass;
     this.waterPrePass = !waterDebugOff(this.scene, "prepass");
+  }
+
+  /** Sorts `list`'s live entries in place as `renderTransparent` draws them. */
+  sort(list: SmartArray<SubMesh>, group: RenderingGroup | undefined): void {
+    const camera = this.scene.activeCamera, eye = camera ? camera.globalPosition : Vector3.ZeroReadOnly;
+    let live = 0;
+    for (let index = 0; index < list.length; index += 1) {
+      const subMesh = list.data[index]!;
+      if (isRetiredQueueEntry(subMesh)) continue;
+      setTransparentBlendKeys(subMesh, camera, eye);
+      list.data[live++] = subMesh;
+    }
+    list.length = live;
+    sortStable(list.data, live, blendedCompare(group), this.room);
   }
 
   private drawSorted(list: object, data: readonly SubMesh[], queued: number, group: RenderingGroup | undefined): void {
@@ -169,8 +188,7 @@ export class TransparentDepthPrePass {
     sorted.length = live;
     if (live === 0) return;
     const count = live;
-    const sortedGroup = group as SortedGroup | undefined;
-    (sorted as SubMesh[]).sort(sortedGroup?._transparentSortCompareFn ?? RenderingGroup.defaultTransparentSortCompare);
+    (sorted as SubMesh[]).sort(blendedCompare(group));
     this.setGroup(group);
     try {
       const batcher = scene._activeMeshesFrozenButKeepClipping ? undefined : sceneDrawBatcher(scene);
@@ -191,6 +209,22 @@ export class TransparentDepthPrePass {
   }
 }
 
+/**
+ * Babylon's blended order. Sorted 2D visuals it ties draw in the cut-out queue's order (`compareMeshDrawIdentity`), so one
+ * that turns see-through keeps its place among those of its Z-Order, Sorting Layer and Order in Layer.
+ */
+export function compareBlendedDraws(a: SubMesh, b: SubMesh): number {
+  const order = RenderingGroup.defaultTransparentSortCompare(a, b);
+  if (order !== 0) return order;
+  const left = a.getMesh(), right = b.getMesh();
+  return left !== right && isSorted2DVisual(left) && isSorted2DVisual(right) ? compareMeshDrawIdentity(left, right) : 0;
+}
+
+/** What `group`'s blended submeshes sort by: its own compare function, or `compareBlendedDraws`. */
+export function blendedCompare(group: object | undefined): SortCompare {
+  return (group as SortedGroup | undefined)?._transparentSortCompareFn ?? compareBlendedDraws;
+}
+
 const blendKeyCenter = new Vector3();
 
 /** Where sorted 2D visuals at Z 0 sort in a view along Z: every depth stays above their own keys, below `Number.MAX_VALUE`. */
@@ -203,11 +237,8 @@ const SORTED_2D_DEPTH_LIMIT = 2 ** 35;
  * many depths and the sort key alone tells what lies on what.
  */
 function sorted2DDepth(mesh: AbstractMesh, z: number, camera: Camera | null | undefined): number | undefined {
-  if (!camera || typeof (mesh.metadata as { sortingGroupId?: unknown } | null)?.sortingGroupId !== "string") return undefined;
-  const forward = camera.getViewMatrix().m[10]! * (camera.getScene().useRightHandedSystem ? -1 : 1);
-  // A shake that tips the camera a little changes no order.
-  if (!(Math.abs(forward) > 0.99) || !Number.isFinite(z)) return undefined;
-  return Math.max(-SORTED_2D_DEPTH_LIMIT, Math.min(SORTED_2D_DEPTH_LIMIT, quantizeOverlayDepth(z * Math.sign(forward))));
+  const depth = isSorted2DVisual(mesh) ? planeDepth(z, camera) : undefined;
+  return depth === undefined ? undefined : Math.max(-SORTED_2D_DEPTH_LIMIT, Math.min(SORTED_2D_DEPTH_LIMIT, depth));
 }
 
 /**
@@ -241,9 +272,13 @@ export function setTransparentBlendKeys(subMesh: SubMesh, camera: Camera | null 
   subMesh._distanceToCamera = Vector3.Distance(center, eye);
 }
 
-/** Gives an object renderer's transparent depth pre-passes their own render pass id; dispose the result with it. */
+/**
+ * Gives an object renderer's transparent depth pre-passes their own render pass id, and draws its covered see-through
+ * Sprites and Tilemaps under what covers them (`covered-draws.ts`); dispose the result with it.
+ */
 export function attachObjectRendererDepthPrePass(scene: Scene, renderer: ObjectRenderer): TransparentDepthPrePass {
   const prePass = new TransparentDepthPrePass(scene, renderer.name);
   renderer.customRenderTransparentSubMeshes = prePass.renderTransparent;
+  drawCoveredInOrder(scene, renderer, prePass);
   return prePass;
 }

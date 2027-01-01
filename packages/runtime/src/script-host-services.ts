@@ -646,6 +646,8 @@ export interface ScriptHostServices {
     parameter: MaterialParameterValue,
   ): void;
   getPostProcessEntry?(owner: PostProcessOwner, entryId: string): PostProcessMaterialObject | null;
+  /** Why the Texture `guid` cannot be set on the parameter, when it is of the wrong kind (`RuntimeMaterialParameters.refusedTextureKind`). */
+  refusedMaterialTexture?(material: MaterialInstanceObject, name: string, guid: string): string | null;
   getMaterialParameter?(material: MaterialInstanceObject, name: string, kind: MaterialParameterValue["kind"]): MaterialParameterValue | null;
   resetMaterialParameter?(material: MaterialInstanceObject, name: string, kind: MaterialParameterValue["kind"]): boolean;
   possessCamera?(target: unknown, blend?: { seconds: number; curve: string }): void;

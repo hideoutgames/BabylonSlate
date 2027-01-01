@@ -7,10 +7,12 @@
  * reads, right before the real one) and `geometryoncescissor` (off: that second pass under a 1x1 scissor, so it keeps
  * its draws and vertices and drops its fragments). `spritebatching` off ejects every Play world sprite from its
  * thin-instanced batch to a quad of its own and batches none built after (the picture unchanged, to size what batching
- * saves); back on, sprites built afterwards batch again. Debug only, never saved.
+ * saves); back on, sprites built afterwards batch again. `spriteorder` off draws a see-through Sprite or Tilemap over an
+ * opaque one of its Z-Order that covers it, as without the second draw that puts it under (`covered-draws.ts`), to size
+ * what that costs. Debug only, never saved.
  */
 export const WORLD_DEBUG_PARTS = [
   "world", "lighting", "shadowtaps", "locallights", "shading", "geometryonce", "geometryoncescissor",
-  "spritebatching",
+  "spritebatching", "spriteorder",
 ] as const;
 export type WorldDebugPart = (typeof WORLD_DEBUG_PARTS)[number];

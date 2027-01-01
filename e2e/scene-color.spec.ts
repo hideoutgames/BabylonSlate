@@ -66,6 +66,26 @@ test("an Additive pane adds what it reads to the scene, and a Multiply one takes
   }
 });
 
+test("fog fades an Additive pane out and puts none of its own color there", async ({ page }) => {
+  test.setTimeout(180_000);
+  for (const linear of [false, true]) {
+    const look = { quality: "medium" as const, fog: true, linear }, open = await draw(page, look);
+    // A black one adds nothing, at any distance.
+    expect(apart(await draw(page, { ...look, pane: "plain", blendMode: "additive" }), open, { by: 0 }), `linear ${linear}`).toBe(0);
+    // One that adds the scene to itself adds less of it than without fog, and no less than nothing.
+    const adds = async (fog: boolean) => {
+      const without = await draw(page, { ...look, fog }), added = await draw(page, { ...look, fog, pane: "clear", blendMode: "additive" });
+      let below = 0, sum = 0;
+      added.pixels.forEach((value, index) => { const more = value - without.pixels[index]!; if (more < -1) below += 1; sum += more; });
+      return { below, share: sum / without.pixels.reduce((total, value, index) => total + (index % 4 === 3 ? 0 : value), 0) };
+    };
+    const clear = await adds(false), fogged = await adds(true);
+    expect([clear.below, fogged.below]).toEqual([0, 0]);
+    expect(fogged.share).toBeGreaterThan(0.1);
+    expect(fogged.share).toBeLessThan(clear.share * 0.9);
+  }
+});
+
 for (const through of ["highQuality", "fullQuality", "portal"] as const) {
   test(`a pane that shows Scene Color is as if it were not there, in the view of ${through === "portal" ? "a Portal" : `a ${through} capture`}`, async ({ page }) => {
     test.setTimeout(180_000);

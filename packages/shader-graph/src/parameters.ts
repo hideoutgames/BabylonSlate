@@ -11,8 +11,19 @@ export function isMaterialParameterNode(type: string): boolean {
     type === "param.vec3" ||
     type === "param.vec4" ||
     type === "param.color" ||
-    type === "param.texture"
+    isMaterialTextureParameter(type)
   );
+}
+
+/** A Texture Parameter or a Cube Texture Parameter. */
+export function isMaterialTextureParameter(type: string): boolean {
+  return type === "param.texture" || type === "param.textureCube";
+}
+
+/** The kind of value a parameter node holds, as an Instance and a script give it: a Texture for both texture parameters. */
+export function materialParameterKind(type: string): string | null {
+  if (!isMaterialParameterNode(type)) return null;
+  return isMaterialTextureParameter(type) ? "texture" : type.slice("param.".length);
 }
 
 /**

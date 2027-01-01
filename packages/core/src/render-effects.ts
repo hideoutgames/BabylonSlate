@@ -384,15 +384,25 @@ export function resolveRenderEffectsSettings(project: unknown, overrides?: unkno
 }
 
 /**
- * Whether a Scene document turns Color Grading on without choosing a LUT of its own: it shows the project's, and so
- * requires it even while the project has Color Grading off.
+ * The LUT a Scene document's own Color Grading settings mean, and whether it shows that one: only while its Color Grading
+ * is on, by its own switch or else the project's. A LUT that is shown must ship and load with the Scene; one that is not
+ * is no part of the game. Null for a Scene that leaves Color Grading to the project, whose LUT `renderEffectsAssetGuids` has.
  */
-export function sceneUsesProjectLut(scene: unknown): boolean {
-  const { colorGrading } = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides);
-  return colorGrading?.enabled === true && colorGrading.lutTextureGuid === undefined;
+export function sceneLut(scene: unknown, project: RenderEffectsSettings["colorGrading"] | undefined): { guid: string; shown: boolean } | null {
+  const own = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides).colorGrading;
+  if (!own) return null;
+  const guid = own.lutTextureGuid === undefined ? project?.lutTextureGuid : own.lutTextureGuid;
+  return guid ? { guid, shown: own.enabled ?? project?.enabled ?? false } : null;
 }
 
-/** Project assets the effects block references; exports and Play must load them. `sceneUsesProjectLut` adds a Scene's. */
+/** `scene` without the LUT its own Color Grading settings name: what the document uses beside it. */
+export function withoutSceneLut<T>(scene: T): T {
+  const settings = object(object(scene).settings), effectsOverrides = object(settings.effectsOverrides);
+  if (object(effectsOverrides.colorGrading).lutTextureGuid === undefined) return scene;
+  return { ...scene, settings: { ...settings, effectsOverrides: { ...effectsOverrides, colorGrading: { ...object(effectsOverrides.colorGrading), lutTextureGuid: undefined } } } };
+}
+
+/** Project assets the effects block references; exports and Play must load them. `sceneLut` adds a Scene's. */
 export function renderEffectsAssetGuids(effects: RenderEffectsSettings | undefined): string[] {
   const guid = effects?.colorGrading.enabled ? effects.colorGrading.lutTextureGuid : null;
   return guid ? [guid] : [];
