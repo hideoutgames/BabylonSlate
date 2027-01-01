@@ -253,11 +253,6 @@ function changedVoice(command: QueuedCommand): string | null {
   return command.type !== "playSound" && "voiceId" in command ? command.voiceId.trim() : null;
 }
 
-/** Whether `command` sets a channel's or the master's volume. */
-function setsVolumes(command: QueuedCommand): boolean {
-  return command.type === "setChannelVolume" || command.type === "setGlobalVolume";
-}
-
 type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 
 /** A play call's pitch multiplier: 0.25 to 4, as an Audio asset's own pitch; 1 when not a finite number. */
@@ -354,8 +349,6 @@ export class AudioService {
   private unlocking: Promise<void> | null = null;
   private work: Promise<void> = Promise.resolve();
   private generation = 0;
-  /** Counts Scenes, so a volume set in one that is still on its way does not reach the next. */
-  private sceneGeneration = 0;
   private disposed = false;
   private sessionGlobalVolume: number | null = null;
   private readonly lifecycle: ReturnType<typeof attachAudioLifecycle>;
@@ -683,9 +676,8 @@ export class AudioService {
   }
 
   private enqueue(command: QueuedCommand): void {
-    const { generation, sceneGeneration } = this;
-    this.work = this.work.catch(() => undefined).then(() =>
-      setsVolumes(command) && sceneGeneration !== this.sceneGeneration ? undefined : this.dispatch(command, generation));
+    const { generation } = this;
+    this.work = this.work.catch(() => undefined).then(() => this.dispatch(command, generation));
   }
 
   /**
@@ -927,14 +919,10 @@ export class AudioService {
   }
 
   /**
-   * Another Scene became active: the volumes the last one's scripts set return to the Audio Mixer's, and its reverb goes.
-   * The game stopped each sound whose owner left with it, playing, loading or waiting; the others play on.
+   * Another Scene became active: the last one's reverb goes. The volumes scripts set last until the game ends. The game
+   * stopped each sound whose owner left with the Scene, playing, loading or waiting; the others play on.
    */
   startScene(): void {
-    this.sceneGeneration++;
-    this.sessionChannelVolumes.clear();
-    this.sessionGlobalVolume = null;
-    this.queue = this.queue.filter((waiting) => !setsVolumes(waiting));
     this.lastSnapshotAt = null;
     this.lastGain = null;
     this.lastDistance = null;

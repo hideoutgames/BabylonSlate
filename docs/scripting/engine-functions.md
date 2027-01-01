@@ -118,10 +118,10 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`getSoundPitch`](class/get-sound-pitch.md)`(handle: SoundHandle)` | `Float` | Returns the pitch multiplier of a playing sound. |
 | [`isSoundPaused`](class/is-sound-paused.md)`(handle: SoundHandle)` | `Bool` | Returns true while Pause Sound holds a playing sound. |
 | [`isSoundPlaying`](class/is-sound-playing.md)`(handle: SoundHandle)` | `Bool` | Returns whether a sound is still playing. |
-| [`setChannelVolume`](class/set-channel-volume.md)`(channel: Asset<AudioChannel>, volume?: Float)` | `void` | Sets the volume of an Audio Channel until another Scene loads. |
+| [`setChannelVolume`](class/set-channel-volume.md)`(channel: Asset<AudioChannel>, volume?: Float)` | `void` | Sets the volume of an Audio Channel until the game ends. |
 | [`getChannelVolume`](class/get-channel-volume.md)`(channel: Asset<AudioChannel>)` | `Float` | Returns the volume an Audio Channel plays at in the current session. |
 | [`getGlobalVolume`](class/get-global-volume.md)`()` | `Float` | Returns the master volume sounds play at in the current session. |
-| [`setGlobalVolume`](class/set-global-volume.md)`(volume?: Float)` | `void` | Sets the master volume of the selected Audio Mixer until another Scene loads. |
+| [`setGlobalVolume`](class/set-global-volume.md)`(volume?: Float)` | `void` | Sets the master volume of the selected Audio Mixer until the game ends. |
 
 ## BehaviourTree
 
@@ -885,8 +885,9 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`playTimelineClip`](class/play-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from where it is. |
 | [`playTimelineClipFromStart`](class/play-timeline-clip-from-start.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip forwards from its start. |
 | [`reverseTimelineClip`](class/reverse-timeline-clip.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip backwards from where it is. |
+| [`reverseTimelineClipFromEnd`](class/reverse-timeline-clip-from-end.md)`(target: TimelineClip)` | `void` | Plays a Timeline Clip backwards from its end. |
 | [`pauseTimelineClip`](class/pause-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip where it is. |
-| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip and returns it to its start, or to its end while it plays in reverse. |
+| [`stopTimelineClip`](class/stop-timeline-clip.md)`(target: TimelineClip)` | `void` | Stops a Timeline Clip and returns it to its start, or to its end while it plays backwards. |
 | [`setTimelineClipPosition`](class/set-timeline-clip-position.md)`(target: TimelineClip, time?: Float, fireEvents?: Bool)` | `void` | Moves a Timeline Clip to a time and applies its values there. |
 | [`setTimelineClipPlayRate`](class/set-timeline-clip-play-rate.md)`(target: TimelineClip, playRate?: Float)` | `void` | Sets how fast a Timeline Clip plays. |
 | [`setTimelineClipLoopMode`](class/set-timeline-clip-loop-mode.md)`(target: TimelineClip, loopMode?: TimelineLoopMode)` | `void` | Sets whether a Timeline Clip stops at its end, starts over or turns around. |

@@ -172,7 +172,7 @@ export type PlayerBootOptions = {
   onStats?: (stats: PlayerHudStats) => void;
   /** Whether the host's Stats show more than the frame rate; memory, object counts and render timings are read only then. */
   statsDetailed?: () => boolean;
-  /** Set by a standalone game's page alone: a hosted Preview Build and the editor never load anything again. */
+  /** Set by the player's own page, an exported game's and a Preview Build's alike; editor Play never loads anything again. */
   startupRestart?: StartupRestart;
   onDiagnostic?: (diagnostics: readonly PlayerDiagnostic[]) => void;
   onConsoleEvent?: (

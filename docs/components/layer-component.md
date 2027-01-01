@@ -21,7 +21,7 @@ Pick what it shows in **Source**, then choose its **Space**.
 | Draw Size | The canvas in design pixels: the content lays out on it as in a Scene Layer whose canvas is that size. Whole pixels, 1 to 16,384 a side. Default 500 × 500. |
 | Pivot | The point of the canvas placed at the component: 0, 0 is the top left, 1, 1 the bottom right. Default 0.5, 0.5 (the centre). |
 | Pixels per Unit | World only. Design pixels per world unit: the panel is Draw Size divided by this, then scaled by the actor and component. 0.01 or more. Default 1. |
-| Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** keeps only its solid parts and hides the rest. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn, whatever **Background Opacity** is. Default Translucent. |
+| Blend Mode | World only. **Translucent** blends the content over what is behind it. **Masked** shows what is at least half solid as fully solid, in its own color, and hides the rest. An Additive element over a see-through one comes out brighter there than elsewhere, at most twice as bright. **Opaque** fills the whole panel, with **Background Color** where nothing is drawn, whatever **Background Opacity** is. Default Translucent. |
 | Two Sided | World only. Shows the content, mirrored, from behind too. Default off. |
 | Background Color, Background Opacity | What the canvas shows where nothing is drawn, beneath the content. Default fully transparent. |
 | Receive Input | Taps, clicks and hover reach Buttons and other controls in the content. Default on. |
@@ -80,7 +80,7 @@ With **Receive Input** on, the pointer reaches the content in both spaces: hover
 
 ## Performance
 
-- Each component draws its content as a Scene Layer does. A World panel draws into its own image at the screen's pixel density, as sharp as the same content on screen at its Draw Size, then the world draws the panel. Seen larger than that, it softens: keep **Draw Size** near the size the panel shows on screen, and lower **Pixels per Unit** with it to keep the panel's size in the world. That image is at most 4,096 pixels on a side and 4,096 × 2,048 in all, counted at the screen's pixel density; a larger **Draw Size** still shows whole, at a lower resolution.
+- Each component draws its content as a Scene Layer does. A World panel draws into its own image, then the world draws the panel. The image has **Draw Size** times the screen's pixel density pixels, so 400 × 400 is 800 × 800 pixels on a 2x display, whatever the size of the game window. Seen larger than that, it softens: keep **Draw Size** near the size the panel shows on screen, and lower **Pixels per Unit** with it to keep the panel's size in the world. That image is at most 4,096 pixels on a side and 4,096 × 2,048 in all, counted at the screen's pixel density; a larger **Draw Size** still shows whole, at a lower resolution.
 - A World panel redraws only while it is in view, and only at its **Update Rate**. For content that rarely changes, turn on **Manual Redraw** and call **Request Redraw** after a change.
 - A Screen component off screen or behind the camera costs nothing.
 - At most 32 Layer Components with a **Source** can exist at once in Play, counting every actor and every component added in Play, and also those that are hidden, off screen or past their **Max Draw Distance**. One more shows nothing and logs a warning. It shows from the next frame after another one is removed.

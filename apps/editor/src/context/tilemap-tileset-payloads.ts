@@ -1,9 +1,11 @@
 import {
+  applyTexturePixelSizeToTileset,
   ensureTilesetTiles,
   normalizeTilesetPayload,
   type IndexedAsset,
   type TilesetPayload,
 } from "@haptic/assets";
+import { texturePixelSizeFromHeader } from "../lib/collect-gpu-texture-bytes";
 
 /**
  * Where a Tilemap's referenced Tileset payload comes from: the open tab's
@@ -155,4 +157,27 @@ export class TilesetPayloadLoader {
       for (const listener of [...this.listeners]) listener();
     });
   }
+}
+
+const sizedPayloads = new WeakMap<ReadonlyMap<string, TilesetPayload>, { sizes: string; payloads: ReadonlyMap<string, TilesetPayload> }>();
+
+/**
+ * `payloads` cut from their Textures as they are now, as Play and the viewports draw them: a closed Tileset stores the
+ * size its Texture had when it was last open. `payloads` itself when none differs, and otherwise one map per
+ * `payloads` and sizes, shared by a document's panels.
+ */
+export function tilesetsAtTextureSize(
+  payloads: ReadonlyMap<string, TilesetPayload>,
+  registry: { getByGuid(guid: string): IndexedAsset | undefined } | null | undefined,
+): ReadonlyMap<string, TilesetPayload> {
+  const next = new Map([...payloads].map(([guid, payload]) => {
+    const sized = applyTexturePixelSizeToTileset(payload, (texture) => texturePixelSizeFromHeader(registry?.getByGuid(texture)));
+    return [guid, sized === payload ? payload : ensureTilesetTiles(sized)] as const;
+  }));
+  if (samePayloads(payloads, next)) return payloads;
+  const sizes = [...next.values()].map((payload) => `${payload.atlasWidth}x${payload.atlasHeight}`).join();
+  const known = sizedPayloads.get(payloads);
+  if (known?.sizes === sizes) return known.payloads;
+  sizedPayloads.set(payloads, { sizes, payloads: next });
+  return next;
 }

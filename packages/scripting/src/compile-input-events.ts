@@ -33,6 +33,16 @@ function emitInputRun(s: CodegenState, visited: ExecPath, along: EmitAlong, emit
 }
 
 /**
+ * An input's Value in one phase. The tick's own value is the one it ends with: a tap between two ticks ends it at rest,
+ * and a press after a release ends it active, so Started takes the last value of the tick away from rest and Released the one at rest.
+ */
+function phaseValue(phase: string, snapshot: string, valueType: "button" | "1d" | "2d", rest: string): string {
+  if (phase === "released") return rest;
+  if (phase === "started") return valueType === "button" ? "true" : `${snapshot}.activeValue ?? ${snapshot}.value ?? ${rest}`;
+  return `${snapshot}.value ?? ${rest}`;
+}
+
+/**
  * Input event entries (Input Action and Axis, Any Key, the touch events and the
  * gamepad connection events) run their chain only for the input this tick
  * resolved. Returns false when `node` is not one of them.
@@ -97,7 +107,8 @@ export function emitInputEventEntry(
       );
       emitInputRun(s, visited, along, () => {
         for (const p of outputs) {
-          emitBody(s, `  ${ctx.output(p.id)} = ${snapshot}.${p.id} ?? ${defaultValueLiteral(p.type)};`, anchor);
+          const rest = defaultValueLiteral(p.type);
+          emitBody(s, `  ${ctx.output(p.id)} = ${p.id === "value" ? phaseValue(phase, snapshot, valueType, rest) : `${snapshot}.${p.id} ?? ${rest}`};`, anchor);
         }
         emitExecProbes(s, node.id);
         emitOutputProbe(s, node, ctx);

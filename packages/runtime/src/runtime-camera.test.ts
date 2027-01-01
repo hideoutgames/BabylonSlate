@@ -128,6 +128,30 @@ describe("RuntimeCamera possession", () => {
     expect(f.camera.cameraActor()).toBe(chosen);
   });
 
+  it("looks through the Camera component it is given, and through the actor's first when that one goes", () => {
+    const f = fixture();
+    const rig = f.spawn("rig"), slotId = f.slots.actorSlot(rig)!;
+    const scope = f.world.createComponent({ guid: "scope", classId: "CameraComponent" });
+    rig.attachComponent(scope);
+    f.camera.possess(scope);
+    expect([f.camera.cameraActor()?.guid, f.camera.cameraComponent()?.guid]).toEqual(["rig", "scope"]);
+    // The first component needs no name, and the actor itself means its first.
+    f.camera.possess(rig.components[0]);
+    f.camera.possess(scope, { seconds: 1, curve: "linear" });
+    f.camera.possess(rig);
+    expect(f.camera.cameraComponent()?.guid).toBe("rig-camera");
+    f.camera.possess(scope);
+    scope.destroyed = true;
+    expect(f.camera.cameraComponent()?.guid).toBe("rig-camera");
+    expect(f.emitted).toEqual([
+      { type: "possessCamera", slotId, componentId: "scope" },
+      { type: "possessCamera", slotId },
+      { type: "possessCamera", slotId, componentId: "scope", blend: { seconds: 1, curve: "linear" } },
+      { type: "possessCamera", slotId },
+      { type: "possessCamera", slotId, componentId: "scope" },
+    ]);
+  });
+
   it("returns the view to the Layer Camera on Possess Camera with None", () => {
     const f = fixture();
     const possessed = f.spawn("possessed");

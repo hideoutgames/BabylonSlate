@@ -7,6 +7,8 @@ export const PREVIEW_READY_MESSAGE = "haptic-preview-ready";
 export const PREVIEW_DIAGNOSTICS_MESSAGE = "haptic-preview-diagnostics";
 /** Player → editor: boot failed, so the overlay can explain the black canvas. */
 export const PREVIEW_ERROR_MESSAGE = "haptic-preview-error";
+/** Player → editor: the game lost its graphics while it started; this page goes and a new one asks for the pack. */
+export const PREVIEW_RESTARTING_MESSAGE = "haptic-preview-restarting";
 export const PREVIEW_STOP_MESSAGE = "haptic-preview-stop";
 /** Player → editor, the answer to a stop: the game has ended and written its last save, so its frame can go. */
 export const PREVIEW_STOPPED_MESSAGE = "haptic-preview-stopped";

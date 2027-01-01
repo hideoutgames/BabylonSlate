@@ -160,10 +160,11 @@ A Decorator can also be written as a [Code](../scripting/code.md#what-each-paren
 ## Notes
 
 - Scene Layers only.
+- It draws the same scripts as [2D Text](2d-text.md#notes): Arabic, Hebrew, Hindi and Thai, for example, do not read correctly.
 - Tags other than `[pause]` use no reveal time. Each inline image counts as one character. The whole text decides the wrapping, so text does not reflow as it appears.
 - Control the reveal from a graph. **Play** continues from the current progress toward fully revealed, **Play From Start** restarts from fully hidden and **Play Reverse** continues toward hidden. **Set Appear Hidden** hides every letter at once and **Set Appear Revealed** shows every letter at once; both stop the reveal and its sound, and a later **Play** reveals from there as usual. The read-only **Appear Progress** variable runs from 0 to 1, and **Is Revealed** is true at 1.
 - **Refresh Text** runs the [custom tags](#custom-tags) of the text again.
-- Letter effects pause while the game is paused.
+- Letter effects pause while the game is paused by [Set Game Paused](../scripting/class/set-game-paused.md), except in an actor or Scene Layer with **Tick on Pause**.
 - **Set Text** and [Event On Text Changed](../scripting/class/event-on-text-changed.md) work as on 2D Text.
 - Placed in a container whose slot sets its size (a **Fill** alignment, a cell smaller than it, or anchors that stretch it), it draws at that size, but scripts, tweens and Timeline tracks read and write its **Wrap Width** and **Wrap Height** as you set them, so reading one and setting it back changes nothing. A value a script sets is the new authored value, and the slot still decides the drawn size. [Get Canvas Position](../scripting/class/get-canvas-position.md) reads where and how large layout drew a top-level actor.
 

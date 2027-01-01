@@ -142,15 +142,26 @@ export function addTilemapLayer(
   map: TilemapPayload,
   name = "Layer",
 ): TilemapPayload {
-  const { id, index } = nextTilemapLayerId(map);
-  const usedNames = map.layers.map((layer) => layer.name);
-  const uniqueName = usedNames.includes(name)
-    ? `${name} ${index}`
-    : name;
+  const { id } = nextTilemapLayerId(map);
   return {
     ...map,
-    layers: [...map.layers, createTilemapLayer(id, uniqueName)],
+    layers: [...map.layers, createTilemapLayer(id, freeLayerName(map.layers, name))],
   };
+}
+
+/** `name`, or with the first number from 2 on that no layer has: scripts find a layer by its name. */
+function freeLayerName(layers: readonly TilemapLayer[], name: string): string {
+  const used = new Set(layers.map((layer) => layer.name));
+  let free = name;
+  for (let number = 2; used.has(free); number++) free = `${name} ${number}`;
+  return free;
+}
+
+/** The map with layer `layerId` named `name`, with a number where another layer has that name. */
+export function renameTilemapLayer(map: TilemapPayload, layerId: string, name: string): TilemapPayload {
+  const free = freeLayerName(map.layers.filter((layer) => layer.id !== layerId), name);
+  if (!map.layers.some((layer) => layer.id === layerId && layer.name !== free)) return map;
+  return { ...map, layers: map.layers.map((layer) => layer.id === layerId ? { ...layer, name: free } : layer) };
 }
 
 /**

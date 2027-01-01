@@ -4,7 +4,7 @@ node: timelineClip.stop
 
 # Stop Timeline Clip
 
-Stops a Timeline Clip and returns it to its start, or to its end while it plays in reverse.
+Stops a Timeline Clip and returns it to its start, or to its end while it plays backwards.
 
 ## Inputs
 

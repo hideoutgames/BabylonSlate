@@ -3,9 +3,9 @@ import type { Page } from "@playwright/test";
 const handled = new WeakSet<Page>();
 
 /**
- * Play asks before saving unsaved edits. Specs written before that prompt
- * expect Play to save first, so answer it with Save & Play whenever it
- * appears. A spec that exercises the prompt itself can remove the handler
+ * Play, Preview Build and Packaging ask before saving unsaved edits. Specs written before that prompt
+ * expect them to save first, so answer it with Save whenever it
+ * appears; only an action or an assertion on the page lets it run, not waiting for a download. A spec that exercises the prompt itself can remove the handler
  * with `page.removeLocatorHandler(unsavedPlayDialog(page))`.
  */
 export async function acceptUnsavedPlayPrompts(page: Page): Promise<void> {

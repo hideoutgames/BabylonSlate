@@ -226,6 +226,7 @@ import {
   applyPainter2DCommand,
   applyUIControl2DCommand,
   applyText2DAppearCommand,
+  applyText2DEffectsPausedCommand,
   applyText2DLetterPosesCommand,
   applyOverlayVisualStyleCommand,
   applyLightCommand,
@@ -1412,11 +1413,11 @@ function initializeEngine(
     : null;
   onRollback(() => playFreeCam?.dispose());
   // Assigned once SceneLayer picking exists; a HUD control keeps its drag.
-  let overlayBlocksPointer: (canvasX: number, canvasY: number) => boolean = () => false;
+  let overlayBlocksPointer: (canvasX: number, canvasY: number, finger: boolean) => boolean = () => false;
   const playFreeCamInput: PlayFreeCamInputHandle | null = playFreeCam
     ? attachPlayFreeCamInput(canvas, playFreeCam, {
         mode: options.viewportMode ?? "3d",
-        blockPointer: (x, y) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y),
+        blockPointer: (x, y, finger) => (runtimeTransformTools?.blocksCameraPointer(x, y) ?? false) || overlayBlocksPointer(x, y, finger),
       })
     : null;
   onRollback(() => playFreeCamInput?.dispose());
@@ -1966,29 +1967,30 @@ function initializeEngine(
   };
   notifyOverlayResize();
 
-  const overlayPointerWalk = (canvasX: number, canvasY: number) => {
+  const overlayPointerWalk = (canvasX: number, canvasY: number, finger: boolean) => {
     if (!sceneLayerCompositor || !acceptsGameInput()) return null;
     const mapped = mapCanvasPointer(scene, canvasX, canvasY, pointerCanvas());
     const canvasSize = pointerCanvas();
     return walkOverlayPointerHits(
       sceneLayerCompositor.pickHits(mapped.x, mapped.y, {
-        minTargetPx: options.touchMinTargetPx ?? 44,
+        minTargetPx: finger ? options.touchMinTargetPx ?? 44 : 0,
         canvasCssHeight: canvasSize.height,
       }),
     );
   };
   /** A blocking HUD hit owns the pointer, as it does for world input. */
-  overlayBlocksPointer = (canvasX, canvasY) => overlayPointerWalk(canvasX, canvasY)?.blocked ?? false;
+  overlayBlocksPointer = (canvasX, canvasY, finger) => overlayPointerWalk(canvasX, canvasY, finger)?.blocked ?? false;
 
   const dispatchOverlayPointer = (
     phase: OverlayPointerPhase,
     canvasX: number,
     canvasY: number,
-    pointerId?: number,
+    pointerId: number,
+    finger: boolean,
   ): boolean => {
-    const walked = overlayPointerWalk(canvasX, canvasY);
+    const walked = overlayPointerWalk(canvasX, canvasY, finger);
     if (!walked) return false;
-    if (phase === "down" && !binding.paused && pointerId !== undefined) {
+    if (phase === "down" && !binding.paused) {
       if (uiControls.down(pointerId, walked.targets, canvasX, canvasY)) return true;
       if (joysticks.down(pointerId, walked.targets, canvasX, canvasY)) return true;
     }
@@ -4163,15 +4165,12 @@ function initializeEngine(
         const pending = pendingOverlayAssign.get(command.slotId);
         const part = pending?.parts?.find(entry => entry.componentId === command.componentId);
         if (part) part.uiControl = command.uiControl;
+        // A visual prepared first may have taken its place since the last frame: it waits for this answer now.
+        uiControls.renew();
         applyUIControl2DCommand(binding, command);
         const mesh = meshForPlayComponent(binding, command.slotId, command.componentId);
-        if (mesh) {
-          uiControls.syncValue(mesh, command.answers);
-          if (command.focusRefused) uiControls.refuseFocus(mesh);
-          if (command.editing === "end") uiControls.endEditing(mesh);
-          else if (command.focused !== undefined && acceptsGameInput()) uiControls.syncFocus(mesh, command.focused, command.editing);
-          if (command.expanded !== undefined && acceptsGameInput()) uiControls.syncExpanded(mesh, command.expanded);
-        }
+        // Also while the view takes no input: the next key goes to what has the focus by then. Only no field opens meanwhile.
+        if (mesh) uiControls.receive(mesh, command, acceptsGameInput());
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DAppear") {
@@ -4185,6 +4184,10 @@ function initializeEngine(
           }
         }
         applyText2DAppearCommand(binding, command);
+        scheduler.invalidate("asset");
+      }
+      if (command.type === "setText2DEffectsPaused") {
+        applyText2DEffectsPausedCommand(binding, command);
         scheduler.invalidate("asset");
       }
       if (command.type === "setText2DLetterPoses") {
@@ -4263,7 +4266,7 @@ function initializeEngine(
         mouseLock?.setInputMode(command.mode);
       }
       if (command.type === "setMouseLock") mouseLock?.setAllowed(command.allowed, command.ask);
-      if (command.type === "sceneLayerFocusTargets") uiControls.focusTargets = command.available;
+      if (command.type === "sceneLayerFocusHeld") uiControls.focusHeld = command.held;
       if (command.type === "setGamepadRumble") applyGamepadRumble(command);
       if (command.type === "vibrateDevice") applyDeviceVibration(command);
       if (command.type === "copyToClipboard") applyClipboardWrite(command);
@@ -4513,6 +4516,7 @@ function initializeEngine(
         } else if (overlayIdentity && overlayScene) {
           applyAssignMesh(overlayScene, binding, command);
           disposeWorldOverlayLeftovers(scene, command.slotId);
+          uiControls.renew();
         } else {
           applyAssignMesh(scene, binding, command);
         }
@@ -4591,7 +4595,7 @@ function initializeEngine(
           viewBlend.blend.dispose();
           viewBlend = null;
         }
-        applyPossessCamera(scene, binding, command.slotId);
+        applyPossessCamera(scene, binding, command.slotId, command.componentId);
         const target = scene.activeCamera;
         if (blendFrom && command.blend && target && target !== previousCamera && target.mode === blendFrom.mode) {
           const blend = new ViewBlend(scene, blendFrom, command.blend.seconds, parseEasingCurve(command.blend.curve));

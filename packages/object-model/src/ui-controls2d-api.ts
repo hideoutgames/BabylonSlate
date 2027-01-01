@@ -1,4 +1,4 @@
-import { uiControl2DVisualParts, type UIControl2DClassId } from "@haptic/core";
+import { UI_CONTROL_2D_DISABLED_MATERIAL_KEY, uiControl2DVisualParts, type UIControl2DClassId } from "@haptic/core";
 import type { EngineClassScriptApi, EngineScriptEvent, EngineScriptFunction, EngineScriptPin, EngineScriptVariable } from "./engine-script-api";
 
 const EXEC_IN: EngineScriptPin = { name: "exec", typeId: "exec", direction: "in" };
@@ -22,9 +22,10 @@ const ORIENTATION = variable("Orientation", "orientation", "string");
 const CHECKED = variable("Checked", "checked", "bool");
 const READ_ONLY = variable("Read Only", "readOnly", "bool");
 const TEXT_STYLE = [variable("Font Size", "fontSize"), variable("Text Color", "textColor", "string")];
-const visuals = (classId: string): EngineScriptVariable[] => uiControl2DVisualParts(classId).flatMap((part) => ["Material", "Texture"].map((kind) => ({
-  name: `${part[0]!.toUpperCase()}${part.slice(1)} ${kind}`, propertyKey: `${part}${kind}Guid`, typeId: "asset", typeClassId: kind,
-})));
+const visuals = (classId: string): EngineScriptVariable[] => uiControl2DVisualParts(classId).flatMap((part) => [
+  ...["Material", "Texture"].map((kind) => ({ name: `${part[0]!.toUpperCase()}${part.slice(1)} ${kind}`, propertyKey: `${part}${kind}Guid`, typeId: "asset", typeClassId: kind })),
+  ...(part === "background" ? [{ name: "Disabled Material", propertyKey: UI_CONTROL_2D_DISABLED_MATERIAL_KEY, typeId: "asset", typeClassId: "Material" }] : []),
+]);
 const FOCUS: EngineScriptVariable[] = [
   variable("Focus Enabled", "focusEnabled", "bool"), variable("Initial Focus", "focusInitial", "bool"),
   { ...variable("Focused", "focused", "bool"), getOnly: true },

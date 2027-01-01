@@ -30,7 +30,7 @@ A channel has no volume of its own: its volume comes from the mixer. A mixer wit
 | [Set Global Volume](../scripting/class/set-global-volume.md) | Sets the mixer's Global Volume. |
 | `volume` | The same as Set Global Volume, from the [console](../debugging/console.md). |
 
-Changes apply at once to sounds already playing. They last until another Scene loads, which returns to the mixer's volumes, and never edit the assets. A volume menu should store the player's choice in a save game and apply it when each Scene starts.
+Changes apply at once to sounds already playing. They last until the game ends, also when another Scene loads, and never edit the assets. A volume menu should store the player's choice in a save game and apply it when the game starts.
 
 ## Reverb
 

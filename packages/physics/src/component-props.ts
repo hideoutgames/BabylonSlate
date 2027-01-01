@@ -79,7 +79,7 @@ export type ColliderProperties = {
   shape: AuthoredColliderShape;
   /**
    * 2D only: what the Collider blocks. Light Only makes no physics collider and is never hit by a query; Physics
-   * Only casts no 2D light shadow. A `sprite` shape's own shapes decide instead.
+   * Only casts no 2D light shadow. A `sprite` shape's own shapes decide instead: it always reads Physics and Light here.
    */
   blocks: Collision2DBlocks;
   /** Whether the Collider carves the nav bake, and in 2D takes editor Drop (`colliderAffectsNavigation`). */
@@ -141,7 +141,7 @@ export function parseColliderProperties(
   if (options.validation !== "authoring" && shape.kind !== "sprite") validateColliderShape(shape);
   return {
     shape,
-    blocks: worldKind === "2d" ? parseCollision2DBlocks(source.blocks) : "physicsAndLight",
+    blocks: worldKind === "2d" && shape.kind !== "sprite" ? parseCollision2DBlocks(source.blocks) : "physicsAndLight",
     affectsNavigation: parseColliderAffectsNavigation(source.affectsNavigation),
     friction: numberOr(source.friction, 0.5),
     restitution: numberOr(source.restitution, 0),

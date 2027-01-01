@@ -1557,7 +1557,7 @@ function PlaySessionProvider({ children }: { children: ReactNode }) {
         <PlayUnsavedDialog
           open={unsavedPrompt !== null}
           dirtyNames={unsavedPrompt?.dirtyNames ?? []}
-          previewBuild={unsavedPrompt?.previewBuild ?? false}
+          purpose={unsavedPrompt?.previewBuild ? "preview" : "play"}
           onCancel={() => setUnsavedPrompt(null)}
           onChoose={(saveChoice) => {
             const prompt = unsavedPrompt;

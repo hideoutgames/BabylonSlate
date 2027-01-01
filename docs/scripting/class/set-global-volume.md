@@ -4,7 +4,7 @@ node: audio.setGlobalVolume
 
 # Set Global Volume
 
-Sets the master volume of the selected Audio Mixer until another Scene loads.
+Sets the master volume of the selected Audio Mixer until the game ends.
 
 ## Inputs
 

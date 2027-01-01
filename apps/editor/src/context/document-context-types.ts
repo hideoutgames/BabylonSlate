@@ -137,8 +137,8 @@ export type CloseProjectResult =
  */
 export type SaveAllOutcome = "saved" | "locked" | "assets-failed" | "moved" | "source-changed" | "authoring-locked" | "recovery-pending" | "no-document" | "folder-missing";
 
-/** What a Save All the user asked for was for: Play and Preview Build cannot start while documents stay unsaved. */
-export type SaveFailedPurpose = "save" | "play" | "preview";
+/** What a Save All the user asked for was for: Play, Preview Build and Packaging do not start while documents stay unsaved. */
+export type SaveFailedPurpose = "save" | "play" | "preview" | "packaging";
 
 /** `recoveryNotice`: documents changed since the project opened (by label), or a journal that could not be read. */
 export type RecoveryNotice = { kind: "changed"; documents: string[] } | { kind: "unreadable" };

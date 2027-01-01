@@ -124,3 +124,12 @@ it("gives a control the focus after a Simulation's Edit mode, in which the game 
   key("ArrowRight");
   expect(values()).toEqual([6, 6]);
 }, 60_000);
+
+it("works by keys the number a Simulation's game gave the focus in Edit mode", async () => {
+  const { session: play, values, run, key } = await simulate();
+  await play.setInputMode("edit");
+  run("Focus");
+  await play.setInputMode("game");
+  key("ArrowRight");
+  expect(values()).toEqual([1, 1]);
+}, 60_000);
