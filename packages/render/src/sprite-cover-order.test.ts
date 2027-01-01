@@ -41,7 +41,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => { vi.restoreAllMocks(); dispose?.(); dispose = undefined; });
 
 /** One visual of the world: 100 units wide and high about its place, opaque unless `alpha` is below 1. */
-interface Visual { name: string; x?: number; y?: number; z?: number; order?: number; layer?: string; alpha?: number; map?: "map" | "wide"; image?: "a" | "b" }
+interface Visual { name: string; x?: number; y?: number; z?: number; order?: number; layer?: string; alpha?: number; map?: "map" | "wide"; image?: "a" | "b"; shading?: "3d" }
 
 const IMAGE = encodeRgbaPng(4, 4, new Uint8Array(64).fill(255));
 const sprite = (textureGuid: string): SpritePayload => ({
@@ -81,7 +81,7 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   visuals.forEach((visual, slotId) => {
     applyAssignMesh(scene, binding, {
       type: "assignMesh", slotId, meshKind: visual.map ? "tilemap" : "sprite", meshAssetGuid: visual.map ?? visual.image ?? "a",
-      actorGuid: visual.name, sortingLayer: visual.layer ?? "Default", orderInLayer: visual.order ?? 0, castShadows: false, shadingMode: "unlit", primaryComponentId: "sprite",
+      actorGuid: visual.name, sortingLayer: visual.layer ?? "Default", orderInLayer: visual.order ?? 0, castShadows: false, shadingMode: visual.shading ?? "unlit", primaryComponentId: "sprite",
     });
   });
   const fade = (name: string, alpha: number) => {
@@ -110,10 +110,10 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   };
   const frame = () => { engine.beginFrame(); try { graph.render(camera); } finally { engine.endFrame(); } };
   /** What one frame draws now, as `draws` gives it. */
-  const now = (into: string[][] = [], noted?: (names: string[]) => void): string[][] => {
+  const now = (into: string[][] = [], noted?: (names: string[], mesh: Mesh) => void): string[][] => {
     const render = Mesh.prototype.render;
     into.length = 0;
-    const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { const names = members(this); into.push(names); noted?.(names); return render.apply(this, args); });
+    const spy = vi.spyOn(Mesh.prototype, "render").mockImplementation(function (this: Mesh, ...args) { const names = members(this); into.push(names); noted?.(names, this); return render.apply(this, args); });
     try { frame(); } finally { spy.mockRestore(); }
     return into;
   };
@@ -125,7 +125,7 @@ function world(batching: boolean, visuals: Visual[], eye = new Vector3(0, 0, -10
   return {
     scene, camera, graph, fade, place, sort, now, visuals, binding,
     /** What a frame draws, in draw order, in `into`: each draw the visuals it holds. `noted` hears of each as it is made. */
-    async draws(into: string[][] = [], noted?: (names: string[]) => void): Promise<string[][]> {
+    async draws(into: string[][] = [], noted?: (names: string[], mesh: Mesh) => void): Promise<string[][]> {
       // The Null Engine decodes no image: each texture counts as loaded.
       for (const texture of engine.getLoadedTexturesCache()) texture.isReady = true;
       await graph.prepare(camera);
@@ -358,6 +358,15 @@ describe.each([["batched", true], ["each a quad of its own", false]])("a see-thr
     expect((await draws()).flat()).toEqual(["first", "second", "ghost", "first", "second"]);
     const own = [790, 350, 60, 200], cut = [750, 400, 100, 100], both = [790, 400, 60, 100];
     expect(clips.slice(-10)).toEqual([own, "end", own, "end", cut, both, cut, both, cut, "end"]);
+  });
+
+  it("is covered by what receives shadows as it does elsewhere, from the first frame that it is covered", async () => {
+    const game = world(batching, [{ name: "ghost", x: 400, alpha: 0.5, shading: "3d" }, { name: "cover", order: 1, shading: "3d" }]), receives: Array<[string, boolean]> = [];
+    await game.draws();
+    game.visuals[0]!.x = 40;
+    game.place();
+    game.now([], (names, mesh) => { receives.push([names.join(), mesh.receiveShadows]); });
+    expect(receives).toEqual([["cover", true], ["ghost", true], ["cover", true]]);
   });
 
   it("lies among Sprites whose Material is opaque as among others, and those among themselves, over the whole picture", async () => {

@@ -14,6 +14,7 @@ import { isWholeTextureUv, WHOLE_TEXTURE_UV, type TileUv } from "@haptic/assets"
 import { UNITS_PER_METRE, type SpriteLook, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
+import { setMeshShadowFlags } from "./instance-pool";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
 import { markMaterialOnlySprite } from "./overlay-empty-surface";
@@ -1404,6 +1405,8 @@ export class WorldSpriteBatcher {
     }
     // A batch never casts: the shadow depth pass would draw its raw unit quad (casting sprites never batch).
     sceneShadowController(this.scene).setParticipation(mesh, { castShadows: false, receiveShadows: batch.receiveShadows });
+    // The controller applies it before the next frame's passes; a copy, made within a pass, draws in this one.
+    if (batch.copy) setMeshShadowFlags(mesh, batch.receiveShadows, false);
     this.queueBatch(batch);
   }
 
