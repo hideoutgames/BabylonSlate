@@ -119,6 +119,14 @@ describe("a Play Rate below 0", () => {
     }
   });
 
+  it("holds the frame it is at when the rate becomes 0 at the end of its loop, and counts no pass", () => {
+    const rate = (value: number): AnimGraphInputs => ({ poseData: () => ({ player: { playRate: value } }) });
+    // Backwards by 0.25 a tick: the fourth lands on the clip's start, which is the end of the next pass.
+    const states = run(graph(clip), 7, 0.25, (tick) => rate(tick < 4 ? -1 : tick < 6 ? 0 : -1));
+    expect(at(states)).toEqual([0.75, 0.5, 0.25, 1, 1, 1, 0.75]);
+    expect(states.map((state) => [state.facts.loopCount, state.facts.justLooped])).toEqual([[0, false], [0, false], [0, false], [1, true], [1, false], [1, false], [1, false]]);
+  });
+
   it("leaves a state by its exit rules when it has played through", () => {
     const doc = graph({ ...clip, loop: false, "default:playRate": -1 }), rest = graph({ assetGuid: "idle", clipName: "idle", durationMs: 1000, loop: true }).stateMachine.states[0]!;
     doc.stateMachine.states.push({ ...rest, id: "idle" });

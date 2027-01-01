@@ -740,9 +740,13 @@ interface Clock extends AnimPlayerClock {
  */
 function advanceClock(previous: AnimPlayerClock, dtMs: number, { playRate, durationMs, loop }: { playRate: number; durationMs: number; loop: boolean }): Clock {
   const moved = Number.isFinite(dtMs * playRate) ? Math.abs(dtMs * playRate) : 0, backwards = playRate < 0;
+  if (moved === 0) {
+    const timeMs = loop && previous.timeMs > durationMs ? previous.timeMs % durationMs : Math.min(durationMs, previous.timeMs);
+    return { timeMs, normalised: timeMs / durationMs, loopCount: previous.loopCount, justLooped: false, justFinished: false, backwards };
+  }
   // How far into its pass it is, the way it plays. A looping clip's end and its start are one place.
   let played = backwards ? durationMs - previous.timeMs : previous.timeMs;
-  if (loop && moved !== 0 && played >= durationMs) played = 0;
+  if (loop && played >= durationMs) played = 0;
   played += moved;
   let loops = 0;
   if (loop) {
