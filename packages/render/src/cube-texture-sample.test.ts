@@ -57,8 +57,10 @@ describe("Cube Texture Sample", () => {
     expect(await acquired.ready).toEqual([]);
     const environment = cache.acquireTexture("sky", engine, sky, { isCube: true });
     expect(acquired.material.getActiveTextures()).toEqual([environment.resource]);
-    // Nor does a host that asks for more than the node does (the Water editor, for alpha) upload another.
-    acquireMaterialTexture(cache, "sky", engine, sky, { hasAlpha: true, ...materialTextureSampling("cube") })!.release();
+    // A host that asks for more than the node does (the Water editor, for alpha) gets the same one, not another beside it.
+    const asked = acquireMaterialTexture(cache, "sky", engine, sky, { hasAlpha: true, ...materialTextureSampling("cube") })!;
+    expect(asked.resource).toBe(environment.resource);
+    asked.release();
     expect(upload).toHaveBeenCalledTimes(1);
     expect(ResourceCache.hasReadyTexture(cache, "sky", engine, sky, assetTextureSampling(engine, "sky", materialTextureSampling("cube")))).toBe(true);
 
