@@ -529,6 +529,17 @@ describe("the draws of batched Sprites with a see-through one among them", () =>
     expect(await sizes(...crowd(), { name: "beside", x: 600, alpha: 0.5 }, { name: "away", x: 2000, alpha: 0.5 }, { name: "over", x: 2000, order: 1 })).toEqual([100, 1]);
   });
 
+  it("end for a batch whose Sprites have all left the view", async () => {
+    const game = world(true, [{ name: "a", x: -300 }, { name: "b", x: -200 }, { name: "rock", x: 300, image: "b", order: 1 }]);
+    expect(await game.draws()).toEqual([["a", "b"], ["rock"]]);
+    for (const visual of game.visuals.slice(0, 2)) visual.x! += 5_000;
+    game.place();
+    expect(game.now()).toEqual([["rock"]]);
+    game.visuals[1]!.x = -200;
+    game.place();
+    expect(game.now()).toEqual([["a", "b"], ["rock"]]);
+  });
+
   it("leave every batch whole, and draw once more only what lies over the one that fades", async () => {
     const { scene, fade, draws: again } = world(true, [...apart(), { name: "m099", x: 60, y: 40, alpha: 0.5 }]), draws = await again();
     expect(draws.map((names) => names.length)).toEqual([100, 1, 1]);

@@ -581,6 +581,40 @@ describe("WorldSpriteBatcher", () => {
     }
   });
 
+  it("keeps a batch's bounds those of its sprites as they move, made anew only as one leaves a side it held", () => {
+    const places = Array.from({ length: 12 }, (_, slotId): Placement => ({ slotId, x: slotId * 10, y: (slotId % 3) * 5, z: 0 }));
+    for (const { slotId } of places) assignSprite(scene, binding, slotId, "sprite-a");
+    let frame = 0;
+    const place = () => { applySnapshotToScene(scene, binding, makeSnapshot(++frame, places)); findWorldSpriteBatcher(scene)!.flush(); };
+    place();
+    const batch = drawingBatches(scene)[0]!;
+    expect([drawingBatches(scene).length, batch.thinInstanceCount]).toEqual([1, 12]);
+    const walks = () => worldSpriteBatchStats(scene)!.boundsWalks;
+    const shown = () => { const { minimumWorld: min, maximumWorld: max } = batch.getBoundingInfo().boundingBox; return [min.x, min.y, min.z, max.x, max.y, max.z]; };
+    /** The box of every sprite as it stands, a unit wide and high. */
+    const exact = () => (["x", "y", "z"] as const).map((axis) => places.map((place) => place[axis]!)).flatMap((all, axis) => [{ axis, at: Math.min(...all) - (axis < 2 ? 0.5 : 0) }, { axis: axis + 3, at: Math.max(...all) + (axis < 2 ? 0.5 : 0) }])
+      .sort((a, b) => a.axis - b.axis).map(({ at }) => at);
+    const close = () => shown().forEach((value, side) => expect(value, `side ${side}`).toBeCloseTo(exact()[side]!, 4));
+    close();
+    // Inside the box, and over the side that another holds, no walk; outward neither.
+    const before = walks();
+    for (let step = 0; step < 20; step += 1) { places[5]!.x = 20 + step * 3; places[4]!.y = 5 + (step % 4); places[11]!.x! += 2; place(); close(); }
+    expect(walks()).toBe(before);
+    // Two that held a side leave it in one frame: one walk.
+    places[0]!.x = 40; places[11]!.x = 50;
+    place(); close();
+    expect(walks()).toBe(before + 1);
+    // Standing still, none.
+    place();
+    expect(walks()).toBe(before + 1);
+    let seed = 7;
+    const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
+    for (let step = 0; step < 300; step += 1) {
+      for (const place of places) if (random() < 0.3) { place.x = random() * 400 - 200; place.y = random() * 200 - 100; if (random() < 0.2) place.z = Math.round(random() * 4) / 2; }
+      place(); close();
+    }
+  });
+
   it("keeps a batch's world bounds as the Large World anchor moves while one of its sprites covers a see-through one", () => {
     const lwEngine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1, ...largeWorldEngineOptions(true) });
     lwEngine.getCaps().instancedArrays = true;

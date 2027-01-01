@@ -146,6 +146,8 @@ export interface WorldSpriteBatchStats {
   bufferUploads: number;
   /** Instances those uploads carried, summed over buffers. */
   uploadedInstances: number;
+  /** How often a batch's bounds were made anew from the boxes of all its sprites since the batcher was made. */
+  boundsWalks: number;
 }
 
 export interface BatchedSpriteInit {
@@ -176,7 +178,7 @@ interface SpriteBatch {
   readonly dirtyHi: Int32Array;
   queued: boolean;
   buffersBound: boolean;
-  /** World bounds of every instance; recomputed when `boundsStale`, else grown by each written instance. */
+  /** World bounds of every instance: made anew when `boundsStale`, else grown by each written instance. */
   readonly bounds: Float64Array;
   boundsStale: boolean;
   boundsChanged: boolean;
@@ -255,6 +257,7 @@ function sameBounds(a: SpriteBounds, b: SpriteBounds): boolean {
 const batchingEnabledScenes = new WeakSet<Scene>();
 const batchers = new WeakMap<Scene, WorldSpriteBatcher>();
 
+const scratchBox = createSpriteBounds();
 const scratchGrid = [0, 0];
 const scratchLocalMin = new Vector3();
 const scratchLocalMax = new Vector3();
@@ -310,6 +313,15 @@ function releaseLayerLeases(layer: Layer): void {
 
 function layerName(layer: Layer): string {
   return layer.isOverlay ? layer.owner.overlayName : layer.owner.root.name;
+}
+
+/** Whether a sprite whose box was `was` and is `box` now held a side of `bounds` that it reaches no more. */
+function leavesSide(bounds: SpriteBounds, was: SpriteBounds, box: SpriteBounds): boolean {
+  for (let side = 0; side < 3; side += 1) {
+    if (was[side] === bounds[side] && box[side]! > was[side]!) return true;
+    if (was[side + 3] === bounds[side + 3] && box[side + 3]! < was[side + 3]!) return true;
+  }
+  return false;
 }
 
 function growBounds(bounds: SpriteBounds, by: SpriteBounds): void {
@@ -422,6 +434,7 @@ export class WorldSpriteBatcher {
   private spriteCount = 0;
   private bufferUploads = 0;
   private uploadedInstances = 0;
+  private boundsWalks = 0;
   private disposed = false;
   private readonly beforeRenderObserver: Observer<Scene> | null;
   private readonly removedObserver: Observer<AbstractMesh> | null;
@@ -464,6 +477,7 @@ export class WorldSpriteBatcher {
       atlasDrawn: atlasCounts.drawn,
       bufferUploads: this.bufferUploads,
       uploadedInstances: this.uploadedInstances,
+      boundsWalks: this.boundsWalks,
     };
   }
 
@@ -1595,9 +1609,12 @@ export class WorldSpriteBatcher {
       layer.written += 1;
       if (mask & (MASK_MATRIX | (1 << KIND_SIZE_PIVOT))) {
         const box = layer.bounds, { bounds } = batch;
+        scratchBox.set(box);
         resetSpriteBounds(box);
         accumulateSpriteQuad(layer.width, layer.height, layer.pivotX, layer.pivotY, m, box);
-        // Bounds hold every instance (frustum and occlusion culling trust them): grow by this one, exact on re-partition.
+        // Bounds hold every instance and no more: culling trusts them, and their middle tells which Reflection Probe lights the
+        // batch. They grow by this one, and are made anew once if it leaves a side that it may have held alone.
+        if (!batch.boundsStale && leavesSide(bounds, scratchBox, box)) batch.boundsStale = true;
         if (!batch.boundsStale) growBounds(bounds, box);
         batch.boundsChanged = true;
       }
@@ -1660,6 +1677,7 @@ export class WorldSpriteBatcher {
     if (mesh.thinInstanceCount !== batch.count) mesh.thinInstanceCount = batch.count;
     if (batch.boundsStale && !batch.copy) {
       batch.boundsStale = false;
+      this.boundsWalks += 1;
       batch.boundsChanged = true;
       const bounds = batch.bounds;
       resetSpriteBounds(bounds);

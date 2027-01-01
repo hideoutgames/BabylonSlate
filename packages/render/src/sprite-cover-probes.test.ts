@@ -22,7 +22,7 @@ import { drawOutsideSceneView } from "./render-target-capture";
 import { onSceneReadinessDirty } from "./scene-readiness-signal";
 import { RENDERING_GROUP } from "./sorting";
 import { sceneCoverPlanner } from "./sprite-cover-order";
-import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
+import { batchedSpriteOf, setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
 
 // Capturing and filtering need a GPU; which cube each draw takes is what this covers.
 vi.mock("./environment-prefilter", async (importOriginal) => ({ ...await importOriginal<typeof import("./environment-prefilter")>(), createFilteredEnvironmentTarget: vi.fn(), filterEnvironment: vi.fn() }));
@@ -108,9 +108,19 @@ async function rooms() {
       return copy ? [{ image: [...textures].find(([, texture]) => texture === copy.texture)![0], light: roomOf(mesh), batch: roomOf(copy.members[0]!.batch.mesh), mesh: mesh.name }] : [];
     });
   };
-  return { scene, add, frame };
+  /** The room whose probe lights the batch that `root` is in. */
+  const lit = (root: Mesh) => { scene.incrementRenderId(); batcher.flush(); return roomOf((batchedSpriteOf(root)!.primary as unknown as { batch: { mesh: AbstractMesh } }).batch.mesh); };
+  return { scene, add, frame, lit };
 }
 const told = (draws: Array<{ image: string; light: string; batch: string }>) => draws.map(({ image, light, batch }) => [image, light, batch]);
+
+it("lights a batched Sprite that walks from one room to the next by the probe of the room it is in", async () => {
+  const { add, lit } = await rooms();
+  const walker = add("walker", "red", -400, 1);
+  const seen = [lit(walker)];
+  for (const x of [-250, 0, 250, 400, -400]) { walker.position.x = x; seen.push(lit(walker)); }
+  expect(seen).toEqual(["left", "left", "the Scene's own", "right", "right", "left"]);
+});
 
 it("lights what draws once more over a see-through Sprite by the probe that lights its batch, also as the middle of the batch comes to lie in another room", async () => {
   const { add, frame } = await rooms();
