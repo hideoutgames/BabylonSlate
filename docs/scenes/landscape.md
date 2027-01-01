@@ -62,7 +62,8 @@ Each paint stroke becomes one entry in **Foliage Outliner**, with its instance c
 
 ## Things to know
 
-- Each stroke is one undo step. Press <kbd>Escape</kbd> or touch with a second finger to cancel a stroke before you lift.
+- Each stroke is one undo step. Press <kbd>Escape</kbd> or touch with a second finger to cancel a stroke before you lift. After that, **Undo** takes it back.
+- A very wide or dense foliage brush can go on planting for a moment after you lift. Whatever you do next waits for it: the stroke is then whole, and still one undo step.
 - A single foliage stroke holds up to 20,000 instances.
 - Foliage is static scenery: it has no collision, scripts or animation.
 - Landscape collision works only in scenes whose **Physics World** is 3D. It needs no Collider or Rigid Body. A trigger that touches the ground overlaps the Landscape.
