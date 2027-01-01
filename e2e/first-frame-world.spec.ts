@@ -309,7 +309,7 @@ for (const host of HOSTS) {
   for (const [name, loadingScreen] of [["the loading screen", "change"], ["the loading screen, also through a blocking load in Begin Play,", "blockingLoad"],
     ["the loading screen, also while Auto Load brings what the level shows,", "autoLoad"]] as const) {
     // A Preview Build runs the exported game's player.
-    if (loadingScreen !== "change" && host === "a Preview Build") continue;
+    if (loadingScreen === "blockingLoad" && host === "a Preview Build") continue;
     test(`${host} shows ${name} until the world takes its place`, async ({ page, baseURL }) => {
       test.setTimeout(180_000);
       const shown = await playedFrames(page, host, loadingScreen, baseURL);
