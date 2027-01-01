@@ -146,6 +146,30 @@ describe("a joystick in a 2D Button", () => {
   });
 });
 
+it("shows what a 2D Button holds as off while that is off, as the game takes no input there, and lets go of a slider that is dragged", async () => {
+  const held = (part: ReturnType<typeof layerPart>) => ({ ...part, parentId: "box" });
+  const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block" }), layerPart("box", "2DVerticalBoxComponent", {}, { parentId: "first" }),
+    held(layerPart("volume", "2DSliderComponent", { width: 200, height: 40, min: 0, max: 10, step: 1 })), held(layerPart("bar", "2DProgressBarComponent", { width: 200, height: 20 })), layerPart("beside", "2DCheckboxComponent", { width: 20, height: 20 }, { y: 100 })],
+  ["On", "Off"].map((name) => `export function ${name}(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "first"), "enabled", ${name === "On"}); }`).join("\n"));
+  const on = () => ["volume", "bar", "beside"].map((id) => game.visual(id).enabled);
+  const value = () => [game.component("volume").getVariable("value"), game.visual("volume").properties.value];
+  const drag = (x: number) => { game.pointer("pointermove", x, 10); game.deliver(); game.tick(); };
+  expect(on()).toEqual([true, true, true]);
+  game.pointer("pointerdown", 0, 10); drag(40);
+  const before = value();
+  expect(before[0]).toBeGreaterThan(5);
+  game.run("Off"); game.tick();
+  expect(on()).toEqual([false, false, true]);
+  // Not on screen either, before the game could say so.
+  game.pointer("pointermove", -60, 10);
+  expect(value()).toEqual(before);
+  game.deliver(); game.tick();
+  expect(value()).toEqual(before);
+  game.pointer("pointerup", -60, 10); game.deliver();
+  game.run("On"); game.tick();
+  expect([on(), value()]).toEqual([[true, true, true], before]);
+});
+
 it("gives a tap on a control in a button to the one that takes it as a script turns the control on and off", async () => {
   const game = await layerGame([layerPart("first", "2DButtonComponent", { hitTest: "block", layoutSize: { minWidth: 100, minHeight: 100 } }), { ...checkbox({ enabled: false }), parentId: "first" }], `${CLICKED}
     export function On(ctx) { ctx.setVariableOn(ctx.getComponentById(ctx.self, "check"), "enabled", true); }

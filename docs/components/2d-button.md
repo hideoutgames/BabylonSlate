@@ -63,7 +63,8 @@ With **Is Enabled** off, the button:
 - cannot take focus: navigation skips it, and it loses focus if it had it;
 - reads false for **Hovered** and **Pressed**, and draws its Disabled Material (or the Normal Material);
 - still blocks taps from reaching what is behind it while its Hit Test is Block, as a disabled button does in Unreal; inside another button, a tap on it goes to that button. With Pass Through or Ignore, taps go on as usual;
-- keeps its place in the layout, and the elements it holds still draw.
+- keeps its place in the layout, and the elements it holds still draw;
+- turns off the form controls and joysticks it holds as child components, as a disabled button does in Unreal: they take no input and no focus, and a form control shows its Disabled Material where it has one. Turn off another 2D Button in it, and what its child actors hold, on their own.
 
 A script that turns it off while it is held ends the press without On Click.
 

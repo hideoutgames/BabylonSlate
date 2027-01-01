@@ -795,11 +795,11 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
   const clicked = (component: ActorComponent) => buttons?.clicked({ id: component.guid, classId: component.classId, parentId: component.parentId },
     (id) => isTurnedOff(own.find((button) => button.guid === id)));
   const free = (component: ActorComponent) => !buttons?.elements.has(clicked(component)?.buttons[0] ?? "");
-  // A control takes no input in a disabled button either: it is off with what holds it.
+  // A disabled button turns off what it holds: a control takes no input there either, and shows that it is off.
   const isOff = (component: ActorComponent): boolean => {
     if (isOverlayControlOff(component)) return true;
     const seen = new Set<string>();
-    for (let parentId = takesOwnTaps(component) ? component.parentId : null; parentId && !seen.has(parentId);) {
+    for (let parentId = takesOwnTaps(component) || isUIControl2DClass(component.classId) ? component.parentId : null; parentId && !seen.has(parentId);) {
       seen.add(parentId);
       const parent = actor.components.find((entry) => entry.guid === parentId || entry.sourceId === parentId);
       if (parent?.classId === "2DButtonComponent" && isTurnedOff(parent)) return true;

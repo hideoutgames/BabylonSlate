@@ -479,6 +479,10 @@ function holdersOf(component: SlotActorComponent, components: readonly SlotActor
 const holdingButton = (component: SlotActorComponent, components: readonly SlotActorComponent[]) =>
   holdersOf(component, components).find((holder) => holder.classId === OVERLAY_BUTTON_CLASS_ID);
 
+/** Whether a 2D Button of its actor that is off holds the component, and so turns it off with itself, as Unreal does with what a disabled widget holds. */
+export const overlayInDisabledButton = (component: SlotActorComponent, components: readonly SlotActorComponent[]): boolean =>
+  holdersOf(component, components).some((holder) => holder.classId === OVERLAY_BUTTON_CLASS_ID && holder.properties?.enabled === false);
+
 /** Whether an actor draws a visual (a 2D surface, a sprite, a mesh) of its own, not one of its 2D Buttons' content: what a button can make clickable. */
 export const overlayActorDraws = (actor: Pick<SlotActor, "components">): boolean => actor.components.some((component) =>
   !component.destroyed && SURFACE_CLASSES.has(component.classId) && !holdingButton(component, actor.components));

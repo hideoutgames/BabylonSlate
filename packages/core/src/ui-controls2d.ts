@@ -169,9 +169,12 @@ export function authoredUIControl2DRange(classId: string, source: { readonly min
   return { min: finite(source.min, 0), max: finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1) };
 }
 
-/** What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled Material, where it has one. */
-export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart): { materialGuid: string | null; textureGuid: string | null } {
-  if (part === "background" && !properties.enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
+/**
+ * What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled
+ * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`).
+ */
+export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled): { materialGuid: string | null; textureGuid: string | null } {
+  if (part === "background" && !enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
   return { materialGuid: properties[`${part}MaterialGuid`], textureGuid: properties[`${part}TextureGuid`] };
 }
 

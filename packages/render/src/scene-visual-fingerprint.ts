@@ -16,6 +16,7 @@ import {
   parseLayerComponentProperties, SKYBOX_FACE_KEYS, SPRING_ARM_COMPONENT_CLASS_ID, isWaterBodyClass, type SerializedActor,
   type SerializedComponent,
   overlayButtonCurrentMaterial,
+  overlayInDisabledButton,
 } from "@haptic/core";
 import { meshCollisionFingerprint } from "@haptic/assets";
 import { editorBillboardKind, light2DBillboardIcon, lightBillboardIcon } from "./editor-billboard";
@@ -141,7 +142,9 @@ function componentVisualKind(
     return `2dbackgroundblur:${blurStrength}:${cornerRadius}:${String(component.properties.hitTest ?? "ignore")}`;
   }
   // A render transform is a pivot on the built visual (`render-transform.ts`), never a rebuild.
-  if (isUIControl2DClass(classId)) return `2dcontrol:${component.classId}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
+  if (isUIControl2DClass(classId)) {
+    return `2dcontrol:${component.classId}:${!!actor && overlayInDisabledButton(component, actor.components)}:${JSON.stringify(withoutRenderTransform(component.properties))}`;
+  }
   if (classId === "2DJoystickComponent" || classId === "2DPainterComponent") {
     const structural = Object.fromEntries(Object.entries(component.properties).filter(([key]) => key !== "opacity" && key !== "tint" && key !== "renderTransform"));
     return `${classId === "2DJoystickComponent" ? "2djoystick" : "2dpainter"}:${JSON.stringify(structural)}`;

@@ -24,7 +24,7 @@ Select an actor in a Scene Layer, then choose **Add Component > Form Controls > 
 | Tint | Color and alpha multiplied into every part. Default white. |
 | Background, Track, Fill and Thumb Material | Replace the default look of the body, the rail, the filled part and the handle. A [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one. Materials of other domains are not listed, and are not drawn if a script sets one. |
 | Background, Track, Fill and Thumb Texture | The same, using a Texture. A Material wins when both are set. |
-| Disabled Material | Drawn in place of the background while **Enabled** is off: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. The rail, the filled part and the thumb keep their looks. |
+| Disabled Material | Drawn in place of the background while **Enabled** is off, or **Is Enabled** of a [2D Button](2d-button.md) that holds it: a [User Interface](../graphics/materials.md#user-interface-materials) Material or an Instance of one, for example a gray one. Empty (the default), nothing about the look changes. The rail, the filled part and the thumb keep their looks. |
 | Focus Enabled, Initial Focus, Focus Up, Focus Down, Focus Left, Focus Right | Keyboard and gamepad focus. See [Scene Layers](../scenes/scene-layers.md). |
 
 ## Notes
