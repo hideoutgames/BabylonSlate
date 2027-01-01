@@ -268,7 +268,8 @@ const SIZES: Row[] = [
 
 /** `tile`: after how many cells the pattern must repeat, for a Repeat Size of `repeatSize`, or of the same. */
 type NoiseOptions = NonNullable<Parameters<typeof noise>[2]> & { repeatSize?: number };
-const spot: [number, number, number] = [1.3, -2.7, 0.45];
+/** Where no two channels of any function come out alike. */
+const spot: [number, number, number] = [3.1875, -1.3125, 2.4375];
 /** A Noise node at `spot`, with what the node then has on its pins and in its settings. */
 const noisy = (kind: Parameters<typeof noise>[0], { levels, turbulence, tile, repeatSize = tile, ...pins }: NoiseOptions = {}, range: [number, number] = [-1, 1]): Row => {
   const value = noise(kind, spot, { levels, turbulence, tile, ...pins });
@@ -314,6 +315,9 @@ const NOISES: Row[] = [
   ["Noise a kilometre out", { nodes: [["node", "noise.levels", { position: [100_000.25, 3.5, -99_999.25], function: "gradient", levels: 1, turbulence: false } as never]], read: ["node", "out"], range: [-1, 1] }, gray(noise("gradient", [100_000.25, 3.5, -99_999.25], { levels: 1, turbulence: false }))],
   ["A surface moved by Vector Noise", { nodes: [["cells", "noise.vector", { position: spot }], ["by", "math.multiply", { b: [10] }], ["node", "input.vertexPosition"]], wires: [["cells", "xyz", "by", "a"]], read: ["node", "position"], range: [-11, 11], moves: ["by", "out"] },
     cellNoise(spot).map((value, axis) => (axis < 2 ? PIXEL - value * 10 : 0))],
+  // One number, such as Time, is the same along all three axes, which is the line where a lattice's corners are hard to tell apart.
+  ["Noise by one number", { nodes: [["one", "const.float", { value: [0.8] }], ["node", "noise.levels", { levels: 1, turbulence: false } as never]], wires: [["one", "out", "node", "position"]], read: ["node", "out"], range: [-1, 1] }, gray(noise("simplex", [0.8, 0.8, 0.8], { levels: 1, turbulence: false }))],
+  ["Vector Noise by one number", { nodes: [["one", "const.float", { value: [0.1] }], ["node", "noise.vector", { function: "perlin" } as never]], wires: [["one", "out", "node", "position"]], read: ["node", "xyz"], range: [-2, 2] }, simplexNoise([0.1, 0.1, 0.1])],
   // Not a multiple of three, which a lattice of tetrahedra needs: the nearest one.
   vectorNoise("perlin", "xyz", [-1, 1], simplexNoise(spot, 6), 5),
   // A tile further on along each axis, over a whole plane, the pattern is the same one.

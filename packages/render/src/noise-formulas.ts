@@ -78,7 +78,9 @@ const simplex = (channels: readonly string[], type: string, name: string): Formu
   source: `${type} ${name}(vec3 place, float tile) {
   vec3 cell = floor(place + dot(place, vec3(1.0 / 3.0)));
   vec3 first = place - cell + dot(cell, vec3(1.0 / 6.0));
-  vec3 larger = step(first.yzx, first.xyz), smaller = 1.0 - larger;
+  // Of equal parts the earlier counts as the larger, and never all three in a circle: a place on a cell's diagonal, as one
+  // number for all axes gives, would take its first and last corner twice.
+  vec3 larger = vec3(step(first.yz, first.xy), 1.0 - step(first.z, first.x)), smaller = 1.0 - larger;
   vec3 second = min(larger, smaller.zxy), third = max(larger, smaller.zxy);
   ${type} noise = ${type}(0.0);
   for (int index = 0; index < 4; index++) {
