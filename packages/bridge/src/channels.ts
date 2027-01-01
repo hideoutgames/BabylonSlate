@@ -1192,6 +1192,8 @@ export type CommandMessage =
       sceneAssetGuid: string;
       sceneLoadId: number;
     }
+  /** The presented Scene begins only once the Scenes its Auto Load wants from the start have streamed in (`held`), or may now. */
+  | { type: "sceneBeginHeld"; sceneLoadId: number; held: boolean }
   | {
       /**
        * The main Scene's first tick after Begin Play ended, behind that tick's pose, camera and animation, or the game

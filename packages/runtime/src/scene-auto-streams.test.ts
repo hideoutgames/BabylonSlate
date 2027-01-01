@@ -52,6 +52,7 @@ async function start(actors: SerializedActor[], scenes: Record<string, Serialize
     /** The streaming actors whose Scene began to load, in order. */
     loads: () => commands.flatMap((command) => command.type === "sceneStreamLoading" ? [command.actorGuid] : []),
     unloads: () => commands.flatMap((command) => command.type === "sceneStreamRemoved" ? [command.actorGuid] : []),
+    holds: () => commands.flatMap((command) => command.type === "sceneBeginHeld" ? [command.held] : []),
     errors: () => commands.filter((command) => command.type === "diagnostic" && command.severity === "error").length,
     settled,
     /** Ticks of 0.1 s, each with every load and unload it began finished. */
@@ -142,9 +143,11 @@ describe("Auto Load", () => {
 
 describe("Auto Load at the start of a Scene", () => {
   it("has what is near loaded before the game begins, whose actors begin first", async () => {
-    await play([marker("main"), player(0), stream("far", 5000), stream("near", 100), stream("nearest", 0)], async ({ state, loads, began, run }) => {
+    await play([marker("main"), player(0), stream("far", 5000), stream("near", 100), stream("nearest", 0)], async ({ state, loads, began, run, holds }) => {
       expect([state("nearest"), state("near"), state("far")]).toEqual(["Loaded", "Loaded", "Unloaded"]);
       expect(loads()).toEqual(["nearest", "near"]);
+      // The view draws its loading screen meanwhile, and waits for the world from then on.
+      expect(holds()).toEqual([true, false]);
       expect(began).toEqual(["main", "in-room", "in-room"]);
       await run(1);
       expect(loads()).toHaveLength(2);

@@ -694,9 +694,13 @@ export class SceneRealizer implements RuntimeSubsystem {
     if (pending.nearScenes) return pending.nearScenes === "loading";
     const loading = this.host.loadNearScenes(() => this.pendingSceneFinish === pending);
     pending.nearScenes = loading ? "loading" : "loaded";
+    const hold = (held: boolean) => this.host.emit({ type: "sceneBeginHeld", sceneLoadId: pending.sceneLoadId, held });
+    if (loading) hold(true);
     void loading?.then(() => {
       pending.nearScenes = "loaded";
-      if (this.pendingSceneFinish === pending) this.tryCompleteSceneLoad();
+      if (this.pendingSceneFinish !== pending) return;
+      hold(false);
+      this.tryCompleteSceneLoad();
     }).catch((error: unknown) => this.host.reportError(error));
     return loading !== null;
   }

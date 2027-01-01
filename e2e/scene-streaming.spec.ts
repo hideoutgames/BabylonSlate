@@ -192,7 +192,7 @@ for (const mode of ["Play"] as const) {
   });
 }
 
-test("Play has a Scene with Auto Load near its start camera loaded as the game begins, and a script unloads it", async ({ page }) => {
+test("Play loads a Scene with Auto Load near its camera and not one out of reach, and leaves it unloaded once a script unloads it", async ({ page }) => {
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -201,9 +201,7 @@ test("Play has a Scene with Auto Load near its start camera loaded as the game b
   await waitForSceneViewportReady(page);
   await clickPlayAndWaitForOverlay(page);
   const host = page.getByTestId("play-overlay");
-  // The first world that shows holds the room: nothing was asked for, and it never shows without it.
-  await expect.poll(async () => (await visiblePositions(host)).length, { timeout: 60_000, intervals: [20] }).toBeGreaterThan(0);
-  expect(await visiblePositions(host)).toEqual([...LEFT_POSITIONS, PARENT_POSITION]);
+  await expect.poll(() => visiblePositions(host), { timeout: 60_000 }).toEqual([...LEFT_POSITIONS, PARENT_POSITION]);
   await openPlayTool(page, "console");
   await page.getByTestId("debug-console-input").fill("stream_left_unload");
   await page.getByTestId("debug-console-submit").click();

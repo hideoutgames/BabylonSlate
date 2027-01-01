@@ -1749,6 +1749,30 @@ describe("Play createEngine view", () => {
     expect(await frame()).toMatchObject({ drew: true, shown: true, x: 5, layers: ["hud"] });
   });
 
+  it("draws the loading screen while Scenes stream in before the game begins, and keeps its picture from then until the world shows", async () => {
+    const { clock, handle, pose, frame, load, createLayer, presentLayer, begin } = loadedPlayView();
+    pose(0, 1);
+    createLayer("loading", 1, false);
+    await presentLayer("loading", 1);
+    await load(1);
+    const hold = (held: boolean, sceneLoadId = 1) => handle.applyCommand({ type: "sceneBeginHeld", sceneLoadId, held });
+    expect((await frame()).drew).toBe(false);
+    hold(true);
+    clock.advance(20_000);
+    pose(0, 2);
+    expect(await frame()).toMatchObject({ drew: true, shown: false, layers: ["loading"] });
+    // Late news of another load changes nothing.
+    hold(false, 0);
+    expect((await frame()).drew).toBe(true);
+    hold(false);
+    handle.applyCommand({ type: "sceneLayerRemove", layerId: "loading" });
+    clock.advance(2900);
+    expect((await frame()).drew).toBe(false);
+    pose(5, 3);
+    begin(1);
+    expect(await frame()).toMatchObject({ drew: true, shown: true, x: 5 });
+  });
+
   it("clears a covered world whose frame turned incoherent after it drew its output", async () => {
     const { clock, handle, pose, frame, load } = loadedPlayView();
     pose(0, 1);
