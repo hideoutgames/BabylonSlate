@@ -957,7 +957,8 @@ describe("FeatureTest starter", () => {
       onGameScriptsCompiled: () => {},
     });
     // As the editor's utility host starts them: the registered utilities' scripts, one object each, its events on it.
-    const { scripts } = await playContent.compileEditorUtilityScripts();
+    const { scripts, failures } = await playContent.compileEditorUtilityScripts({ check: true });
+    expect([...failures]).toEqual([]);
     const classes = new ClassRegistry();
     const logs: string[] = [];
     const host = new ScriptHost({

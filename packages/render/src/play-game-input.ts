@@ -59,6 +59,8 @@ export function createPlayGameInput({
 }: PlayGameInputContext): {
   /** A pointer a joystick, UI control or scroll drag holds, which the game must not also read. */
   ownsGamePointer: (pointerId: number) => boolean;
+  /** Lets go of a scroll drag whose box takes no more input. */
+  refreshScrollDrag: () => void;
   /** Releases every held pointer, joystick, control and key; the mouse lock is `PlayMouseLock`'s. */
   resetJoysticks: () => void;
   /** The mouse was locked to the view: it points at nothing, so Scene Layers let go of its hover. */
@@ -284,6 +286,11 @@ export function createPlayGameInput({
     if (!acceptsGameInput() || !layersTakeInput) return;
     for (const result of applyOverlayPointer(overlayPointerState, "move", [], event.pointerId)) options.onSceneLayerPointer?.(result);
   };
+  const refreshScrollDrag = () => {
+    if (!scrollDrag?.target) return;
+    const { target, layer } = scrollDrag.target;
+    if (!overlayLayouts.scrolls(layer.layerId, target.actorId, target.componentId)) scrollDrag = null;
+  };
   /** All that is held lets go; what is focused stays focused (`UIControls2DInput.deactivate`). */
   const resetJoysticks = () => {
     scrollDrag = null;
@@ -399,5 +406,5 @@ export function createPlayGameInput({
       if (canvas.tabIndex < 0) canvas.tabIndex = 0;
     }
   }
-  return { ownsGamePointer, resetJoysticks, releaseMouse, setInputMode, detach: detachGameInput };
+  return { ownsGamePointer, refreshScrollDrag, resetJoysticks, releaseMouse, setInputMode, detach: detachGameInput };
 }

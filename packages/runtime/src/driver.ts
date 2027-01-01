@@ -728,7 +728,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   applySceneLayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
     // Scene Only: Scene Layers take no input, even what the host sent before it heard of the mode.
     if (!this.inputMode.layersTakeInput()) return;
-    this.overlay.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
+    this.overlay.applyPlayerScroll(layerId, actorId, componentId, deltaX, deltaY);
   }
 
   removeSceneLayer(layerGuid: string): void {
