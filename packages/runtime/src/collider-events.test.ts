@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SerializedActor } from "@haptic/core";
 import { ball, body, box, physicsLab, WORLDS } from "./testing/physics-lab";
 
@@ -150,6 +150,35 @@ describe.each(WORLDS)("overlap events of an actor with several Colliders (%s)", 
       lab.script((ctx) => ctx.destroyActor(lab.actor("hero")));
       lab.run(0.1);
       expect(lab.events()).toEqual({ "End zone.collider1 hero": 1 });
+    } finally { lab.stop(); }
+  });
+});
+
+describe("what hit events cost on the 3D engine", () => {
+  const table = (id: string, x: number, z: number) => {
+    const actor = body(id, [x, 20.1, z], [0, 1, 2, 3].map(() => box("3d", 5, 20, 5)));
+    actor.components.filter(({ classId }) => classId === "ColliderComponent").forEach((leg, index) => {
+      leg.transform = { position: [index & 1 ? 30 : -30, 0, index & 2 ? 30 : -30], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+    });
+    return actor;
+  };
+  const floor = () => body("floor", [0, -10], box("3d", 3000, 10, 3000), { motionType: "static" }, { friction: 0 });
+  /** The engine's module, whose calls are counted. */
+  const native = (lab: Awaited<ReturnType<typeof physicsLab>>) =>
+    (lab.runtime.getPhysicsSync()!.getBackend() as unknown as { havok: Record<"HP_Body_GetActivationState" | "HP_Shape_PathIterator_GetNext", () => unknown> }).havok;
+
+  it("asks once a step whether a body sleeps, however many of its Colliders rest, and runs On Hit once for each that touches", async () => {
+    const ids = Array.from({ length: 100 }, (_, index) => `table${index}`);
+    const lab = await physicsLab("3d", [floor(), ...ids.map((id, index) => table(id, (index % 10) * 150, Math.floor(index / 10) * 150))]);
+    try {
+      for (let second = 0; second < 10 && !ids.every(lab.asleep); second++) lab.run(1);
+      expect(ids.every(lab.asleep)).toBe(true);
+      lab.events();
+      const asked = vi.spyOn(native(lab), "HP_Body_GetActivationState");
+      lab.run(1 / 60);
+      expect(asked).toHaveBeenCalledTimes(100);
+      // Each leg of each table, and the floor once for each table.
+      expect(Object.values(lab.events())).toEqual(Array.from({ length: 500 }, () => 1));
     } finally { lab.stop(); }
   });
 });
