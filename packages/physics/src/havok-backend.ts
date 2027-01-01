@@ -207,6 +207,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       worldId,
       bodies: this.bodies,
       bodyIdByHpId: this.bodyIdByHpId,
+      constraints: this.constraints,
       assertUsable: () => this.assertUsable(),
       failMutation: (record, failure) => this.failMutation(record, failure),
       setBodyPoseBeforeStep: (record) => this.setBodyPoseBeforeStep(record),

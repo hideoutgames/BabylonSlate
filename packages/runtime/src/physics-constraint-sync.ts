@@ -1,6 +1,7 @@
 import { multiplyQuatsRaw } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
 import {
+  ConstraintValueError,
   parseConstraintProperties,
   rotateQuatVec,
   type ConstraintDesc,
@@ -51,11 +52,14 @@ function constraintEndpoint(
 
 /**
  * Why an enabled constraint with a Target Actor joins nothing: it targets its own actor, its target is not in the
- * scene, or one of its two actors has no physics body.
+ * scene or in another physics world, one of its two actors has no physics body, or its values make no joint
+ * (`ConstraintValueError`), when a joint it had before stays (`kept`).
  */
 export type UnjoinedConstraint =
   | { reason: "self" }
   | { reason: "missingTarget" }
+  | { reason: "otherWorld"; target: Actor }
+  | { reason: "invalid"; detail: string; kept: boolean }
   | { reason: "ownerWithoutBody" }
   | { reason: "targetWithoutBody"; target: Actor };
 
@@ -65,6 +69,8 @@ export function unjoinedConstraintMessage(owner: Actor, problem: UnjoinedConstra
   switch (problem.reason) {
     case "self": return `${prefix} its Target Actor is "${name(owner)}" itself. Pick another actor with a Rigid Body as its Target Actor.`;
     case "missingTarget": return `${prefix} its Target Actor is not in the scene. Pick an existing actor as its Target Actor.`;
+    case "otherWorld": return `${prefix} its Target Actor "${name(problem.target)}" is in another physics world. The Scene and each Scene Layer have their own.`;
+    case "invalid": return problem.kept ? `The Physics Constraint on "${name(owner)}" keeps the joint it had: ${problem.detail}` : `${prefix} ${problem.detail}`;
     case "ownerWithoutBody": return `${prefix} "${name(owner)}" has no physics body. Give it a Rigid Body.`;
     case "targetWithoutBody": {
       const target = name(problem.target);
@@ -122,6 +128,11 @@ export class PhysicsConstraintSync {
     /** Whether the actor has a component that gives it a body; one without is told as unjoined. */
     hasBodySource: (actor: Actor) => boolean;
     hosting?: ConstraintHosting;
+    /**
+     * Before a physics step. Off as a script writes a value: it may be between two that only together make a joint, so
+     * one that makes none is told at the step.
+     */
+    settled: boolean;
   }): void {
     const owners = options.world ? componentOwners(options.world, "PhysicsConstraintComponent") : [];
     if (owners.length === 0 && this.applied.size === 0) return;
@@ -163,7 +174,10 @@ export class PhysicsConstraintSync {
             continue;
           }
           if (target && !target.destroyed && !options.eligible(target)) {
-            throw new Error("Connected actors must belong to the same physics world");
+            // One in a streamed Scene that is not ready yet is waited for.
+            this.remove(id);
+            if (target.sceneLayerId !== owner.sceneLayerId) this.tellUnjoined(owner, component, { reason: "otherWorld", target }, props.targetActorId);
+            continue;
           }
           // A hosted endpoint joins its host's body at its pose on that body.
           const a = constraintEndpoint(owner, options.hosting);
@@ -209,6 +223,10 @@ export class PhysicsConstraintSync {
           this.applied.set(id, { owner, target, component, descriptor: descriptor.slice(), constraint });
           this.everJoined.add(component);
         } catch (error) {
+          if (error instanceof ConstraintValueError) {
+            if (options.settled) this.tellUnjoined(owner, component, { reason: "invalid", detail: error.message, kept: this.applied.has(id) }, error.message);
+            continue;
+          }
           if (failure) continue;
           const detail = error instanceof Error ? error.message : String(error);
           failure = new Error(`${componentLabel(component)}: ${detail}`, { cause: error });
@@ -229,9 +247,10 @@ export class PhysicsConstraintSync {
     for (const id of this.applied.keys()) this.remove(id);
   }
 
-  private tellUnjoined(owner: Actor, component: ActorComponent, problem: UnjoinedConstraint, targetActorId: string): void {
+  /** `about` tells two problems of one kind apart: the target's id, or what is wrong with the values. */
+  private tellUnjoined(owner: Actor, component: ActorComponent, problem: UnjoinedConstraint, about: string): void {
     if (!this.onUnjoined) return;
-    const key = `${problem.reason}:${targetActorId}`;
+    const key = `${problem.reason}:${about}`;
     if (this.toldUnjoined.get(component) === key) return;
     this.toldUnjoined.set(component, key);
     this.onUnjoined(owner, problem);
@@ -277,7 +296,7 @@ const PROPERTY_NAMES = [
 ] as const;
 
 function scaledAnchor(anchor: Vec3, scale: Vec3): Vec3 {
-  if (![scale.x, scale.y, scale.z].every(Number.isFinite)) throw new Error("Constraint actor scale must be finite");
+  if (![scale.x, scale.y, scale.z].every(Number.isFinite)) throw new ConstraintValueError("its actors need a finite scale.");
   return { x: anchor.x * scale.x, y: anchor.y * scale.y, z: anchor.z * scale.z };
 }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import * as physics from "@haptic/physics";
-import { identityTransform } from "@haptic/core";
+import { createActor, createDefaultScene, identityTransform } from "@haptic/core";
 import { ClassRegistry, World } from "@haptic/object-model";
+import { createInProcessRuntime } from "./driver";
 import { PhysicsWorldSync } from "./physics-sync";
 
 const box = { kind: "box", halfExtents: { x: 0.5, y: 0.5, z: 0.5 } };
@@ -34,5 +35,31 @@ describe("Collision Presets", () => {
     const own = { layer: 1, mask: 4, overlapMask: 8 };
     expect(filterOf({ ...own, collisionPreset: "custom" }, PRESETS)).toEqual(own);
     expect(filterOf({ ...own, collisionPreset: "removed" }, PRESETS)).toEqual(own);
+  });
+
+  it.each(["ColliderComponent", "MeshComponent", "DynamicRuntimeMeshComponent", "RagdollComponent"])("a script reads the layer and responses that a %s takes from its preset, as the preset is now", async (classId) => {
+    // Its own values are those of the day it was set to the preset, which has been edited since.
+    const stored = { layer: 1, mask: 0xffffffff, overlapMask: 0 };
+    const part = (id: string, collisionPreset: string) => ({ id, classId, properties: { ...(classId === "ColliderComponent" ? { shape: box } : {}), ...stored, collisionPreset } });
+    const runtime = createInProcessRuntime({
+      seed: 1, preferSoftwarePhysics: true, playSceneGuid: "scene", physicsWorld: "3d", onCommand: () => {},
+      collisionPresets: [{ id: "ghost-pass", name: "Ghost Pass", layer: 2, mask: 0x9, overlapMask: 0x10 }],
+      playScene: { ...createDefaultScene(), actors: [createActor("reader", "Reader", { classId: "Reader", components: [part("on-preset", "ghost-pass"), part("own", "custom"), part("lost", "removed")] })] },
+    });
+    await runtime.loadScripts([{
+      classId: "Reader", parentClassId: "Actor", assetGuid: "reader-script", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+      source: `export function begin(ctx) {
+        const read = (id) => ["layer", "mask", "overlapMask"].map((name) => ctx.$getVariableFrom(ctx.getComponentById(ctx.self, id), name));
+        const before = ["on-preset", "own", "lost"].map(read);
+        ctx.$setVariableOn(ctx.getComponentById(ctx.self, "on-preset"), "mask", 4);
+        ctx.$setVariable("read", [...before, read("on-preset")]);
+      }`,
+    }]);
+    await runtime.realizePlayWorld();
+    runtime.start();
+    try {
+      runtime.tick();
+      expect(runtime.getWorld().findActor("reader")!.getVariable("read")).toEqual([[2, 0x9, 0x10], [1, 0xffffffff, 0], [1, 0xffffffff, 0], [2, 4, 0x10]]);
+    } finally { runtime.stop(); }
   });
 });

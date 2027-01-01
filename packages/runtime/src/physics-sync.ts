@@ -1795,8 +1795,9 @@ export class PhysicsWorldSync {
     if (this.bodyByActor.has(actor.guid)) this.refreshContactReporting(actor);
   };
 
-  private syncConstraints(worldScale: (actor: Actor) => Vec3): void {
+  private syncConstraints(worldScale: (actor: Actor) => Vec3, settled = true): void {
     this.constraints.sync({
+      settled,
       world: this.world,
       findActor: this.findLiveActor,
       worldScale,
@@ -1830,7 +1831,7 @@ export class PhysicsWorldSync {
         transform = resolved.get(actor.guid)!;
       }
       return transform.scale;
-    });
+    }, false);
   }
 
   private applyBodyPolicy(
