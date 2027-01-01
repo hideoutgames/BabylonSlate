@@ -54,11 +54,12 @@ export function editorToolSourcePaths(
   return [...paths];
 }
 
-const classPaths = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [asset.path] : []));
+/** Each Class and Code asset with its parent, which also decides which ones a tool inherits from or starts with. */
+const classPaths = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [`${asset.path}\0${asset.header.parentClass ?? ""}`] : []));
 
 /**
- * Whether one of `sources` changed between two moments, or a Class or Code asset came, went or moved, which a tool that
- * could not start may have been waiting for. `null` sources are not known: anything counts.
+ * Whether one of `sources` changed between two moments, or a Class or Code asset came, went, moved or got
+ * another Parent Class, which a tool inherits from or may have been waiting for. `null` sources are not known: anything counts.
  */
 export function toolSourcesChanged(before: ToolSourceSnapshot, now: ToolSourceSnapshot, sources: readonly string[] | null): boolean {
   if (!sources) return true;

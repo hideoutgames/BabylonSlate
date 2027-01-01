@@ -68,4 +68,16 @@ describe("what the editor does to the files", () => {
     await saveClass("Base", "EditorUtilityObject");
     expect(toolSourcesChanged(before, snapshot(), sources)).toBe(true);
   });
+
+  it("counts a new Parent Class of a tool, of its parent, or of a Class that becomes one they start with", async () => {
+    // Tool is open: its tab's content is the same before and after.
+    const open = { [file("Tool")]: { nodes: [] } };
+    for (const [name, parent] of [["Tool", "Other"], ["Base", "Other"], ["Hero", "EditorFunctionLibrary"]]) {
+      // Already last in the list, so its place does not change either.
+      await saveClass(name!, service.registry!.list().find((entry) => entry.header.name === name)!.header.parentClass!);
+      const before = snapshot(open);
+      await saveClass(name!, parent!);
+      expect(toolSourcesChanged(before, snapshot(open), sourcesOf(before, "Tool", "Base")), name).toBe(true);
+    }
+  });
 });
