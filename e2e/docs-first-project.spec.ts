@@ -27,7 +27,7 @@ async function openMain(page: Page) {
   await waitForSceneViewportReady(page);
 }
 
-/** The colors in the middle of the game's picture, and how many there are. */
+/** How many colors there are in the middle of the game's picture. */
 async function picture(page: Page) {
   const shot = await page.getByTestId("play-canvas").screenshot();
   return page.evaluate(async (base64) => {
@@ -42,12 +42,35 @@ async function picture(page: Page) {
   }, shot.toString("base64"));
 }
 
+type Viewport = { __hapticViewportTest: {
+  sceneVisuals(): { actorId: string; diagnostic: { vertices: number } }[];
+  renderingBaseline(): { render?: { presentation?: { drawn: number } } } | null;
+} };
+/** Waits until the Mannequin's Model has taken the place of the empty stand-in that the actor starts with, and is drawn. */
+async function waitForMannequin(page: Page) {
+  const vertices = () => page.evaluate(() => (globalThis as unknown as Viewport).__hapticViewportTest.sceneVisuals().find(({ actorId }) => actorId === "actor-1")?.diagnostic.vertices ?? 0);
+  const drawn = () => page.evaluate(() => (globalThis as unknown as Viewport).__hapticViewportTest.renderingBaseline()?.render?.presentation?.drawn ?? 0);
+  await expect.poll(vertices, { timeout: 30_000 }).toBeGreaterThan(0);
+  const before = await drawn();
+  await expect.poll(drawn, { timeout: 30_000 }).toBeGreaterThan(before + 1);
+}
+
+/** What share of the next frame the game presents is black, once the game ticks: nothing answers for a game that draws no frame. */
+const blackShare = (page: Page) => page.evaluate(async () => {
+  const play = (globalThis as unknown as { __hapticPlayTest?: { tickIndex(): number; presentedImage(): Promise<{ blackShare: number } | null> } }).__hapticPlayTest;
+  return play && play.tickIndex() > 0 ? (await play.presentedImage())?.blackShare ?? null : null;
+});
+
 async function playAndStop(page: Page, shows: "something" | "nothing") {
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.getByTestId("play-overlay")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByTestId("play-overlay")).toHaveAttribute("data-scene-loading", "false", { timeout: 60_000 });
   if (shows === "something") await expect.poll(() => picture(page), { timeout: 30_000 }).toBeGreaterThan(12);
-  else await expect.poll(() => picture(page), { timeout: 30_000 }).toBe(1);
+  else {
+    // The game runs and presents its frames, and they are empty.
+    await expect.poll(() => blackShare(page), { timeout: 30_000 }).toBe(1);
+    expect(await picture(page)).toBe(1);
+  }
   await page.getByRole("toolbar", { name: "Play Controls" }).getByRole("button", { name: "Stop" }).click();
   await expect(page.getByTestId("play-overlay")).toHaveCount(0);
 }
@@ -66,7 +89,8 @@ for (const [starter, actors, content, shows] of [
   for (const actor of actors) await expect(page.getByRole("treeitem", { name: new RegExp(actor) }).first()).toBeVisible();
   if (!actors.length) await expect(page.getByText("No Actors Yet")).toBeVisible();
   if (starter === "Basic 3D") {
-    // Tap the Mannequin: the Inspector shows its components.
+    // Once it stands there, tap the Mannequin: the Inspector shows its components.
+    await waitForMannequin(page);
     const canvas = (await page.getByTestId("viewport-canvas").boundingBox())!;
     await page.mouse.click(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2);
     await expect(page.getByText("Animation Graph (Mannequin)")).toBeVisible();

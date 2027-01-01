@@ -1,11 +1,17 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { enableTouchLayout, openMainScene, openTestProject } from "./open-test-project";
 
 // docs/start/editor-tour.md, by the names the page uses.
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-const names = async (page: Page, role: "menuitem" | "menuitemcheckbox") =>
-  (await page.getByRole(role).allInnerTexts()).map((text) => text.split("\n")[0]!.trim());
+/** The items of the one open menu or list, each by its first line, once they are the ones expected. */
+const expectItems = (items: Locator, expected: unknown) =>
+  expect.poll(async () => (await items.allInnerTexts()).map((text) => text.split("\n")[0]!.trim())).toEqual(expected);
+/** Closes the open menu or list, and waits until it is gone: the next one opens from a press it would swallow. */
+async function closeMenu(page: Page) {
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu").or(page.locator('[data-slot="select-content"]')).filter({ visible: true })).toHaveCount(0);
+}
 
 test("the toolbar, tabs, windows and status bar are as the tour says", async ({ page }) => {
   test.setTimeout(120_000);
@@ -13,27 +19,23 @@ test("the toolbar, tabs, windows and status bar are as the tour says", async ({ 
   await openMainScene(page);
   for (const name of ["Save All", "Undo", "Redo", "Play", "Debug", "Windows", "Focus", "Search Project", "Settings"]) await expect(button(page, name)).toBeVisible();
   await page.getByRole("combobox", { name: "Scene Mode" }).click();
-  expect((await page.locator('[data-slot="select-content"]').getByRole("option").allInnerTexts()).map((text) => text.split("\n")[0]!.trim())).toEqual(["Design", "Landscape", "Foliage", "Script", "Timeline"]);
-  await page.keyboard.press("Escape");
+  await expectItems(page.locator('[data-slot="select-content"]').getByRole("option"), ["Design", "Landscape", "Foliage", "Script", "Timeline"]);
+  await closeMenu(page);
   await button(page, "Settings").click();
-  expect(await names(page, "menuitem")).toEqual(["Project Settings", "Engine Settings", "Packaging", "Project Browser", "Documentation"]);
-  await page.keyboard.press("Escape");
+  await expectItems(page.getByRole("menuitem"), ["Project Settings", "Engine Settings", "Packaging", "Project Browser", "Documentation"]);
+  await closeMenu(page);
 
   // Every window of the table is open, and Windows lists it.
   const windows = ["Viewport", "Outliner", "Assets", "Inspector", "Output Log", "Compiler Results"];
   await button(page, "Windows").click();
-  const listed = await names(page, "menuitemcheckbox");
-  for (const name of windows) {
-    expect(listed).toContain(name);
-    await expect(page.getByRole("menuitemcheckbox", { name, exact: true })).toBeChecked();
-  }
+  for (const name of windows) await expect(page.getByRole("menuitemcheckbox", { name, exact: true })).toBeChecked();
   // Untick one to hide it, tick it to have it back.
   await page.getByRole("menuitemcheckbox", { name: "Assets", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await closeMenu(page);
   await expect(page.getByRole("tab", { name: "Assets" })).toHaveCount(0);
   await button(page, "Windows").click();
   await page.getByRole("menuitemcheckbox", { name: "Assets", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await closeMenu(page);
   await expect(page.getByRole("tab", { name: "Assets" })).toBeVisible();
 
   // Focus hides every window but the viewport, and brings them back.

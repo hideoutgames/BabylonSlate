@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MultilineTextField, useThumbnailVersion } from "@haptic/editor-kit";
 import {
   ASSET_DOCUMENT_KINDS,
-  MAIN_CLASS_FILE,
   MAIN_SCENE_FILE,
   SOURCE_CONTROL_ID,
   PROJECT_FILE,
@@ -53,6 +52,7 @@ import { subscribeEditorViewportFrameHold } from "../lib/editor-frame-hold";
 import { onEncodeQueuePause } from "../services/encode-queue-pause";
 import { DocumentService, type OpenDocument } from "../services/document-service";
 import { ProjectService } from "../services/project-service";
+import { BASIC_2D_CLASS_FILE } from "../services/project-scaffold";
 import { classIdForGraphPath } from "../services/script-compiler";
 import { SourceControlSyncService } from "../services/source-control-sync";
 import {
@@ -384,7 +384,7 @@ describe("DocumentProvider actions and route", () => {
 
   it("remembers a closed tab without a Save All, so the project reopens without it", async () => {
     const actions = await openProject();
-    const classRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const classRef = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     await act(() => actions.openDocument(classRef));
     await act(() => actions.saveAll());
@@ -834,7 +834,7 @@ describe("DocumentProvider actions and route", () => {
     const registry = documents().assetRegistry!;
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
     act(() => actions.noteAssetsCreated());
-    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const ref = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
     const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
@@ -845,16 +845,16 @@ describe("DocumentProvider actions and route", () => {
     expect(documents().graphsNeedCompile).toBe(false);
 
     expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBeNull();
-    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
+    expect(registry.getByPath(BASIC_2D_CLASS_FILE)?.header.parentClass).toBe("Hero");
     expect(documents().dirtyDocuments.map((doc) => doc.id)).toEqual([id]);
     // The new parent reaches Compile, though the graph is unchanged.
     expect(documents().graphsNeedCompile).toBe(true);
 
     // Discard: the unsaved member never reached disk.
     act(() => actions.closeDocument(id));
-    const stored = await actions.loadAssetDocument("graph", MAIN_CLASS_FILE) as SerializedGraph;
+    const stored = await actions.loadAssetDocument("graph", BASIC_2D_CLASS_FILE) as SerializedGraph;
     expect(stored.members ?? []).not.toContainEqual(expect.objectContaining({ id: "speed" }));
-    expect(registry.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Hero");
+    expect(registry.getByPath(BASIC_2D_CLASS_FILE)?.header.parentClass).toBe("Hero");
   });
 
   it("offers no File Changed on Disk on returning to the app after reparenting a Class with unsaved edits", async () => {
@@ -862,7 +862,7 @@ describe("DocumentProvider actions and route", () => {
     const registry = documents().assetRegistry!;
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
     act(() => actions.noteAssetsCreated());
-    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const ref = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
     const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
@@ -985,8 +985,8 @@ describe("DocumentProvider actions and route", () => {
 
   it("applies a Game Instance Defaults edit to a Class as one undoable change", async () => {
     const actions = await openProject();
-    const classDocId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const classDocId = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const classGraph = () => documents().openDocuments.find((doc) => doc.id === classDocId)!.content as SerializedGraph;
     let applied = false;
     await act(async () => {
@@ -1004,15 +1004,15 @@ describe("DocumentProvider actions and route", () => {
   it("stamps Prefab overrides against a Class edited after an earlier Scene edit", async () => {
     const actions = await openProject();
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
-    const classDocId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    const classDocId = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const classGraph = () => documents().openDocuments.find((doc) => doc.id === classDocId)!.content as SerializedGraph;
     const sprite = (flipX: boolean): SerializedComponent => ({
       id: "component-sprite", classId: "SpriteComponent", properties: { flipX }, parentId: null,
     });
     await act(() => actions.applyGraphChange(classDocId, { ...classGraph(), components: [sprite(false)] }));
     const instance = createActor("actor-main-instance", "Main Instance", {
-      classId: classIdForGraphPath(MAIN_CLASS_FILE),
+      classId: classIdForGraphPath(BASIC_2D_CLASS_FILE),
       components: [{ ...sprite(false), id: "instance-sprite", sourceId: "component-sprite" }],
     });
     await act(() => actions.applySceneChange(MAIN_SCENE_ID, { ...openScene(MAIN_SCENE_ID), actors: [instance] }));
@@ -1227,7 +1227,7 @@ describe("DocumentProvider actions and route", () => {
     const hero = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
     const paint = await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Material", name: "Paint" }));
     act(() => actions.noteAssetsCreated());
-    const ref: DocumentRef = operation === "Parent Class change" ? { kind: "graph", path: MAIN_CLASS_FILE, label: "Main" } : sceneRef(MAIN_SCENE_FILE);
+    const ref: DocumentRef = operation === "Parent Class change" ? { kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" } : sceneRef(MAIN_SCENE_FILE);
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
     const wall = createMeshComponent("mesh", "box");
@@ -1310,26 +1310,26 @@ describe("DocumentProvider actions and route", () => {
     const registry = documents().assetRegistry!;
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
     act(() => actions.noteAssetsCreated());
-    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const ref = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
     const storage = new OpfsStorageAdapter();
     await storage.openDocumentsProject("Stable");
-    const bytes = await storage.readBinary(MAIN_CLASS_FILE);
+    const bytes = await storage.readBinary(BASIC_2D_CLASS_FILE);
     const fake = new FakeLockProvider();
-    fake.addTheirs(MAIN_CLASS_FILE, "Teammate");
+    fake.addTheirs(BASIC_2D_CLASS_FILE, "Teammate");
     const hosts = await signedInHosts();
     await act(() => documents().sourceControl.configure({
       settings: MANUAL_SOURCE_CONTROL, projectKey: documents().projectGuid, platform: "electron", testMode: true, hosts, fake,
     }));
     await act(() => documents().sourceControl.refresh());
-    act(() => documents().sourceControl.setEditAnyway(MAIN_CLASS_FILE));
+    act(() => documents().sourceControl.setEditAnyway(BASIC_2D_CLASS_FILE));
     // The tab itself can be edited now; the file cannot be written.
     const graph = actions.getOpenDocuments().find((doc) => doc.id === id)!.content as SerializedGraph;
     expect(await act(() => actions.applyGraphChange(id, { ...graph, members: [{ id: "speed", kind: "variable", name: "Speed", typeId: "float" }] }))).toBe(true);
     expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBe("Locked by Teammate. You can't save it until they release the lock.");
-    expect(await storage.readBinary(MAIN_CLASS_FILE)).toEqual(bytes);
-    expect(documents().assetRegistry!.getByPath(MAIN_CLASS_FILE)?.header.parentClass).toBe("Actor");
+    expect(await storage.readBinary(BASIC_2D_CLASS_FILE)).toEqual(bytes);
+    expect(documents().assetRegistry!.getByPath(BASIC_2D_CLASS_FILE)?.header.parentClass).toBe("Actor");
   });
 
   it("asks Lock on Edit for a Parent Class change, which is the Class's first edit, and not for a refused one", async () => {
@@ -1337,7 +1337,7 @@ describe("DocumentProvider actions and route", () => {
     const registry = documents().assetRegistry!;
     await act(() => createProjectAsset({ registry, rootId: "project", folderRelative: "", type: "Class", name: "Hero", parentClass: "Actor" }));
     act(() => actions.noteAssetsCreated());
-    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const ref = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     const id = documentId(ref);
     await act(() => actions.openDocument(ref));
     const hosts = await signedInHosts();
@@ -1348,7 +1348,7 @@ describe("DocumentProvider actions and route", () => {
     expect(await act(() => actions.reparentClassDocument(id, "Missing"))).not.toBeNull();
     expect(documents().sourceControl.lockPrompt).toEqual([]);
     expect(await act(() => actions.reparentClassDocument(id, "Hero"))).toBeNull();
-    expect(documents().sourceControl.lockPrompt).toEqual([MAIN_CLASS_FILE]);
+    expect(documents().sourceControl.lockPrompt).toEqual([BASIC_2D_CLASS_FILE]);
   });
 
   it("refuses to rewrite a Scene someone else has locked when a Class or Material it uses is deleted", async () => {
@@ -2405,7 +2405,7 @@ describe("DocumentProvider actions and route", () => {
 
   it("compiles the launch snapshot after an open Class is edited again", async () => {
     const actions = await openProject();
-    const ref = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const ref = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     await act(() => actions.openDocument(ref));
     const id = documentId(ref);
     const graph = actions.getOpenDocuments().find(document => document.id === id)!.content as SerializedGraph;
@@ -2415,13 +2415,13 @@ describe("DocumentProvider actions and route", () => {
     await act(() => actions.applyGraphChange(id, withSpeed(7)));
     const snapshot = actions.getOpenDocuments().map(document => ({ ...document }));
     await act(() => actions.applyGraphChange(id, withSpeed(19)));
-    const guid = documents().assetRegistry!.list().find(asset => asset.path === MAIN_CLASS_FILE)!.header.guid;
+    const guid = documents().assetRegistry!.list().find(asset => asset.path === BASIC_2D_CLASS_FILE)!.header.guid;
     const required = new Set([guid]);
     const captured = await actions.compileGameScripts(required, snapshot);
     const current = await actions.compileGameScripts(required);
-    expect(captured.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
+    expect(captured.bundles.find(bundle => bundle.classId === classIdForGraphPath(BASIC_2D_CLASS_FILE))?.variables)
       .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 7 });
-    expect(current.bundles.find(bundle => bundle.classId === classIdForGraphPath(MAIN_CLASS_FILE))?.variables)
+    expect(current.bundles.find(bundle => bundle.classId === classIdForGraphPath(BASIC_2D_CLASS_FILE))?.variables)
       .toContainEqual({ id: expect.any(String), name: "Speed", type: "float", defaultValue: 19 });
     expect(actions.getOpenDocuments().find(document => document.id === id)?.dirty).toBe(true);
   });
@@ -2828,13 +2828,13 @@ describe("DocumentProvider actions and route", () => {
       registry: documents().assetRegistry!, rootId: "project", folderRelative: "", type: "AnimationGraph3D", name: "Locomotion",
     }));
     act(() => actions.noteAssetsCreated());
-    const classRef = { kind: "graph" as const, path: MAIN_CLASS_FILE, label: "Main" };
+    const classRef = { kind: "graph" as const, path: BASIC_2D_CLASS_FILE, label: "Main" };
     const animationRef = { kind: "anim-graph-3d" as const, path: animation.path, label: "Locomotion" };
     let finishRead!: () => void;
     const heldRead = new Promise<void>((resolve) => { finishRead = resolve; });
     const realLoad = ProjectService.prototype.loadDocument;
     const read = vi.spyOn(ProjectService.prototype, "loadDocument").mockImplementation(async function (this: ProjectService, kind, path, options) {
-      if (path === MAIN_CLASS_FILE) await heldRead;
+      if (path === BASIC_2D_CLASS_FILE) await heldRead;
       return realLoad.call(this, kind, path, options);
     });
     try {
@@ -2852,10 +2852,10 @@ describe("DocumentProvider actions and route", () => {
 
   it("keeps document lists through registry-only updates and tab switches, and Class inputs through Scene edits", async () => {
     const actions = await openProject();
-    const classId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+    const classId = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const before = documents();
     const revisionsBefore = revisions();
@@ -3434,7 +3434,7 @@ describe("DocumentProvider closed document history", () => {
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
     const scene = openScene(MAIN_SCENE_ID);
     // The Basic 2D starter's placed robot is the Main Class instance, in step with the Class.
-    const instance = scene.actors.find((actor) => actor.classId === classIdForGraphPath(MAIN_CLASS_FILE))!;
+    const instance = scene.actors.find((actor) => actor.classId === classIdForGraphPath(BASIC_2D_CLASS_FILE))!;
     await act(() =>
       actions.applySceneChange(MAIN_SCENE_ID, {
         ...scene,
@@ -3449,9 +3449,9 @@ describe("DocumentProvider closed document history", () => {
     await act(() => actions.openDocument(sceneRef(second.path)));
 
     // With Main closed, the Main Class gains a prefab component.
-    const classDocId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+    const classDocId = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
     await act(() =>
-      actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }),
+      actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }),
     );
     const graph = documents().openDocuments.find((doc) => doc.id === classDocId)!
       .content as SerializedGraph;
@@ -4122,7 +4122,7 @@ describe("DocumentProvider narrow subscriptions", () => {
   }
 
   it("re-renders a document's subscribers for that document only, and action-only consumers never", async () => {
-    const classId = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+    const classId = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
     const sceneContent = counter(() => useOpenDocument(MAIN_SCENE_ID)?.content);
     const sceneDirty = counter(() => useDocumentDirty(MAIN_SCENE_ID));
     const classContent = counter(() => useOpenDocument(classId)?.content);
@@ -4142,7 +4142,7 @@ describe("DocumentProvider narrow subscriptions", () => {
       </>,
     );
     await act(() => actions.openDocument(sceneRef(MAIN_SCENE_FILE)));
-    await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+    await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
     const renders = () => ({
       sceneContent: sceneContent.probe.renders,
       sceneDirty: sceneDirty.probe.renders,

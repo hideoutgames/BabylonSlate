@@ -79,8 +79,8 @@ function place({ transform }: Actor, local: Transform, pose: Transform): boolean
 
 /**
  * Puts what was attached to a slanted actor back at its location, under the matrix that actor has now. Its rotation and
- * scale stay as they are: the slant they lost is not theirs, and no others come nearer to it. So on for what is attached
- * to it, unless a script moved it meanwhile, which takes that along.
+ * scale stay as they are: the slant they lost is not theirs, though others could come nearer to how it stood in the
+ * world. So on for what is attached to it, unless a script moved it meanwhile, which takes that along.
  */
 function settle(world: World, parent: Actor, matrix: AffineTransform, attached: readonly Attached[]): void {
   const inverse = createAffineTransform();
