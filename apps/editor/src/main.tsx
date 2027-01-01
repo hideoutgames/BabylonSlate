@@ -145,7 +145,7 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("materialSwitchProof")) {
   void import("./testing/material-switch-proof").then(({ runMaterialSwitchProof }) => Object.assign(window, { __materialSwitchProof: runMaterialSwitchProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("particleValuesProof")) {
-  void import("./testing/particle-values-proof").then(({ runFirstPlaceProof, runParticleRandomsProof, runParticleValuesProof }) => Object.assign(window, { __firstPlaceProof: runFirstPlaceProof, __particleRandomsProof: runParticleRandomsProof, __particleValuesProof: runParticleValuesProof }));
+  void import("./testing/particle-values-proof").then(({ runFirstPlaceProof, runParticleBirthsProof, runParticleRandomsProof, runParticleValuesProof }) => Object.assign(window, { __firstPlaceProof: runFirstPlaceProof, __particleBirthsProof: runParticleBirthsProof, __particleRandomsProof: runParticleRandomsProof, __particleValuesProof: runParticleValuesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("particleLaunchProof")) {
   void import("./testing/particle-launch-proof").then(({ runParticleFacingProof, runParticleGravityProof, runParticleLaunchProof }) => Object.assign(window, { __particleFacingProof: runParticleFacingProof, __particleLaunchProof: runParticleLaunchProof, __particleGravityProof: runParticleGravityProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("waterDepthProof")) {

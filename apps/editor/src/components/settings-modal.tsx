@@ -14,7 +14,7 @@ import {
   NamedListEditor,
   NumberField,
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   type AssetCreateOptions,
   EditorReadOnlyContext,
@@ -584,7 +584,7 @@ export function SettingsModal({
                     onClick={() => setUtilityPick(index)}
                   >
                       {selectedPickerIdentity(
-                        classRowIdentity({ id: value, name: value }),
+                        pickedClassIdentity(pickerLists.editorUtilityClasses, value),
                       )}
                   </Button>
                 )}

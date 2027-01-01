@@ -1,9 +1,13 @@
 import { componentPlayMeshKind, componentPlayVisual, type OverlayButtons } from "@haptic/core";
 import type { ActorComponent } from "@haptic/object-model";
+import { otherWorldShape, type PhysicsWorldKind } from "@haptic/physics";
 import { meshKindOf } from "./component-assets";
 
-/** Whether Play sends a visual for `component` now: its class's `inPlay` (`ENGINE_COMPONENT_DESCRIPTORS`), and what its own properties ask. */
-export function isPlayRenderable(component: ActorComponent, buttons: OverlayButtons | undefined): boolean {
+/**
+ * Whether Play sends a visual for `component` now: its class's `inPlay` (`ENGINE_COMPONENT_DESCRIPTORS`), and what its own
+ * properties ask. `physics`: the Physics World of the Scene, which draws no Collider that it leaves out.
+ */
+export function isPlayRenderable(component: ActorComponent, buttons: OverlayButtons | undefined, physics: PhysicsWorldKind): boolean {
   if (component.destroyed || component.getVariable("editorOnly") === true) return false;
   switch (componentPlayVisual(component.classId)) {
     case "always": return true;
@@ -12,7 +16,8 @@ export function isPlayRenderable(component: ActorComponent, buttons: OverlayButt
     case "inWorld": return !component.owner?.sceneLayerId;
     case "asked": return component.classId === "2DButtonComponent"
       ? buttons?.drawn.has(component.guid) === true
-      : component.getVariable("renderInGame") === true;
+      : component.getVariable("renderInGame") === true &&
+        !otherWorldShape(component.getVariable("shape"), component.owner?.sceneLayerId ? "2d" : physics);
   }
 }
 

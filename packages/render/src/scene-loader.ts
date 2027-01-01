@@ -707,8 +707,10 @@ export function syncEditorCablePreviews(scene: Scene, actors: readonly Serialize
     const properties = parseCableProperties(component.properties);
     configureCableMesh(mesh, properties);
     actorsById ??= new Map(actors.map((entry) => [entry.id, entry]));
-    const targetActor = (properties.targetActorId ? actorsById.get(properties.targetActorId) : undefined) ?? actor;
-    const targetComponent = properties.targetComponentId
+    const foundTarget = properties.targetActorId ? actorsById.get(properties.targetActorId) : actor;
+    const targetActor = foundTarget ?? actor;
+    // Without its Target Actor the end is measured from the cable itself, as in the game.
+    const targetComponent = !foundTarget ? component : properties.targetComponentId
       ? targetActor.components.find((entry) => entry.id === properties.targetComponentId || entry.sourceId === properties.targetComponentId)
       : properties.targetActorId ? undefined : component;
     if (bound && rootForActor) {

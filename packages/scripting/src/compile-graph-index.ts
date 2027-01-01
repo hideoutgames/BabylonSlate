@@ -53,12 +53,13 @@ function isPassthroughExecOut(pin: GraphPin): boolean {
   return (
     pin.kind === "exec" &&
     pin.direction === "out" &&
-    (pin.name === "then" || pin.name.startsWith("then_"))
+    (pin.name === "then" || pin.name.startsWith("then_") || pin.runsWhenSkipped === true)
   );
 }
 
 /**
- * Skip-as-no-op: continue at `then`, or Sequence `then_*` pins in order.
+ * Skip-as-no-op: continue at `then` and then at each output that says so (`GraphPin.runsWhenSkipped`: a Tween's
+ * Completed), or at Sequence `then_*` pins in order.
  * Exclusive Branch true/false (and any other multi-out that is not `then`)
  * are not entered — the stripped node cannot choose an arm.
  */

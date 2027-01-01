@@ -44,7 +44,7 @@ export function emitStatementNode(
     emitBody(s, `  ${reportDeadReference(subject, bound.get(subject.pin.id)!, accessLocation(s, node))}`, anchor);
   }
   const usedOutputs = new Set<string>();
-  const condition = subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
+  const condition = def.runsWithoutSubject ? "" : subjects.map((subject) => `!${deadReference(bound.get(subject.pin.id)!)}`).join(" && ");
   // A started chain waits only for live subjects, and the outputs the node runs after it go on without them.
   const outputs = flow?.outputs && condition ? {
     ...flow.outputs,
@@ -52,11 +52,15 @@ export function emitStatementNode(
       endGuard();
       return flow.outputs!.fork(`${condition} && (${expression})`, pinId);
     },
+    waitBeside: (expression: string, waited: string, now: string) => {
+      endGuard();
+      flow.outputs!.waitBeside(`${condition} && (${expression})`, waited, now);
+    },
   } : flow?.outputs;
   const ctx = makeCtx(s, node, flow?.continuation, flow?.branch, bound, outputs, undefined, usedOutputs);
   if (def.latent && (def.latentOutput === undefined ||
     s.index.outgoing(node.id).some((edge) => edge.sourcePinId === def.latentOutput))) ctx.requestAsync();
-  if (subjects.length === 0) {
+  if (!condition) {
     def.codegen(ctx);
     shareFannedOutContainers(s, node, ctx, anchor);
     declareDataOuts(s, node, ctx, usedOutputs);
@@ -70,6 +74,11 @@ export function emitStatementNode(
   };
   const closeGuard = () => {
     guarded = false;
+    if (s.body.length === start) {
+      // The node emitted nothing of its own (its work is a continuation or a started chain): no empty block.
+      s.body.pop();
+      return;
+    }
     const resets = node.pins
       .filter((pin) => pin.kind === "data" && pin.direction === "out" && s.outputDecls.has(ctx.output(pin.id)))
       .map((pin) => `    ${ctx.output(pin.id)} = ${emptySubjectOutput(s, node, pin)};`);
@@ -89,12 +98,6 @@ export function emitStatementNode(
   def.codegen(ctx);
   if (guarded) {
     settleOutputs();
-    if (s.body.length === start) {
-      // The node emitted nothing (its work is a continuation): no empty block.
-      s.body.pop();
-      emitOutputProbe(s, node, ctx);
-      return { ctx, condition };
-    }
     closeGuard();
   } else {
     // An output the node first names after its fork still needs its declaration.
