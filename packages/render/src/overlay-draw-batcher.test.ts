@@ -19,7 +19,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneDrawBatcher } from "./draw-batching";
 import { beginEngineDrawCallFrame } from "./draw-calls";
 import { beginDrawPassFrame, DrawPassFrame, endDrawPassFrame, publishDrawPassFrame, withDrawPass } from "./draw-passes";
-import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
 import { createSeededRng, OVERLAY_SURFACE_SIZE, TEXT2D_MSDF_DEFAULT_DISTANCE_RANGE } from "@haptic/core";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import {
@@ -455,15 +454,25 @@ describe("Scene Layer draw batching", () => {
     expect(lists.mock.calls.filter(([list]) => list)).toEqual([]);
   });
 
-  it("checks the visuals it keeps without naming each, or making a function for each of its values", async () => {
-    const bytes = async (count: number) => {
-      const { engine, compositor } = await resting(count);
-      // Every visual in each frame, in place of some.
-      verifyRetainedOverlayBatches(true);
-      try { return allocatedBytesPerCall(() => engineFrame(engine, () => compositor.render()), 200); } finally { verifyRetainedOverlayBatches(false); }
-    };
-    expect((await bytes(110) - await bytes(10)) / 100).toBeLessThan(600);
-  }, 60_000);
+  it("checks the visuals it keeps without naming one, or calling a function for each of its values", async () => {
+    const { engine, compositor, scene } = await resting(20);
+    let named = 0, called = 0;
+    for (const mesh of scene.meshes) {
+      const { name } = mesh;
+      Object.defineProperty(mesh, "name", { configurable: true, get: () => { named += 1; return name; } });
+    }
+    const restores = [Array.prototype, Float32Array.prototype].map((prototype: { some: unknown }) => {
+      const some = prototype.some as (...args: unknown[]) => boolean;
+      prototype.some = function (this: unknown, ...args: unknown[]) { called += 1; return some.apply(this, args); };
+      return () => { prototype.some = some; };
+    });
+    const before = sceneDrawBatchWork(scene)!.checkedPasses;
+    // Every visual in each frame, in place of some.
+    verifyRetainedOverlayBatches(true);
+    try { layerDraws(engine, compositor, 8); } finally { verifyRetainedOverlayBatches(false); for (const restore of restores) restore(); }
+    expect(sceneDrawBatchWork(scene)).toMatchObject({ checkedPasses: before + 8, mismatches: 0 });
+    expect({ named, called: called < 20 * 8 }).toEqual({ named: 0, called: true });
+  });
 
   it("walks a layer's visuals without an iterator, which makes an object for each", async () => {
     const steps = async (count: number) => {
