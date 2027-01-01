@@ -4,7 +4,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { EffectWrapper } from "@babylonjs/core/Materials/effectRenderer";
 import { ShaderLanguage } from "@babylonjs/core/Materials/shaderLanguage";
-import { ToGammaSpace } from "@babylonjs/core/Maths/math.constants";
+import { ToGammaSpace, ToLinearSpace } from "@babylonjs/core/Maths/math.constants";
 import { Vector2 } from "@babylonjs/core/Maths/math.vector";
 import { FrameGraphPostProcessTask } from "@babylonjs/core/FrameGraph/Tasks/PostProcesses/postProcessTask";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
@@ -20,7 +20,7 @@ import { ThinExtractHighlightsPostProcess } from "@babylonjs/core/PostProcesses/
 import { postProcessCover, type FullTargetTask } from "./full-target-clear";
 
 export interface BloomBlurSettings {
-  /** Only a pixel brighter than this luminance adds bloom: white, at 1, adds none at a threshold of 1. */
+  /** Only a pixel brighter than this linear luminance adds bloom: white, at 1, adds none at a threshold of 1. */
   threshold: number;
   /** Blur kernel relative to the source size; the blurs run at `kernel · scale` texels of their own targets. */
   kernel: number;
@@ -111,12 +111,15 @@ export class FrameGraphBloomBlurTask extends FrameGraphTask implements FullTarge
         : caps.textureFloatRender ? Constants.TEXTURETYPE_FLOAT : Constants.TEXTURETYPE_UNSIGNED_BYTE;
     this.fog = settings.fog;
     const kernel = settings.kernel * settings.scale;
+    // Both extracts encode the threshold as Display Space encodes its colour: a linear colour is compared with the number
+    // itself.
+    const threshold = settings.hdr ? Math.pow(settings.threshold, ToLinearSpace) : settings.threshold;
     if (settings.fog) {
       this.downscale = new FrameGraphPostProcessTask(`${name} Downscale`, frameGraph,
-        new ThinFoggedHighlightsPostProcess(`${name}_downscale`, engine, settings.threshold, settings.fog.runs));
+        new ThinFoggedHighlightsPostProcess(`${name}_downscale`, engine, threshold, settings.fog.runs));
     } else {
       const extract = new ThinExtractHighlightsPostProcess(`${name}_downscale`, engine);
-      extract.threshold = settings.threshold;
+      extract.threshold = threshold;
       this.downscale = new FrameGraphExtractHighlightsTask(`${name} Downscale`, frameGraph, extract);
     }
     this.blurX = new FrameGraphBlurTask(`${name} Blur X`, frameGraph,

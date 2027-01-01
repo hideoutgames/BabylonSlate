@@ -109,6 +109,23 @@ it.each([
   expect([types, formats]).toEqual([[type], [format]]);
 });
 
+it.each([
+  ["Scene Linear's linear colour with the Threshold itself", LINEAR, (threshold: number) => threshold],
+  ["Display Space's bytes with the Threshold on the display's curve", {}, (threshold: number) => threshold ** (1 / 2.2)],
+] as const)("compares %s", async (_name, pipeline, expected) => {
+  for (const threshold of [0.25, 0.9, 4, 20]) {
+    const { graph, build } = host();
+    // Display Space shows nothing brighter than white: it plans no bloom at 1 or more.
+    if (!("colorPipeline" in pipeline) && threshold >= 1) continue;
+    const { chain } = build({ ...pipeline, bloom: { ...BLOOM, threshold } });
+    await graph.buildAsync();
+    const extract = (chain.tasks[0] as FrameGraphBloomBlurTask).stages[0].postProcess;
+    const bound = vi.spyOn(extract.effect, "setFloat");
+    extract.bind();
+    expect(bound.mock.calls.find(([name]) => name === "threshold")?.[1], `${threshold}`).toBeCloseTo(expected(threshold), 5);
+  }
+});
+
 it("merges bloom inside the Display Color pass: three blur passes, one full-size pass, no merge target", async () => {
   const { graph, build, fragments, textureNames } = host();
   const { chain } = build({ ...LINEAR, bloom: BLOOM });
