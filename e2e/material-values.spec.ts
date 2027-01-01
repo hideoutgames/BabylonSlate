@@ -61,6 +61,11 @@ const TRANSFORMS: Row[] = [
   ["A vector from World to World", transform("Vector", "world", "world", [0.2, 0.4, 0.6], [0, 1]), [0.2, 0.4, 0.6]],
   ["A vector that moves the surface too", transform("Vector", "local", "world", [1, 0, 0], [-2, 2], { offset: true, mesh: { rotation: [0, 0, turned] } }), [across, down, 0]],
   ["A tangent vector that moves the surface too", transform("Vector", "tangent", "world", [1, 0, 0], [-2, 2], { offset: true, tangents: true, mesh: { rotation: [0, 0, turned] } }), [across, down, 0]],
+  // By two steps in one: tangent X is the component's X at length 1, which is half of its X here.
+  ["Tangent to Local", transform("Vector", "tangent", "local", [1, 0, 0], [-1, 1], { mesh: stands }), [0.5, 0, 0]],
+  ["Local to Tangent", transform("Vector", "local", "tangent", [1, 0, 0], [-4, 4], { mesh: stands }), [2, 0, 0]],
+  ["Tangent to View", transform("Vector", "tangent", "view", [1, 0, 0], [-1, 1], { roll: turned }), [across, -down, 0]],
+  ["Local to View", transform("Vector", "local", "view", [0, 1, 0], [-4, 4], { mesh: { scale: [1, 2, 1] }, roll: turned }), [2 * down, 2 * across, 0]],
   ["World place to Local", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands }), [2, -2, 0]],
   ["World place to Local of a Model", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands, model: true }), [2, -2, 0]],
   ["World place to Local of an instance", transform("Position", "world", "local", [10, 9, 0], [-4, 4], { mesh: stands, instance: true }), [2, -2, 0]],
@@ -74,6 +79,29 @@ const TRANSFORMS: Row[] = [
   ["Local to World on a Decal, without its size", transform("Vector", "local", "world", [0, 1, 0], [-1, 1], { decal: true }), [0, 0, -1]],
   ["World to View on a Decal", transform("Vector", "world", "view", [1, 0, 0], [-1, 1], { decal: true, roll: turned }), [across, -down, 0]],
   ["World place to Local on a Decal", transform("Position", "world", "local", [10, 9, 0], [-8, 8], { decal: true, mesh: { position: [4, 5, 0] } }), [6, 0, 4]],
+];
+/**
+ * What the vertex stage makes of a transform: World Position Offset moves the plane by it, and the vertices that then
+ * stand in the middle of the picture tell by how much, in their component's space. The pixel read lies 10/32 right of
+ * the world's origin and as far above it.
+ */
+const PIXEL = 10 / 32;
+const moved = (node: [type: string, pins: Record<string, number[] | string>], options: Options): MaterialValueCase =>
+  ({ nodes: [["by", ...node], ["node", "input.vertexPosition"]], read: ["node", "position"], range: [-4, 4], moves: ["by", "out"], ...options });
+const vertexTransform = (kind: string, source: string, destination: string, value: number[], options: Options) => moved([`space.transform${kind}`, { source, destination, value }], options);
+/** Turned a quarter about Z and scaled 2 by 3: its X leads up by 2 and its Y left by 3, so world (x, y) is its (y / 2, -x / 3). */
+const upright = { rotation: [0, 0, Math.PI / 2] as [number, number, number], scale: [2, 3, 1] as [number, number, number] };
+const MOVES: Row[] = [
+  ["Nothing moves it", vertexTransform("Vector", "world", "world", [0, 0, 0], { mesh: upright }), [PIXEL / 2, -PIXEL / 3, 0]],
+  // Its X is (0, 2, 0) in the world.
+  ["Local to World", vertexTransform("Vector", "local", "world", [1, 0, 0], { mesh: upright }), [(PIXEL - 2) / 2, -PIXEL / 3, 0]],
+  ["Local to World of a Model", vertexTransform("Vector", "local", "world", [1, 0, 0], { mesh: upright, model: true }), [(PIXEL - 2) / 2, -PIXEL / 3, 0]],
+  // World (0, 4, 0) is its (2, 0, 0), which moves the plane by 2 to the right.
+  ["World to Local", vertexTransform("Vector", "world", "local", [0, 4, 0], { mesh: upright }), [PIXEL / 2, -(PIXEL - 2) / 3, 0]],
+  ["World place to Local", vertexTransform("Position", "world", "local", [0, 4, 0], { mesh: upright }), [PIXEL / 2, -(PIXEL - 2) / 3, 0]],
+  ["View to World", vertexTransform("Vector", "view", "world", [1, 0, 0], { mesh: upright, roll: Math.PI / 2 }), [(PIXEL - 1) / 2, PIXEL / 3, 0]],
+  // U runs along its X, at length 1 whatever its scale.
+  ["Tangent to World by stored tangents", vertexTransform("Vector", "tangent", "world", [1, 0, 0], { mesh: upright, tangents: true }), [(PIXEL - 1) / 2, -PIXEL / 3, 0]],
 ];
 /** Bump Offset at UV (0.2, 0.3) over the plane turned away from the camera, whose UV the view then slants across. */
 const bumped = (pins: Record<string, number[]>, options: Options): MaterialValueCase => ({ ...one("texture.bumpOffset", { uv: [0.2, 0.3], ...pins }, [0, 1]), ...options });
@@ -95,6 +123,7 @@ const BUMPS: Row[] = [
 const FAR: [number, number, number] = [100_000, 0, 100_000];
 const FAR_TRANSFORMS: Row[] = [
   ["World place to Local", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands }), [2, -2, 0]],
+  ["World place to Local of a Model", transform("Position", "world", "local", [FAR[0] + 10, 9, FAR[2]], [-4, 4], { mesh: stands, model: true }), [2, -2, 0]],
   ["World place to View", transform("Position", "world", "view", [FAR[0] + 10, 9, FAR[2] - 295], [0, 12]), [10, 9, 5]],
   ["View place to Local", transform("Position", "view", "local", [10, 9, 300], [-4, 4], { mesh: stands }), [2, -2, 0]],
   ["Local place to World, told from there", { nodes: [["place", "space.transformPosition", { value: [2, -2, 0] }], ["far", "const.vec3", { value: FAR }], ["node", "math.subtract", {}]],
@@ -151,7 +180,8 @@ const ROWS: Row[] = [
   // The pixel read lies at the world's origin, from where the component stands 20 to the left and 30 below.
   ["Vertex Position (Local)", one("input.vertexPosition", {}, [-30, 30], "position", { scale: [1, 3, 2], position: [-20, -30, 0] }), [20, 10, 0]],
   ["Vertex Position (Local) of a Model", { ...one("input.vertexPosition", {}, [-30, 30], "position", { scale: [1, 3, 2], position: [-20, -30, 0] }), model: true }, [20, 10, 0]],
-  ["Vertex Normal (Local) of a Model", { ...one("input.vertexNormal", {}, [-1, 1], "normal", { rotation: [turned, 0, 0], scale: [1, 3, 2] }), model: true }, [0, 0, -1]],
+  // (0, 0, -1) turned by 45 degrees about X is (0, 1, -1); under a stretch of 3 upward a normal's height falls to a third: (0, 1, -3).
+  ["Vertex Normal (Local) of a Model", { ...one("input.vertexNormal", {}, [-1, 1], "normal", { rotation: [turned, 0, 0] }), model: "tilted" }, [0, 1 / Math.sqrt(10), -3 / Math.sqrt(10)]],
   // The camera looks along +Z at a plane that faces it: the view comes straight back.
   ["Reflection Vector", one("input.reflectionVector", {}, [-1, 1], "direction"), [0, 0, -1]],
   ["Reflection Vector off a tilted plane", one("input.reflectionVector", {}, [-1, 1], "direction", { rotation: [turned, 0, 0] }), [0, Math.sin(2 * turned), -Math.cos(2 * turned)]],
@@ -173,5 +203,6 @@ async function check(page: Page, rows: readonly Row[], at?: [number, number, num
 
 test("the maths, blend, color and object nodes give the values their pages say", ({ page }) => check(page, ROWS));
 test("Vector Transform and Position Transform lead from space to space on every kind of mesh and on Decals", ({ page }) => check(page, TRANSFORMS));
+test("a transform moves the surface by World Position Offset as far as it says", ({ page }) => check(page, MOVES));
 test("Bump Offset moves the UV by the height and the slant of the view", ({ page }) => check(page, BUMPS));
 test("Vector Transform and Position Transform do so a kilometre out with Large World Rendering", ({ page }) => check(page, FAR_TRANSFORMS, FAR));

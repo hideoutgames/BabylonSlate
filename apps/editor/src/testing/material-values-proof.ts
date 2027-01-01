@@ -28,8 +28,11 @@ export interface MaterialValueCase {
   range: readonly [low: number, high: number];
   /** The plane drawn, facing the camera unless turned (radians). */
   mesh?: { scale?: [number, number, number]; rotation?: [number, number, number]; position?: [number, number, number] };
-  /** The plane is the mesh of an imported Model: under its Import Scale, turned a quarter about Z and scaled by its file. */
-  model?: boolean;
+  /**
+   * The plane is the mesh of an imported Model: under its Import Scale, turned a quarter about Z and scaled by its file,
+   * or `tilted`, by 45 degrees about X under a node that stretches it three times upward.
+   */
+  model?: boolean | "tilted";
   /** The plane stores tangents along its U. */
   tangents?: boolean;
   /** The plane is an instance of one that stands elsewhere, five times as large. */
@@ -42,6 +45,8 @@ export interface MaterialValueCase {
   slope?: number;
   /** The value moves the plane by 0 as well, so World Position Offset reads the node too. */
   offset?: boolean;
+  /** A node and its pin that World Position Offset moves the plane by: what is read then tells where the middle came from. */
+  moves?: readonly [node: string, pin: string];
 }
 
 /** `at`: where the camera and everything drawn stand, with Large World Rendering on if it is given. */
@@ -62,7 +67,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
     const read: number[][] = [];
     const ground = new StandardMaterial("ground", scene);
     ground.disableLighting = true;
-    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, slope = 0, offset } of cases) {
+    for (const { nodes, wires = [], read: [node, pin], range: [low, high], mesh: { scale = [1, 1, 1], rotation = [0, 0, 0], position = [0, 0, 0] } = {}, model, tangents, instance, roll = 0, decal, slope = 0, offset, moves } of cases) {
       camera.rotation.z = roll;
       const doc = createDefaultMaterialDocument("Value", decal ? "decal" : "surface");
       doc.shadingModel = "unlit";
@@ -84,6 +89,7 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         wire(node, pin, "still", "a");
         wire("still", "out", "output", "worldPositionOffset");
       }
+      if (moves) wire(moves[0], moves[1], "output", "worldPositionOffset");
       const lowered = lowerMaterialDocument(doc);
       if (!lowered.ok) throw new Error(JSON.stringify(lowered.diagnostics));
       const compiled = compileMaterialPlan(lowered.plan, { scene, name: "value" });
@@ -115,8 +121,16 @@ export async function runMaterialValuesProof(cases: readonly MaterialValueCase[]
         importScale.parent = component;
         importScale.scaling.setAll(100);
         plane.parent = importScale;
-        plane.rotation.z = Math.PI / 2;
-        plane.scaling.set(0.5, 0.25, 0.5);
+        if (model === "tilted") {
+          const part = new TransformNode("part", scene);
+          part.parent = importScale;
+          part.scaling.y = 3;
+          plane.parent = part;
+          plane.rotation.x = Math.PI / 4;
+        } else {
+          plane.rotation.z = Math.PI / 2;
+          plane.scaling.set(0.5, 0.25, 0.5);
+        }
         noteModelFile(importScale);
       }
       made.material = decal ? ground : compiled.material;
