@@ -226,7 +226,7 @@ To change a state:
 
 A disabled node, or a Development Only node left out of an exported game, is skipped as if it were not there:
 
-- Execution passes straight through it to the node wired to its output. A node with one output that runs at once and one that waits runs both, **Out** first: a [Tween](class/index.md#tween) with **Completed** and a [Move to](class/move-to.md) with **On Finished**.
+- Execution passes straight through it to the node wired to its output. A node with one output that runs at once and one that waits runs both, **Out** first: a [Tween](class/index.md#tween) with **Completed** and a [Move to](class/move-to.md) with **On Finished**. A [Play Slot Animation](class/play-slot-animation.md) runs **On Blend Out** and then **On Completed**.
 - A skipped node waits for nothing. A loop that waits only there, such as a wire back behind a [Delay](class/delay.md), then never ends: **Compiler Results** warns of it, and for a Development Only node, which the exported game alone leaves out, it says so. The game ends with the **Infinite loop detected** error when it reaches such a loop, unless [Infinite Loop Detection](../debugging/index.md#runaway-loops) is off.
 - Each value output gives the value wired into the input of the same name and type, or else into its only input of that type. Otherwise it gives the type's default, such as 0, false or an empty string.
 

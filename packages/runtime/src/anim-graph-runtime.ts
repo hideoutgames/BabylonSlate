@@ -79,9 +79,11 @@ interface SlotPlay {
   component: string;
   /** The component's actor. */
   actor: Actor;
-  /** Its clip is still loading: it has not started, so ending it now runs neither output. */
+  /** Its clip is still loading: it has not started, so ending it now does not blend it out. */
   loading?: boolean;
   blendedOut: boolean;
+  /** Something stopped or replaced it: it will not complete. */
+  stopped?: true;
   ended?: "completed" | "interrupted";
   /** Ticks since it ended: a handle nothing waited on goes after `ENDED_SLOT_PLAY_TICKS`. */
   endedTicks?: number;
@@ -207,6 +209,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   private readonly slotPlays = new Map<number, SlotPlay>();
   /** The play waiting for its clip to load, by component and slot: only the slot's latest request waits. */
   private readonly loadingSlotPlays = new Map<string, Map<string, number>>();
+  /**
+   * `completed` waits of plays that never started or whose component left, with the world tick that ended them: they
+   * answer false in a later one, so a graph that plays again at once goes on tick by tick.
+   */
+  private overSlotWaits: Array<{ tick: number; resolve: (value: boolean) => void }> = [];
   private nextSlotPlayId = 1;
   /** Animations and Sprite Animations by guid, which Play Slot Animation plays. */
   private readonly clipCatalog = new Map<string, AnimClipCatalogEntry>();
@@ -282,37 +289,57 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
 
   /**
    * Waits for a Play Slot Animation to reach `phase`: true once it begins blending out, or (for `completed`) once
-   * it has played through; false when it never started, or ended early for `completed`.
+   * it has played through. False for a `blendOut` that never comes, and for `completed` as soon as something stops or
+   * replaces the play, or in the next tick when it never started (handle 0: nothing could play).
    */
   waitSlot(handle: number, phase: "blendOut" | "completed"): PromiseLike<boolean> | boolean {
     const play = this.slotPlays.get(handle);
-    if (!play) return false;
+    if (!play) return handle === 0 && phase === "completed" && !this.host.stopped() ? this.slotOver() : false;
     if (phase === "blendOut" && (play.blendedOut || play.ended)) return play.blendedOut;
-    if (phase === "completed" && play.ended) {
-      this.slotPlays.delete(handle);
-      return play.ended === "completed";
+    if (phase === "completed" && (play.ended || play.stopped)) {
+      if (play.ended) this.slotPlays.delete(handle);
+      return play.ended === "completed" || this.slotOver();
     }
     return TickWait.start<boolean>((resolve) => {
       play.waits.push({ phase, resolve });
     });
   }
 
-  /** A play's blend out or end: resolves its waits; an ended play's handle is dropped once nothing waits on it. */
-  private settleSlotEvent(event: AnimSlotEvent): void {
+  /** A `completed` wait that answers false in the next tick. */
+  private slotOver(): PromiseLike<boolean> {
+    return TickWait.start<boolean>((resolve) => { this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve }); });
+  }
+
+  /** Answers the waits that ended in an earlier tick, or `all`. */
+  private settleOverSlotWaits(all = false): void {
+    if (this.overSlotWaits.length === 0) return;
+    const tick = this.host.world().clock.tickIndex, waits = this.overSlotWaits;
+    this.overSlotWaits = all ? [] : waits.filter((wait) => wait.tick >= tick);
+    for (const wait of waits) if (all || wait.tick < tick) wait.resolve(false);
+  }
+
+  /**
+   * A play's blend out, stop or end: resolves its waits; an ended play's handle is dropped once nothing waits on it.
+   * `later`: outside the play's own evaluation, in whatever step ended it, so what waits for its completion answers in
+   * the next tick.
+   */
+  private settleSlotEvent(event: AnimSlotEvent, later = false): void {
     const play = this.slotPlays.get(event.id);
     if (!play) return;
     if (event.phase === "blendOut") play.blendedOut = true;
+    else if (event.phase === "stopped") play.stopped = true;
     else play.ended = event.phase;
     const waits = play.waits.splice(0);
     for (const wait of waits) {
       if (wait.phase === "blendOut" && play.blendedOut) wait.resolve(true);
-      else if (wait.phase === "completed" && play.ended) wait.resolve(play.ended === "completed");
+      else if (wait.phase === "completed" && later && play.ended) this.overSlotWaits.push({ tick: this.host.world().clock.tickIndex, resolve: wait.resolve });
+      else if (wait.phase === "completed" && (play.ended || play.stopped)) wait.resolve(play.ended === "completed");
       else if (wait.phase === "blendOut" && play.ended) wait.resolve(false);
       else play.waits.push(wait);
     }
   }
 
-  /** Ends every play of a component that will not run again: their waits answer false. */
+  /** Ends every play of a component that will not run again: what waits for their completion hears it in the next tick. */
   private dropSlotPlays(componentGuid: string): void {
     this.slotRequestsByComponent.delete(componentGuid);
     this.loadingSlotPlays.delete(componentGuid);
@@ -321,7 +348,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       if (!play.ended) {
         // A play still loading its clip never started: it does not blend out.
         if (!play.blendedOut && !play.loading) this.settleSlotEvent({ id: handle, phase: "blendOut" });
-        this.settleSlotEvent({ id: handle, phase: "interrupted" });
+        this.settleSlotEvent({ id: handle, phase: "interrupted" }, true);
       }
       this.slotPlays.delete(handle);
     }
@@ -329,7 +356,8 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
 
   /**
    * Ends the play waiting on the slot for its clip, superseded by a later Play or Stop Slot Animation there (or its
-   * load failed): it never started, so its waits answer false and its late load plays nothing.
+   * load failed): it never started, so its waits answer false, for its completion in the next tick, and its late load
+   * plays nothing.
    */
   private endLoadingSlotPlay(componentGuid: string, slot: string): void {
     const loading = this.loadingSlotPlays.get(componentGuid);
@@ -338,7 +366,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     loading.delete(slot);
     if (loading.size === 0) this.loadingSlotPlays.delete(componentGuid);
     const play = this.slotPlays.get(handle);
-    if (play && !play.ended) this.settleSlotEvent({ id: handle, phase: "interrupted" });
+    if (play && !play.ended) this.settleSlotEvent({ id: handle, phase: "interrupted" }, true);
   }
 
   /**
@@ -360,6 +388,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   /** Stop, phase 1: every Play Slot Animation ends, so its waits answer false and their continuations go. */
   cancelPending(): void {
     for (const componentGuid of new Set([...this.slotPlays.values()].map((play) => play.component))) this.dropSlotPlays(componentGuid);
+    this.settleOverSlotWaits(true);
     this.slotRequestsByComponent.clear();
     this.loadingSlotPlays.clear();
   }
@@ -770,6 +799,7 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     this.ticksOnPause = ticksOnPause;
     if (ticksOnPause) this.pausedSeconds += dtSeconds;
     else this.timeSeconds += dtSeconds;
+    this.settleOverSlotWaits();
     if (this.documents.size === 0) return;
     const live = this.liveGraphByComponent;
     live.clear();

@@ -100,6 +100,14 @@ function openMerges(s: CodegenState, inputs: readonly ExecInput[], visited: Exec
   };
 }
 
+/** Starts a region whose chains meet again where `after` says. Returns what closes it. */
+function openRegion(s: CodegenState, after: NonNullable<CodegenState["region"]["after"]>): () => void {
+  s.region.after = after;
+  if (after.size === 0) return () => {};
+  const end = s.region.end = jumpBlock(s, "end");
+  return () => { if (end.used) emitBody(s, "  }"); };
+}
+
 export function emitExecChain(
   s: CodegenState,
   startId: string,
@@ -114,13 +122,7 @@ export function emitExecChain(
   /** Closes the blocks this chain opened, in the order they opened. */
   const closings: Array<() => void> = [];
   const start = s.index.node(startId);
-  if (start && !s.region.after) {
-    s.region.after = execMerges(s, execInput(start, entryPinId), visited);
-    if (s.region.after.size > 0) {
-      const end = s.region.end = jumpBlock(s, "end");
-      closings.push(() => { if (end.used) emitBody(s, "  }"); });
-    }
-  }
+  if (start && !s.region.after) closings.push(openRegion(s, execMerges(s, execInput(start, entryPinId), visited)));
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
@@ -340,7 +342,7 @@ export function emitExecChain(
         continuation: (expression) => { continuation = expression; },
         branch: (expression, truePin, falsePin) => { flow.branch = { expression, truePin, falsePin }; },
         outputs: {
-          ...nodeOutputs(s, node, visited, () => { flow.ranOutputs = true; }),
+          ...nodeOutputs(s, node, input, visited, () => { flow.ranOutputs = true; }),
           select: (...choice) => { flow.select = choice; },
           enteredBy: input.pinId,
         },
@@ -392,8 +394,8 @@ export function emitExecChain(
   for (const close of closings.reverse()) close();
 }
 
-/** How a node runs its own output chains (`runOutputIf`, `forkOutputIf`, `joinOutput`, `waitBeside`) and ends a function (`returnValue`). */
-function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: () => void): Omit<NodeOutputs, "select" | "enteredBy"> {
+/** How a node runs its own output chains (`runOutputIf`, `runOneOutput`, `forkOutputIf`, `joinOutput`, `waitBeside`) and ends a function (`returnValue`). */
+function nodeOutputs(s: CodegenState, node: GraphNode, input: ExecInput, visited: ExecPath, ran: () => void): Omit<NodeOutputs, "select" | "enteredBy"> {
   const anchor = { column: 1, assetGuid: s.options.assetGuid, graphId: s.graph.id, nodeId: node.id };
   const frames = new Map<string, ForkFrame>();
   // Between the node's statements, as it reaches the output (a latent node's later ones).
@@ -405,6 +407,21 @@ function nodeOutputs(s: CodegenState, node: GraphNode, visited: ExecPath, ran: (
   };
   return {
     run,
+    runOne(expression, truePin, falsePin) {
+      ran();
+      const [yes, no] = [truePin, falsePin].map((pinId) => execSuccessorEdges(s.index, node.id, pinId)) as [ExecTarget[], ExecTarget[]];
+      ownRegion(s, () => {
+        const after = execMerges(s, input, visited, [...yes, ...no]), close = openRegion(s, after), merges = after.get(input.key);
+        const meet = merges && openMerges(s, merges, visited);
+        emitBody(s, `  if (${expression}) {`, anchor);
+        emitAlong(s, yes, visited);
+        emitBody(s, "  } else {", anchor);
+        emitAlong(s, no, visited);
+        emitBody(s, "  }", anchor);
+        meet?.();
+        close();
+      });
+    },
     returnValue: (expression) => emitReturnValue(s, expression, anchor),
     waitBeside(expression, waited, now) {
       ran();

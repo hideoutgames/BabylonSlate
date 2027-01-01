@@ -85,16 +85,17 @@ export function mayLoseItsWait(s: CodegenState, edges: readonly ExecTarget[], ba
 /**
  * Where the exclusive chains from `start` meet again: by the last node all of them pass (the immediate dominator), the
  * inputs that several of its wires lead to, each before those it leads to itself. A wire back to `visited`, or to a node
- * every chain that takes it already passed, repeats that node and is no merge.
+ * every chain that takes it already passed, repeats that node and is no merge. `from`: the wires of some of `start`'s
+ * outputs, where only those are chosen between.
  */
-export function execMerges(s: CodegenState, start: ExecInput, visited: ExecPath): ReadonlyMap<string, readonly ExecInput[]> {
+export function execMerges(s: CodegenState, start: ExecInput, visited: ExecPath, from?: readonly ExecTarget[]): ReadonlyMap<string, readonly ExecInput[]> {
   const merges = new Map<string, ExecInput[]>();
   if (!s.hasExecMerges) return merges;
   const next = new Map<string, ExecInput[]>();
   const order: ExecInput[] = [];
   const stack: Array<{ input: ExecInput; at: number }> = [];
   const enter = (input: ExecInput) => {
-    next.set(input.key, continuations(s, input).flatMap((edge) => {
+    next.set(input.key, (from && input === start ? from : continuations(s, input)).flatMap((edge) => {
       const node = s.index.node(edge.targetNodeId);
       const target = node && execInput(node, edge.targetPinId);
       return target && !visited.has(target.key) ? [target] : [];
