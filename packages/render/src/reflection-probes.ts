@@ -347,7 +347,8 @@ export class ReflectionProbes {
   /**
    * Moves the shapes drawn in batches to the groups that reflect the probe around each one's own centre, before the
    * frame's draws. All of them once the published set changed, then only those that joined or moved
-   * (`openRenderChangeReader`), so still ones cost nothing a frame. A moving one is heard of in the frame after. A probe
+   * (`openRenderChangeReader`), so still ones cost nothing a frame. One placed before the view
+   * renders, as every actor is in Play, moves in that frame, one that a render observer places in the frame after. A probe
    * that itself moves asks every shape again each frame: 0.05 ms for 1,000 shapes on a desktop CPU.
    */
   private groupMembers(): void {
