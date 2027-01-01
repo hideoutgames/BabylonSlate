@@ -1181,6 +1181,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.physics.registerComplexCollisionMeshes(meshes, unavailable);
   }
 
+  receiveModelTriangles(assetGuid: string, mesh: CollisionTriangleMesh | null): void {
+    this.navigation.receiveModelTriangles(assetGuid, mesh);
+  }
+
   async loadNavMesh(bytes?: Uint8Array): Promise<void> {
     const lifecycleId = this.lifecycleId;
     const sceneGuid = this.playSceneGuid;

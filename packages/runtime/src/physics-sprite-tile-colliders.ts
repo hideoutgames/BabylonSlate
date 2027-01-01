@@ -140,6 +140,8 @@ export class SpriteTileColliders {
   private tilemapLightByComponent = new WeakMap<ActorComponent, { on?: PreparedTilemapLight; off?: PreparedTilemapLight }>();
   /** Tilemap chains per component; a destroyed component's entry goes with it. */
   private tilemapCollidersByComponent = new WeakMap<ActorComponent, PreparedTilemapColliders>();
+  /** Each Tilemap's outlines for physics; they start over by themselves when what they were made from changes. */
+  private readonly physicsOutlines = new WeakMap<ActorComponent, TilemapOutlineCache<Collision2DGeometry>>();
   private pixelsPerUnit = DEFAULT_PIXELS_PER_UNIT;
   /** A Scene Layer's world (`TileContent.layerSpace`): every pixel is one unit. */
   private layerSpace = false;
@@ -253,7 +255,7 @@ export class SpriteTileColliders {
       let prepared = this.tilemapCollidersByComponent.get(tilemap);
       if (prepared?.assetGuid !== assetGuid || prepared.cells !== cells) {
         const kept = prepared?.assetGuid === assetGuid ? prepared : undefined;
-        const cache = kept?.cache ?? new TilemapOutlineCache();
+        const cache = this.outlinesOf(tilemap);
         prepared = { assetGuid, cells, cache, ...this.tilemapColliders(actor, bodyId, tilemap, cache, kept) };
         this.tilemapCollidersByComponent.set(tilemap, prepared);
       }
@@ -309,6 +311,20 @@ export class SpriteTileColliders {
         rotation: baked.rotation,
       });
     });
+  }
+
+  /**
+   * The shapes that block physics of a Tilemap, or of a Sprite Collision Collider's Sprite, in the component's own frame:
+   * a 2D Dynamic NavMesh walks around them. A Tilemap's shape that no edit touched is the same object again, and what
+   * physics has outlined already is not outlined twice.
+   */
+  solidShapes(actor: Actor, component: ActorComponent): Collision2DGeometry[] {
+    if (component.classId === "TilemapComponent") {
+      const tilemap = componentTilemap(component, componentAssetGuid(component), this.tilemaps), ppu = this.unitPixels();
+      return tilemap ? tilemapPhysicsShapes(tilemap, this.tilesets, tilemap.tileWidth / ppu, tilemap.tileHeight / ppu, this.outlinesOf(component)).map(({ geometry }) => geometry) : [];
+    }
+    const sprite = ownComponent(actor, "SpriteComponent"), shown = sprite ? this.shownSprite(actor, sprite) : null;
+    return shown ? collision2DPhysicsGeometry(shown.collision, shown.frame) : [];
   }
 
   /**
@@ -409,6 +425,12 @@ export class SpriteTileColliders {
       collision: flipCollision2D(source.collision, shown.flipX, shown.flipY),
       frame: spriteCollision2DFrame({ pivot, pixelWidth: source.width ?? 100, pixelHeight: source.height ?? 100, pixelsPerUnit: ppu }),
     };
+  }
+
+  private outlinesOf(component: ActorComponent): TilemapOutlineCache<Collision2DGeometry> {
+    let cache = this.physicsOutlines.get(component);
+    if (!cache) this.physicsOutlines.set(component, cache = new TilemapOutlineCache());
+    return cache;
   }
 
   private spritePlayback(actor: Actor) {

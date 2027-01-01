@@ -1075,6 +1075,7 @@ export interface ScriptContext {
   waitMoveTo(handle: number): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement(actor: EngineObject | null | undefined): void;
   isPathValid(from: Vec3, to: Vec3): boolean;
+  isNavigationBeingBuilt(): boolean;
   getClosestNavigablePoint(point: Vec3): Vec3 | null;
   getRandomPointInRadius(center: Vec3, radius: number): Vec3 | null;
   addObstacle(kind: string, pose: Vec3, size: Vec3): string;
@@ -1189,6 +1190,6 @@ export type HostContextKey =
   | "getRenderTargetTextureTarget" | "convertTextureToSprite" | "captureRenderTarget" | "recaptureReflectionProbes" | "getRenderTargetCaptureProperty"
   | "setRenderTargetCaptureProperty" | "getCameraFieldOfView" | "setCameraFieldOfView" | "getCameraOrthographicSize"
   | "setCameraOrthographicSize" | "setColliderShape" | "setSpriteTint" | "setSpriteFlip" | "getSpriteTint" | "getSpriteFlip" | "worldToTile" | "tileToWorld" | "getTile" | "setTile" | "setLightEnabled" | "setLightColor" | "setLightIntensity" | "isLightEnabled" | "getLightColor" | "getLightIntensity" | "findPathTo"
-  | "isPathValid" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
+  | "isPathValid" | "isNavigationBeingBuilt" | "getClosestNavigablePoint" | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
   | "codeInvoke" | "codeTick";
 export type HostContextMembers = Pick<ScriptContext, HostContextKey>;

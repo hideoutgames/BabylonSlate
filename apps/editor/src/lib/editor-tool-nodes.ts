@@ -79,7 +79,7 @@ type NeedsGame =
   // Physics, navigation and audio.
   | "sampleWater" | "lineTrace" | "sphereOverlap" | "shapeSweep" | "multiTrace" | "shapeOverlap" | "addImpulse" | "moveCharacter" | "physicsVelocity"
   | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setAxisLocks" | "getAxisLocks" | "setActorCollisionEnabled"
-  | "isActorCollisionEnabled" | "setColliderShape" | "findPathTo" | "moveTo" | "waitMoveTo" | "stopMovement" | "isPathValid" | "getClosestNavigablePoint"
+  | "isActorCollisionEnabled" | "setColliderShape" | "findPathTo" | "moveTo" | "waitMoveTo" | "stopMovement" | "isPathValid" | "isNavigationBeingBuilt" | "getClosestNavigablePoint"
   | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
   | "playSound" | "playSoundAtLocation" | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying"
   | "getSoundVolume" | "getSoundPitch" | "pauseSound" | "resumeSound" | "isSoundPaused" | "getChannelVolume" | "setChannelVolume" | "getGlobalVolume" | "setGlobalVolume"

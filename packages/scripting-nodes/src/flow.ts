@@ -222,6 +222,11 @@ export const flowNodes: NodeDefinition[] = [
     { id: "actor", name: "Actor", type: objectRef("Actor") },
     ...PORTAL_EXIT_ARGS,
   ]),
+  {
+    id: "flow.event.navigationGenerationFinished", title: "Event On Navigation Generation Finished", category: "flow", pure: true,
+    pins: () => [pin("execOut", "then", "out", EXEC)],
+    codegen: () => {},
+  },
   argsEvent("flow.event.portalTraveled", "Event On Portal Traveled", [
     { id: "portal", name: "Portal", type: objectRef("PortalComponent") },
     ...PORTAL_EXIT_ARGS,
