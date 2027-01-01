@@ -413,7 +413,7 @@ A field shows the editor when it names it: `{ "id": "rating", "label": "Rating",
 - IDs belong to the extension, so two extensions can use the same ID. Each ID can be registered once; both calls return a function that removes the component.
 - Components registered while `activate` runs appear once it finishes. Disabling or reloading the extension, or closing the project, removes them.
 - A property editor receives `{ value, onChange(value), field, readOnly }`: the field's value, a function that stores a new one, the field as the manifest declares it, and whether the field can be edited. A list field's new value is checked as a list: new items get their IDs, and `minItems` and `maxItems` still apply.
-- A node body receives `{ nodeId, type, fields, readOnly }`: the node's ID, its node type's `id` and its field values. It is shown below the node's pins and cannot change the node.
+- A node body receives `{ nodeId, type, fields, readOnly }`: the node's ID, its node type's `id` and its field values. It is shown below the node's pins and cannot change the node. When an asset that one of the node's `asset` fields names is saved, renamed or deleted, the body starts again, so what it reads with `api.assets` when it starts stays right.
 - While an editor is not registered, or after it fails, its field shows **Property editor *id* is not available.** A list field keeps its built-in list below the message, so its items stay editable. A node body that fails shows **Node body *id* is not available.** in its node. Registering the component again brings it back.
 - Property editors work in Project Settings, command dialogs, the asset **Inspector** and graph node fields.
 

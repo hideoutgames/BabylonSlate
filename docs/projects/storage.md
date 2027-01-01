@@ -71,7 +71,8 @@ The editor refuses, on every computer and device, to create, rename, move, dupli
 - A path inside the project longer than 160 characters, such as `assets/Characters/Heroes/…/Hero.class.hasset`. Windows paths are limited to 260 characters in all, and the 100 left over are for where the project folder itself is, such as `C:\Users\you\Documents\Haptic Projects\My Game\`. Choose a shorter name, or a folder nearer the top of the project.
 
 A project that already holds such files, made on another computer or changed outside the editor, still opens, and nothing is renamed. **Compiler Results** lists each one under **Project Files** as a warning (see [Diagnostics](../scripting/diagnostics.md#project-files)), including files that arrive later from outside the editor; rename them to clear the warning.
-- Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. A new project's folder keeps the project's name as you type it, without what Windows can't hold: `Who?` is the folder `Who`, and `CON` is `CON_`. The project still shows the name you typed. See [Asset names](../editor/content-browser.md#asset-names).
+
+Assets you create, rename, duplicate or import get a safe file name made from the name you type, which is kept separately and shown in the editor: `Player Sprite` is the file `Player_Sprite`, `Café` is `Cafe`, `日本 Level` is `日本_Level`. Folders are named the same way. A new project's folder keeps the project's name as you type it, without what Windows can't hold: `Who?` is the folder `Who`, and `CON` is `CON_`. The project still shows the name you typed. See [Asset names](../editor/content-browser.md#asset-names).
 
 ## Reconnect a folder
 

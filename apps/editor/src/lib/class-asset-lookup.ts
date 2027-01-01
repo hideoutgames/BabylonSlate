@@ -9,6 +9,7 @@ import { CODE_ASSET_FILE_SUFFIX, CODE_ASSET_TYPE, isClassAssetType, safeAssetFil
 import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
 import { documentClassParentOf, isLockedEngineClassId } from "@haptic/object-model";
 import { classIdForGraphPath } from "../services/script-compiler";
+import { codeClassNameOfId } from "./code-class-name";
 import type { CreatableAssetType } from "./content-browser-helpers";
 
 export type ClassAssetRef = {
@@ -103,10 +104,13 @@ export function knownClassLookup(assets: Iterable<AssetClassCatalogEntry>): (cla
   return (classId) => isLockedEngineClassId(classId) || classId.startsWith("engine:") || aliases().has(classId);
 }
 
-/** The name other Code writes a Code asset's class by: the one its source declares (its saved `codeClassName`), else its class id. */
+/**
+ * The name other Code writes a Code asset's class by: the one its source declares (its saved `codeClassName`), else, as
+ * in one never edited since New Asset made it, the one New Asset declared.
+ */
 export function codeClassNameFromAsset(asset: ClassAssetRef): string {
   const saved = asset.header.payload?.codeClassName;
-  return typeof saved === "string" && saved ? saved : classIdFromClassAsset(asset);
+  return typeof saved === "string" && saved ? saved : codeClassNameOfId(classIdFromClassAsset(asset));
 }
 
 /** Each Class or Code asset's guid by its class id (the first file of a shared id wins), for rows that open the Class. */

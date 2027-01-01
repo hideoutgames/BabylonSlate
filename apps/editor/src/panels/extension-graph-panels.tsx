@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
-import type { ExtensionGraphDocument, ExtensionGraphNode } from "@haptic/assets";
+import { extensionFieldAssetReferences, type ExtensionGraphDocument, type ExtensionGraphNode } from "@haptic/assets";
 import type { ExtensionJsonValue } from "@haptic/core";
 import {
   LabelHint, PanelFrame, PropertySectionTitle, WindowedList, useTwoLineRowHeight, useEditorReadOnly, humanizePropertyLabel,
@@ -13,7 +13,7 @@ import {
   useExtensionGraphEditing, type ExtensionGraphEditingAsset,
 } from "../context/extension-graph-editing-context";
 import { DiagnosticResultRow } from "../components/diagnostic-result-row";
-import { useOpenDocument } from "../context/document-context";
+import { useOpenDocument, useRegistryState } from "../context/document-context";
 import { useDrawerResults, type ShownGraphRow } from "../lib/document-diagnostics";
 import { diagnosticLocation, diagnosticRowDetails } from "../lib/diagnostic-details";
 import { ExtensionAssetSections } from "../components/extension-asset-editor";
@@ -52,13 +52,26 @@ function ExtensionGraphUnavailable() {
 const isFieldRecord = (value: unknown): value is Record<string, ExtensionJsonValue> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
+/** Numbers the registry's entries: an asset has a new one each time it is saved or renamed. */
+const entryNumbers = new WeakMap<object, number>();
+let lastEntryNumber = 0;
+function entryNumber(entry: object | undefined): number {
+  if (!entry) return 0;
+  let number = entryNumbers.get(entry);
+  if (number === undefined) entryNumbers.set(entry, number = ++lastEntryNumber);
+  return number;
+}
+
 /**
  * The node body an extension registered for `bodyId`, isolated so a throwing body shows a short error in its node
  * instead of breaking the canvas. Re-renders whenever the extensions' UI registrations change, and a re-registered
- * body renders again after a failure.
+ * body renders again after a failure. `assets` are the assets the node's fields name: extension code reads an asset
+ * when it asks and hears of no change, so the body starts again once one of them is saved, renamed or deleted.
  */
-function ExtensionNodeBodySlot({ extensionGuid, bodyId, ...props }: ExtensionNodeBodyProps & { extensionGuid: string; bodyId: string }) {
+function ExtensionNodeBodySlot({ extensionGuid, bodyId, assets, ...props }: ExtensionNodeBodyProps & { extensionGuid: string; bodyId: string; assets: readonly string[] }) {
   const Body = useExtensionNodeBody(extensionGuid, bodyId);
+  const { assetRegistry } = useRegistryState();
+  const saved = assets.map((guid) => entryNumber(assetRegistry?.getByGuid(guid))).join(" ");
   if (!Body) return null;
   const fallback = <p role="alert" className="text-xs text-destructive">{`Node body ${bodyId} is not available.`}</p>;
   return (
@@ -67,7 +80,7 @@ function ExtensionNodeBodySlot({ extensionGuid, bodyId, ...props }: ExtensionNod
       fallback={fallback}
       onError={(error) => console.error(`The extension node body ${bodyId} failed to render.`, error)}
     >
-      <Body {...props} />
+      <Body key={saved} {...props} />
     </ExtensionComponentBoundary>
   );
 }
@@ -98,7 +111,8 @@ function ExtensionGraphCanvas({ asset }: { asset: ExtensionGraphEditingAsset }) 
     if (!type?.body) return null;
     const fields = isFieldRecord(data[EXTENSION_GRAPH_FIELDS_KEY]) ? data[EXTENSION_GRAPH_FIELDS_KEY] : {};
     return <div className="w-88 border-t px-4 py-2.5 text-sm leading-snug" data-testid={`extension-graph-node-body-${nodeId}`}>
-      <ExtensionNodeBodySlot extensionGuid={graphType.extensionGuid} bodyId={type.body} nodeId={nodeId} type={type.id} fields={fields} readOnly={readOnly} />
+      <ExtensionNodeBodySlot extensionGuid={graphType.extensionGuid} bodyId={type.body} assets={extensionFieldAssetReferences(type.fields, fields)}
+        nodeId={nodeId} type={type.id} fields={fields} readOnly={readOnly} />
     </div>;
   }, [graphType.extensionGuid, readOnly, types]);
   const diagnostics = useMemo<GraphDiagnostic[]>(() => asset.diagnostics.map((row) => ({

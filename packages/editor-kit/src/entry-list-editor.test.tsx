@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { EditorReadOnlyContext } from "./editor-read-only";
 import { EntryListEditor } from "./entry-list-editor";
 import { Button } from "@haptic/ui/components/button";
 import { useState } from "react";
@@ -25,6 +26,12 @@ describe("EntryListEditor", () => {
     rerender(<EntryListEditor {...props} items={["b", "a"]} />);
     expect(screen.getByRole("button", { name: "b: 1" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "a: 0" })).toBeTruthy();
+  });
+  it("offers no Add, move or remove where the editor is read-only", () => {
+    render(<EditorReadOnlyContext.Provider value><EntryListEditor items={["a", "b"]} onAdd={() => {}} onChange={() => {}} renderItem={({ item }) => <span>{item}</span>} /></EditorReadOnlyContext.Provider>);
+    const buttons = screen.getAllByRole<HTMLButtonElement>("button");
+    expect(buttons).toHaveLength(7);
+    expect(buttons.filter((button) => !button.disabled)).toEqual([]);
   });
   it("delegates Add to a picker and lets its header edit the complete entry", () => {
     const onAdd = vi.fn();

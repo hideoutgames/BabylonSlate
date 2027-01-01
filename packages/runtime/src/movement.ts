@@ -85,15 +85,22 @@ function publishValue(component: ActorComponent, name: string, value: number | b
 }
 
 /**
+ * An actor faster than this (1 cm a second) is moving. Less is what rounding leaves of the push against a wall: positions
+ * are single precision, so the further from the origin, the more.
+ */
+const MOVING_SPEED = 0.01 * UNITS_PER_METRE;
+
+/**
  * The upward speed of an actor in a step that starts on the ground, and of every jump: the one place for the jump rule.
  * Ground that rises adds its speed, but no more than Jump Speed: faster ground outruns the jump, so it is a piston
  * and not a lift, and what is left of its push would hurl the actor away. The actor's own climb up a slope adds to a
  * jump as energy, not as speed, so a ramp helps a jump a little without being a launch ramp. A velocity that a script
- * added upwards adds to the climb as it is. Ground that goes down never takes anything away.
+ * added upwards adds to the climb as it is, and a jump never takes from it: the faster of the two counts. Ground that
+ * goes down never takes anything away.
  */
 function takeOff({ velocity, climb, lift }: MovementState, { jumpSpeed }: MovementProperties, jumped: boolean): number {
-  if (jumped) return Math.hypot(jumpSpeed, climb) + Math.min(lift, jumpSpeed);
-  return velocity.y > 0 ? velocity.y + climb + Math.min(lift, jumpSpeed) : 0;
+  const raised = Math.min(lift, jumpSpeed), launched = velocity.y > 0 ? velocity.y + climb + raised : 0;
+  return jumped ? Math.max(launched, Math.hypot(jumpSpeed, climb) + raised) : launched;
 }
 
 /**
@@ -193,6 +200,17 @@ export class MovementWorldSync {
       state.rootMotion = null; state.frameRootMotion = null;
       state.jumpRequested = false; state.jumpRemaining = 0;
       state.climb = 0; state.lift = 0; state.sinceGround = Infinity;
+      this.publish(component, state);
+    }
+  }
+
+  /** Teleport with Reset Velocity: the actor arrives at rest. Input and a jump it still owes stay. */
+  resetVelocity(actor: Actor): void {
+    for (const component of actor.components) {
+      const state = this.states.get(component);
+      if (!state) continue;
+      state.velocity = zero(); state.velocityWritten = false;
+      state.climb = 0; state.lift = 0;
       this.publish(component, state);
     }
   }
@@ -373,7 +391,7 @@ export class MovementWorldSync {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = speedOf(state.velocity, free) > 0.01;
+    const moving = speedOf(state.velocity, free) > MOVING_SPEED;
     this.transitions(component, state, grounded, moving, jumped);
   }
 
@@ -423,7 +441,7 @@ export class MovementWorldSync {
       state.jumpRemaining -= dt;
       if (state.jumpRemaining < 0) state.jumpRequested = false;
     }
-    const moving = speedOf(state.velocity, free) > 0.01;
+    const moving = speedOf(state.velocity, free) > MOVING_SPEED;
     this.transitions(component, state, supported, moving, jumped);
   }
 

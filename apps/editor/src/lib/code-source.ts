@@ -860,15 +860,3 @@ function lineOfOffset(starts: readonly number[], offset: number): number {
 export function replaceSourceRange(source: string, range: CodeSourceRange, text: string): string {
   return `${source.slice(0, range.start)}${text}${source.slice(range.end)}`;
 }
-
-/** Whether `name` can name a class: a JavaScript identifier that is not a reserved word. */
-export function isCodeClassName(name: string): boolean {
-  return /^[A-Za-z_$][\w$]*$/.test(name) && !RESERVED_WORDS.has(name);
-}
-
-const RESERVED_WORDS = new Set([
-  "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum", "export",
-  "extends", "false", "finally", "for", "function", "if", "import", "in", "instanceof", "new", "null", "return", "super",
-  "switch", "this", "throw", "true", "try", "typeof", "var", "void", "while", "with", "yield", "let", "static", "implements",
-  "interface", "package", "private", "protected", "public", "await", "arguments", "eval", "undefined", "NaN", "Infinity",
-]);

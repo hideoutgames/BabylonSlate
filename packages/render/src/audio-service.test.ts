@@ -457,6 +457,31 @@ describe("AudioService", () => {
     expect(backend.plays).toHaveLength(AUDIO_PRE_UNLOCK_QUEUE_CAP);
   });
 
+  it("keeps the music waiting for the first gesture when more sounds wait than it can hold, and drops the least important", async () => {
+    const backend = new FakeAudioPlaybackBackend(), ended: Array<[string, boolean | undefined]> = [];
+    const service = new AudioService({ backend, onVoiceEnded: (voiceId, dropped) => ended.push([voiceId, dropped]) });
+    service.setLibrary(library({
+      audio: {
+        music: { ...createDefaultAudioPayload(), loop: true }, blip: createDefaultAudioPayload(),
+        steps: { ...createDefaultAudioPayload(), soundAttenuationGuid: "near" },
+      },
+      attenuations: { near: {} },
+    }));
+    for (const guid of ["music", "blip", "steps"]) service.setSourceBytes(guid, new Uint8Array([1]));
+    const play = (assetGuid: string, voiceId: string, volume = 1) => service.handleCommand({
+      type: "playSound", assetGuid, volume, frameId: 0, voiceId, ...(assetGuid === "steps" ? { location: { x: 0, y: 0, z: 0 } } : {}) });
+    // Quieter than the effects after it.
+    play("music", "music", 0.3);
+    play("steps", "steps");
+    play("blip", "quiet", 0.1);
+    for (let i = 0; i < AUDIO_PRE_UNLOCK_QUEUE_CAP; i++) play("blip", `v${i}`);
+    // Three too many: the 3D sound goes first, then the quiet one, then the oldest one-shot.
+    expect(ended).toEqual([["steps", true], ["quiet", true], ["v0", true]]);
+    await service.unlockAsync();
+    expect(backend.plays).toHaveLength(AUDIO_PRE_UNLOCK_QUEUE_CAP);
+    expect(backend.plays[0]?.voiceId).toBe("music");
+  });
+
   it("diagnoses missing source bytes without throwing", async () => {
     const backend = new FakeAudioPlaybackBackend();
     const diagnostics: Array<{ code: string; assetGuid?: string }> = [];

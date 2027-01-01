@@ -30,7 +30,7 @@ import {
   type ModelSimpleCollider,
 } from "../simple-collision";
 
-export const EDITOR_PRIMITIVES_DISPLAY_NAME = "EditorPrimitives";
+export const EDITOR_PRIMITIVES_DISPLAY_NAME = "Editor Primitives";
 export const EDITOR_PRIMITIVES_PLUGIN_GUID = "c0ffee00-0001-4000-8000-000000000001";
 const EDITOR_PRIMITIVES_SETTINGS_FILE = "editor-primitives.plugin.hasset";
 

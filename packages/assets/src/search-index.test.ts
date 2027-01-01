@@ -476,6 +476,30 @@ describe("ProjectSearchIndex", () => {
     ]);
   });
 
+  it("names an engine class as the class pickers do, in its own row and in the rows of its actors and children, and still finds it by its id", async () => {
+    const storage = await createStorage();
+    await storage.mkdir("assets", true);
+    await storage.writeBinary("assets/Card.class.hasset", await encodeAssetDocument(
+      { guid: "card", type: "Class", name: "Card", version: 1, payload: { nodes: [], edges: [] } }, { parentClass: "SceneLayerActor" }));
+    await writeDocument(storage, "assets/garden.scene.hasset", {
+      guid: "garden", type: "Scene", name: "garden",
+      payload: { actors: [{ id: "lamp", name: "Lamp", classId: "LightActor", components: [] }, { id: "deck", name: "Deck", classId: "Card", components: [] }] },
+    });
+    const registry = new AssetRegistry(storage);
+    await registry.mountRoot(projectContentRoot());
+    const names: Record<string, string> = { SceneLayerActor: "Scene Layer Actor", LightActor: "Light Actor", SaveGameComponent: "Save Game Component" };
+    const index = new ProjectSearchIndex(storage, { classLabel: (classId) => names[classId] ?? classId, catalogClassIds: ["SaveGameComponent", "LightActor"] });
+    await index.rebuild(registry);
+    const rows = (needle: string) => index.query(needle).map(({ kind, label, description }) => [kind, label, description]);
+    const saveGame = ["class", "Save Game Component", "Engine class"];
+    expect(rows("save game component")).toEqual([saveGame]);
+    expect(rows("SaveGameComponent")).toEqual([saveGame]);
+    expect(rows("Lamp")).toEqual([["actor", "Lamp", "Light Actor, assets/garden.scene.hasset"]]);
+    expect(rows("Deck")).toEqual([["actor", "Deck", "Card, assets/garden.scene.hasset"]]);
+    expect(rows("Card").filter(([kind]) => kind === "class")).toEqual([["class", "Card", "extends Scene Layer Actor"]]);
+    expect(rows("LightActor").map(([kind, label]) => [kind, label])).toEqual([["actor", "Lamp"], ["class", "Light Actor"]]);
+  });
+
   it("finds a Class's own components, and the methods of a Code class by its source's name and a graph's", async () => {
     const storage = await createStorage();
     const hero = "assets/Hero.class.hasset", healer = "assets/Healer.code.hasset";

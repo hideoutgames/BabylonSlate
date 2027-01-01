@@ -40,8 +40,7 @@ import {
   type LogicGraph,
 } from "@haptic/scripting";
 import { CALL_PARENT_FUNCTION_NODE_ID, localVariablePreamble } from "@haptic/scripting-nodes";
-import { subsystemBaseClassIdOf } from "@haptic/object-model";
-import { engineParentOf, walkAncestry } from "@haptic/editor-kit";
+import { embeddedScriptParentOf } from "@haptic/object-model";
 import {
   bindUnboundComponentEvents,
   defaultNodeRegistry,
@@ -82,31 +81,6 @@ function prefabComponentsForCompile(
       ((id) => (id === classId ? options.parentClassId : null)),
     graphs: { ...options.otherClassGraphs, [classId]: content },
   });
-}
-
-/**
- * The runtime ClassRegistry only learns classes that compiled to a script.
- * Subsystems are discovered from it, and the Game Instance takes its variable
- * defaults and interfaces from it (read through Get Game Instance). A
- * GameSubsystem / SceneSubsystem / GameInstance class, including an empty user
- * base between it and its engine base, therefore always compiles, if only to
- * its parent, variables and interfaces. So does a Scene Layer Actor Switcher
- * Class: its instances switch only as a registered Switcher, and its own
- * entries are the class defaults the registry carries.
- */
-function alwaysCompilesClass(
-  classId: string,
-  parentOf: (classId: string) => string | null | undefined,
-): boolean {
-  const ancestry = walkAncestry(
-    classId,
-    (ancestor) => parentOf(ancestor) ?? engineParentOf(ancestor),
-  );
-  return (
-    subsystemBaseClassIdOf({ ancestry: () => ancestry }, classId) !== null ||
-    ancestry.includes("GameInstance") ||
-    ancestry.includes("SceneLayerActorSwitcher")
-  );
 }
 
 /**
@@ -251,25 +225,21 @@ export function compileGraphDocument(
   // Functions are called by their export's name, events by their own: an event named as a function gives way.
   const reservedExportNames = Object.keys(serialized?.functionGraphs ?? {}).map((id) =>
     functionGraphExportName({ id, name: serialized?.members?.find((entry) => entry.id === id)?.name }));
-  // A Class whose only content is its own defaults for inherited variables still registers, so they apply.
-  if (logic.nodes.length > 0 || components?.length || Object.keys(serialized?.classDefaults ?? {}).length > 0) {
-    compiledPieces.push(
-      compileGraph(logic, {
-        assetGuid: options.path,
-        className,
-        registry,
-        reservedExportNames,
-        tagRegistry: options.tagRegistry,
-        typeSchemas,
-        stripDevelopmentOnly: options.stripDevelopmentOnly,
-        instrumentInfiniteLoops,
-        instrumentExecutionTrace: options.instrumentExecutionTrace,
-        changedByCode: options.changedByCode,
-        isLatentFunction,
-        transformScriptBody: options.transformScriptBody,
-      }),
-    );
-  }
+  const compileEvents = () => compileGraph(logic, {
+    assetGuid: options.path,
+    className,
+    registry,
+    reservedExportNames,
+    tagRegistry: options.tagRegistry,
+    typeSchemas,
+    stripDevelopmentOnly: options.stripDevelopmentOnly,
+    instrumentInfiniteLoops,
+    instrumentExecutionTrace: options.instrumentExecutionTrace,
+    changedByCode: options.changedByCode,
+    isLatentFunction,
+    transformScriptBody: options.transformScriptBody,
+  });
+  if (logic.nodes.length > 0) compiledPieces.push(compileEvents());
   if (serialized?.functionGraphs) {
     for (const [memberId, slice] of Object.entries(serialized.functionGraphs)) {
       const member = serialized.members?.find((entry) => entry.id === memberId);
@@ -303,25 +273,12 @@ export function compileGraphDocument(
       );
     }
   }
-  if (compiledPieces.length === 0 && alwaysCompilesClass(classId, parentOf)) {
-    compiledPieces.push(
-      compileGraph(logic, {
-        assetGuid: options.path,
-        className,
-        registry,
-        reservedExportNames,
-        tagRegistry: options.tagRegistry,
-        typeSchemas,
-        stripDevelopmentOnly: options.stripDevelopmentOnly,
-        instrumentInfiniteLoops,
-        instrumentExecutionTrace: options.instrumentExecutionTrace,
-        changedByCode: options.changedByCode,
-        isLatentFunction,
-        transformScriptBody: options.transformScriptBody,
-      }),
-    );
+  if (compiledPieces.length === 0) {
+    // A Scene's or Scene Layer's script and an animation object run nothing when empty. A Class that runs nothing of its
+    // own still ships: the game learns it, its parent, variables, defaults and components from its script alone.
+    if (embeddedScriptParentOf(classId) || graphId === ANIM_OBJECT_DEBUG_GRAPH_ID) return null;
+    compiledPieces.push(compileEvents());
   }
-  if (compiledPieces.length === 0) return null;
   const firstSource = compiledPieces[0]!.source;
   const anchors = [...compiledPieces[0]!.anchors];
   const entryPoints = [...compiledPieces[0]!.entryPoints];
@@ -811,13 +768,6 @@ function graphDocumentCompileCacheKey(
     classId: doc.classId ?? null,
     className: doc.className ?? null,
     parentClassId: doc.parentClassId ?? null,
-    // An ancestor reparented into a subsystem or Game Instance lineage changes
-    // whether an empty class still compiles.
-    alwaysCompiles: alwaysCompilesClass(
-      classId,
-      options.parentOf ??
-        ((id) => (id === classId ? (doc.parentClassId ?? null) : null)),
-    ),
     prefab: prefabComponentsForCompile(doc.content, classId, {
       ...options,
       parentClassId: doc.parentClassId,

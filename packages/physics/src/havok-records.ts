@@ -1,4 +1,4 @@
-import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId } from "@babylonjs/havok";
+import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId, MassProperties } from "@babylonjs/havok";
 import type { ColliderDesc, ColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
 import type { LocalBounds } from "./contact-shape";
@@ -31,6 +31,8 @@ export type BodyRecord = {
   reach: number | null;
   /** User mass override properties applied after native shape mass recomputation. */
   massProps: { mass: number; lockRotation: boolean };
+  /** The mass properties of the body's mass and shapes, as last set; a body that locks one turn alone has others in between. */
+  shapeMass: MassProperties;
   /** Whether the native body is asked for contact events (`RigidBodyDesc.reportContacts`, `setContactReporting`). */
   reporting: boolean;
   colliders: Map<string, ColliderRecord>;

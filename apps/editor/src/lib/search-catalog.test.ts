@@ -1,6 +1,6 @@
 import type { IndexedAsset } from "@haptic/assets";
 import { describe, expect, it } from "vitest";
-import { currentSearchScript, searchNodeTitle } from "./search-catalog";
+import { currentSearchScript, SEARCH_CATALOG_CLASS_IDS, searchClassLabel, searchNodeTitle } from "./search-catalog";
 
 describe("searchNodeTitle", () => {
   it("names a stored node as its canvas does", () => {
@@ -16,6 +16,15 @@ describe("searchNodeTitle", () => {
     expect(titles.map(([typeId, data]) => searchNodeTitle(typeId, data))).toEqual([
       "SetGlow", "Get OrbitRadius", "Set OrbitRadius", "Event Begin Play", "Event Open Door", "Branch", "Removed Node Type",
     ]);
+  });
+});
+
+describe("searchClassLabel", () => {
+  it("names engine classes by their display names and leaves a project Class's own name as it is", () => {
+    expect(["SaveGameComponent", "2DTextActor", "SceneLayer", "BTTask", "BTTask_PlaySound", "Actor", "saveGameTracker"].map(searchClassLabel))
+      .toEqual(["Save Game Component", "2D Text Actor", "Scene Layer", "BT Task", "Play Sound", "Actor", "saveGameTracker"]);
+    // No engine class is listed by an identifier: two words run together, or joined by an underscore.
+    expect(SEARCH_CATALOG_CLASS_IDS.map(searchClassLabel).filter((label) => /[a-z][A-Z]|_/.test(label))).toEqual([]);
   });
 });
 

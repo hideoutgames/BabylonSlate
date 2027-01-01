@@ -9,6 +9,7 @@ import {
   type SerializedTimelineClip,
   type TimelineKey,
 } from "@haptic/core";
+import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-events";
 import { KeybindProvider } from "../context/keybind-context";
 import { SceneToolsProvider, useSceneTools } from "../context/scene-tools-context";
 import { setEditorQuiet } from "../lib/editor-quiet";
@@ -474,6 +475,47 @@ describe("Timeline window", () => {
     fireEvent.contextMenu(screen.getByTestId("timeline-row-o-door"));
     fireEvent.click(screen.getByTestId("timeline-row-menu-down"));
     expect(lastClip().objects.map((object) => object.id)).toEqual(["o-lamp", "o-door"]);
+  });
+
+  it("hands the selection from the keys to a row, or to the clip, that is chosen after them", () => {
+    harness.scene = sceneWith({ ...animated(), objects: [...animated().objects, { id: "o-lamp", actorId: "lamp", tracks: [] }] });
+    const chosen = () => screen.getByTestId("inspected").textContent;
+    // What the Inspector shows: the selected keys before the row, and the clip with neither.
+    function Inspected() {
+      const { timelineKeySelection, timelineRowId, setTimelineClipId } = useSceneTools();
+      return <button data-testid="inspected" onClick={() => setTimelineClipId("intro")}>{timelineKeySelection.size ? `${timelineKeySelection.size} keys` : timelineRowId ?? "clip"}</button>;
+    }
+    render(<KeybindProvider><SceneToolsProvider><SelectClip id="intro" /><Inspected /><TimelinePanel {...panel} /></SceneToolsProvider></KeybindProvider>);
+    const selectKeys = () => {
+      fireEvent.contextMenu(screen.getByTestId("timeline-row-o-door"));
+      fireEvent.click(screen.getByTestId("timeline-row-menu-select-keys"));
+      expect(chosen()).toBe("2 keys");
+    };
+    const remove = () => {
+      const lanes = screen.getByTestId("keyframe-timeline-lanes");
+      act(() => lanes.focus());
+      fireEvent.keyDown(lanes, { key: "Delete", code: "Delete" });
+    };
+    // Clips choosing the clip that already shows.
+    selectKeys();
+    fireEvent.click(screen.getByTestId("inspected"));
+    expect(chosen()).toBe("clip");
+    remove();
+    expect(harness.applySceneChange).not.toHaveBeenCalled();
+    // A track in the Curves view.
+    selectKeys();
+    fireEvent.click(screen.getByTestId("timeline-view-curves"));
+    const curve = screen.getByTestId("tree-row-t-loc");
+    act(() => dispatchPointerEvent(curve, "pointerdown", { clientX: 10, clientY: 10 }));
+    act(() => dispatchPointerEvent(curve, "pointerup", { clientX: 10, clientY: 10 }));
+    expect(chosen()).toBe("t-loc");
+    fireEvent.click(screen.getByTestId("timeline-view-keys"));
+    // An actor's row: Delete then takes the actor out of the clip and leaves the keys chosen before it.
+    selectKeys();
+    fireEvent.click(screen.getByTestId("timeline-row-o-lamp"));
+    expect(chosen()).toBe("o-lamp");
+    remove();
+    expect(lastClip().objects.map((object) => [object.id, object.tracks.map((track) => track.keys.length)])).toEqual([["o-door", [2]]]);
   });
 
   it("cuts the selected keys with Mod+X in one change, pastes them back at the playhead, and leaves Mod+X to a text field", () => {

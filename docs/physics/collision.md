@@ -28,11 +28,11 @@ A collider with **Is Trigger** on never blocks: a Block response counts as Overl
 
 **Project Settings > Physics > Collision Presets** lists named presets with their Layer. Select one to edit its **Name**, **Layer** and **Collision Responses**. **Add Preset** creates one; every project keeps at least one, **Default** (Default layer, blocks everything).
 
-A collider on a preset uses the preset's Layer and responses, so editing the preset changes every collider that uses it. Switching a collider to **Custom** starts from the preset's values. If a preset is deleted, its colliders keep the values they last showed.
+A collider on a preset uses the preset's Layer and responses, so editing the preset changes every collider that uses it. Switching a collider to **Custom** starts from the preset's values. If a preset is deleted, its colliders keep the values it had when each was set to it, without later edits to the preset.
 
 Layers are stored by position: removing or reordering a layer in the list changes which layer a preset's responses refer to, as it does for every collider's Layer.
 
-A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom.
+A script that sets a component's **Layer**, **Mask** (blocked layers) or **Overlap Mask** (overlapped layers) switches it to Custom. A layer in both masks is blocked.
 
 ## Hits and overlaps
 
