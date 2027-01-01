@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createDefaultSpritePayload } from "@haptic/assets";
 import { SpriteEditor, SpritePreview } from "./sprite-editor";
+import { whatEdits } from "../testing/try-every-command";
 
 const readAssetChunk = vi.hoisted(() =>
   vi.fn<() => Promise<Uint8Array | null>>(async () => null),
@@ -158,4 +159,14 @@ describe("SpriteEditor", () => {
     expect(screen.queryByTestId("sprite-pivot-marker")).toBeNull();
     expect(screen.queryByTestId("sprite-collision")).toBeNull();
   });
+});
+
+it("takes no edit of a read-only Sprite, whose texture is missing in the Preview", async () => {
+  const onChange = vi.fn();
+  const payload = (textureGuid: string | null) => ({ ...createDefaultSpritePayload(), textureGuid }) as unknown as Record<string, unknown>;
+  const { readOnly, unreached } = await whatEdits(() => <>
+    <SpritePreview payload={payload(null)} onChange={onChange} />
+    <SpriteEditor payload={payload("tex-1")} onChange={onChange} selectionKey="test:read-only" />
+  </>, () => onChange.mock.calls.length, ["field: Pixels per Unit", "field: Pivot X", "field: Size W", "choice: NoneClear reference", "Duplicate Box 1", "Delete Box 1", "menu: Circle"]);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
 });

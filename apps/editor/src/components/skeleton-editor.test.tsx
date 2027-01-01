@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { IDockviewPanelProps } from "dockview-react";
@@ -6,6 +7,7 @@ import { dispatchPointerEvent } from "@haptic/editor-kit/test-support/pointer-ev
 import { DocumentWorkspaceProvider } from "../context/document-workspace-context";
 import { SkeletonEditingProvider } from "../context/skeleton-editing-context";
 import { SkeletonDetailsPanel, SkeletonPreviewPanel } from "./skeleton-editor";
+import { whatEdits } from "../testing/try-every-command";
 
 const documents = vi.hoisted(() => ({
   open: [] as { id: string; ref: { path: string }; content: Record<string, unknown> }[],
@@ -32,7 +34,7 @@ afterEach(() => {
   documents.open = [];
   documents.assets = [];
   documents.readAssetChunk.mockReset();
-  documents.applyAssetDocumentChange.mockClear();
+  documents.applyAssetDocumentChange.mockReset().mockImplementation(async () => true);
 });
 
 const bone = (name: string, parent: string | null, position = [0, 0.3, 0]) =>
@@ -239,4 +241,34 @@ describe("Skeleton editor", () => {
     }
     expect(["x", "y", "z"].map((name) => Number.parseFloat(axis(name).value))).toEqual([120, 0, 0]);
   });
+});
+
+it.each([
+  ["a bone", [], ["choice: HeroModel, assets/Hero.hasset", "Add Socket"]],
+  ["a socket", [{ name: "Foot", bone: "leg", position: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }], ["field: Rename Foot", "choice: hips", "Duplicate Socket", "Remove Socket"]],
+])("takes no edit of a read-only Skeleton with %s selected", async (_name, sockets, expected) => {
+  let redraw = () => {};
+  /** Keeps the edits: a renamed socket stays selected under its new name. */
+  function Host() {
+    const [, setDrawn] = useState(0);
+    redraw = () => setDrawn((count) => count + 1);
+    return (
+      <DocumentWorkspaceProvider documentId="rig">
+        <SkeletonEditingProvider>
+          <SkeletonDetailsPanel {...panelProps} />
+        </SkeletonEditingProvider>
+      </DocumentWorkspaceProvider>
+    );
+  }
+  // The last row stays selected, and its commands are tried then: the last bone, or the socket under it.
+  const content = { ...HERO_SKELETON, sockets };
+  documents.open = [{ id: "rig", ref: { path: "assets/Hero_Skeleton.hasset" }, content }];
+  documents.assets = [skeletonAsset, model("hero", "Hero", "rig-guid")];
+  documents.applyAssetDocumentChange.mockImplementation(async (_id, next) => {
+    documents.open = [{ ...documents.open[0]!, content: next }];
+    redraw();
+    return true;
+  });
+  const { readOnly, unreached } = await whatEdits(() => <Host />, () => documents.applyAssetDocumentChange.mock.calls.length, expected);
+  expect({ readOnly, unreached }).toEqual({ readOnly: [], unreached: [] });
 });
