@@ -1,4 +1,4 @@
-import type { SerializedGraph } from "@haptic/core";
+import type { GraphClassMemberCall, SerializedGraph } from "@haptic/core";
 import { jsIdent } from "./compile-events";
 import type { NodeRegistry } from "./node-registry";
 import { isUserDisabledNode } from "./node-enabled-state";
@@ -50,6 +50,7 @@ export type LatentFunctionSource = {
 
 const EXECUTE_SCRIPT = "debug.executeScript";
 const CALL_FUNCTION = "functions.call";
+const CALL_PARENT_FUNCTION = "functions.callParent";
 /** Catalog id of Call Interface. */
 export const CALL_INTERFACE = "interface.call";
 
@@ -60,6 +61,8 @@ function nodeIsLatentSource(
   latent: ReadonlySet<string>,
   /** The parent of the Class whose function holds the node: Call <Function> Parent's, before the compile stamps it. */
   ownerParentClassId?: string | null,
+  /** The name a member of a Class or of its parents has now, which a saved header's call can precede. */
+  currentName?: (classId: string, memberId: string) => string | undefined,
 ): boolean {
   // A disabled node is never compiled, so it cannot make its function wait. A Development Only one
   // still counts: Play runs it, and a release export that strips it only leaves its callers
@@ -69,7 +72,7 @@ function nodeIsLatentSource(
   if (node.typeId === EXECUTE_SCRIPT && node.properties.async === true) return true;
   if (node.typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(node.properties), latent);
   // Call <Function> Parent waits on the parent's implementation, named by the parent Class it stamps.
-  const classKey = node.typeId === CALL_FUNCTION ? "classId" : node.typeId === "functions.callParent" ? "parentClassId" : null;
+  const classKey = node.typeId === CALL_FUNCTION ? "classId" : node.typeId === CALL_PARENT_FUNCTION ? "parentClassId" : null;
   if (!classKey) return false;
   const classId =
     typeof node.properties[classKey] === "string" &&
@@ -77,11 +80,39 @@ function nodeIsLatentSource(
       ? (node.properties[classKey] as string).trim()
       : classKey === "parentClassId" ? ownerParentClassId ?? "" : "";
   if (!classId) return false;
-  const functionName =
-    typeof node.properties.functionName === "string"
-      ? node.properties.functionName
-      : "fn";
-  return isLatentCall(classId, functionName);
+  const { memberId, functionName } = node.properties;
+  return isLatentCall(classId, (typeof memberId === "string" && currentName?.(classId, memberId)) || (typeof functionName === "string" ? functionName : "fn"));
+}
+
+/**
+ * What a function with these nodes calls that can make it wait, for its saved header; undefined when it waits by itself,
+ * whatever those calls do. A component function of the engine (`runtime`) never waits.
+ */
+export function functionCalls(nodes: LatentFunctionSource["nodes"], registry: NodeRegistry): GraphClassMemberCall[] | undefined {
+  const calls = new Map<string, GraphClassMemberCall>();
+  for (const node of nodes) {
+    if (nodeIsLatentSource(node, registry, () => false, new Set())) return undefined;
+    const call = isUserDisabledNode(node) ? undefined : calledFunction(node);
+    if (call) calls.set(JSON.stringify(call), call);
+  }
+  return [...calls.values()];
+}
+
+function calledFunction({ typeId, properties }: LatentFunctionSource["nodes"][number]): GraphClassMemberCall | undefined {
+  const text = (key: string) => typeof properties[key] === "string" ? (properties[key] as string).trim() : "";
+  if (typeId === CALL_INTERFACE) {
+    const { interfaceGuid, methodId, method } = calledInterfaceMethod(properties);
+    return { name: method || "fn", interfaceGuid, ...(methodId ? { methodId } : {}) };
+  }
+  const parent = typeId === CALL_PARENT_FUNCTION;
+  if ((typeId !== CALL_FUNCTION && !parent) || text("runtime") || (!parent && !text("classId"))) return undefined;
+  return { name: text("functionName") || "fn", ...(parent ? { parent: true as const } : { classId: text("classId") }), ...(text("memberId") ? { memberId: text("memberId") } : {}) };
+}
+
+/** The node a saved header's call stands for. */
+function callNode({ name, classId, memberId, parent, interfaceGuid, methodId }: GraphClassMemberCall): LatentFunctionSource["nodes"][number] {
+  return interfaceGuid ? { typeId: CALL_INTERFACE, properties: { interfaceGuid, methodId, method: name } }
+    : { typeId: parent ? CALL_PARENT_FUNCTION : CALL_FUNCTION, properties: { classId, memberId, functionName: name } };
 }
 
 function inLineage(
@@ -167,6 +198,28 @@ function implementedMethods(
   };
 }
 
+/** The name of a member by the Class that has or inherits it, as its function is called now. */
+function memberNames(
+  sources: readonly LatentFunctionSource[],
+  parentOf?: (classId: string) => string | null | undefined,
+): (classId: string, memberId: string) => string | undefined {
+  const names = new Map(sources.flatMap(({ classId, memberId, functionName }) => memberId ? [[`${classId}:${memberId}`, functionName] as const] : []));
+  const found = new Map<string, string | undefined>();
+  return (classId, memberId) => {
+    const key = `${classId}:${memberId}`;
+    if (!found.has(key)) {
+      const seen = new Set<string>();
+      let name: string | undefined;
+      for (let owner: string | null | undefined = classId; owner && !seen.has(owner) && name === undefined; owner = parentOf?.(owner)) {
+        name = names.get(`${owner}:${memberId}`);
+        seen.add(owner);
+      }
+      found.set(key, name);
+    }
+    return found.get(key);
+  };
+}
+
 /**
  * Fixpoint: Delay / async JS / `async` Code methods, then Calls to Functions already in the set. It holds the interface
  * methods an implementation of which waits too (`isLatentInterfaceMethod`), an override of one in a child Class included.
@@ -179,7 +232,7 @@ export function collectLatentFunctions(
   const latent = new Set<string>();
   // Kept in step with `latent` so a Call only walks lineages of its own ident.
   const owners: LatentOwners = new Map();
-  const methodOf = implementedMethods(sources, parentOf);
+  const methodOf = implementedMethods(sources, parentOf), currentName = memberNames(sources, parentOf);
   let changed = true;
   while (changed) {
     changed = false;
@@ -193,7 +246,7 @@ export function collectLatentFunctions(
       if (
         source.latent === true ||
         source.nodes.some((node) =>
-          nodeIsLatentSource(node, registry, isLatentCall, latent, parentOf?.(source.classId)),
+          nodeIsLatentSource(node, registry, isLatentCall, latent, parentOf?.(source.classId), currentName),
         )
       ) {
         latent.add(key);
@@ -216,6 +269,11 @@ function serializedNodeTypeId(node: {
     : node.type;
 }
 
+/** A function graph's nodes as the analysis reads them. */
+export function functionNodes(slice: { nodes?: SerializedGraph["nodes"] } | undefined): LatentFunctionSource["nodes"] {
+  return (slice?.nodes ?? []).map((node) => ({ typeId: serializedNodeTypeId(node), properties: { ...(node.data ?? {}) } }));
+}
+
 export function latentSourcesFromSerializedGraph(
   classId: string,
   graph: Pick<SerializedGraph, "members" | "functionGraphs">,
@@ -223,19 +281,17 @@ export function latentSourcesFromSerializedGraph(
   const sources: LatentFunctionSource[] = [];
   for (const member of graph.members ?? []) {
     if (member.kind !== "function" || !member.name) continue;
-    const slice = graph.functionGraphs?.[member.id];
+    const slice = graph.functionGraphs?.[member.id], calls = slice ? undefined : member.calls;
     sources.push({
       classId,
       functionName: member.name,
       memberId: member.id,
       ...(member.overrides ? { overrides: member.overrides } : {}),
       ...(member.implementsInterface ? { implements: { interfaceGuid: member.implementsInterface.assetGuid, methodId: member.implementsInterface.methodId, method: member.name } } : {}),
-      // A Code header's `async` method (`classGraphFromHeaderPayload`) waits without a graph.
-      ...(member.async === true ? { latent: true } : {}),
-      nodes: (slice?.nodes ?? []).map((node) => ({
-        typeId: serializedNodeTypeId(node),
-        properties: { ...(node.data ?? {}) },
-      })),
+      // A Code header's `async` method (`classGraphFromHeaderPayload`) waits without a graph. A graph function's header
+      // names what decides it where that is another function.
+      ...(member.async === true && !calls ? { latent: true } : {}),
+      nodes: calls ? calls.map(callNode) : functionNodes(slice),
     });
   }
   return sources;

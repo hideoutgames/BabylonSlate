@@ -654,6 +654,11 @@ export type GraphCompileCacheOptions = {
    * of its own (`namedInterfacesFingerprint`).
    */
   scriptInterfaces?: readonly ScriptInterfaceCatalogEntry[];
+  /**
+   * The parent of every project Class, also of one that is not compiled here: whether an override in a Class Play loads on
+   * demand waits decides what its callers compile to. Only the answer per call enters a cache key (`latentCallFingerprint`).
+   */
+  classParentOf?: (classId: string) => string | null | undefined;
 };
 
 /** A Code class as graphs compile against it: its parent and the Title Case names of its `async` methods. */
@@ -1019,8 +1024,9 @@ function projectLatentFunctions(
     parentClassId?: string | null;
   }>,
   codeClasses: readonly CodeGraphCompileClass[] = [],
-  /** Every project Class's graph, a closed one's from its header: any of them can implement an interface the documents call. */
+  /** Every project Class's graph, a closed one's from its header: any of them can be what a call of the documents runs. */
   projectGraphs: Readonly<Record<string, SerializedGraph>> = {},
+  classParentOf?: GraphCompileCacheOptions["classParentOf"],
 ): {
   latentFunctions: Set<string>;
   parentOf: (classId: string) => string | null;
@@ -1045,9 +1051,11 @@ function projectLatentFunctions(
       sources.push(...latentSourcesFromSerializedGraph(classId, doc.content));
     }
   }
-  // A Call names its Class, which is compiled with it; Call Interface names none.
+  // A Class that is not compiled here can implement an interface, or override a function, that a document calls.
   for (const [classId, graph] of Object.entries(projectGraphs)) {
-    if (!compiled.has(classId)) sources.push(...latentSourcesFromSerializedGraph(classId, graph).filter((source) => source.implements || source.overrides));
+    if (compiled.has(classId)) continue;
+    sources.push(...latentSourcesFromSerializedGraph(classId, graph));
+    if (!parentByClass.has(classId)) parentByClass.set(classId, classParentOf?.(classId) ?? null);
   }
   const parentOf = (classId: string) => parentByClass.get(classId) ?? null;
   const latentFunctions = collectLatentFunctions(
@@ -1139,7 +1147,7 @@ function stampedProject(documents: ReadonlyArray<ClassCompileDocument>, options:
   const parentByClass = new Map(documents.map((doc) => [documentClassId(doc), doc.parentClassId ?? null] as const));
   const stampContext = { parentOf: (classId: string) => parentByClass.get(classId) ?? null, otherClassGraphs: authoredGraphs, spawnClassGraphs: authoredSpawnGraphs, scriptInterfaces: options.scriptInterfaces };
   const stamped = documents.map((doc) => withMemberReferences(doc, documentClassId(doc), stampContext));
-  return { stamped, project: projectLatentFunctions(stamped, options.codeClasses, authoredSpawnGraphs) };
+  return { stamped, project: projectLatentFunctions(stamped, options.codeClasses, authoredSpawnGraphs, options.classParentOf) };
 }
 
 export function compileGraphDocuments(

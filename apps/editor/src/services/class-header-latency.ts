@@ -58,5 +58,5 @@ export function classHeaderContextForSave(
       if (needs) gameFunctions.set(member.name, needs);
     }
   }
-  return { classId, latentFunctions: editorLatentFunctions(registry, { classId, graph, otherClassGraphs, parentOf }), gameFunctions };
+  return { classId, latentFunctions: editorLatentFunctions(registry, { classId, graph, otherClassGraphs, parentOf }), registry, gameFunctions };
 }

@@ -11,6 +11,7 @@ import {
   type DataDefinitionField,
   type DelegateSignatureType,
   type GraphClassMember,
+  type GraphClassMemberCall,
   type GraphClassMemberPin,
   type SerializedActor,
   type SerializedComponent,
@@ -364,6 +365,16 @@ function headerMemberId(entry: object): string | undefined {
 }
 
 /** Rebuild a lightweight SerializedGraph from closed Class header metadata. */
+function normalizeHeaderCalls(value: unknown): GraphClassMemberCall[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry: unknown) => {
+    const call = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    if (typeof call.name !== "string" || !call.name) return [];
+    const text = (key: "classId" | "memberId" | "interfaceGuid" | "methodId") => typeof call[key] === "string" && call[key] ? { [key]: call[key] as string } : {};
+    return [{ name: call.name, ...text("classId"), ...text("memberId"), ...text("interfaceGuid"), ...text("methodId"), ...(call.parent === true ? { parent: true as const } : {}) }];
+  });
+}
+
 export function classGraphFromHeaderPayload(
   payload?: Record<string, unknown>,
 ): SerializedGraph {
@@ -388,6 +399,8 @@ export function classGraphFromHeaderPayload(
       if ((entry as { pure?: unknown }).pure === true) fn.pure = true;
       // A Code class's `async` method, or a graph Class's function that waits: its Calls wait for it.
       if ((entry as { async?: unknown }).async === true) fn.async = true;
+      const calls = normalizeHeaderCalls((entry as { calls?: unknown }).calls);
+      if (calls.length > 0) fn.calls = calls;
       const needsGame = (entry as { needsGame?: unknown }).needsGame;
       if (typeof needsGame === "string" && needsGame) fn.needsGame = needsGame;
       const implementsInterface = (entry as { implementsInterface?: unknown })
