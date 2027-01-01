@@ -83,6 +83,7 @@ export const NATIVE_EVENT_TITLES: Record<string, string> = {
   "flow.event.tick": "Event Tick",
   "flow.event.physicsTick": "Event Physics Tick",
   "flow.event.destroyed": "Event On Actor Destroyed",
+  "flow.event.stateRestored": "Event On State Restored",
   "flow.event.init": "Event On Init",
   "flow.event.end": "Event On End",
   "flow.event.firstSceneLoaded": "Event On First Scene Loaded",

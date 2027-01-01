@@ -263,6 +263,8 @@ export interface ScriptHostServices {
   getTargetSceneName?(target: unknown): string;
   loadScene?(target: unknown, blocking: boolean): Promise<void>;
   unloadScene?(target: unknown, blocking: boolean): Promise<void>;
+  /** Forgets what Persistent State keeps for this Scene Streaming actor. */
+  clearPersistentState?(target: unknown): void;
   /** A consumer's on-demand load of cold assets; `releaseAcquiredAssets` ends its ownership. */
   acquireAssets?(assets: readonly string[], owner: EngineObject | null): Promise<RuntimeAssetPreloadResult>;
   releaseAcquiredAssets?(preloadId: string): void;

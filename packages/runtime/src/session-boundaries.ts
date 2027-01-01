@@ -47,7 +47,7 @@ interface SessionBoundariesHost {
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
-  streams(): Pick<SceneStreams, "isStreamActor">;
+  streams(): Pick<SceneStreams, "isStreamActor" | "clearStates">;
   blocks(): Pick<SimulationBlocks, "active">;
   /** Resolves once no blocking load holds the simulation, or the session stopped (`SimulationWaits`). */
   blockingLoadsSettled(): Promise<void>;
@@ -153,6 +153,27 @@ export class SessionBoundaries {
     if (!this.boundaryActive) this.saveGameWorld?.track(actor, this.savedActors.has(actor));
   }
 
+  /**
+   * Brings the world's subsystems up to date with actors that a restore wrote (`SaveGameWorldHost.synchronize`): a load
+   * of a save, or a streamed Scene that gets its kept state back.
+   */
+  synchronizeRestored(actors: readonly Actor[], changed: ReadonlyArray<readonly [ActorComponent, string]>, placed?: ReadonlySet<Actor>, reparented?: ReadonlySet<Actor>): void {
+    const world = this.host.world();
+    reparented?.forEach((actor) => { if (!actor.destroyed) this.host.releaseBone(actor); });
+    for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
+    this.host.physics().main.syncFromWorld(world);
+    for (const actor of actors) {
+      const atRest = placed?.has(actor) === true;
+      this.host.physics().main.teleportActor(actor, world, { velocity: atRest ? "reset" : "preserve" });
+      if (atRest) this.host.movement().rest(actor);
+      this.host.navigation().placeAgent(actor);
+    }
+    // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
+    // Only once the load is committed (`placed`): what goes runs its Event On Actor Destroyed, and nothing undoes that.
+    if (placed) for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
+    this.host.publishSnapshot();
+  }
+
   saveActorId(actor: Actor): string { return this.saveGameWorld?.persistentId(actor) ?? actor.guid; }
 
   findSaveActor(id: string): Actor | undefined { return this.saveGameWorld?.findActor(id); }
@@ -204,21 +225,7 @@ export class SessionBoundaries {
         if (this.savedActors.has(actor)) this.host.holdClass(actor);
       },
       remove: (actor) => this.host.removeActor(actor),
-      synchronize: (actors, changed, placed, reparented) => {
-        reparented?.forEach((actor) => { if (!actor.destroyed) this.host.releaseBone(actor); });
-        for (const [component, name] of changed) if (!component.destroyed) this.host.refreshComponent(component, name);
-        this.host.physics().main.syncFromWorld(world);
-        for (const actor of actors) {
-          const atRest = placed?.has(actor) === true;
-          this.host.physics().main.teleportActor(actor, world, { velocity: atRest ? "reset" : "preserve" });
-          if (atRest) this.host.movement().rest(actor);
-          this.host.navigation().placeAgent(actor);
-        }
-        // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
-        // Only once the load is committed (`placed`): what goes runs its Event On Actor Destroyed, and nothing undoes that.
-        if (placed) for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
-        this.host.publishSnapshot();
-      },
+      synchronize: (actors, changed, placed, reparented) => this.synchronizeRestored(actors, changed, placed, reparented),
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),
       reportError: (error) => { this.host.reportError(error); },
       reportWarning: (code, message) => { this.host.reportWarning(code, message); },
@@ -317,7 +324,7 @@ export class SessionBoundaries {
         // Each actor it made holds its own Class from here on.
         try { return this.host.gameLoading().restore(() => state.apply(staged)); } finally { this.host.releaseClasses(SAVED_CLASSES); }
       },
-      resetState: () => { assertRunning(); state.reset(); },
+      resetState: () => { assertRunning(); state.reset(); this.host.streams().clearStates(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {
           // Only the Game Instance and GameSubsystems handle On Game Loaded.

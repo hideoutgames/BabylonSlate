@@ -130,6 +130,7 @@ import { componentOwners } from "./world-component-index";
 import { indexSceneLibrary, registerSceneAssetClasses } from "./scene-library";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { SceneAutoStreams } from "./scene-auto-streams";
+import type { SceneStreamStates } from "./scene-stream-state";
 import type { SceneStreams } from "./scene-streams";
 import type { SceneLayers } from "./scene-layers";
 import { registerScenePostProcess, unregisterScenePostProcess, type RegisteredPostProcess, type ScenePostProcessHost } from "./scene-post-process";
@@ -159,6 +160,7 @@ import {
   createSceneRealizer,
   createSimulation,
   createAutoStreams,
+  createStreamStates,
   createStreams,
   createWaits,
 } from "./runtime-composition-scene";
@@ -394,6 +396,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly cameraShakes: CameraShakes;
   readonly navigation: RuntimeNavigation;
   readonly streams: SceneStreams;
+  readonly streamStates: SceneStreamStates;
   readonly autoStreams: SceneAutoStreams;
   readonly sceneRealizer: SceneRealizer;
   readonly boundaries: SessionBoundaries;
@@ -494,6 +497,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.timers = new ScriptTimers(this.admission, (delegate) => this.fireTimer(delegate));
     this.cameraShakes = createCameraShakes(this);
     this.navigation = createNavigation(this);
+    this.streamStates = createStreamStates(this);
     this.streams = createStreams(this, options);
     this.autoStreams = createAutoStreams(this);
     this.sceneRealizer = createSceneRealizer(this);

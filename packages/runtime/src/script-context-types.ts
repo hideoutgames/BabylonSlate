@@ -630,6 +630,7 @@ export interface ScriptContext {
   getTargetSceneName(target: unknown): string;
   loadSceneAsync(target: unknown): void;
   unloadSceneAsync(target: unknown): void;
+  clearPersistentState(target: unknown): void;
   loadSceneBlocking(target: unknown): Promise<void>;
   unloadSceneBlocking(target: unknown): Promise<void>;
   /**
@@ -1173,7 +1174,7 @@ export type HostContextKey =
   | "detachActor" | "getParent" | "getActorName" | "setOwner" | "getOwner" | "executeConsoleCommand" | "getFirstComponentOfType"
   | "getAllComponentsOfType" | "getSceneLoadingProgress" | "getTargetSceneName" | "releaseAssetLoad"
   | "getAssetLoadHandleState" | "getAssetLoadHandleProgress" | "getAssetLoadState" | "loadSceneAsync"
-  | "unloadSceneAsync" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
+  | "unloadSceneAsync" | "clearPersistentState" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "getProjectName"
   | "getProjectVersion" | "getBuildNumber" | "getDeltaSeconds" | "getFrameCount" | "getTimeNow" | "getDateNow" | "getTimeMs"
   | "getTimeDilation" | "setTimeDilation" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "formatTime" | "addDaysToDate" | "daysBetweenDates" | "getLocalTimeNow"
   | "getLocalDateNow" | "setGamePaused" | "isGamePaused" | "isLoading" | "quitGame" | "setInputMode" | "getInputMode" | "setMouseLock" | "isMouseLocked" | "getPlatform" | "paletteColor" | "isPaletteColorValid"

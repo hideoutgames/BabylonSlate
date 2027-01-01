@@ -59,6 +59,7 @@ export const EVENT_BY_TYPE_ID: Record<string, ScriptEventName> = {
   "flow.event.tick": "onTick",
   "flow.event.physicsTick": "onPhysicsTick",
   "flow.event.destroyed": "onDestroyed",
+  "flow.event.stateRestored": "onStateRestored",
   "flow.event.init": "onInit",
   "flow.event.end": "onEnd",
   "flow.event.firstSceneLoaded": "onFirstSceneLoaded",

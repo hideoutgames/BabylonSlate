@@ -78,6 +78,8 @@ export interface ScriptedActorSpawn {
   transform?: Transform;
   /** The object that spawns it: a streamed Scene's actor adopts it, and a Scene Layer Actor joins its Scene Layer instance. */
   streamOwner?: EngineObject | null;
+  /** Makes an actor of a kept streamed Scene again, with its id; the Scene takes it in itself. */
+  restores?: { guid: string };
 }
 
 /**
@@ -94,6 +96,7 @@ export interface ScriptedActorSpawn {
 export class ActorRealization {
   private readonly admission: OwnerAdmission;
   /** The object that spawned each prepared actor, until it is realized. */
+  private readonly engineSpawned = new WeakSet<Actor>();
   private readonly spawners = new WeakMap<Actor, EngineObject>();
   private readonly host: ActorRealizationHost;
   private readonly removingActors = new WeakSet<Actor>();
@@ -199,6 +202,9 @@ export class ActorRealization {
     return this.removingActors.has(actor);
   }
 
+  /** Spawned by the engine for its own use, such as a particle effect. */
+  isEngineSpawned(actor: Actor): boolean { return this.engineSpawned.has(actor); }
+
   /** A spawn is refused, quietly, for an owner whose streamed Scene is not ready or that leaves with the main Scene. */
   private canSpawnFor(owner: EngineObject | null | undefined): boolean {
     return this.host.streams().canSpawnFor(owner) && !this.host.sceneRealizer().departing(owner);
@@ -219,6 +225,7 @@ export class ActorRealization {
     const actor = world.createActor({
       classId: sceneLayerId ? "SceneLayerActor" : "Actor", transform: options.transform, sceneLayerId, hooks: {},
     });
+    this.engineSpawned.add(actor);
     streams.adoptSpawned(options.streamOwner, actor);
     attachSerializedComponents(world, actor, options.components, { freshIds: true });
     // No Scene places it, so no load of a save finds it again.
@@ -242,7 +249,7 @@ export class ActorRealization {
   prepareScripted(options: ScriptedActorSpawn): Actor | null {
     if (this.host.stopped()) return null;
     const streams = this.host.streams();
-    if (!this.canSpawnFor(options.streamOwner)) return null;
+    if (!options.restores && !this.canSpawnFor(options.streamOwner)) return null;
     const scripts = this.host.scripts();
     const world = this.host.world();
     let sceneLayerId: string | null = null;
@@ -266,6 +273,7 @@ export class ActorRealization {
     const hooks = scripts.hooksFor(options.classId) ?? (defaultRow || engineActor ? {} : undefined);
     if (!hooks) return null;
     const actor = world.createActor({
+      guid: options.restores?.guid,
       classId: options.classId,
       variables: options.variables,
       implementedInterfaces: options.implementedInterfaces,
@@ -282,7 +290,7 @@ export class ActorRealization {
           this.admission.runDestroyed(self, () => hooks.onDestroyed?.(self)),
       },
     });
-    streams.adoptSpawned(options.streamOwner, actor);
+    if (!options.restores) streams.adoptSpawned(options.streamOwner, actor);
     scripts.bindInterfaceHandlers(actor);
     const components = scripts.scriptsFor(options.classId)
       .find((script) => script.components !== undefined)?.components;

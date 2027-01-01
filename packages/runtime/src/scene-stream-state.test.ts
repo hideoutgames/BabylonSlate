@@ -1,0 +1,304 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CommandMessage } from "@haptic/bridge";
+import { createActor, createDefaultScene, createMeshComponent, createSceneStreamingActor, type SerializedActor, type SerializedScene } from "@haptic/core";
+import type { Actor } from "@haptic/object-model";
+import { createInProcessRuntime } from "./driver";
+import type { SceneStreamStates } from "./scene-stream-state";
+import type { SceneStreams } from "./scene-streams";
+import type { RuntimeDriverOptions } from "./driver-types";
+import type { CompiledScript } from "./script-host";
+
+/** Persistent State of a Scene Streaming component: a streamed Scene comes back as it was when it unloaded. */
+const say = (text: string) => `ctx.print(${text}, "", 1, { x: 1, y: 1, z: 1, w: 1 });`;
+const variable = (id: string, name: string, type = "int", defaultValue: unknown = 0, extra: Record<string, unknown> = {}) => ({ id, name, type, defaultValue, ...extra });
+type Handlers = Record<string, string>;
+function script(classId: string, handlers: Handlers, extra: Partial<CompiledScript> = {}): CompiledScript {
+  const entries = Object.entries(handlers);
+  return { classId, parentClassId: "Actor", assetGuid: `${classId}.class`, anchors: [],
+    source: entries.map(([event, body]) => `export ${body.includes("await ") ? "async " : ""}function ${event}(ctx) { const self = ctx.self, find = (id) => ctx.getAllActorsOfClass(id)[0]; ${body} }`).join("\n"),
+    entryPoints: entries.map(([event, body]) => ({ name: event, event, isAsync: body.includes("await ") })), ...extra } as CompiledScript;
+}
+const tells = (name: string, when: string) => say(`"${name} ${when} " + ctx.isLoading()`);
+
+/** A Chest with gold; its Begin Play fills it up again and puts a Rat beside it. */
+const CHEST = script("Chest", {
+  onBeginPlay: `${say(`"Chest begins with " + self.getVariable("$gold") + " " + ctx.isLoading()`)} self.setVariable("$gold", 100); ctx.spawnActor("Rat");`,
+  onStateRestored: tells("Chest", "restored"), onDestroyed: say(`"Chest destroyed"`),
+}, { variables: [variable("m-gold", "gold", "int", 5), variable("m-friend", "friend", "object", null, { typeClassId: "Actor" }), variable("m-player", "player", "object", null, { typeClassId: "Actor" })] } as never);
+const RAT = script("Rat", { onBeginPlay: tells("Rat", "begins"), onDestroyed: say(`"Rat destroyed"`) }, { variables: [variable("m-age", "age")], components: [createMeshComponent("rat-mesh", "box")] } as never);
+const PLAYER = script("Player", { onStateRestored: say(`"never"`) });
+const ROOM_SCRIPT = script("Scene:room", { onBeginPlay: tells("Room", "begins"), onStateRestored: tells("Room", "restored") }, { parentClassId: "Scene", variables: [variable("m-visits", "visits")] } as never);
+const WATCH = script("Watch", { onStreamedSceneLoaded: tells("Watch", "loaded") }, { parentClassId: "SceneSubsystem" });
+
+const at = (id: string, x: number, extra: Partial<SerializedActor> = {}) => ({ ...createActor(id, id, { components: [createMeshComponent(`${id}-mesh`, "box"), createMeshComponent(`${id}-lid`, "box")] }),
+  transform: { position: [x, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as SerializedActor["transform"], ...extra });
+const room = (...actors: SerializedActor[]): SerializedScene => ({ ...createDefaultScene(), name: "Room", actors });
+const ROOM = () => room(at("chest", 1, { classId: "Chest" }), at("crate", 2), at("barrel", 3, { parentId: "crate" }), at("lamp", 4));
+function door(id: string, scene = "room", persistentState = true, x = 10): SerializedActor {
+  const actor = createSceneStreamingActor(id, scene, "Room");
+  Object.assign(actor.components[0]!.properties, { persistentState });
+  return { ...actor, transform: { ...actor.transform, position: [x, 0, 0] } };
+}
+
+async function play({ doors = [door("door")], scenes = { room: ROOM() }, scripts = [CHEST, RAT, PLAYER, ROOM_SCRIPT, WATCH], options = {} }: { doors?: SerializedActor[]; scenes?: Record<string, SerializedScene>; scripts?: CompiledScript[]; options?: Partial<RuntimeDriverOptions> } = {}) {
+  const commands: CommandMessage[] = [];
+  /** The driver in the same process, with what `RuntimeDriver` does not show. */
+  const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 0.02, sessionGeneration: 1, playSceneGuid: "main", playScene: { ...createDefaultScene(), actors: [createActor("player", "Player", { classId: "Player" }), ...doors] },
+    sceneLibrary: { ...scenes, main: { ...createDefaultScene(), actors: doors } }, onCommand: (command) => commands.push(command), ...options }) as ReturnType<typeof createInProcessRuntime> & { streams: SceneStreams; streamStates: SceneStreamStates };
+  await runtime.loadScripts(scripts);
+  await runtime.realizePlayWorld();
+  runtime.start();
+  const world = runtime.getWorld();
+  const tick = async (count = 2) => { for (let i = 0; i < count; i++) { runtime.tick(); for (let turn = 0; turn < 20; turn++) await Promise.resolve(); } };
+  let seen = 0;
+  const said = () => commands.slice(seen, seen = commands.length).flatMap((command) => command.type === "print" ? [command.message] : []);
+  const warnings = () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
+  const target = (id = "door") => world.findActor(id)!;
+  const load = async (id = "door") => { await runtime.loadSceneStream(target(id)); await tick(); };
+  const unload = async (id = "door") => { await runtime.unloadSceneStream(target(id)); await tick(); };
+  /** The actors of this door's Scene by their name in it, and spawned ones by their Class. */
+  const inside = (id = "door") => world.getActors().filter((actor) => !actor.destroyed && runtime.streams.actorInstance(actor)?.actor.guid === id);
+  const find = (name: string, id = "door") => inside(id).find((actor) => actor.getVariable("name") === name || actor.classId === name)!;
+  const call = (body: (actor: Actor) => void, name: string, id = "door") => body(find(name, id));
+  await tick();
+  said();
+  return { runtime, commands, world, tick, said, warnings, load, unload, inside, find, call, target, reload: async (id = "door") => { await unload(id); await load(id); } };
+}
+const x = (actor: Actor) => actor.transform.position.x;
+
+describe("Persistent State of a streamed Scene", () => {
+  it("is off unless turned on: a reload is fresh, and its actors have other ids", async () => {
+    const game = await play({ doors: [door("door", "room", false)] });
+    try {
+      await game.load();
+      const ids = game.inside().map((actor) => actor.guid);
+      expect(game.said()).toEqual(["Chest begins with 5 false", "Rat begins false", "Room begins false", "Watch loaded false"]);
+      game.find("Chest").setVariable("$gold", 40);
+      game.find("crate").transform.position.x = 50;
+      game.world.destroyActor(game.find("lamp").guid);
+      await game.tick();
+      await game.reload();
+expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins with 5 false", "Rat begins false", "Room begins false", "Watch loaded false"]);
+      expect([game.find("Chest").getVariable("$gold"), x(game.find("crate")), Boolean(game.find("lamp"))]).toEqual([100, 2, true]);
+      expect(game.inside().map((actor) => actor.guid).filter((id) => ids.includes(id))).toEqual([]);
+      expect(game.runtime.streamStates.bytes).toBe(0);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("keeps places, variables, settings, what is gone and what was spawned, after one reload and after two", async () => {
+    const game = await play();
+    try {
+      await game.load();
+      const crate = game.find("crate"), chest = game.find("Chest"), rat = game.find("Rat"), ids = game.inside().map((actor) => actor.guid).filter((id) => id !== game.find("lamp").guid).sort();
+      crate.transform = { position: { x: 7, y: 8, z: 9 }, rotation: { x: 0, y: 1, z: 0, w: 0 }, scale: { x: 2, y: 2, z: 2 } };
+      chest.setVariable("$gold", 40);
+      chest.setVariable("$friend", rat);
+      chest.setVariable("$player", game.world.findActor("player")!);
+      rat.setVariable("$age", 3);
+      rat.transform.position.x = 30;
+      crate.components[1]!.setVariable("visible", false);
+      crate.components[0]!.transform.position.y = 4;
+      crate.tickEnabled = false;
+      game.runtime.streams.sceneFor(crate)!.setVariable("$visits", 2);
+      game.runtime.getWorld().destroyActor(game.find("lamp").guid);
+      const barrel = game.find("barrel");
+      barrel.components.splice(1, 1)[0]!.destroyed = true;
+      await game.tick();
+      for (let round = 0; round < 2; round++) {
+        await game.reload();
+        const now = { crate: game.find("crate"), chest: game.find("Chest"), rat: game.find("Rat"), barrel: game.find("barrel") };
+        expect(now.crate).not.toBe(crate);
+        expect(now.crate.transform).toEqual({ position: { x: 7, y: 8, z: 9 }, rotation: { x: 0, y: 1, z: 0, w: 0 }, scale: { x: 2, y: 2, z: 2 } });
+        expect([now.chest.getVariable("$gold"), now.chest.getVariable("$friend"), now.chest.getVariable("$player")]).toEqual([40, now.rat, game.world.findActor("player")]);
+        expect([now.rat.getVariable("$age"), x(now.rat), now.rat.components.length]).toEqual([3, 30, 1]);
+        expect([now.crate.components[1]!.getVariable("visible"), now.crate.components[0]!.transform.position.y, now.crate.tickEnabled]).toEqual([false, 4, false]);
+        expect([now.barrel.getVariable("parentId"), now.barrel.components.length, game.find("lamp")]).toEqual([now.crate.guid, 1, undefined]);
+        expect(game.runtime.streams.sceneFor(now.crate)!.getVariable("$visits")).toBe(2);
+        // One Rat: the one that Begin Play spawned anew is gone. The same ids after every load.
+        expect(game.inside().map((actor) => actor.guid).sort()).toEqual(ids);
+      }
+      expect(game.warnings()).toEqual([]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("runs Begin Play with the kept state, puts it back, runs Event On State Restored, and then Event On Streamed Scene Loaded", async () => {
+    const late = script("Late", { onBeginPlay: `await ctx.delay(0.02); ${tells("Late", "later")}` });
+    const game = await play({ scenes: { room: room(at("chest", 1, { classId: "Chest" }), at("late", 2, { classId: "Late" })) }, scripts: [CHEST, RAT, PLAYER, ROOM_SCRIPT, WATCH, late] });
+    try {
+      await game.load();
+      await game.tick(4);
+      expect(game.said()).toEqual(["Chest begins with 5 false", "Rat begins false", "Room begins false", "Watch loaded false", "Late later false"]);
+      game.find("Chest").setVariable("$gold", 40);
+      await game.unload();
+      expect(game.said().sort()).toEqual(["Chest destroyed", "Rat destroyed"]);
+      await game.load();
+      await game.tick(4);
+      // The Rat of the new Begin Play is taken out without its Event On Actor Destroyed.
+      expect(game.said()).toEqual(["Chest begins with 40 true", "Rat begins false", "Rat begins true", "Room begins true", "Chest restored true", "Room restored true", "Watch loaded false", "Late later false"]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("works for the blocking nodes and for two doors to the same Scene, each with a state of its own", async () => {
+    const game = await play({ doors: [door("left"), door("right", "room", true, 100)] });
+    try {
+      for (const [id, gold] of [["left", 1], ["right", 2]] as const) {
+        await game.runtime.loadSceneStream(game.target(id), true);
+        await game.tick();
+        game.find("Chest", id).setVariable("$gold", gold);
+        await game.runtime.unloadSceneStream(game.target(id), true);
+      }
+      for (const id of ["left", "right"]) await game.runtime.loadSceneStream(game.target(id), true);
+      await game.tick();
+      expect(["left", "right"].map((id) => game.find("Chest", id).getVariable("$gold"))).toEqual([1, 2]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("keeps a Scene inside a kept one, and not inside one that is not", async () => {
+    for (const outer of [true, false]) {
+      const game = await play({ doors: [door("door", "hall", outer)], scenes: { hall: room(door("inner")), room: ROOM() } });
+      try {
+        const inner = () => game.inside().find((actor) => actor.classId === "SceneStreamingActor")!.guid;
+        await game.load();
+        await game.load(inner());
+        game.find("Chest", inner()).setVariable("$gold", 40);
+        await game.reload();
+        await game.load(inner());
+        expect(game.find("Chest", inner()).getVariable("$gold")).toBe(outer ? 40 : 100);
+      } finally { game.runtime.stop(); }
+    }
+  });
+
+  it("places an actor that stands outside its Scene from the Scene Streaming actor, which may have moved", async () => {
+    const game = await play();
+    try {
+      await game.load();
+      const crate = game.find("crate"), barrel = game.find("barrel");
+      crate.setVariable("parentId", null);
+      crate.transform.position.x = 60;
+      barrel.setVariable("parentId", "player");
+      barrel.transform.position.x = 5;
+      await game.unload();
+      game.target().transform.position.x = 110;
+      await game.load();
+      expect([x(game.find("crate")), game.find("crate").getVariable("parentId") ?? null]).toEqual([160, null]);
+      expect([x(game.find("barrel")), game.find("barrel").getVariable("parentId")]).toEqual([5, "player"]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("brings a falling body back where it was, at rest", async () => {
+    const body = at("crate", 2, { components: [createMeshComponent("mesh", "box"), { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic" } },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 5, y: 5, z: 5 } } } }] as never });
+    const game = await play({ scenes: { room: room(body) } });
+    try {
+      await game.load();
+      await game.tick(40);
+      const fell = game.find("crate").transform.position.y;
+      expect(fell).toBeLessThan(-20);
+      await game.unload();
+      await game.runtime.loadSceneStream(game.target());
+      const back = game.find("crate").transform.position.y;
+      expect(Math.abs(back - fell)).toBeLessThan(25);
+      await game.tick(1);
+      // From rest, and not with the speed it had: about a fifth of a unit in the first step.
+      expect(game.find("crate").transform.position.y - back).toBeGreaterThan(-3);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("waits with all of it while the host holds the game", async () => {
+    const game = await play();
+    try {
+      await game.load();
+      game.find("Chest").setVariable("$gold", 40);
+      await game.unload();
+      game.said();
+      const pause = (paused: boolean, requestId: number) => game.runtime.requestSessionBoundary({ sessionGeneration: 1, requestId, action: { kind: "pause", reason: "user", paused } });
+      await pause(true, 1);
+      await game.runtime.loadSceneStream(game.target());
+      expect(game.said()).toEqual([]);
+      // Unloaded before it began play: what was kept stays as it is.
+      await game.runtime.unloadSceneStream(game.target());
+      await game.runtime.loadSceneStream(game.target());
+      await pause(false, 2);
+      await game.tick();
+      expect(game.said()).toEqual(["Chest begins with 40 true", "Rat begins false", "Rat begins true", "Room begins true", "Chest restored true", "Room restored true", "Watch loaded false"]);
+      expect(game.find("Chest").getVariable("$gold")).toBe(40);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("forgets it with Clear Persistent State, the setting off, New Game, Change Scene, another Target Scene and a door that goes", async () => {
+    type Game = Awaited<ReturnType<typeof play>>;
+    const component = (game: Game) => game.target().components[0]!;
+    const ways: Array<[string, (game: Game) => Promise<unknown> | void]> = [
+      ["Clear Persistent State", (game) => game.runtime.streams.clearPersistentState(game.target())],
+      ["the setting off", async (game) => { component(game).setVariable("persistentState", false); await game.tick(); component(game).setVariable("persistentState", true); }],
+      ["New Game", async (game) => { expect(await game.runtime.configureSaveGame({ projectId: "p", definition: { id: "d", schemaVersion: 1, fields: [] }, storage: { read: async () => null, write: async () => {}, remove: async () => {}, list: async () => [], withLock: async (_key, run) => run() } }).newGame()).toMatchObject({ ok: true }); }],
+      ["Change Scene", async (game) => { await game.runtime.changeSceneAsync("main"); await game.tick(); }],
+      ["a door that goes", async (game) => { game.world.destroyActor("door"); await game.tick(); }],
+    ];
+    for (const [name, forget] of ways) {
+      const game = await play();
+      try {
+        await game.load();
+        game.find("Chest").setVariable("$gold", 40);
+        await game.unload();
+        expect(game.runtime.streamStates.bytes, name).toBeGreaterThan(100);
+        await forget(game);
+        expect(game.runtime.streamStates.bytes, name).toBe(0);
+        if (!game.target()) continue;
+        await game.load();
+        expect(game.find("Chest").getVariable("$gold"), name).toBe(100);
+      } finally { game.runtime.stop(); }
+    }
+    const game = await play({ scenes: { room: ROOM(), other: ROOM() } });
+    try {
+      await game.load();
+      game.find("Chest").setVariable("$gold", 40);
+      await game.unload();
+      component(game).setVariable("sceneGuid", "other");
+      await game.load();
+      expect(game.find("Chest").getVariable("$gold")).toBe(100);
+      await game.unload();
+      component(game).setVariable("sceneGuid", "room");
+      await game.load();
+      expect(game.find("Chest").getVariable("$gold")).toBe(40);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("leaves out a component added in play and an object made in play, with one warning for the Scene", async () => {
+    const keeper = script("Keeper", { onBeginPlay: `self.setVariable("$bag", ctx.createObject("Bag"));` }, { variables: [variable("m-bag", "bag", "object", null, { typeClassId: "Bag" }), variable("m-n", "n")] } as never);
+    const bag = script("Bag", {}, { parentClassId: "Object" });
+    const game = await play({ scenes: { room: room(at("keeper", 1, { classId: "Keeper" })) }, scripts: [keeper, bag, PLAYER] });
+    try {
+      await game.load();
+      const actor = game.find("Keeper");
+      actor.setVariable("$n", 7);
+      (game.runtime as unknown as { scriptHost: { services: { addComponent(actor: Actor, classId: string, properties: object): unknown } } }).scriptHost.services.addComponent(actor, "MeshComponent", {});
+      await game.reload();
+      await game.reload();
+      expect([game.find("Keeper").getVariable("$n"), game.find("Keeper").components.length]).toEqual([7, 2]);
+      expect(game.warnings()).toEqual(["Persistent State of Room (Room) does not keep: MeshComponent of keeper (Keeper), which was added in play; keeper (Keeper)'s bag."]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("does nothing with a late message of the load before", async () => {
+    const game = await play({ options: { deferSceneModelsReady: true } });
+    try {
+      const realized = async (after: number) => {
+        await vi.waitFor(() => expect(game.commands.slice(after).some((command) => command.type === "sceneStreamRealized")).toBe(true));
+        return (game.commands.slice(after).find((command) => command.type === "sceneStreamRealized") as { streamLoadId: number }).streamLoadId;
+      };
+      game.runtime.notifySceneModelsReady("main", 1);
+      await game.tick();
+      void game.runtime.loadSceneStream(game.target()).catch(() => {});
+      const first = await realized(0);
+      await game.runtime.unloadSceneStream(game.target());
+      const from = game.commands.length;
+      void game.runtime.loadSceneStream(game.target()).catch(() => {});
+      const second = await realized(from);
+      game.runtime.notifySceneStreamReady("door", first);
+      expect(game.runtime.getSceneState(game.target())).toBe("Loading");
+      game.runtime.notifySceneStreamReady("door", second);
+      expect(game.runtime.getSceneState(game.target())).toBe("Loaded");
+    } finally { game.runtime.stop(); }
+  });
+});

@@ -88,7 +88,7 @@ type NeedsGame =
   | "getTouchEvents" | "getDeviceMotion" | "calibrateTilt" | "setCursorVisible" | "setGamepadRumble" | "vibrateDevice" | "gamepadConnections"
   | "setInputMode" | "getInputMode" | "setMouseLock" | "isMouseLocked" | "projectCursorToScene" | "projectTouchToScene"
   // Scenes, Scene Layers and loaded assets.
-  | "getSceneReference" | "getSceneLoadingProgress" | "changeScene" | "getTargetSceneName" | "loadSceneAsync" | "unloadSceneAsync" | "loadSceneBlocking"
+  | "getSceneReference" | "getSceneLoadingProgress" | "changeScene" | "getTargetSceneName" | "loadSceneAsync" | "unloadSceneAsync" | "clearPersistentState" | "loadSceneBlocking"
   | "unloadSceneBlocking" | "isSceneLoaded" | "getSceneLoadProgress" | "getSceneState" | "requestAssetLoad" | "requestClassLoad" | "waitForAssetLoad"
   | "releaseAssetLoad" | "unloadAsset" | "getAssetLoadHandleState" | "getAssetLoadHandleProgress" | "getAssetLoadState"
   | "createSceneLayer" | "createSceneLayerAsync" | "removeSceneLayer" | "clearSceneLayers" | "getOwningSceneLayer" | "getSceneLayerZOrder"

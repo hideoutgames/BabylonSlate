@@ -104,6 +104,8 @@ export class OwnerAdmission {
   private nextOrder = 1;
   /** What scripts told actors that enter the world as the running tick phase ends, in call order. */
   private spawnCalls: Array<{ actor: Actor; object: EngineObject; call: () => void }> = [];
+  /** What goes now leaves without On Destroyed (`quietly`). */
+  private quiet = false;
   /** Nonzero while `flush` runs queued owner work. */
   private flushing = 0;
   private readonly created = new WeakSet<EngineObject>();
@@ -317,7 +319,7 @@ export class OwnerAdmission {
     this.host.releaseAssets(owner.guid);
     this.drop(owner);
     try {
-      if (this.host.saveBoundaryActive() && !inSceneLayer(owner)) return;
+      if ((this.quiet || this.host.saveBoundaryActive()) && !inSceneLayer(owner)) return;
       if (!this.created.has(owner)) return;
       const loading = this.host.gameLoading?.();
       if (loading?.makes) loading.event(true, () => this.guard(destroy)); else this.guard(destroy);
@@ -326,6 +328,13 @@ export class OwnerAdmission {
     } finally {
       this.host.releaseScriptState(owner);
     }
+  }
+
+  /** Runs `work`, whose removals no script hears of: actors that a restore takes back out. */
+  quietly(work: () => void): void {
+    const before = this.quiet;
+    this.quiet = true;
+    try { work(); } finally { this.quiet = before; }
   }
 
   /** The owner's authored creation has run (or a checkpoint restored it). */

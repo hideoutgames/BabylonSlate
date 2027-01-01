@@ -12,6 +12,7 @@ import { SceneRealizer } from "./scene-realizer";
 import type { AcquireRuntimeScene } from "./scene-source";
 import { actorChainWorldTransform } from "./actor-world-transform";
 import { SceneAutoStreams } from "./scene-auto-streams";
+import { SceneStreamStates } from "./scene-stream-state";
 import { SceneStreams } from "./scene-streams";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
@@ -72,8 +73,51 @@ export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDrive
     cancelInvalidTweens: () => rt.tweens.cancelInvalid(),
     releaseAssets: (ownerGuid) => rt.assetPreloads.releaseOwner(ownerGuid),
     markUnsupportedInstance: (sceneGuid) => rt.simulation.markUnsupportedInstance("stream", sceneGuid),
+    gameLoading: () => rt.gameLoading,
+    states: () => rt.streamStates,
+    loadClasses: (guids, ownerId) => loadClasses(rt, guids, ownerId),
+    stateRestored: (owner) => { rt.scriptHost.invokeEvent(owner.classId, "onStateRestored", owner); },
     blocks: () => rt.blocks,
     emit: (command) => rt.emit(command),
+  });
+}
+
+/** Loads Classes that a restore makes actors of, for `ownerId`; answers why one could not load. */
+async function loadClasses(rt: RuntimeComposition, guids: readonly string[], ownerId: string): Promise<ReadonlyMap<string, string>> {
+  const errors = new Map<string, string>();
+  if (!rt.demandAssetCatalog) return errors;
+  await Promise.all(guids.map(async (guid) => {
+    const result = await rt.assetPreloads.acquire([guid], ownerId, { priority: "High" });
+    if (!result.success) errors.set(guid, result.errorMessage ?? "the host gave no reason.");
+  }));
+  return errors;
+}
+
+function reportRestoreWarning(rt: RuntimeComposition, code: string, message: string): void {
+  const assetGuid = rt.world.currentScene?.assetGuid ?? rt.playSceneGuid;
+  const frameId = rt.frameId;
+  recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
+  rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
+}
+
+/** Persistent State of streamed Scenes. */
+export function createStreamStates(rt: RuntimeComposition): SceneStreamStates {
+  return new SceneStreamStates({
+    world: () => rt.world,
+    classAssetGuid: (classId) => rt.scriptHost.scriptsFor(classId)[0]?.assetGuid ?? rt.scriptRuntime.classAssetGuids.get(classId),
+    classComponents: (classId) => rt.scriptHost.scriptsFor(classId).find((script) => script.components !== undefined)?.components ?? [],
+    isEngineSpawned: (actor) => rt.actors.isEngineSpawned(actor),
+    createSpawned: (classId, guid) => {
+      const actor = rt.actors.prepareScripted({ classId, restores: { guid } });
+      const asset = actor && rt.demandAssetCatalog ? rt.scriptRuntime.classAssetGuids.get(classId) : undefined;
+      if (actor && asset) void rt.assetPreloads.acquire([asset], actor.guid, { priority: "High" });
+      return actor;
+    },
+    synchronize: (actors, changed, placed, reparented) => rt.boundaries.synchronizeRestored(actors, changed, placed, reparented),
+    removeActor: (actor) => rt.actors.remove(actor),
+    copyTruePose: (actor, out) => rt.physicsInterpolation.copyTruePose(actor, out),
+    savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
+    reportWarning: (code, message) => reportRestoreWarning(rt, code, message),
   });
 }
 
@@ -158,7 +202,7 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
       rt.scriptHost.releaseRetiredPostProcessPreloads();
     },
     duringSceneTeardown: (teardown) => rt.scriptRuntime.duringSceneTeardown(teardown),
-    retireStreams: () => rt.streams.retireAll(),
+    retireStreams: () => { rt.streams.retireAll(); rt.streamStates.clear(); },
     emitSceneDebug: () => {
       rt.navigation.emitDebug(true);
       rt.behaviourTrees.emitSnapshot(true);
@@ -180,15 +224,7 @@ export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDr
     sceneLibrary: () => rt.sceneLibrary,
     classAssetGuids: () => rt.scriptRuntime.classAssetGuids,
     hasClassAsset: (guid) => !packaged || packaged.has(guid),
-    loadClasses: async (guids, ownerId) => {
-      const errors = new Map<string, string>();
-      if (!rt.demandAssetCatalog) return errors;
-      await Promise.all(guids.map(async (guid) => {
-        const result = await rt.assetPreloads.acquire([guid], ownerId, { priority: "High" });
-        if (!result.success) errors.set(guid, result.errorMessage ?? "the host gave no reason.");
-      }));
-      return errors;
-    },
+    loadClasses: (guids, ownerId) => loadClasses(rt, guids, ownerId),
     holdClass: (actor) => {
       const guid = rt.demandAssetCatalog ? rt.scriptRuntime.classAssetGuids.get(actor.classId) : undefined;
       if (guid) void rt.assetPreloads.acquire([guid], actor.guid, { priority: "High" });
@@ -227,12 +263,8 @@ export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDr
     resetInputState: () => rt.resetInputState(),
     commandRevision: () => rt.commandRevision,
     reportError: (error) => { rt.reportError(error); },
-    reportWarning: (code, message) => {
-      const assetGuid = rt.world.currentScene?.assetGuid ?? rt.playSceneGuid;
-      const frameId = rt.frameId;
-      recordDiagnostic(rt, { code, message, severity: "warning", assetGuid, frameId, tickIndex: rt.world.clock.tickIndex });
-      rt.emit({ type: "diagnostic", code, message, assetGuid, frameId, severity: "warning" });
-    },
+    reportWarning: (code, message) => reportRestoreWarning(rt, code, message),
+
   });
 }
 

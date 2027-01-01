@@ -57,6 +57,7 @@ import type { CooperativeSceneLoadingOptions } from "./scene-realization-work";
 import type { SceneRealizer } from "./scene-realizer";
 import type { AcquireRuntimeScene } from "./scene-source";
 import type { SceneAutoStreams } from "./scene-auto-streams";
+import type { SceneStreamStates } from "./scene-stream-state";
 import type { SceneStreams } from "./scene-streams";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import type { ScriptDebugObserver } from "./script-debug";
@@ -201,6 +202,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly cameraShakes: CameraShakes;
   readonly navigation: RuntimeNavigation;
   readonly streams: SceneStreams;
+  /** What Persistent State keeps of unloaded streamed Scenes. */
+  readonly streamStates: SceneStreamStates;
   readonly autoStreams: SceneAutoStreams;
   readonly sceneRealizer: SceneRealizer;
   readonly boundaries: SessionBoundaries;

@@ -28,6 +28,8 @@ export const SCENE_STREAMING_RANGES = {
 export type SceneStreamingProperties = {
   sceneGuid: string;
   sceneName: string;
+  /** Keeps the Scene as it was when it unloads, and restores that when it loads again. */
+  persistentState: boolean;
   /** Loads the Scene while the player is near its bounds, and unloads it after. */
   autoLoad: boolean;
   /** The box the streamed Scene takes up, in that Scene's own space. The editor fits it to the Scene's content; the game only reads it. */
@@ -55,6 +57,7 @@ export function normalizeSceneStreamingProperties(value: unknown): SceneStreamin
   return {
     sceneGuid: typeof source.sceneGuid === "string" ? source.sceneGuid.trim() : "",
     sceneName: typeof source.sceneName === "string" ? source.sceneName.trim() : "",
+    persistentState: source.persistentState === true,
     autoLoad: source.autoLoad === true,
     boundsCenter: tripleOr(source.boundsCenter, [0, 0, 0]),
     boundsSize: tripleOr(source.boundsSize, [10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE], SCENE_STREAMING_RANGES.boundsSize),

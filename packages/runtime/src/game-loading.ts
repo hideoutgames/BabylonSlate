@@ -1,8 +1,8 @@
 /**
  * Whether something saved is being restored now: what Is Loading reads. True in what the restore itself runs
  * (the Begin Play of what it makes, Event On Game Loaded), which is all synchronous; a graph that waits goes on after
- * it and reads false. Load Game raises it (`SessionBoundaries`). One place for every restore: a streamed Scene that restores its kept state
- * raises it in the same way.
+ * it and reads false. Load Game raises it (`SessionBoundaries`), and a streamed Scene that restores its kept state
+ * (`SceneStreams`).
  */
 export class GameLoading {
   private loading = false;

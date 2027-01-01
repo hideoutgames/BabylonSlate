@@ -369,7 +369,11 @@ const PORTAL_EVENTS: readonly EngineScriptEvent[] = [
   },
 ];
 /** What the actor that went through a portal hears, whatever moves it. */
+/** A streamed Scene with Persistent State has its kept state back. Its actors and its Scene Script hear it. */
+const STATE_RESTORED_EVENT: EngineScriptEvent = { name: "On State Restored", eventType: "flow.event.stateRestored", exportName: "onStateRestored" };
+
 const ACTOR_EVENTS: readonly EngineScriptEvent[] = [
+  STATE_RESTORED_EVENT,
   {
     name: "On Portal Traveled",
     eventType: "flow.event.portalTraveled",
@@ -688,6 +692,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   // The Scene a Load Scene node streams next; a load already running keeps its Scene.
   { classId: "SceneStreamingComponent", variables: [
     { name: "Target Scene", typeId: "asset", typeClassId: "Scene", propertyKey: "sceneGuid" },
+    { name: "Persistent State", typeId: "bool", propertyKey: "persistentState" },
     { name: "Auto Load", typeId: "bool", propertyKey: "autoLoad" },
     { name: "Bounds Center", typeId: "vec3", propertyKey: "boundsCenter" },
     { name: "Bounds Size", typeId: "vec3", propertyKey: "boundsSize" },
@@ -718,6 +723,7 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
   },
   {
     classId: "Scene",
+    nativeEvents: [STATE_RESTORED_EVENT],
     variables: [
       {
         name: "Scene Name",

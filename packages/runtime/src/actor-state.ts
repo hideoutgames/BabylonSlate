@@ -54,6 +54,8 @@ export function placedName({ name, classId }: Pick<SerializedActor, "name" | "cl
   return name === classId ? name : `${name} (${classId})`;
 }
 
+/** Before an engine-owned variable's name in an entry of a whole object's state; a selection never has it. */
+export const ENGINE_ENTRY = "engine:";
 export const reserved = new Set(["__proto__", "prototype", "constructor"]);
 /** What a saved reference names in `targets`; undefined when that is gone. */
 function referenced(reference: Record<string, unknown>, targets: ReadonlyMap<string, Actor>): Actor | ActorComponent | undefined {
@@ -88,6 +90,7 @@ export function record(value: unknown): value is Record<string, unknown> {
  * keeps it. Null when the Class has no such variable any more.
  */
 function resolveEntry(world: World, classId: string, entry: string): { name: string; key: string; def?: VariableDef } | null {
+  if (entry.startsWith(ENGINE_ENTRY)) return { name: entry.slice(ENGINE_ENTRY.length), key: entry.slice(ENGINE_ENTRY.length) };
   const defs = world.classRegistry.inheritedVariables(classId);
   const def = defs.find((candidate) => candidate.id === entry) ?? defs.find((candidate) => !candidate.id && candidate.name === entry);
   if (def) return { name: def.name, key: variableKey(def), def };
@@ -106,7 +109,7 @@ const TYPE_LABELS: Record<string, string> = { float: "a Float", int: "an Int", b
 function typeLabel(def: VariableDef): string {
   return def.container === "array" ? "an Array" : def.container === "map" ? "a Map" : TYPE_LABELS[def.type] ?? `a ${def.type}`;
 }
-function componentId(component: ActorComponent): string { return component.sourceId ?? component.guid; }
+export function componentId(component: ActorComponent): string { return component.sourceId ?? component.guid; }
 export function findComponent(actor: Actor, id: string): ActorComponent | undefined {
   return actor.components.find((component) => !component.destroyed && componentId(component) === id);
 }
@@ -186,7 +189,7 @@ export class ActorState {
    * The values of `entries` on an actor or a component, by entry. One whose variable is gone saves nothing. `captured`
    * hears of each value right after it was encoded.
    */
-  captureValues(object: Actor | ActorComponent, entries: readonly string[], captured?: (variable: { name: string; key: string }) => void): Record<string, SaveGameValue> {
+  captureValues(object: EngineObject, entries: readonly string[], captured?: (variable: { name: string; key: string }) => void): Record<string, SaveGameValue> {
     const values: Record<string, SaveGameValue> = {};
     for (const entry of entries) {
       const resolved = resolveEntry(this.host.world, object.classId, entry);
@@ -393,8 +396,7 @@ export class ActorState {
       if ((actor.getVariable("parentId") ?? null) !== parent) reparented.add(actor);
       actor.setVariable("parentId", parent);
     }
-    for (const [name, value] of plan.values) actor.setVariable(name, this.decode(value, targets));
-    for (const [name, def] of plan.defaults) actor.setVariable(name, hydrateClassVariableValue(def));
+    this.writeValues(actor, plan, targets);
     for (const [id, values] of plan.components) {
       const component = findComponent(actor, id);
       if (!component) continue;
@@ -405,6 +407,11 @@ export class ActorState {
         component.setVariable(name, decoded);
       }
     }
+  }
+
+  writeValues(object: EngineObject, { values, defaults }: StagedValues, targets: Map<string, Actor>): void {
+    for (const [name, value] of values) object.setVariable(name, this.decode(value, targets));
+    for (const [name, def] of defaults) object.setVariable(name, hydrateClassVariableValue(def));
   }
 
   /**

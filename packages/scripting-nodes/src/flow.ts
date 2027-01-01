@@ -266,6 +266,16 @@ export const flowNodes: NodeDefinition[] = [
     codegen: () => ({ deltaSeconds: "ctx.deltaSeconds" }),
   },
   {
+    // After a streamed Scene with Persistent State has its kept state back.
+    id: "flow.event.stateRestored",
+    title: "Event On State Restored",
+    category: "flow",
+    pure: true,
+    searchAliases: ["persistent state", "streamed scene", "restore", "reload"],
+    pins: () => [pin("execOut", "then", "out", EXEC)],
+    codegen: () => ({}),
+  },
+  {
     id: "flow.event.init",
     title: "Event On Init",
     category: "flow",

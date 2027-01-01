@@ -745,6 +745,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getAssetLoadState: (assetGuid) => assetLoadStateName(services.getAssetLoadState?.(assetGuid)),
     loadSceneAsync: (target) => { void services.loadScene?.(target, false).catch(reportFailedLoad); },
     unloadSceneAsync: (target) => { void services.unloadScene?.(target, false).catch(reportFailedLoad); },
+    clearPersistentState: (target) => services.clearPersistentState?.(target),
     isSceneLoaded: (target) => services.isSceneLoaded?.(target) ?? false,
     getSceneLoadProgress: (target) => clamp01(services.getSceneLoadProgress?.(target) ?? 0),
     getSceneState: (target) => services.getSceneState?.(target) ?? "Unloaded",

@@ -48,6 +48,7 @@ export const sceneStreamingNodes: NodeDefinition[] = [
   operation("unloadSceneAsync", "Unload Scene (Async)", false),
   operation("loadSceneBlocking", "Load Scene (Blocking)", true),
   operation("unloadSceneBlocking", "Unload Scene (Blocking)", true),
+  { ...operation("clearPersistentState", "Clear Persistent State", false), searchAliases: ["reset scene", "forget state", "streamed scene"] },
   query("isSceneLoaded", "Is Scene Loaded", BOOL),
   query("getSceneLoadProgress", "Get Scene Load Progress", FLOAT),
   query("getSceneState", "Get Scene State", enumRef(ENGINE_SCENE_STREAMING_STATE_ENUM_ID)),
