@@ -65,6 +65,7 @@ import { layerElementTurnedOff } from "./scene-layer-turned-off";
 import { layerActorTakesPointer, layerComponentTakesInput } from "./scene-layer-visibility";
 import type { CableWorldSync } from "./cable-sync";
 import type { SpringArmProbeSync } from "./spring-arm-probe";
+import type { PhysicsWorldKind } from "@haptic/physics";
 import type { DynamicRuntimeMeshSync } from "./dynamic-runtime-mesh";
 import type { Painter2DRuntime } from "./painter2d-runtime";
 import { RenderCommandState, type TilemapCellWrite } from "./render-command-state";
@@ -76,6 +77,8 @@ import type { UIControls2DRuntime } from "./ui-controls2d-runtime";
 
 interface RenderCommandEmitterHost {
   world(): World;
+  /** The Physics World of the Scene; a Scene Layer's is always 2D. */
+  physicsKind(): PhysicsWorldKind;
   /** The actor belongs to a streamed Scene (its Skybox stays with the main Scene). */
   isStreamActor(actor: Actor): boolean;
   /** The main Scene, for its default camera and its view. */
@@ -142,14 +145,14 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   /** The component is one of the owner's Play renderables, so it has a native view. */
   rendersComponent(owner: Actor, component: ActorComponent): boolean {
     const buttons = actorOverlayButtons(owner, this.host.world());
-    return owner.components.some((entry) => entry === component && isPlayRenderable(entry, buttons));
+    return owner.components.some((entry) => entry === component && isPlayRenderable(entry, buttons, this.host.physicsKind()));
   }
 
   /** Send the Material a 2D Button draws now (its state's, `overlayButtonCurrentMaterial`), when it draws one at all. */
   emitOverlayButtonMaterial(button: ActorComponent, slotId: number): void {
     const owner = button.owner;
     if (!owner || owner.destroyed) return;
-    const renderables = playRenderablesOf(owner.components, actorOverlayButtons(owner, this.host.world()));
+    const renderables = playRenderablesOf(owner.components, actorOverlayButtons(owner, this.host.world()), this.host.physicsKind());
     if (!renderables.includes(button)) return;
     this.emitMaterialAssignments([button], slotId, playPartsNeeded(renderables));
   }
@@ -394,7 +397,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
   }
 
   private sendRenderableTransforms(actor: Actor, slotId: number): void {
-    const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, this.host.world()));
+    const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, this.host.world()), this.host.physicsKind());
     const ids = new Set(renderables.map(component => component.guid));
     const components = new Map(actor.components.map(component => [component.guid, component]));
     this.host.emit({ type: "setComponentTransforms", slotId, parts: renderables.map(component => ({
@@ -425,7 +428,7 @@ export class RenderCommandEmitter implements RuntimeSubsystem {
     this.emitActorOccluders2D(actor, slotId);
     const renderables = playRenderablesOf(this.host.isStreamActor(actor)
       ? actor.components.filter((component) => component.classId !== "SkyboxComponent")
-      : actor.components, picks ? picks.buttons : actorOverlayButtons(actor, this.host.world()));
+      : actor.components, picks ? picks.buttons : actorOverlayButtons(actor, this.host.world()), this.host.physicsKind());
     if (renderables.length > 0) {
       const primary = renderables[0]!;
       const meshKind = playMeshKindOf(primary);
@@ -831,7 +834,7 @@ function overlayPicks(actor: Actor, world: World): { buttons: OverlayButtons | u
       ...(component && (takesOwnTaps(component) || isUIControl2DClass(component.classId)) && layerElementTurnedOff(component) ? { turnedOff: true as const } : {}),
     };
   };
-  const drawn = playRenderablesOf(actor.components, buttons).filter((component) => !isOverlayLayoutClass(component.classId));
+  const drawn = playRenderablesOf(actor.components, buttons, "2d").filter((component) => !isOverlayLayoutClass(component.classId));
   // Not Hit-Testable (and what such an element holds) takes no pointer input: its picks fall through as Ignore does.
   const passes = (component: ActorComponent) => !takesPointer || !layerComponentTakesInput(component);
   const passed = (pick: OverlayPick): OverlayPick => ({ ...pick, hitTest: "ignore", notHitTestable: true });
@@ -863,8 +866,9 @@ function overlayPanelVariables(component: ActorComponent): Record<string, unknow
 function playRenderablesOf(
   components: readonly ActorComponent[],
   buttons: OverlayButtons | undefined,
+  physics: PhysicsWorldKind,
 ): ActorComponent[] {
-  return components.filter(component => isPlayRenderable(component, buttons));
+  return components.filter(component => isPlayRenderable(component, buttons, physics));
 }
 
 function overlayHitTestOf(
@@ -1163,7 +1167,7 @@ function nonVisualParents(component: ActorComponent, components: ReadonlyMap<str
 export function drawsAsFirstSent(actor: Actor, world: World): boolean {
   if (actor.components.some((component) => component.getVariable("visible") === false)) return true;
   if (!actor.components.some((component) => component.parentId)) return false;
-  const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, world));
+  const renderables = playRenderablesOf(actor.components, actorOverlayButtons(actor, world), "2d");
   const components = new Map(actor.components.map((component) => [component.guid, component]));
   const ids = new Set(renderables.map((component) => component.guid));
   return renderables.some((component) => nonVisualParents(component, components, ids).parentTransforms.length > 0);

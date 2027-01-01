@@ -135,6 +135,20 @@ describe.each(WORLDS)("as the physics pages say (%s)", (kind) => {
       } finally { lab.stop(); }
     });
 
+    it("is not drawn by Render in Game until it has a shape of this world", async () => {
+      const drawn: string[] = [];
+      const lab = await physicsLab(kind, [body("wrong", [0, 60], wrong, fixed, { renderInGame: true }), body("right", [300, 60], ball(kind, 20), fixed, { renderInGame: true })],
+        { onCommand: (command) => { if (command.type === "assignMesh" && command.meshKind?.startsWith("collider:")) drawn.push((JSON.parse(command.meshKind.slice("collider:".length)) as { kind: string }).kind); } });
+      try {
+        lab.run(0.1);
+        expect(drawn.splice(0)).toEqual([ball(kind, 20).kind]);
+        const collider = (ctx: ScriptContext) => lab.actor("wrong").components.find(({ classId }) => classId === "ColliderComponent") ?? ctx.self;
+        lab.script((ctx) => ctx.setColliderShape(collider(ctx), "box", { halfExtents: { x: 20, y: 20, z: 20 } }));
+        lab.run(0.1);
+        expect(drawn.splice(0)).toEqual([box(kind, 20).kind]);
+      } finally { lab.stop(); }
+    });
+
     it("keeps no actor from being spawned, and works once a script gives it a shape of this world", async () => {
       const lab = await physicsLab(kind, [floor(), body("crate", [300, 60], ball(kind, 20))]);
       try {
