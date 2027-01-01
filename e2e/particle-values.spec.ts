@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ParticleValuesCase, runFirstPlaceProof, runParticleRandomsProof, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
+import type { ParticleValuesCase, runFirstPlaceProof, runParticleBirthsProof, runParticleRandomsProof, runParticleValuesProof } from "../apps/editor/src/testing/particle-values-proof";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -63,6 +63,17 @@ for (const gpu of [true, false]) {
     expect(successors.filter((number) => born.includes(number))).toEqual([]);
   });
 }
+
+test("every birth on the GPU draws new numbers for every Random Range, also after as many births as the Capacity, and the same first numbers give the same run", async ({ page }) => {
+  await page.goto("/?test=1&particleValuesProof=1");
+  await page.waitForFunction(() => typeof (window as unknown as { __particleBirthsProof?: unknown }).__particleBirthsProof === "function");
+  const [first, second] = await page.evaluate(() => (window as unknown as { __particleBirthsProof: typeof runParticleBirthsProof }).__particleBirthsProof());
+  const names = ["Lifetime", "Size", "Scale X", "Scale Y", "Start Rotation", "Speed", "place X", "place Y", "direction", "color", "Rotation Speed"];
+  // By value, the places in the buffer where it came back. Two of four may be equal by chance: they are picked from a table.
+  const repeated = names.map((name, value) => [name, first![0]!.flatMap((_, place) => new Set(first!.map((births) => births[place]![value])).size < 3 ? [place] : [])]);
+  expect(repeated).toEqual(names.map((name) => [name, []]));
+  expect(second).toEqual(first);
+});
 
 test("the particles born one after the other in the first place of the GPU's buffer have unrelated random numbers", async ({ page }) => {
   await page.goto("/?test=1&particleValuesProof=1");

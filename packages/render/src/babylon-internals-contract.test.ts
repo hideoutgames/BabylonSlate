@@ -571,7 +571,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("ThinParticleSystem", "_createVertexBuffers", 0), method("ThinParticleSystem", "_appendParticleVertex", 4),
     accessor("ThinParticleSystem", "vertexShaderName"), accessor("GPUParticleSystem", "vertexShaderName"),
     method("ThinParticleSystem", "fillUniformsAttributesAndSamplerNames", 3), method("GPUParticleSystem", "fillUniformsAttributesAndSamplerNames", 3),
-    referenced("GPUParticleSystem", "_platform"), method("WebGL2ParticleSystem", "createVertexBuffers", 2), method("WebGL2ParticleSystem", "createUpdateBuffer", 1), referenced("GPUParticleSystem", "_attributesStrideSize"),
+    referenced("GPUParticleSystem", "_platform"), method("WebGL2ParticleSystem", "createVertexBuffers", 2), referenced("GPUParticleSystem", "_attributesStrideSize"),
     field("GPUParticleSystem", "_renderVertexBuffers", "array"), ...referencedAll("GPUParticleSystem", "_velocityGradientsTexture", "_dragGradientsTexture"),
   ],
   "particle-mesh-shape.ts": [

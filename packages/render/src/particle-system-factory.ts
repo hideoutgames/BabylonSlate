@@ -34,6 +34,7 @@ import { applyBasicGravity, turnWorldGravity } from "./particle-world-gravity";
 import { faceParticlesToView } from "./particle-facing";
 import { isDisposedNodeMaterial } from "./gpu-resource-live";
 import { prepareNodeMaterialParticleBindings, syncParticleBlendProgram } from "./node-material-particles";
+import { drawNumbersAtBirth } from "./particle-births";
 import { provideParticleValues, setParticleDynamics } from "./particle-material-values";
 import { particleReads } from "./particle-read-blocks";
 import { creatingParticleTextures } from "./particle-own-textures";
@@ -218,9 +219,10 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
   private steppedFrame = -1;
 
   constructor(name: string, capacity: number, scene: Scene) {
-    // One-texel tables of its own, replaced at once by views of the Engine's: the random data is read at per-frame
-    // random offsets (Babylon seeds each update with Math.random), so systems need not each upload 2 x 128 KiB of it.
+    // One-texel tables of its own, replaced at once by views of the Engine's: each birth reads the random data where its
+    // own numbers say (`gpuParticleBirthShader`), so systems need not each upload 2 x 128 KiB of it.
     super(name, { capacity, emitRateControl: true, randomTextureSize: 1 }, scene);
+    drawNumbersAtBirth();
     try {
       gpuInternals(this)._currentActiveCount = capacity;
       const random = engineRandomTables(scene.getEngine());
