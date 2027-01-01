@@ -18,4 +18,5 @@ it("says what to do on a page over plain HTTP, and asks the host for no worker a
   await vi.waitFor(() => expect(document.getElementById("player-root")!.dataset.error).toBe(
     "Browsers do not run this game over plain HTTP. Open its page over HTTPS, or at localhost to test it."));
   expect(asked).not.toHaveBeenCalled();
-});
+  // The import brings the whole renderer, and its time counts.
+}, 60_000);
