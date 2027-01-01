@@ -11,6 +11,7 @@ import {
   type ComponentProps,
 } from "react";
 import { NodeDocumentation } from "./node-documentation";
+import { EditButton } from "./edit-button";
 import { MessageDetails } from "./message-details";
 import { DiagnosticResultRow } from "./diagnostic-result-row";
 import { blackboardKeyPickerType } from "../lib/blackboard-key-type";
@@ -65,6 +66,8 @@ import {
   type NestedMenuItem,
   type PropertyRow,
   type Vector3Value,
+  useEditorReadOnly,
+  readOnlyMenuItems,
 } from "@haptic/editor-kit";
 import { BT_DEBUG_GRAPH_ID } from "@haptic/bridge";
 import {
@@ -77,7 +80,6 @@ import {
   type GraphFormatLayout,
 } from "@haptic/graph-ui";
 import { defaultJsValue, typeClassIdFromPinType, typeIdFromPinType } from "@haptic/scripting";
-import { Button } from "@haptic/ui/components/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@haptic/ui/components/empty";
 import { ScrollArea } from "@haptic/ui/components/scroll-area";
 import { commitBehaviourTreeGraphChange } from "../lib/behaviour-tree-graph-commit";
@@ -136,6 +138,7 @@ function useBehaviourTreeDocument() {
 
 export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   void _props;
+  const readOnly = useEditorReadOnly();
   const {
     doc,
     commit,
@@ -221,7 +224,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   );
 
   const nodeMenu = useCallback(
-    (nodeId: string): NestedMenuItem[] => [
+    (nodeId: string): NestedMenuItem[] => {
+      const items: NestedMenuItem[] = [
       {
         id: "add-decorator",
         label: "Add Decorator",
@@ -265,6 +269,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
           if (selectedId === nodeId) setSelectedId(doc.rootId);
         },
       },
+      ];
+      return [...(readOnly ? readOnlyMenuItems(items) : items),
       // On a node of the canvas selection, the breakpoint items act on the whole group.
       ...(breakpoints
         ? (() => {
@@ -273,9 +279,10 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
             return items.length > 0 ? [{ type: "separator" as const, id: "breakpoint-separator" }, ...items] : [];
           })()
         : []),
-    ],
+      ];
+    },
     // The root is the only document fact baked into the items; the tree node menu builds them when it opens.
-    [breakpoints, graphKeybinds, rootId, setAttachmentCatalog, setSelectedId],
+    [breakpoints, graphKeybinds, readOnly, rootId, setAttachmentCatalog, setSelectedId],
   );
 
   const duplicateRow = useCallback((nodeId: string, id: string) => {
@@ -311,7 +318,8 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
   }, [duplicateRow, removeRow]);
 
   const attachmentMenu = useCallback(
-    (nodeId: string, id: string): NestedMenuItem[] => [
+    (nodeId: string, id: string): NestedMenuItem[] => {
+      const items: NestedMenuItem[] = [
       {
         id: "open-class",
         label: "Open Class",
@@ -339,8 +347,10 @@ export function BehaviourTreeGraphPanel(_props: IDockviewPanelProps) {
         testId: "bt-menu-remove-attachment",
         onSelect: () => removeRow(nodeId, id),
       },
-    ],
-    [duplicateRow, graphKeybinds, removeRow],
+      ];
+      return readOnly ? readOnlyMenuItems(items, ["open-class"]) : items;
+    },
+    [duplicateRow, graphKeybinds, readOnly, removeRow],
   );
 
   const canConnect = useCallback(
@@ -1171,7 +1181,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
         </NodeDocumentation>
         {selected ? (
           <div className="flex flex-col gap-1">
-            <Button
+            <EditButton
               type="button"
               variant="outline"
               className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1179,8 +1189,8 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
               onClick={() => setAttachmentCatalog("decorator")}
             >
               Add Decorator
-            </Button>
-            <Button
+            </EditButton>
+            <EditButton
               type="button"
               variant="outline"
               className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1188,10 +1198,10 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
               onClick={() => setAttachmentCatalog("service")}
             >
               Add Service
-            </Button>
+            </EditButton>
             {attachment ? (
               <div className="flex flex-wrap gap-1">
-                <Button
+                <EditButton
                   type="button"
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1200,8 +1210,8 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, -1))}
                 >
                   Move Up
-                </Button>
-                <Button
+                </EditButton>
+                <EditButton
                   type="button"
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1210,8 +1220,8 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   onClick={() => commit(moveAttachment(doc, selected.id, attachment.id, 1))}
                 >
                   Move Down
-                </Button>
-                <Button
+                </EditButton>
+                <EditButton
                   type="button"
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1224,8 +1234,8 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   }}
                 >
                   Duplicate
-                </Button>
-                <Button
+                </EditButton>
+                <EditButton
                   type="button"
                   variant="outline"
                   className="pointer-coarse:min-h-[var(--touch-control)]"
@@ -1236,7 +1246,7 @@ export function BehaviourTreeDetailsPanel(_props: IDockviewPanelProps) {
                   }}
                 >
                   Remove
-                </Button>
+                </EditButton>
               </div>
             ) : null}
           </div>

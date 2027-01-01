@@ -1,3 +1,4 @@
+import { useEditorReadOnly } from "@haptic/editor-kit";
 import { resolvePixelsPerUnit, sceneDefaultCameraActor } from "@haptic/core";
 import { useEffect, useState, type RefObject } from "react";
 import {
@@ -156,6 +157,11 @@ export function useViewportEditorSync({
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setTool(gizmoTool);
   }, [gizmoTool, engineEpoch, engineRef]);
+
+  const readOnly = useEditorReadOnly();
+  useEffect(() => {
+    engineRef.current?.editor?.setReadOnly(readOnly);
+  }, [readOnly, engineEpoch, engineRef]);
 
   useEffect(() => {
     engineRef.current?.editor?.gizmos.setSpace(gizmoSpace);

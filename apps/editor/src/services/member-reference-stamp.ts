@@ -151,7 +151,7 @@ export function applyMemberReference(
     const member = resolve("event", properties.memberId);
     if (!member) return;
     properties.name = member.name;
-    properties.title = `Call ${member.name}`;
+    properties.title = `Call ${formatEventMemberName(member.name)}`;
     properties.pins = member.pins ?? [];
     return;
   }
@@ -197,9 +197,8 @@ export function applyMemberReference(
     if (properties.eventType !== "flow.event.custom") return;
     const member = parentClassId ? resolve("event", properties.eventId, parentClassId) : undefined;
     if (!member) return;
-    const name = formatEventMemberName(member.name);
-    properties.eventName = name;
-    properties.title = `Call ${name} Parent`;
+    properties.eventName = member.name;
+    properties.title = `Call ${formatEventMemberName(member.name)} Parent`;
     properties.pins = (member.pins ?? []).filter((pin) => pin.typeId !== "exec" && pin.direction !== "in");
   }
 }

@@ -20,6 +20,7 @@ import { holdRenderingUpdates } from "../lib/rendering-update-holds";
 import { materialGuidsFromScenes } from "../lib/play-content";
 import type { SceneShapeEditTarget } from "../context/scene-editing-context";
 import type { SimulationViewport } from "../services/simulation-viewport";
+import { EditorReadOnlyContext } from "@haptic/editor-kit";
 
 const navmeshOverlaySync = vi.hoisted(() => vi.fn(async () => {}));
 const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() => {
@@ -58,6 +59,7 @@ const { createEngineMock, play, documents, handle, selection } = vi.hoisted(() =
       })),
       restActorsOnSurface: vi.fn((): Array<{ actorId: string; position: [number, number, number]; rotation: [number, number, number, number]; scale: [number, number, number] }> => []),
       setLinkedScaleActors: vi.fn(),
+      setReadOnly: vi.fn(),
       gizmos: { setTool: vi.fn(), setSpace: vi.fn(), setSnap: vi.fn() },
       grid: { setVisible: vi.fn() },
     },
@@ -365,6 +367,26 @@ describe("ViewportPanel engine", () => {
       expect.objectContaining({ selectedActorIds: ["speaker"], audioLibrary: library }),
     ));
     expect(loadSourceBytes).not.toHaveBeenCalled();
+  });
+
+  it("tells its Engine that a read-only Scene takes no drag, and offers no Drop there", async () => {
+    documents.openDocuments = [{
+      id: "scene:S", ref: { kind: "scene", path: "assets/S.scene.hasset", label: "S" },
+      content: { ...createDefaultScene(), actors: [createActor("a", "A")] },
+    }];
+    selection.actorIds = ["a"];
+    const viewport = (readOnly: boolean) => (
+      <EditorReadOnlyContext.Provider value={readOnly}>
+        <DocumentWorkspaceProvider documentId="scene:S"><ViewportPanel {...({} as IDockviewPanelProps)} /></DocumentWorkspaceProvider>
+      </EditorReadOnlyContext.Provider>
+    );
+    const view = render(viewport(false), { wrapper: SceneToolsProvider });
+    const drop = () => screen.getByRole<HTMLButtonElement>("button", { name: "Drop" });
+    await waitFor(() => expect(drop().disabled).toBe(false));
+    expect(handle.editor.setReadOnly).toHaveBeenLastCalledWith(false);
+    view.rerender(viewport(true));
+    expect(handle.editor.setReadOnly).toHaveBeenLastCalledWith(true);
+    expect(drop().disabled).toBe(true);
   });
 
   it("passes the selected actors whose Scale is linked to the viewport", async () => {

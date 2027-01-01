@@ -52,6 +52,63 @@ describe("humanizePropertyLabel", () => {
     expect(humanizePropertyLabel("postProcessMaterial")).toBe("Post-Process Material");
   });
 
+  it("reads an accented, Greek or Cyrillic letter and an apostrophe as part of its word", () => {
+    expect(humanizePropertyLabel("größe")).toBe("Größe");
+    expect(humanizePropertyLabel("Écran")).toBe("Écran");
+    expect(humanizePropertyLabel("maxHöhe")).toBe("Max Höhe");
+    expect(humanizePropertyLabel("dørÅpen")).toBe("Dør Åpen");
+    expect(humanizePropertyLabel("скоростьБега")).toBe("Скорость Бега");
+    expect(formatMemberName("naïveCount")).toBe("Naïve Count");
+    // A letter alone is a symbol.
+    expect(humanizePropertyLabel("π")).toBe("π");
+    // An apostrophe too: what follows one starts no word.
+    expect(humanizePropertyLabel("player's health")).toBe("Player's Health");
+    expect(formatEventTitle("on tür geöffnet")).toBe("Event On Tür Geöffnet");
+  });
+
+  it("keeps the capitals of an acronym it does not know, and of a name typed in capitals", () => {
+    expect(humanizePropertyLabel("HRTF")).toBe("HRTF");
+    expect(humanizePropertyLabel("CEL Shading")).toBe("CEL Shading");
+    expect(humanizePropertyLabel("HP")).toBe("HP");
+    expect(humanizePropertyLabel("maxHP")).toBe("Max HP");
+    expect(humanizePropertyLabel("hp")).toBe("Hp");
+  });
+
+  it("capitalizes no symbol, no script without capitals for titles and no letter whose capital is two", () => {
+    // Micro, not mega, and lambda, not its capital.
+    for (const symbol of ["µs", "μs", "λ1", "θ", "Δx", "αblend"]) expect(humanizePropertyLabel(symbol)).toBe(symbol);
+    expect(formatMemberName("wait_µs")).toBe("Wait µs");
+    // Georgian writes a title without capitals; ß has none of its own.
+    expect(humanizePropertyLabel("სიჩქარე")).toBe("სიჩქარე");
+    expect(humanizePropertyLabel("ßwert")).toBe("ßwert");
+    // The same of an Armenian ligature and of Greek letters with an iota below.
+    for (const word of ["ևս", "ᾳδω", "ᾠδή", "ᾗτα"]) expect(humanizePropertyLabel(word)).toBe(word);
+    // Whole words of an alphabet with capitals still take one.
+    expect(["скорость", "ταχύτητα", "élan", "ходьба и бег"].map(humanizePropertyLabel)).toEqual(["Скорость", "Ταχύτητα", "Élan", "Ходьба и Бег"]);
+  });
+
+  it("capitalizes the word after a name's first letter and an apostrophe, and none in a contraction", () => {
+    expect(["o'brien", "l'écran d’or", "D'artagnan"].map(humanizePropertyLabel)).toEqual(["O'Brien", "L'Écran D’Or", "D'Artagnan"]);
+    expect(["i'll wait", "x's place", "don't move", "enemy's o'clock"].map(humanizePropertyLabel)).toEqual(["I'll Wait", "X's Place", "Don't Move", "Enemy's O'Clock"]);
+  });
+
+  it("writes iOS and macOS as one word, as the platform lists do", () => {
+    expect(["iOS", "macOS", "macOS Signing", "Notarized macOS game"].map(humanizePropertyLabel)).toEqual(["iOS", "macOS", "macOS Signing", "Notarized macOS Game"]);
+    expect(formatMemberName("onIOS")).toBe("On iOS");
+  });
+
+  it("leaves a name typed all in capitals as it was typed, its short words included", () => {
+    for (const name of ["GO TO DOOR", "HP PER HIT", "SRGB", "BY", "ÉCRAN À GAUCHE"]) {
+      expect(humanizePropertyLabel(name)).toBe(name);
+      expect(formatMemberName(name)).toBe(name);
+    }
+    expect(humanizePropertyLabel("GO_TO_DOOR")).toBe("GO TO DOOR");
+    expect(formatEventTitle("GO TO DOOR")).toBe("Event GO TO DOOR");
+    // One capitalized word in a name is no reason to: the rest is Title Case.
+    expect(humanizePropertyLabel("Go TO Door")).toBe("Go to Door");
+    expect(humanizePropertyLabel("HP To Restore")).toBe("HP to Restore");
+  });
+
   it("formats an event's title the same way", () => {
     expect(formatEventTitle("onSwitchedTo")).toBe("Event On Switched to");
     expect(formatEventTitle("Go To Door")).toBe("Event Go to Door");
@@ -74,4 +131,8 @@ describe("formatMemberName", () => {
     // A unit's name, not the one every object carries.
     expect(formatMemberName("buildConstructor")).toBe("Build Constructor");
   });
+});
+
+it.each([["hohé2d", "Hohé 2D"], ["высота2d", "Высота 2D"], ["näheW3d", "Nähe W 3D"], ["view2d", "View 2D"]])("splits 2D and 3D off a word of any alphabet: %s reads %s", (typed, shown) => {
+  expect([humanizePropertyLabel(typed), formatMemberName(typed)]).toEqual([shown, shown]);
 });

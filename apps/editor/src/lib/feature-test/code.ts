@@ -83,7 +83,7 @@ export const FEATURE_TEST_CODE_HOST_PINGED: GraphClassMember = {
 };
 
 /** `FT_CodeAlarm`'s Event Dispatcher as graphs see it. */
-const ALARM_RANG = { name: "Rang", pins: [{ name: "Times", typeId: "float", direction: "in" as const }] };
+const ALARM_RANG = { name: "Rang", pins: [{ id: "code:rang:times", name: "Times", typeId: "float", direction: "in" as const }] };
 
 const SPINNER_SOURCE = `/** A Code asset: an Actor class written in TypeScript. */
 export default class FT_CodeSpinner extends Actor {
@@ -577,7 +577,7 @@ export function featureTestCodeCommandGraph(describableGuid: string): Serialized
       // A Code class's Event Dispatcher, called from a graph: the method the Alarm bound runs.
       gNode("alarm", "actor.spawn", 1680, 0, { "default:classId": FEATURE_TEST_CODE_CLASSES.alarm, "default:transform": transform(alarmAt) }),
       gNode("rang", "flow.dispatcher.call", 1920, 0, {
-        title: "Call Rang", memberId: "code:rang", name: ALARM_RANG.name, classId: FEATURE_TEST_CODE_CLASSES.alarm, implicitSelf: false, pins: ALARM_RANG.pins, "default:Times": 3,
+        title: "Call Rang", memberId: "code:rang", name: ALARM_RANG.name, classId: FEATURE_TEST_CODE_CLASSES.alarm, implicitSelf: false, pins: ALARM_RANG.pins, "default:code:rang:times": 3,
       }),
       // A graph Class's dispatcher, which the Alarm bound from Code.
       gNode("pinged", "flow.dispatcher.call", 2160, 0, {

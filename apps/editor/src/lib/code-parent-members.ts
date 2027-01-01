@@ -2,25 +2,25 @@
  * What a Code tab's completion knows about its class's parents, read from saved headers only (never an ancestor's
  * `.ts` file): the engine base's members and each Code ancestor's public methods and fields, nearest first.
  */
-import { CODE_ASSET_TYPE, formatMemberName } from "@haptic/core";
+import { CODE_ASSET_TYPE } from "@haptic/core";
 import { walkAncestry } from "@haptic/editor-kit";
 import { classIdFromClassAsset, classParentLookup, codeClassNameFromAsset, type ClassAssetRef } from "./class-asset-lookup";
 import { codeEngineBaseOf, codeEngineMembersFor } from "./code-members";
 import type { CodeAncestor, CodeAncestorField, CodeAncestorMethod, CodeParentMembers } from "./code-override-completions";
 
 /**
- * The public methods a saved Code asset's header lists (`CodeHeaderMeta.codeMethods`). Its functions, by the names
- * graphs show them, say which are `async`.
+ * The public methods a saved Code asset's header lists (`CodeHeaderMeta.codeMethods`). Its functions say which are
+ * `async`, by the source names in their ids.
  */
 export function headerCodeMethods(asset: ClassAssetRef | undefined): CodeAncestorMethod[] {
   const methods = asset?.header.payload?.codeMethods;
   if (!Array.isArray(methods)) return [];
   const functions = asset?.header.payload?.functions;
-  const waiting = new Set((Array.isArray(functions) ? functions as Array<{ name?: unknown; async?: unknown } | null> : [])
-    .flatMap((fn) => fn?.async === true ? [fn.name] : []));
+  const waiting = new Set((Array.isArray(functions) ? functions as Array<{ id?: unknown; async?: unknown } | null> : [])
+    .flatMap((fn) => fn?.async === true ? [fn.id] : []));
   return methods.filter((method): method is CodeAncestorMethod =>
     typeof method === "object" && method !== null && typeof (method as CodeAncestorMethod).name === "string" && Array.isArray((method as CodeAncestorMethod).params))
-    .map((method) => waiting.has(formatMemberName(method.name)) ? { ...method, isAsync: true as const } : method);
+    .map((method) => waiting.has(`code:${method.name}`) ? { ...method, isAsync: true as const } : method);
 }
 
 /** The Event Dispatchers a saved Code asset's header lists, by the names graphs show them (`Died`). */

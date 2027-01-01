@@ -15,6 +15,7 @@ import {
   type DelegateSignatureEntry,
   type PinListRow,
   type PropertyRow,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { OUTPUT_DELEGATE_PIN_ID, isDispatcherNodeType, isTimelineProxyPickerNode } from "@haptic/scripting-nodes";
 import {
@@ -186,6 +187,7 @@ export function GraphNodeDetails({
   delegateSignatures = [],
   animClipGraph = null,
 }: GraphNodeDetailsProps) {
+  const readOnly = useEditorReadOnly();
   const fieldsId = useId();
   const { dataAssets, objectClassEntries, typeAssets } = catalogs;
   const { assetRegistry, registryEpoch } = useRegistryState();
@@ -463,6 +465,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-name`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.commandName ?? "")}
+                  disabled={readOnly}
                   data-testid="command-name"
                   onChange={(event) =>
                     updateNodeData({ commandName: event.target.value })
@@ -486,6 +489,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-description`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.description ?? "")}
+                  disabled={readOnly}
                   data-testid="command-description"
                   onChange={(event) =>
                     updateNodeData({ description: event.target.value })
@@ -498,6 +502,7 @@ export function GraphNodeDetails({
                   id={`${fieldsId}-category`}
                   className="pointer-coarse:min-h-[var(--touch-control)]"
                   value={String(selectedNode.data.category ?? "game")}
+                  disabled={readOnly}
                   data-testid="command-category"
                   onChange={(event) =>
                     updateNodeData({ category: event.target.value })

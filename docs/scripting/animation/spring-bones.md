@@ -32,7 +32,7 @@ Simulates the bones below a Root Bone as springs that trail the pose, such as a 
   | **World Damping Location** | How much of the actor's movement the chain ignores. 0 lets it trail fully as the actor moves; 1 moves it with the actor. Default 0.8. |
   | **World Damping Rotation** | The same for the actor's turning. Default 0.8. |
   | **Gravity** | A pull in world space, in centimetres per second squared, such as 0, -981, 0. Default 0, 0, 0. |
-  | **Wind Direction**, **Wind Strength** | A world-space push that gusts; **Wind Strength** is in centimetres per second squared. **Wind Seed** shapes the gusts, so chains with the same seed gust together. Defaults: 1, 0, 0 with strength 0 and seed 0. |
+  | **Wind Direction**, **Wind Strength** | A world-space push that gusts; **Wind Strength** is in centimetres per second squared. **Wind Seed** shapes the gusts, so chains with the same seed gust together, whenever each character appeared. Defaults: 1, 0, 0 with strength 0 and seed 0. |
   | **Radius** | Each bone's size against the colliders, in centimetres. Default 3. |
   | **Limit Angle** | The furthest a bone turns away from its pose, in degrees. 0, the default, has no limit. |
   | **Stiffness Curve**, **Damping Curve**, **Radius Curve**, **Limit Angle Curve** | Multiply their setting along the chain, from the Root Bone (left) to the tip (right), such as a tail that softens toward its end. Flat at 1 by default. |

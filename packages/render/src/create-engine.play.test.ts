@@ -4343,6 +4343,25 @@ describe("Play createEngine view", () => {
     expect(handle.editor!.gizmos.attachedMesh()).toBeNull();
   });
 
+  it("gives a selected actor no gizmo while the Scene is read-only, and one again after", () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true });
+    handles.push(handle);
+    handle.loadScene({ ...createDefaultScene(), actors: [createActor("crate", "Crate", { components: [createMeshComponent("mesh", "box")] })] });
+    const editor = handle.editor!;
+    editor.gizmos.setTool("translate");
+    editor.setSelectedActors(["crate"]);
+    const mesh = editor.sync.meshForActor("crate");
+    expect(editor.gizmos.attachedMesh()).toBe(mesh);
+    editor.setReadOnly(true);
+    expect(editor.gizmos.attachedMesh()).toBeNull();
+    // Selecting it again changes nothing.
+    editor.setSelectedActors([]);
+    editor.setSelectedActors(["crate"]);
+    expect(editor.gizmos.attachedMesh()).toBeNull();
+    editor.setReadOnly(false);
+    expect(editor.gizmos.attachedMesh()).toBe(mesh);
+  });
+
   it.each(["pbr", "cel"] as const)("outlines an actor apart from the ones attached to it, two levels deep, in the %s render mode", (mode) => {
     const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), editor: true });
     handles.push(handle);

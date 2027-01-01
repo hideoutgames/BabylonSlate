@@ -3,7 +3,7 @@ import type {
   GraphClassMemberPin,
   SerializedGraph,
 } from "@haptic/core";
-import { engineParentOf, formatEventMemberName, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
+import { engineParentOf, formatEventTitle, walkAncestry } from "@haptic/editor-kit";
 import { TICKABLE_OBJECT_INTERFACE_GUID, TICKABLE_OBJECT_INTERFACE_NAME, engineScriptEventsFor } from "@haptic/object-model";
 import { classLabel } from "./code-members";
 import { ensureEventNodeOnGraph, nodeComponentId } from "./class-event-nodes";
@@ -15,7 +15,7 @@ import {
   componentGraphMembers,
   mergedPrefabViewsForGraph,
 } from "./component-graph-members";
-import { customEventRows, isInheritedEventOverrideNode } from "../services/graph-class-symbols";
+import { customEventRows, isInheritedEventOverrideNode, storedEventName } from "../services/graph-class-symbols";
 
 type OverridableFunctionKind = "interface" | "function";
 
@@ -281,19 +281,11 @@ function localCustomEventNames(graph?: SerializedGraph): Set<string> {
   const names = new Set<string>();
   for (const node of graph?.nodes ?? []) {
     if (node.type !== "flow.event.custom") continue;
-    const raw =
-      typeof node.data.name === "string"
-        ? node.data.name
-        : typeof node.data.title === "string"
-          ? node.data.title
-          : "";
-    const name = formatEventMemberName(raw);
+    const name = storedEventName(node.data);
     if (name) names.add(name);
   }
   for (const member of graph?.members ?? []) {
-    if (member.kind !== "event") continue;
-    const name = formatEventMemberName(member.name);
-    if (name) names.add(name);
+    if (member.kind === "event" && member.name) names.add(member.name);
   }
   return names;
 }
@@ -330,15 +322,7 @@ function eventBindingNode(
   for (const node of graph?.nodes ?? []) {
     if (node.type !== eventType) continue;
     if (nodeComponentId(node) !== componentId) continue;
-    if (eventType === "flow.event.custom" && customName) {
-      const raw =
-        typeof node.data.name === "string"
-          ? node.data.name
-          : typeof node.data.title === "string"
-            ? node.data.title
-            : "";
-      if (formatEventMemberName(raw) !== customName) continue;
-    }
+    if (eventType === "flow.event.custom" && customName && storedEventName(node.data) !== customName) continue;
     return node;
   }
   return undefined;

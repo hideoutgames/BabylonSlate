@@ -43,6 +43,7 @@ import {
   PhosphorListDashesIcon,
   TablerClickIcon,
   PhosphorPuzzlePieceIcon,
+  useEditorReadOnly,
 } from "@haptic/editor-kit";
 import { GraphDropHint, type GraphDropHintState } from "@haptic/graph-ui";
 import { Button } from "@haptic/ui/components/button";
@@ -398,7 +399,8 @@ export function SceneAssetsPanel({ api }: IDockviewPanelProps) {
   );
 
   const placeItems = usePlaceActorItems({ documentId, scene, overlay, graphForPath });
-  const canPlace = Boolean(scene) && !simulating;
+  const readOnly = useEditorReadOnly();
+  const canPlace = Boolean(scene) && !simulating && !readOnly;
   // In a Scene Layer, Place puts entries into the one selected container; a drag still lands where it drops.
   const placeContainer = overlay && scene ? selectedPlaceContainer(scene.actors, selectedActorIds) : null;
   const placeContainerId = placeContainer?.id ?? null;
