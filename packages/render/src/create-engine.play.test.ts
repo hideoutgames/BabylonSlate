@@ -24,6 +24,7 @@ import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
+import { PrecisionDate } from "@babylonjs/core/Misc/precisionDate";
 import { Scene } from "@babylonjs/core/scene";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
@@ -109,7 +110,7 @@ import { latentPreparationProgress } from "./scene-resource-progress";
 import { markSceneReadinessDirty, prewarmSceneMaterials, SCENE_DRIVER_COMPILE_TIMEOUT_MS, SCENE_FIRST_FRAME_TIMEOUT_MS, SCENE_SHADER_WARM_TIMEOUT_MS } from "./scene-perf";
 import { installTimerClock } from "./virtual-clock-test-fixtures";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
-import { isSceneGameTimePaused } from "./scene-game-time";
+import { isSceneGameTimePaused, sceneGameTimeNow } from "./scene-game-time";
 import { sceneRenderTargetCaptures } from "./render-target-capture";
 import { DisplayConversion } from "./display-conversion";
 import { SharedOutlineOwner, type SharedOutlineView } from "./shared-outline";
@@ -367,6 +368,22 @@ describe("Play createEngine view", () => {
       expect(progress.at(-1)).toBe(latentPreparationProgress("shaders", 1));
       release();
     } finally { spy.mockRestore(); }
+  });
+
+  it("runs the world's Material time at the game's speed until the session ends, and a Scene Layer's as before", async () => {
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, { sharedEngine: sharedEngine(), playMode: true });
+    handles.push(handle);
+    handle.applyCommand({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud-asset", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(32, 18) });
+    const layer = handle.scene.getEngine().scenes.find((scene) => scene !== handle.scene)!;
+    const passed = (scene: Scene) => { const now = PrecisionDate.Now; return sceneGameTimeNow(scene, now + 1000) - sceneGameTimeNow(scene, now); };
+    expect(passed(handle.scene)).toBe(1000);
+    for (const scale of [0.25, 0]) {
+      handle.applyCommand({ type: "setSimulationTimeScale", scale });
+      expect(passed(handle.scene)).toBeCloseTo(1000 * scale);
+      expect(passed(layer)).toBe(1000);
+    }
+    handle.resetParticleSession();
+    expect(passed(handle.scene)).toBeCloseTo(1000);
   });
 
   it("accounts the geometry of primitives, once where actors share it, and lets it go when they despawn", async () => {
