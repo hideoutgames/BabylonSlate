@@ -23,6 +23,7 @@ import {
 import {
   colliderAffectsNavigation,
   foldHeightFieldMirror,
+  otherWorldShape,
   parseColliderProperties,
   placedShape2DCollider,
   scaleColliderShape,
@@ -206,6 +207,8 @@ export function collisionSurfaces(
       const world = componentWorldFor(component.id);
       const properties = component.properties;
       if (component.classId === "ColliderComponent") {
+        // It does nothing in Play either.
+        if (otherWorldShape(properties.shape, worldKind)) continue;
         const collider = parseColliderProperties(properties, worldKind);
         if (collider.isTrigger) continue;
         // In 2D, Drop stands on what walls the nav bake: Colliders that stay in place (Affects Navigation).

@@ -54,12 +54,12 @@ export function useBreakpointStop(cause: SessionPauseCause | null | undefined): 
     return found && !found.placeholder ? found : undefined;
   }, [assetRegistry, byGuid, registryEpoch]);
   const assetKind = asset ? documentKindForAssetType(asset.header.type) : null;
-  // A Scene's or Scene Layer's script names its own asset by path, as a Class does.
+  // A Class, and a Scene's or Scene Layer's script, names its own asset by path.
   const script = useMemo(() => {
     void registryEpoch;
     const found = isStop && !byGuid ? assetRegistry?.getByPath(cause!.assetGuid!) : undefined;
     const kind = found && documentKindForAssetType(found.header.type);
-    return kind === "scene" || kind === "scene-layer" ? { kind, name: found!.header.name } : undefined;
+    return found && !found.placeholder ? { kind: kind === "scene" || kind === "scene-layer" ? kind : "graph" as const, name: found.header.name } : undefined;
   }, [assetRegistry, byGuid, cause, isStop, registryEpoch]);
   const openId = !isStop
     ? null

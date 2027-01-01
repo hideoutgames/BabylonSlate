@@ -148,6 +148,10 @@ export function useDocumentTabs({
     }
   }, [documentService, documentTransitions, editing, performCloseDocument]);
 
+  const documentCloseRefusal = useCallback((id: string): string | null =>
+    documentTransitions.endsSession({ kind: "close-document", documentId: id }) ? null : documentService.documentCloseRefusal(id),
+  [documentService, documentTransitions]);
+
   const closeDocumentsForPaths = useCallback(
     (paths: Iterable<string>) => {
       documentService.assertAuthoringWritable();
@@ -466,6 +470,7 @@ export function useDocumentTabs({
       | "cancelExclusiveSceneOpen"
       | "openTransientDocument"
       | "closeDocument"
+      | "documentCloseRefusal"
       | "closeDocumentsForPaths"
       | "setActiveDocument"
       | "reorderTabs"
@@ -481,6 +486,7 @@ export function useDocumentTabs({
       cancelExclusiveSceneOpen,
       openTransientDocument,
       closeDocument,
+      documentCloseRefusal,
       closeDocumentsForPaths,
       setActiveDocument,
       reorderTabs,
@@ -497,6 +503,7 @@ export function useDocumentTabs({
       cancelExclusiveSceneOpen,
       openTransientDocument,
       closeDocument,
+      documentCloseRefusal,
       closeDocumentsForPaths,
       setActiveDocument,
       reorderTabs,

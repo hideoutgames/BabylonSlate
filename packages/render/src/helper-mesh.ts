@@ -1,3 +1,4 @@
+import { ObjectTable } from "./object-table";
 /** Editor grid plane and 2D camera frame; both follow the editor camera and never belong to the world. */
 export const GRID_MESH_NAME = "__editor-grid__";
 export const CAMERA_BOUNDS_MESH_NAME = "__editor-camera-bounds__";
@@ -54,7 +55,7 @@ export function markEditorHelperMesh(mesh: { metadata: unknown }): void {
  * Each object's last answer, valid while its metadata is the same object and its name the same string: every writer
  * of a helper flag replaces the metadata object (as `markEditorHelperMesh` does), never edits it in place.
  */
-const answers = new WeakMap<object, { metadata: unknown; name: string; helper: boolean }>();
+const answers = new ObjectTable<object, { metadata: unknown; name: string; helper: boolean }>();
 
 function helperByTags(metadata: unknown, name: string): boolean {
   const meta = metadata as Record<string, unknown> | null;

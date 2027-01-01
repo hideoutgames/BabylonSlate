@@ -4,6 +4,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { drawingMesh } from "./instance-source";
+import { ObjectTable } from "./object-table";
 
 /**
  * Meshes a world view does not draw yet: each had nothing to draw (a spawned mesh, or one whose Material changed)
@@ -48,7 +49,7 @@ const ready = new WeakSet<AbstractMesh>();
 const groupOf = new WeakMap<AbstractMesh, Node>();
 const groups = new WeakMap<Node, Set<AbstractMesh>>();
 /** The Material each mesh last drew with (a probe found it ready, or it was revealed). */
-const drawnWith = new WeakMap<AbstractMesh, Material | null>();
+const drawnWith = new ObjectTable<AbstractMesh, Material | null>();
 const revealListeners = new WeakMap<Scene, Set<(mesh: AbstractMesh) => void>>();
 
 /** The readiness round in progress: hidden meshes some pass found ready, and those one found unready. */

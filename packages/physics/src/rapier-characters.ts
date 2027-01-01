@@ -1,6 +1,6 @@
 import type { QueryFilterFlags, InteractionGroups, Shape, ShapeContact } from "@dimforge/rapier2d-deterministic-compat";
 import { GRAZING, newCapsule, type CharacterFace, type CharacterKnows, type CharacterQueries, type CharacterSurface } from "./character-solver";
-import type { ColliderDesc, ColliderShape, Vec3 } from "./types";
+import type { ColliderDesc, BodyColliderShape, Vec3 } from "./types";
 import { UNITS_PER_METRE } from "@haptic/core";
 
 type Point = { x: number; y: number };
@@ -54,7 +54,7 @@ export type RapierRoundShapes = {
 };
 
 /** Half the size of a shape's bounding box at an angle; a loose one for hulls and chains. */
-function halfExtents(shape: ColliderShape, angle: number): Point {
+function halfExtents(shape: BodyColliderShape, angle: number): Point {
   const c = Math.abs(Math.cos(angle)), s = Math.abs(Math.sin(angle));
   switch (shape.kind) {
     case "capsule2d":
@@ -74,7 +74,7 @@ function halfExtents(shape: ColliderShape, angle: number): Point {
 }
 
 /** How far a shape reaches from its middle, however it is turned. */
-export function shapeReach(shape: ColliderShape): number {
+export function shapeReach(shape: BodyColliderShape): number {
   if (shape.kind === "capsule2d") return shape.halfHeight + shape.radius;
   const { x, y } = halfExtents(shape, 0);
   return shape.kind === "box2d" ? Math.hypot(x, y) : x;
@@ -83,7 +83,7 @@ export function shapeReach(shape: ColliderShape): number {
 /** How far before a contact its normal is measured (half a centimetre). */
 const BEFORE_CONTACT = 0.005 * UNITS_PER_METRE;
 
-type Chain = ColliderShape & { kind: "chain" };
+type Chain = BodyColliderShape & { kind: "chain" };
 
 /** The bounding boxes (left, bottom, right, top) of runs of `size` edges of a chain: a query skips the runs far from it. */
 type ChainRuns = { size: number; boxes: Float64Array };
@@ -175,7 +175,7 @@ export class RapierCharacterQueries implements CharacterQueries {
    * description of a collider that the character collides with, and null for any other.
    */
   begin(
-    collider: RapierCharacterCollider, shape: ColliderShape, body: RapierCharacterBody, rotation: number, dt: number,
+    collider: RapierCharacterCollider, shape: BodyColliderShape, body: RapierCharacterBody, rotation: number, dt: number,
     obstacle: (collider: RapierCharacterCollider) => ColliderDesc | null,
   ): void {
     const at = collider.translation(), origin = body.translation();

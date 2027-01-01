@@ -11,10 +11,10 @@ import {
 } from "react";
 import { FolderIcon } from "lucide-react";
 import { clearDeletedRefsFromProjectSettings, type AssetRegistry, type FolderNode, type IndexedAsset } from "@haptic/assets";
-import { resolveTypeVisual } from "@haptic/editor-kit";
+import { classListLabels, resolveTypeVisual } from "@haptic/editor-kit";
 import type { useDocumentActions, useProjectState, useSourceControl } from "../context/document-context";
 import type { OpenDocument } from "../services/document-service";
-import { classAssetReference, classDeletionCandidates, validateClassDeletionReplacements } from "../lib/class-deletion";
+import { classAssetReference, classDeletionCandidates, isClassAsset, validateClassDeletionReplacements } from "../lib/class-deletion";
 import { fileChangeRefusal } from "../lib/file-change-refusal";
 import { containedAssetPaths, oursLockPaths } from "../lib/source-control-file-ops";
 import {
@@ -26,6 +26,7 @@ import {
   deleteTargetFolders,
   isFolderTreeRoot,
   lastSceneClassDeleteLines,
+  folderPathLabel,
   parentFolderPath,
   rootSelectedFolderPaths,
   type DeleteTarget,
@@ -232,6 +233,12 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     return { ...classAssetReference(asset), replacement: replacement ? classAssetReference(replacement)
       : selectedGuid ? { guid: selectedGuid, classId: "" } : null };
   }), [deletedClasses, referenceAssets, classReplacementChoices]);
+  const classLabelOf = useMemo(() => {
+    const classes = deletedClasses.length > 0 ? referenceAssets.filter(isClassAsset) : [];
+    const labels = classListLabels(classes.map((asset) => ({ name: resolveAssetName(asset.header.guid), path: folderPathLabel(asset.path) })));
+    const byGuid = new Map(classes.map((asset, index) => [asset.header.guid, labels[index]!]));
+    return (guid: string) => byGuid.get(guid) ?? resolveAssetName(guid);
+  }, [deletedClasses, referenceAssets, resolveAssetName]);
   const pickerSource = deletedClasses.find((asset) => asset.header.guid === replacementPicker);
   const pickerCandidates = pickerSource ? classDeletionCandidates(pickerSource, referenceAssets, deletingGuids) : [];
 
@@ -441,7 +448,7 @@ export function useContentBrowserDeleteFlow(deps: ContentBrowserDeleteFlowDeps) 
     deletedClasses,
     pickerCandidates,
     classReplacements,
-    resolveAssetName,
+    classLabelOf,
     busy,
     confirmDelete,
     deleteProgress,

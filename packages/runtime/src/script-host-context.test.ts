@@ -203,11 +203,12 @@ describe("ScriptContext shape", () => {
     const second = host.createContext(null, 0, 0);
 
     // Every script call builds a context: anything stored per context is written per call.
-    expect(Object.keys(first)).toEqual(["self", "deltaSeconds", "tickIndex", "debugTrace", "commandArgs"]);
+    expect(Object.keys(first)).toEqual(["self", "deltaSeconds", "tickIndex", "commandArgs"]);
     expect(first.args).toBe(second.args);
     expect(Object.isFrozen(first.args)).toBe(true);
     // What moved to the prototype still reads through the context.
     expect(first.gamepadConnections).toEqual([]);
+    expect(first.debugTrace).toBeNull();
     expect(first.btFinish?.("success")).toBeUndefined();
   });
 

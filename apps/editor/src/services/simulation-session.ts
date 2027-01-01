@@ -62,7 +62,7 @@ export class SimulationSession {
     this.keepChanges = keepChanges;
     const scene = baseline.content as SerializedScene;
     this.retentionUnavailableReason = scene.settings.sceneLayers.some(entry => entry.enabled)
-      ? "Keep is unavailable for independent SceneLayer startup instances. Discard this session to leave authored data unchanged."
+      ? "Keep is unavailable for independent Scene Layer startup instances. Discard this session to leave authored data unchanged."
       : scene.actors.some(actor => actor.components.some(component => component.classId === "SceneStreamingComponent" && (component.properties.sceneGuid || component.properties.sceneName)))
         ? "Keep is unavailable for independent streamed Scene instances. Discard this session to leave authored data unchanged."
         : scene.actors.some(actor => actor.components.some(component => component.classId === "DynamicRuntimeMeshComponent"))

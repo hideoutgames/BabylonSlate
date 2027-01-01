@@ -118,7 +118,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly lifecycleId: number;
   readonly timeDilation: number;
   /** Set Game Paused's requested state; `GamePauseVoices.sync` applies it to the World before a tick. */
-  readonly gamePaused: boolean;
+  gamePaused: boolean;
   readonly gamePauseVoices: GamePauseVoices;
   /** Set Input Mode's request and the mode in effect; `runTick` applies a request at the start of a tick. */
   readonly inputMode: import("./runtime-input-mode").RuntimeInputMode;

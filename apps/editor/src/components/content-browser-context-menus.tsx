@@ -344,6 +344,11 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     },
     [assetRegistry, browserRoots],
   );
+  /** Whether the selection holds something of a read-only root: Delete in the toolbar is off for it as in the menu. */
+  const selectionReadOnly = useMemo(
+    () => readOnlyRootOf([...selectedGuids], [...selectedFolderPaths]) !== null,
+    [readOnlyRootOf, selectedFolderPaths, selectedGuids],
+  );
 
   const docs = useDocumentation();
   const openSelectionMenu = useCallback(
@@ -504,5 +509,6 @@ export function useContentBrowserContextMenus(deps: ContentBrowserContextMenusDe
     openFolderMenu,
     openTreeRowMenu,
     runSelectionAction,
+    selectionReadOnly,
   };
 }

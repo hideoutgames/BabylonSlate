@@ -316,6 +316,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     componentVariableDefault: (component, name) => component.owner?.sceneLayerId
       ? componentVariableDefault(component.classId, name, "2d")
       : componentVariableDefault(component.classId, name, rt.physics.kind, rt.playScene?.viewportMode),
+    collisionPresetOf: (component) => rt.physics.collisionPreset(component.getVariable("collisionPreset")),
     copyToClipboard: (text) => emit({ type: "copyToClipboard", text, frameId: rt.frameId }),
     openUrl: (url) => emit({ type: "openUrl", url, frameId: rt.frameId }),
     ...(getThirdPartyNotices ? { getThirdPartyNotices } : {}),

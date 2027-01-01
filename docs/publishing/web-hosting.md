@@ -9,6 +9,7 @@ The web package is a folder of static files: `index.html` at its root, the game'
 | HTTPS | Browsers offer what the game uses to check its files, keep saves and get cross-origin isolation only to secure pages, so over plain HTTP the game does not start, and its error screen says so. `localhost` counts as secure while you test. |
 | The whole folder, as packaged | The game reads its files by paths relative to `index.html`. Keep every file and subfolder in place. |
 | JavaScript files served as JavaScript | Browsers refuse to run the game's `.js` files under any other type. Use `text/javascript`. |
+| `.bin` files served | Some hosts refuse file types they do not know. `assets/data-….bin` hold the game's scenes and assets, and `area-lights/areaLightsLTC.bin` is what [Rectangular Area Lights](../components/area-rect-light.md) are drawn with: without it the game runs, but those lights stay dark. |
 | `.wasm` files served as `application/wasm` | Recommended. With another type the game still runs, but the physics and decoder runtimes start more slowly and the browser console shows warnings. |
 
 The game can live at the root of a site or in a subfolder, such as `https://example.com/games/space-game/`. Several games can share a site, each in its own folder.

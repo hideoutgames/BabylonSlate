@@ -252,6 +252,11 @@ describe("resolvePluginGraph", () => {
     expect(resolvePluginGraph(plugins, "new-engine").order.map((entry) => entry.pluginGuid)).toEqual(["base", "pack"]);
     expect(resolvePluginGraph([pack]).diagnostics)
       .toContainEqual(expect.objectContaining({ code: "plugin.missing", severity: "error", message: expect.stringMatching(/^"Pack" needs a plugin that is not installed/) }));
+    // Installed but off is not missing.
+    expect(resolvePluginGraph([pack], undefined, undefined, plugins)).toMatchObject({ order: [], diagnostics: [
+      { code: "plugin.engine_unsatisfiable" },
+      { code: "plugin.dependency_blocked", severity: "error", dependencyGuid: "base", message: '"Pack" needs "Base", which is off, so it stays off too. Turn on "Base", or remove the dependency from "Pack".' },
+    ] });
     base.settings.pluginDependencies = [{ guid: "pack", version: "0.1" }];
     expect(resolvePluginGraph(plugins).diagnostics)
       .toContainEqual(expect.objectContaining({ code: "plugin.cycle", severity: "error" }));

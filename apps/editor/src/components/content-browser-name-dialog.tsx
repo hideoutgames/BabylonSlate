@@ -67,6 +67,8 @@ export function ContentBrowserNameDialog({
             }
           aria-invalid={Boolean(nameDialogError) || undefined}
           value={nameDialog?.value ?? ""}
+          // The dialog focuses it as it opens: typing replaces the name, as renaming in place does.
+          onFocus={(event) => event.currentTarget.select()}
           onChange={(event) =>
             setNameDialog((current) =>
               current ? { ...current, value: event.target.value } : current,

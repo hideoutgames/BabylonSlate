@@ -485,6 +485,24 @@ describe("RuntimeDriver.executeConsoleCommand", () => {
     } finally { runtime.stop(); }
   });
 
+  it("prints the value of gpuload and framesinflight when it is left out, as it does for every command that sets one", () => {
+    const runtime = createInProcessRuntime({ seed: 1 });
+    const said = (line: string) => runtime.executeConsoleCommand(line).output;
+    expect([said("gpuload"), said("framesinflight")]).toEqual(["gpuload 0", "framesinflight 2"]);
+    for (const line of ["gpuload 8", "framesinflight off"]) runtime.executeConsoleCommand(line);
+    expect([said("gpuload"), said("framesinflight")]).toEqual(["gpuload 8", "framesinflight off"]);
+    runtime.stop();
+  });
+
+  it("says that no snapshot is recording instead of reporting one stopped", () => {
+    const runtime = createInProcessRuntime({ seed: 1 });
+    expect(runtime.executeConsoleCommand("snapshot stop")).toEqual({ success: false, output: "no snapshot is recording" });
+    runtime.executeConsoleCommand("snapshot start");
+    expect(runtime.executeConsoleCommand("snapshot start")).toEqual({ success: false, output: "snapshot already recording" });
+    expect(runtime.executeConsoleCommand("snapshot stop")).toEqual({ success: true, output: "snapshot stopped" });
+    runtime.stop();
+  });
+
   it("refuses extra arguments instead of dropping them", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true });
     runtime.start();

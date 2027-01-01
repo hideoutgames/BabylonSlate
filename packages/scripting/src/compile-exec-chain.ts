@@ -18,6 +18,7 @@ import {
   emitReturnValue,
   loopCheck,
   ownRegion,
+  probeLookups,
   traceProbe,
   emitComment,
   type CodegenState,
@@ -30,7 +31,7 @@ import { startChain } from "./compile-exec-chains";
 import { execInput, execMerges, waitsAlong } from "./compile-exec-merges";
 import { ensurePure, makeCtx, type NodeOutputs } from "./compile-expressions";
 import { deadReference } from "./compile-pin-values";
-import { emitExecProbes, emitStatementNode } from "./compile-statements";
+import { emitEntryOutputProbe, emitExecProbes, emitStatementNode } from "./compile-statements";
 import {
   emitFlowSwitch,
   emitStructuredFlow,
@@ -117,6 +118,8 @@ export function emitExecChain(
   while (current) {
     const node = s.index.node(current);
     if (!node) break;
+    const lookups = visited.size === 0 ? [] : probeLookups(s).map(({ name, value }) => `${name} = ${value};`);
+    if (lookups.length > 0) emitBody(s, `  ${lookups.join(" ")}`).relookup = true;
     // Taking a wire is reported before the node's loop wrapper opens (once per
     // arrival) and also before a back edge's `continue`, never on loop re-entry.
     if (s.traceExecution && currentVia !== undefined) {
@@ -184,7 +187,10 @@ export function emitExecChain(
       break;
     }
     // Event entries that gate their chain on live input report inside the gate.
-    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) emitExecProbes(s, node.id);
+    if (!GATED_EVENT_TYPE_IDS.has(node.typeId)) {
+      emitExecProbes(s, node.id);
+      emitEntryOutputProbe(s, node);
+    }
     emitEpoch(s);
 
     if (node.typeId === "flow.branch") {

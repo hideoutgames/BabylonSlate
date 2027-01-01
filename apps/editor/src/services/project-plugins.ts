@@ -197,6 +197,9 @@ export class ProjectPlugins {
     });
     const { diagnostics } = resolvePluginGraph(
       this.pluginDescriptors.filter((plugin) => enabledGuids.has(plugin.pluginGuid)),
+      undefined,
+      undefined,
+      this.pluginDescriptors,
     );
     this.pluginDiagnostics = diagnostics;
     const discoveredGuids = new Set(

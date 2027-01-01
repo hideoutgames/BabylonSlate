@@ -197,7 +197,8 @@ export function cableWorldPoint(world: World, actor: Actor, component: ActorComp
   return x >= LOWEST && x <= HIGHEST && y >= LOWEST && y <= HIGHEST && z >= LOWEST && z <= HIGHEST;
 }
 
-const NO_TRIGGERS = { includeTriggers: false } as const;
+/** A cable is a body: it meets solid tiles at their outline alone. */
+const SOLID_BODIES = { includeTriggers: false, outlinesOnly: true } as const;
 
 function fallbackSweep(backend: PhysicsBackend, radius: number): SphereSweepQuery {
   const start: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
@@ -208,7 +209,7 @@ function fallbackSweep(backend: PhysicsBackend, radius: number): SphereSweepQuer
       start.position.x = sx; start.position.y = sy; start.position.z = sz;
       end.position.x = ex; end.position.y = ey; end.position.z = ez;
       // Cables rest on solid colliders only, as the native sphere sweeps do.
-      return backend.shapeSweep(shape, start, end, NO_TRIGGERS);
+      return backend.shapeSweep(shape, start, end, SOLID_BODIES);
     },
     dispose() {},
   };

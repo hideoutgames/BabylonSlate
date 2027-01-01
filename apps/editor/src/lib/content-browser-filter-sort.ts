@@ -9,6 +9,7 @@ type AssetSearchHaystack = {
   sourceName: string;
   sourcePath: string;
   sourceType: string;
+  shownType: string;
   text: string;
 };
 
@@ -19,14 +20,19 @@ type AssetSearchHaystack = {
  */
 const assetSearchHaystacks = new WeakMap<IndexedAsset, AssetSearchHaystack>();
 
-function assetSearchHaystack(asset: IndexedAsset): AssetSearchHaystack {
-  const { name, type } = asset.header;
+/** An asset's type as its tile names it: a Class by what it derives from (`TypeVisual.classKind`), any other by its type's name. */
+type AssetTypeName = (asset: IndexedAsset) => string;
+const storedTypeName: AssetTypeName = (asset) => assetTypeLabel(asset.header.type);
+
+function assetSearchHaystack(asset: IndexedAsset, typeName: AssetTypeName): AssetSearchHaystack {
+  const { name, type } = asset.header, shownType = typeName(asset);
   const cached = assetSearchHaystacks.get(asset);
   if (
     cached &&
     cached.sourceName === name &&
     cached.sourcePath === asset.path &&
-    cached.sourceType === type
+    cached.sourceType === type &&
+    cached.shownType === shownType
   ) {
     return cached;
   }
@@ -34,8 +40,9 @@ function assetSearchHaystack(asset: IndexedAsset): AssetSearchHaystack {
     sourceName: name,
     sourcePath: asset.path,
     sourceType: type,
-    // The header type and the name the editor shows for it, so "scene layer" finds a SceneLayer.
-    text: `${name} ${asset.path} ${type} ${assetTypeLabel(type)}`.toLowerCase(),
+    shownType,
+    // The header type, its name and what the tile shows, so "scene layer" finds a SceneLayer and "actor" a Class based on Actor.
+    text: `${name} ${asset.path} ${type} ${assetTypeLabel(type)} ${shownType}`.toLowerCase(),
   };
   assetSearchHaystacks.set(asset, haystack);
   return haystack;
@@ -51,6 +58,7 @@ export function filterAssets(
     folderGuids: Set<string> | null;
     typeFilters: string[] | null;
     search: string;
+    typeName?: AssetTypeName;
   },
 ): IndexedAsset[] {
   const types = options.typeFilters ?? [];
@@ -62,7 +70,7 @@ export function filterAssets(
     if (types.length > 0 && !types.includes(asset.header.type)) {
       return false;
     }
-    return words.length === 0 || holdsSearchWords(assetSearchHaystack(asset).text, words);
+    return words.length === 0 || holdsSearchWords(assetSearchHaystack(asset, options.typeName ?? storedTypeName).text, words);
   });
 }
 
@@ -87,10 +95,10 @@ export const CONTENT_BROWSER_SORT_OPTIONS: ReadonlyArray<{
 ];
 
 /**
- * Same ordering as `localeCompare(b, undefined, { sensitivity: "base" })`,
+ * Same ordering as `localeCompare(b, undefined, { numeric: true, sensitivity: "base" })`, so Run_2 comes before Run_10,
  * without building a collator per comparison.
  */
-const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const compareNames = NAME_COLLATOR.compare;
 
 function compareAssetNames(a: IndexedAsset, b: IndexedAsset): number {
@@ -108,6 +116,7 @@ function assetMtime(asset: IndexedAsset): number {
 export function sortAssets(
   assets: readonly IndexedAsset[],
   mode: ContentBrowserSortMode,
+  typeName: AssetTypeName = storedTypeName,
 ): IndexedAsset[] {
   return [...assets].sort((left, right) => {
     let primary = 0;
@@ -119,7 +128,7 @@ export function sortAssets(
         break;
       case "type-asc":
       case "type-desc":
-        primary = compareNames(left.header.type, right.header.type);
+        primary = compareNames(typeName(left), typeName(right));
         if (mode === "type-desc") primary = -primary;
         break;
       case "date-asc":

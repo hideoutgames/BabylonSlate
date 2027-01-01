@@ -38,9 +38,9 @@ type Save = (project: ProjectService, name: string, script: SerializedGraph, par
 const scene: Save = (project, name, script) => project.saveDocument("scene", `assets/${name}.scene.hasset`, { ...createDefaultScene(), script });
 const layer: Save = (project, name, script) => project.saveDocument("scene-layer", `assets/${name}.scenelayer.hasset`, { ...createDefaultSceneLayer(), script });
 const graphClass = (parent: string): Save => (project, name, script) => project.saveDocument("graph", `assets/${name}.class.hasset`, script, { parentClass: parent });
-const animation: Save = async (project, name, script) => {
-  const made = createDefaultAnimGraph(name);
-  await project.saveDocument("anim-graph-3d", `assets/${name}.animgraph.hasset`, { ...made, animationObject: { nodes: [...made.animationObject.nodes, ...script.nodes], edges: script.edges } } as never);
+const animation = (dimension: "3d" | "2d"): Save => async (project, name, script) => {
+  const made = createDefaultAnimGraph(name, { dimension });
+  await project.saveDocument(`anim-graph-${dimension}`, `assets/${newAssetFileName(dimension === "2d" ? "AnimationGraph2D" : "AnimationGraph3D", name)}`, { ...made, animationObject: { nodes: [...made.animationObject.nodes, ...script.nodes], edges: script.edges } } as never);
 };
 
 const CALLERS: ReadonlyArray<readonly [kind: string, save: Save]> = [
@@ -55,7 +55,10 @@ const CALLERS: ReadonlyArray<readonly [kind: string, save: Save]> = [
   ["a Behaviour Tree service", graphClass("BTService")],
   ["a Scene", scene],
   ["a Scene Layer", layer],
-  ["an Animation Graph", animation],
+  ["an Animation Graph", animation("3d")],
+  ["a 2D Animation Graph", animation("2d")],
+  ["a Debug Command", graphClass("DebugCommand")],
+  ["a Timeline Clip", graphClass("TimelineClip")],
 ];
 /** Code that calls Ask on some actor. What it calls decides at run time whether it gets a Promise. */
 const CODE_CALLER = `export default class CodeCaller extends Actor {\n  async go(): Promise<void> { await (Engine.Interfaces.call(Engine.Actor.getActorOfClass(Actor)!, Talks, "ask") as any); this.ctx.log("log", "Kit", "after"); }\n}\n`;
@@ -126,6 +129,17 @@ it.each([["Scene Layer", layer, "SceneLayer"], ["Scene", scene, "Scene"]] as con
   await save(project, "Waiter", waiting(talks));
   const classId = `${prefix}:${guidOf(project, "Waiter")}`;
   await graphClass("Actor")(project, "Caller", calling(callFn("call", WORK, classId, { implicitSelf: false })));
+  const caller = guidOf(project, "Caller"), { play, exported } = await compileBothWays(project, document, [caller]);
+  const [played, packaged] = [play, exported].map((scripts) => scripts.find((script) => script.assetGuid === caller)!.source);
+  expect(packaged).toContain("(yield ctx.invokeFunction(");
+  expect(played).toBe(packaged);
+});
+
+it("a Call of a Function Library's function waits for it", async () => {
+  const { project, document, talks } = await makeProject(), { members, functionGraphs } = waiting(talks);
+  await graphClass("FunctionLibrary")(project, "Waiter", { nodes: [], edges: [], members: members!.filter((member) => member.id === WORK.id), functionGraphs: { work: functionGraphs!.work! } });
+  const go = customEvent("go", "Go"), call = callFn("call", WORK, "Waiter", { static: true }), log = node("log", "debug.log", { "default:message": "after" });
+  await graphClass("Actor")(project, "Caller", { nodes: [go, call, log], edges: [exec(go, call), exec(call, log)], members: [] });
   const caller = guidOf(project, "Caller"), { play, exported } = await compileBothWays(project, document, [caller]);
   const [played, packaged] = [play, exported].map((scripts) => scripts.find((script) => script.assetGuid === caller)!.source);
   expect(packaged).toContain("(yield ctx.invokeFunction(");

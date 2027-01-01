@@ -101,6 +101,65 @@ describe("node breakpoints", () => {
     } finally { scenario.stop(); }
   });
 
+  describe("that change while a run waits", () => {
+    /** Logs "one" on Begin Play, waits, logs "two", waits and logs "three". */
+    const waiting = compileClassScript({ registry, classId: "Hero", compile: { instrumentExecutionTrace: true }, graph: {
+      id: "event-graph", kind: "event",
+      nodes: [graphNode(registry, "begin", "flow.event.beginPlay"), log("one", "one"), graphNode(registry, "wait", "timers.delay", { "default:duration": 0.05 }), log("two", "two"),
+        graphNode(registry, "waitMore", "timers.delay", { "default:duration": 0.05 }), log("three", "three")],
+      edges: [wire("begin", "execOut", "one", "execIn"), wire("one", "execOut", "wait", "execIn"), wire("wait", "execOut", "two", "execIn"), wire("two", "execOut", "waitMore", "execIn"), wire("waitMore", "execOut", "three", "execIn")],
+    } });
+
+    it.each([
+      ["added", [], ["two"], ["two"]], ["removed", ["two"], [], []], ["moved", ["two"], ["three"], ["three"]], ["kept", ["two"], ["two"], ["two"]],
+    ])("apply the next time the node runs: %s", async (_name, first, then, stopped) => {
+      const scenario = await startGraphScenario({ scripts: [waiting], actors: heroes.slice(0, 1), runtime: { breakpoints: first.map(at) } });
+      try {
+        await scenario.tick();
+        scenario.runtime.applyBreakpoints(then.map(at));
+        for (let tick = 0; tick < 12; tick++) {
+          await scenario.tick();
+          scenario.runtime.resume();
+        }
+        expect(scenario.logs("Scenario")).toEqual(["one", "two", "three"]);
+        expect(pauses(scenario.commands).map(({ nodeId }) => nodeId)).toEqual(stopped);
+      } finally { scenario.stop(); }
+    });
+
+    it.each([
+      ["set from the start", ["left", "right"], ["left", "right"], ["left", "right"]], ["set while both wait", [], ["left", "right"], ["left", "right"]],
+      ["removed from one of them", ["left", "right"], ["right"], ["right"]], ["moved to the other", ["left"], ["right"], ["right"]],
+    ])("apply to the outputs of a Sequence that wait together: %s", async (_name, first, then, stopped) => {
+      const wait = (id: string, duration: number) => graphNode(registry, id, "timers.delay", { "default:duration": duration });
+      const script = compileClassScript({ registry, classId: "Hero", compile: { instrumentExecutionTrace: true }, graph: {
+        id: "event-graph", kind: "event",
+        nodes: [graphNode(registry, "begin", "flow.event.beginPlay"), graphNode(registry, "both", "flow.sequence"), wait("waitLeft", 0.05), log("left", "left"), wait("waitRight", 0.1), log("right", "right")],
+        edges: [wire("begin", "execOut", "both", "execIn"), wire("both", "then0", "waitLeft", "execIn"), wire("both", "then1", "waitRight", "execIn"), wire("waitLeft", "execOut", "left", "execIn"), wire("waitRight", "execOut", "right", "execIn")],
+      } });
+      const scenario = await startGraphScenario({ scripts: [script], actors: heroes.slice(0, 1), runtime: { breakpoints: first.map(at) } });
+      try {
+        await scenario.tick();
+        scenario.runtime.applyBreakpoints(then.map(at));
+        for (let tick = 0; tick < 12; tick++) {
+          await scenario.tick();
+          scenario.runtime.resume();
+        }
+        expect(scenario.logs("Scenario")).toEqual(["left", "right"]);
+        expect(pauses(scenario.commands).map(({ nodeId }) => nodeId)).toEqual(stopped);
+      } finally { scenario.stop(); }
+    });
+
+    it("show the rest of a run in the graph once its object is followed", async () => {
+      const scenario = await startGraphScenario({ scripts: [waiting], actors: heroes.slice(0, 1) });
+      try {
+        await scenario.tick();
+        scenario.runtime.applyDebugObserve({ kind: "class", classId: "Hero" }, "hero-1");
+        await scenario.tick(12);
+        expect(scenario.commands.flatMap((command) => command.type === "executionTrace" ? command.graphs.flatMap(({ nodes }) => nodes) : [])).toEqual(["two", "waitMore", "three"]);
+      } finally { scenario.stop(); }
+    });
+  });
+
   it("keep the frame an unfollowed object stopped in, and send it once the editor follows that object", async () => {
     const scenario = await startGraphScenario({
       scripts: [heroScript()],
@@ -121,7 +180,7 @@ describe("node breakpoints", () => {
           edges: ["tick.execOut->logA.execIn", "logA.execOut->logB.execIn"],
         })],
         steps: [
-          [0, "tick", null, []],
+          [0, "tick", null, [["tick", "deltaSeconds", "out", "0.0167"]]],
           [0, "logA", "tick.execOut->logA.execIn", []],
           [0, "logB", "logA.execOut->logB.execIn", []],
         ],
@@ -277,6 +336,31 @@ describe("breakpoint conditions and hit counts", () => {
       await scenario.tick();
       expect(pauses(scenario.commands)).toEqual([expect.objectContaining({ nodeId: "count" })]);
     } finally { scenario.stop(); }
+  });
+
+  it("stop when what an event hands its chain meets the condition, whether a node reads it or not", async () => {
+    const custom = compileClassScript({
+      registry,
+      classId: "Hero",
+      compile: { instrumentExecutionTrace: true },
+      graph: {
+        id: "event-graph",
+        kind: "event",
+        nodes: [graphNode(registry, "tick", "flow.event.tick"), log("logTick", "tick"), log("logDelta", "")],
+        edges: [wire("tick", "execOut", "logTick", "execIn"), wire("logTick", "execOut", "logDelta", "execIn"), wire("tick", "deltaSeconds", "logDelta", "message")],
+      },
+    });
+    for (const script of [counterScript(), custom]) for (const [op, stops] of [[">", 1], ["<", 0]] as const) {
+      const scenario = await startGraphScenario({
+        scripts: [script],
+        actors: heroes.slice(0, 1),
+        runtime: { breakpoints: [{ ...at("tick"), condition: { pinId: "deltaSeconds", direction: "out", op, value: 0 } }] },
+      });
+      try {
+        await scenario.tick();
+        expect(pauses(scenario.commands)).toEqual(stops ? [expect.objectContaining({ nodeId: "tick", entryNodeId: "tick" })] : []);
+      } finally { scenario.stop(); }
+    }
   });
 
   it("stop only on the Nth time the node runs, counting every object", async () => {

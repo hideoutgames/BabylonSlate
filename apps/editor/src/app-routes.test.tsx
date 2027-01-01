@@ -12,8 +12,8 @@ import { AppRoutes } from "./app-routes";
 
 const documentState = vi.hoisted(() => ({
   route: "home" as "home" | "editor",
-  recoveryAvailable: false,
-  keepRecovery: vi.fn(async () => {}),
+  needsReconnect: false,
+  reconnectProject: vi.fn(async () => {}),
 }));
 
 // Project I/O and the GPU editor are the two external sides of this route boundary.
@@ -22,17 +22,14 @@ vi.mock("./context/document-context", async () => (await import("./testing/docum
   listedProjects: [],
   homepageReady: true,
   templates: [],
-  needsReconnect: false,
-  recoveryAvailable: documentState.recoveryAvailable,
+  needsReconnect: documentState.needsReconnect,
   createEmptyProject: async () => {},
   createFromTemplate: async () => {},
   openProject: async () => {},
   openListedProject: async () => {},
   updateListedProject: async () => {},
   removeListedProject: async () => {},
-  reconnectProject: async () => {},
-  keepRecovery: documentState.keepRecovery,
-  dismissRecovery: async () => {},
+  reconnectProject: documentState.reconnectProject,
   refreshTemplates: async () => {},
 })));
 vi.mock("./routes/editor-route", () => ({
@@ -68,46 +65,33 @@ afterEach(() => {
   vi.unstubAllGlobals();
   cleanup();
   documentState.route = "home";
-  documentState.recoveryAvailable = false;
-  documentState.keepRecovery.mockReset();
+  documentState.needsReconnect = false;
+  documentState.reconnectProject.mockReset();
   vi.unstubAllEnvs();
 });
 
 describe("application route lifetime", () => {
-  it("keeps homepage actions locked until recovery finishes", async () => {
+  it("keeps the Project Browser's actions locked until the one under way has finished", async () => {
     vi.stubEnv("VITE_CLERK_PUBLISHABLE_KEY", "");
-    documentState.recoveryAvailable = true;
-    let finishRecovery!: () => void;
-    documentState.keepRecovery.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishRecovery = resolve;
-        }),
-    );
+    documentState.needsReconnect = true;
+    let finish!: () => void;
+    documentState.reconnectProject.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
     render(
       <TooltipProvider>
         <AppRoutes />
       </TooltipProvider>,
     );
-    const recover = await screen.findByRole("button", { name: "Recover" });
-    await waitFor(
-      () => expect(document.querySelector(".haptic-loading")).toBeNull(),
-      { timeout: 5000 },
-    );
-    fireEvent.click(recover);
-    // Let a discarded recovery Promise unlock actions, if the route drops it.
+    const reconnect = await screen.findByRole("button", { name: "Reconnect" });
+    await waitFor(() => expect(document.querySelector(".haptic-loading")).toBeNull(), { timeout: 5000 });
+    const locked = () => [screen.getByTestId("create-project"), reconnect].map((button) => (button as HTMLButtonElement).disabled);
+    expect(locked()).toEqual([false, false]);
+    fireEvent.click(reconnect);
+    await waitFor(() => expect(documentState.reconnectProject).toHaveBeenCalledOnce());
+    // Let a route that drops the action's Promise unlock them.
     await act(async () => {});
-    expect(screen.getByTestId("create-project")).toHaveProperty(
-      "disabled",
-      true,
-    );
-    expect(recover).toHaveProperty("disabled", true);
-    await act(async () => finishRecovery());
-    expect(screen.getByTestId("create-project")).toHaveProperty(
-      "disabled",
-      false,
-    );
-    expect(recover).toHaveProperty("disabled", false);
+    expect(locked()).toEqual([true, true]);
+    await act(async () => finish());
+    await waitFor(() => expect(locked()).toEqual([false, false]));
   });
 
   it("removes the project browser and its open profile when entering the editor, and starts fresh on return", async () => {

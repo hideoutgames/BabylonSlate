@@ -109,6 +109,7 @@ export * from "./asset-variable-references";
 export * from "./asset-loading";
 export * from "./asset-catalog";
 export * from "./asset-file-name";
+export * from "./asset-list-labels";
 export * from "./asset-folders";
 export * from "./asset-queries";
 export * from "./movable-buffer";

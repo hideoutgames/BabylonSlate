@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InlineRenameInput, PropertyGrid } from "@haptic/editor-kit";
-import { MAIN_CLASS_FILE, documentId, type SerializedGraph } from "@haptic/core";
+import { documentId, type SerializedGraph } from "@haptic/core";
 import { installMemoryOpfs, unmountDocumentProvider } from "../testing/real-document-provider";
 import { useDocumentStateProbe, type DocumentStateProbe } from "../testing/document-state-probe";
 import { tabCloseRequest } from "../lib/tab-close-request";
 import { DocumentProvider, useDocumentActions, useOpenDocument, type DocumentActions } from "./document-context";
 import { KeybindProvider, useKeybindCommand } from "./keybind-context";
+import { BASIC_2D_CLASS_FILE } from "../services/project-scaffold";
 
 /*
  * Save All with text still being typed, on the real DocumentProvider: a field
@@ -53,7 +54,7 @@ function SaveAllShortcut() {
   return null;
 }
 
-const CLASS_ID = documentId({ kind: "graph", path: MAIN_CLASS_FILE });
+const CLASS_ID = documentId({ kind: "graph", path: BASIC_2D_CLASS_FILE });
 
 function useHealth() {
   const { applyGraphChange } = useDocumentActions();
@@ -108,7 +109,7 @@ async function openProjectWithHealth(field: "category" | "rename") {
   await waitFor(() => expect(seen.documents!.homepageReady).toBe(true));
   const actions = seen.actions!;
   await act(() => actions.createEmptyProject("Drafts", { kind: "2d" }));
-  await act(() => actions.openDocument({ kind: "graph", path: MAIN_CLASS_FILE, label: "Main" }));
+  await act(() => actions.openDocument({ kind: "graph", path: BASIC_2D_CLASS_FILE, label: "Main" }));
   const graph = actions.getOpenDocuments().find((doc) => doc.id === CLASS_ID)!.content as SerializedGraph;
   await act(() => actions.applyGraphChange(CLASS_ID, { ...graph, members: [
     ...(graph.members ?? []), { id: "health", kind: "variable", name: "Health", typeId: "float", defaultValue: 100 },
@@ -119,7 +120,7 @@ async function openProjectWithHealth(field: "category" | "rename") {
 }
 
 async function storedHealth(actions: DocumentActions) {
-  const stored = await actions.loadAssetDocument("graph", MAIN_CLASS_FILE) as SerializedGraph;
+  const stored = await actions.loadAssetDocument("graph", BASIC_2D_CLASS_FILE) as SerializedGraph;
   return stored.members?.find((entry) => entry.id === "health");
 }
 

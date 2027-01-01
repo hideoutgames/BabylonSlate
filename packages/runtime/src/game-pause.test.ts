@@ -199,7 +199,7 @@ describe("Set Game Paused", () => {
     expect(after(scenario, resumed, "setVoicePaused")).toEqual([{ type: "setVoicePaused", voiceId: "music", paused: false }]);
   });
 
-  it("holds the sounds of a Scene loaded again while the game stays paused", async () => {
+  it("lets the sounds of a Scene loaded again play on, as Change Scene ends the pause", async () => {
     const scene = { ...createDefaultScene(), actors: [createActor("speaker", "Speaker", { components: [
       { id: "music", classId: "AudioComponent", properties: { audioAssetGuid: "song", loop: true } },
     ] })] };
@@ -215,7 +215,8 @@ describe("Set Game Paused", () => {
     scenario.stop();
     const sent = scenario.commands.slice(restarted).flatMap((command) =>
       command.type === "playSound" ? ["play"] : command.type === "setVoicePaused" ? [`paused ${String(command.paused)}`] : []);
-    expect(sent).toEqual(["play", "paused true"]);
+    // The pause holds the new sound until the next tick, from which the game runs.
+    expect(sent).toEqual(["play", "paused true", "paused false"]);
   });
 
   it("keeps the Game Instance ticking only when its class defaults set Tick on Pause", async () => {
