@@ -1,7 +1,6 @@
 import type { HavokPhysicsWithBindings, HP_BodyId, HP_ConstraintId, HP_ShapeId, MassProperties } from "@babylonjs/havok";
 import type { ColliderDesc, ColliderShape, HeightFieldColliderShape, PhysicsTransform, RigidBodyDesc } from "./types";
 import { validateColliderShape } from "./collider-validation";
-import type { LocalBounds } from "./contact-shape";
 import {
   checked,
   checkedValue,
@@ -42,8 +41,8 @@ export type BodyRecord = {
   reporting: boolean;
   colliders: Map<string, ColliderRecord>;
   container: HP_ShapeId | null;
-  /** The compound includes shapes hosted for other actors; hits resolve per shape. */
-  hostsShapes: boolean;
+  /** The colliders that native contacts named by a path into the compound (`HavokContacts.hitCollider`), by path. */
+  hitPaths: Map<number, ColliderRecord>;
   /** Last stepped 12 matrix floats (cols 0..3 xyz) read from the Havok body buffer, or null before first step/after mutation. */
   lastBufferMatrix: Float32Array | null;
   /** True when the last step observed a pose change (or before the first step / after an explicit mutation). */
@@ -68,8 +67,6 @@ export type ColliderRecord = {
    * Overlap pairs: exactly one shape pair passes the filter for each Overlap pair, and none for a Block pair.
    */
   proxy?: HP_ShapeId;
-  /** Convex and mesh bounds for contact attribution, computed on first use. */
-  bounds?: LocalBounds | null;
   /**
    * Position in the backend's `colliders` map order: assigned each time a transaction re-inserts the collider, so the
    * lowest sequence among an owner's colliders is the one a `colliders` scan would reach first.

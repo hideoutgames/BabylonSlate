@@ -712,7 +712,7 @@ describe("Havok explicit native motion", () => {
 });
 
 describe("Havok contact reports", () => {
-  it("reports one hit per actor pair per poll window, naming the owner's first collider in transaction order", async () => {
+  it("reports one hit per collider pair per poll window, naming the colliders that touch whatever their order", async () => {
     const backend = await create();
     // 1 m boxes, as a game builds them.
     const M = UNITS_PER_METRE;
@@ -734,11 +734,11 @@ describe("Havok contact reports", () => {
       expect(hits()).toEqual([
         { actorAId: "pad", actorBId: "visitor", colliderAId: "own", colliderBId: "visitor-shape" },
       ]);
-      // A transaction on the pad's body re-lists "own" behind the host's shape, which the next report names first.
+      // A transaction on the pad's body re-lists "own" behind the host's shape, which is not the one that is touched.
       backend.createCollider({ ...box("extra", 3 * M, 0.5 * M), bodyId: "pad" });
       for (let i = 0; i < 3; i++) backend.step(1 / 60);
       expect(hits()).toEqual([
-        { actorAId: "pad", actorBId: "visitor", colliderAId: "hosted", colliderBId: "visitor-shape" },
+        { actorAId: "pad", actorBId: "visitor", colliderAId: "own", colliderBId: "visitor-shape" },
       ]);
     } finally {
       backend.dispose();

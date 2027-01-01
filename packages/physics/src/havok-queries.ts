@@ -132,13 +132,9 @@ const TOUCH_HITS = 16;
 /** Shapes one query of `sphereOverlap` finds; one with more around it asks again for the rest. */
 const OVERLAP_HITS = 32;
 
-/** Whether one of the body's solid colliders and `other` block each other (each layer in the other's Block mask). */
-function blocksAnySolid(record: BodyRecord, other: ColliderRecord): boolean {
-  for (const own of record.colliders.values()) {
-    if (own.desc.isTrigger) continue;
-    if ((own.desc.layer & other.desc.mask) !== 0 && (other.desc.layer & own.desc.mask) !== 0) return true;
-  }
-  return false;
+/** Whether two solid colliders block each other (each layer in the other's Block mask). */
+function blocks(a: ColliderRecord, b: ColliderRecord): boolean {
+  return !a.desc.isTrigger && !b.desc.isTrigger && (a.desc.layer & b.desc.mask) !== 0 && (b.desc.layer & a.desc.mask) !== 0;
 }
 
 /** What the queries read from the backend that owns the world. */
@@ -233,7 +229,7 @@ export class HavokQueries {
    * body's native handle, a point on the touched surface (world units) and its normal. Dynamic bodies are left to the
    * native events.
    */
-  kinematicTouches(record: BodyRecord, touch: (otherHpBodyId: number, point: Vec3, normal: Vec3) => void): void {
+  kinematicTouches(record: BodyRecord, touch: (other: BodyRecord, touched: ColliderRecord, own: ColliderRecord, point: Vec3, normal: Vec3) => void): void {
     const shape = record.attachedShape;
     if (!shape || !record.inWorld) return;
     const { havok } = this.host, { touchQuery } = this, { position, rotation } = record.pose, turn = touchQuery[2];
@@ -248,7 +244,7 @@ export class HavokQueries {
     );
     const hits = checkedValue(havok, havok.HP_QueryCollector_GetNumHits(this.touchCollector), "kinematic touch count");
     for (let i = 0; i < hits; i++) {
-      const [, , hitWorld] = checkedValue(
+      const [, hitOwn, hitWorld] = checkedValue(
         havok,
         havok.HP_QueryCollector_GetShapeProximityResult(this.touchCollector, i),
         "kinematic touch result",
@@ -257,14 +253,15 @@ export class HavokQueries {
       const other = otherId === undefined ? undefined : this.host.bodies.get(otherId);
       if (!other || other === record || other.desc.motionType === "dynamic" || !(record.reporting || other.reporting)) continue;
       const touched = shapeCollider(other, hitWorld[1][0]);
-      if (!touched || touched.desc.isTrigger || !blocksAnySolid(record, touched)) continue;
+      const own = shapeCollider(record, hitOwn[1][0]);
+      if (!touched || touched.desc.isTrigger || !own || !blocks(own, touched)) continue;
       this.touchPoint.x = fromHavokLength(hitWorld[3][0]);
       this.touchPoint.y = fromHavokLength(hitWorld[3][1]);
       this.touchPoint.z = fromHavokLength(hitWorld[3][2]);
       this.touchNormal.x = hitWorld[4][0];
       this.touchNormal.y = hitWorld[4][1];
       this.touchNormal.z = hitWorld[4][2];
-      touch(Number(hitWorld[0][0]), this.touchPoint, this.touchNormal);
+      touch(other, touched, own, this.touchPoint, this.touchNormal);
     }
   }
 

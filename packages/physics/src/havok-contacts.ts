@@ -1,19 +1,10 @@
 import type { HavokPhysicsWithBindings, HP_WorldId } from "@babylonjs/havok";
-import type { ColliderDesc, PhysicsContactEvent, Vec3 } from "./types";
-import {
-  CONTACT_SHAPE_TIE_TOLERANCE,
-  colliderSignedDistance,
-  inverseTransformPoint,
-  localShapeBounds,
-} from "./contact-shape";
+import type { PhysicsContactEvent, Vec3 } from "./types";
 import { shapeCollider, type BodyRecord, type ColliderRecord } from "./havok-records";
 import { checked, checkedValue, embindEnumValue, fromHavokLength } from "./havok-wasm-memory";
 
-function contactDistance(collider: ColliderRecord, x: number, y: number, z: number): number {
-  if (collider.bounds === undefined && (collider.desc.shape.kind === "convex" || collider.desc.shape.kind === "mesh"))
-    collider.bounds = localShapeBounds(collider.desc.shape);
-  return colliderSignedDistance(collider.desc, collider.bounds ?? null, x, y, z);
-}
+/** How many paths into its compound a body remembers: a mesh among its shapes has one for each triangle. */
+const MAX_HIT_PATHS = 4096;
 
 type HitEvent = Extract<PhysicsContactEvent, { kind: "hit" }>;
 
@@ -73,11 +64,10 @@ export class HavokContacts {
   /** The bodies one `refreshTriggerPairs` is about. */
   private readonly refreshedBodies = new Set<BodyRecord>();
   private pendingContacts: PhysicsContactEvent[] = [];
-  /** The actor pairs (`actorAId` → `actorBId`, ordered) with a hit pending: within one poll window the first of a pair wins. */
+  /** The collider pairs (ordered by actor) with a hit pending: within one poll window the first of a pair wins. */
   private readonly pendingHits = new Map<string, Set<string>>();
   /** The native body handles each pending event came from; events may name hosted actors. */
   private readonly eventBodies = new WeakMap<PhysicsContactEvent, readonly [number, number]>();
-  private readonly tmpContactPoint = { x: 0, y: 0, z: 0 };
   private readonly tmpEventPoint: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly tmpEventNormal: Vec3 = { x: 0, y: 0, z: 0 };
   /** WASM heap views, recreated only when `havok.HEAPU8.buffer` is replaced by memory growth (`refreshHeapViews`). */
@@ -86,8 +76,8 @@ export class HavokContacts {
   /** The open overlaps of solid and trigger colliders, by pair (`overlapKey`). */
   private readonly activeTriggerPairs = new Map<string, OpenOverlap>();
   /**
-   * Each touching actor pair's latest hit (a copy: scripts get an event's own vectors), its bodies and the step that
-   * last saw it, by ordered actor pair.
+   * Each touching collider pair's latest hit (a copy: scripts get an event's own vectors), its bodies and the step that
+   * last saw it, by pair, ordered by actor.
    */
   private readonly touching = new Map<string, Map<string, { hit: HitEvent; bodies: readonly [number, number]; step: number }>>();
   /** Counts native steps, to tell the pairs of `touching` this one saw. */
@@ -168,18 +158,13 @@ export class HavokContacts {
         if (eventType !== this.collisionFinished) {
           const ax = float32[offA + 8]!, ay = float32[offA + 9]!, az = float32[offA + 10]!;
           const nx = float32[offA + 11]!, ny = float32[offA + 12]!, nz = float32[offA + 13]!;
-          const bx = float32[offB + 8]!, by = float32[offB + 9]!, bz = float32[offB + 10]!;
-          // Points and distances in Havok metres (`HAVOK_METRES_PER_UNIT`), back to world units.
-          const distance = fromHavokLength((bx - ax) * nx + (by - ay) * ny + (bz - az) * nz);
+          // Points in Havok metres (`HAVOK_METRES_PER_UNIT`), back to world units.
           point.x = fromHavokLength(ax); point.y = fromHavokLength(ay); point.z = fromHavokLength(az);
           normal.x = nx; normal.y = ny; normal.z = nz;
-          this.recordNativeContact(
-            bodyA,
-            bodyB,
-            point,
-            normal,
-            distance,
-          );
+          const a = this.bodyForHp(bodyA), b = this.bodyForHp(bodyB);
+          const colliderA = a && this.hitCollider(a, int32[offA + 4]! >>> 0, int32[offA + 6]!, int32[offA + 7]!);
+          const colliderB = b && this.hitCollider(b, int32[offB + 4]! >>> 0, int32[offB + 6]!, int32[offB + 7]!);
+          if (colliderA && colliderB) this.recordHit(a, colliderA, b, colliderB, point, normal);
         }
         collisionAddr = havok.HP_World_GetNextCollisionEvent(worldAddr, collisionAddr);
       }
@@ -208,9 +193,9 @@ export class HavokContacts {
     return events;
   }
 
-  /** A touch Havok raised no event for (`HavokQueries.kinematicTouches`): a hit between the two bodies this step. */
-  recordTouch(otherHpBodyId: number, kinematicHpBodyId: number, point: Vec3, normal: Vec3): void {
-    this.recordNativeContact(otherHpBodyId, kinematicHpBodyId, point, normal, 0);
+  /** A touch Havok raised no event for (`HavokQueries.kinematicTouches`): a hit between the two colliders this step. */
+  recordTouch(other: BodyRecord, touched: ColliderRecord, kinematic: BodyRecord, own: ColliderRecord, point: Vec3, normal: Vec3): void {
+    this.recordHit(other, touched, kinematic, own, point, normal);
   }
 
   /**
@@ -218,16 +203,16 @@ export class HavokContacts {
    * does awake, until one of them wakes. Whatever parts them wakes them first.
    */
   repeatRestingHits(): void {
-    this.touching.forEach((others, actorAId) => {
-      others.forEach((touch, actorBId) => {
+    this.touching.forEach((others, colliderAId) => {
+      others.forEach((touch, colliderBId) => {
         if (touch.step === this.step) return;
         if (!this.asleepTogether(touch.bodies)) {
-          others.delete(actorBId);
-          if (!others.size) this.touching.delete(actorAId);
+          others.delete(colliderBId);
+          if (!others.size) this.touching.delete(colliderAId);
           return;
         }
         touch.step = this.step;
-        if (this.isHitPending(actorAId, actorBId)) return;
+        if (this.isHitPending(colliderAId, colliderBId)) return;
         const hit = copyHit(touch.hit);
         this.enqueueContact(hit);
         this.eventBodies.set(hit, touch.bodies);
@@ -250,18 +235,16 @@ export class HavokContacts {
     return dynamic && reporting;
   }
 
-  private noteTouch(hit: HitEvent, bodies: readonly [number, number]): void {
-    let others = this.touching.get(hit.actorAId);
-    if (!others) this.touching.set(hit.actorAId, (others = new Map()));
-    const touch = others.get(hit.actorBId);
+  private noteTouch(hit: HitEvent, colliderAId: string, colliderBId: string, bodies: readonly [number, number]): void {
+    let others = this.touching.get(colliderAId);
+    if (!others) this.touching.set(colliderAId, (others = new Map()));
+    const touch = others.get(colliderBId);
     if (!touch) {
-      others.set(hit.actorBId, { hit: copyHit(hit), bodies, step: this.step });
+      others.set(colliderBId, { hit: copyHit(hit), bodies, step: this.step });
       return;
     }
     Object.assign(touch.hit.location, hit.location);
     Object.assign(touch.hit.normal, hit.normal);
-    touch.hit.colliderAId = hit.colliderAId;
-    touch.hit.colliderBId = hit.colliderBId;
     touch.bodies = bodies;
     touch.step = this.step;
   }
@@ -385,47 +368,55 @@ export class HavokContacts {
     this.pushOverlap("overlapBegin", pair);
   }
 
-  private recordNativeContact(bodyAHpId: number, bodyBHpId: number, point: Vec3, normal: Vec3, distance: number): void {
-    const actorAId = this.bodyForHp(bodyAHpId)?.desc.actorId;
-    const actorBId = this.bodyForHp(bodyBHpId)?.desc.actorId;
-    if (!actorAId || !actorBId || actorAId === actorBId) return;
-    // On a compound hosting other actors' shapes, each side's contact point picks the shape it touched.
-    const touchedA = this.touchedCollider(bodyAHpId, point.x, point.y, point.z);
-    const touchedB = this.touchedCollider(
-      bodyBHpId,
-      point.x + normal.x * distance,
-      point.y + normal.y * distance,
-      point.z + normal.z * distance,
-    );
-    let a = touchedA?.actorId ?? actorAId, b = touchedB?.actorId ?? actorBId;
-    if (a === b) return;
-    const swapped = a > b;
-    if (swapped ? this.isHitPending(b, a) : this.isHitPending(a, b)) {
-      const touch = swapped ? this.touching.get(b)?.get(a) : this.touching.get(a)?.get(b);
-      if (touch) touch.step = this.step;
-      return;
+  /**
+   * The collider a native contact names on this body. Of a compound it names the container and a path into it, which a
+   * mesh's triangles each have their own of; each path is resolved once (`BodyRecord.hitPaths`).
+   */
+  private hitCollider(record: BodyRecord, shapeHpId: number, path: number, pathHigh: number): ColliderRecord | undefined {
+    if (!record.container || record.colliders.size === 1) return shapeCollider(record, BigInt(shapeHpId));
+    let collider = record.hitPaths.get(path);
+    if (!collider) {
+      const { havok } = this.host;
+      const whole = BigInt(path >>> 0) | (BigInt(pathHigh >>> 0) << 32n);
+      // Typed as two numbers, the iterator takes and gives a shape handle and a path.
+      const [result, next] = havok.HP_Shape_PathIterator_GetNext([[BigInt(shapeHpId)], whole] as never);
+      const [[child]] = checkedValue(havok, [result, next as unknown as [[bigint], bigint]], "contact shape path");
+      collider = shapeCollider(record, child);
+      if (!collider) return undefined;
+      if (record.hitPaths.size >= MAX_HIT_PATHS) record.hitPaths.clear();
+      record.hitPaths.set(path, collider);
     }
-    // Other bodies name their actor's first collider.
-    let colliderAId = touchedA?.id ?? this.firstColliderIdForActor(a);
-    let colliderBId = touchedB?.id ?? this.firstColliderIdForActor(b);
+    return collider;
+  }
+
+  private recordHit(bodyA: BodyRecord, colliderA: ColliderRecord, bodyB: BodyRecord, colliderB: ColliderRecord, point: Vec3, normal: Vec3): void {
+    let a = colliderA.desc.actorId ?? bodyA.desc.actorId, b = colliderB.desc.actorId ?? bodyB.desc.actorId;
+    if (a === b) return;
+    let colliderAId = colliderA.desc.id, colliderBId = colliderB.desc.id;
+    const swapped = a > b;
     if (swapped) {
       [a, b] = [b, a];
       [colliderAId, colliderBId] = [colliderBId, colliderAId];
+    }
+    if (this.isHitPending(colliderAId, colliderBId)) {
+      const touch = this.touching.get(colliderAId)?.get(colliderBId);
+      if (touch) touch.step = this.step;
+      return;
     }
     const sign = swapped ? -1 : 1;
     const hit: HitEvent = {
       kind: "hit",
       actorAId: a,
       actorBId: b,
-      ...(colliderAId ? { colliderAId } : {}),
-      ...(colliderBId ? { colliderBId } : {}),
+      colliderAId,
+      colliderBId,
       location: { x: point.x, y: point.y, z: point.z },
       normal: { x: sign * normal.x, y: sign * normal.y, z: sign * normal.z },
     };
     this.enqueueContact(hit);
-    const bodies = [bodyAHpId, bodyBHpId] as const;
+    const bodies = [Number(bodyA.hpBodyId[0]), Number(bodyB.hpBodyId[0])] as const;
     this.eventBodies.set(hit, bodies);
-    this.noteTouch(hit, bodies);
+    this.noteTouch(hit, colliderAId, colliderBId, bodies);
   }
 
   private pushOverlap(kind: "overlapBegin" | "overlapEnd", { a, b }: OpenOverlap): void {
@@ -438,16 +429,16 @@ export class HavokContacts {
     this.pushOverlap("overlapEnd", pair);
   }
 
-  /** Whether a hit of the ordered pair `actorAId`, `actorBId` is already pending. */
-  private isHitPending(actorAId: string, actorBId: string): boolean {
-    return this.pendingHits.get(actorAId)?.has(actorBId) ?? false;
+  /** Whether a hit of the ordered collider pair is already pending. */
+  private isHitPending(colliderAId: string, colliderBId: string): boolean {
+    return this.pendingHits.get(colliderAId)?.has(colliderBId) ?? false;
   }
 
   private markPending(event: PhysicsContactEvent): void {
     if (event.kind !== "hit") return;
-    let others = this.pendingHits.get(event.actorAId);
-    if (!others) this.pendingHits.set(event.actorAId, (others = new Set()));
-    others.add(event.actorBId);
+    let others = this.pendingHits.get(event.colliderAId!);
+    if (!others) this.pendingHits.set(event.colliderAId!, (others = new Set()));
+    others.add(event.colliderBId!);
   }
 
   private enqueueContact(event: PhysicsContactEvent): void {
@@ -470,40 +461,6 @@ export class HavokContacts {
       this.markPending(event);
     }
     this.pendingContacts = events;
-  }
-
-  /**
-   * The solid collider of a compound hosting other actors' shapes that a
-   * contact at world point (x, y, z) touched: the nearest or most deeply
-   * containing shape, with ties within `CONTACT_SHAPE_TIE_TOLERANCE` going to
-   * the lowest collider ID. Undefined for bodies without hosted shapes, which
-   * keep the per-body attribution.
-   */
-  private touchedCollider(bodyHpId: number, x: number, y: number, z: number): ColliderDesc | undefined {
-    const bodyId = this.host.bodyIdByHpId.get(bodyHpId);
-    const record = bodyId ? this.host.bodies.get(bodyId) : undefined;
-    if (!record?.hostsShapes) return undefined;
-    // Hosts are never static, so `record.pose` holds the post-step pose synced before event draining.
-    const local = inverseTransformPoint(this.tmpContactPoint, x, y, z, record.pose.position, record.pose.rotation);
-    let nearest = Infinity;
-    for (const collider of record.colliders.values())
-      if (!collider.desc.isTrigger) nearest = Math.min(nearest, contactDistance(collider, local.x, local.y, local.z));
-    if (nearest === Infinity) return undefined;
-    let touched: ColliderDesc | undefined;
-    for (const collider of record.colliders.values()) {
-      if (collider.desc.isTrigger || (touched && collider.desc.id > touched.id)) continue;
-      if (contactDistance(collider, local.x, local.y, local.z) <= nearest + CONTACT_SHAPE_TIE_TOLERANCE)
-        touched = collider.desc;
-    }
-    return touched;
-  }
-
-  private firstColliderIdForActor(actorId: string): string | undefined {
-    const owned = this.host.collidersByOwner.get(actorId);
-    if (!owned) return undefined;
-    let first: ColliderRecord | undefined;
-    for (const collider of owned) if (!first || collider.seq < first.seq) first = collider;
-    return first?.desc.id;
   }
 
   /**
