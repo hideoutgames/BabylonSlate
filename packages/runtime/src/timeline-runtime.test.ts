@@ -271,7 +271,7 @@ describe("TimelineRuntime", () => {
     expect(door.transform.position.x).toBe(0);
     runtime.setPlayRate(clip, 2);
     runtime.setPlayRate(clip, -3);
-    expect(timelineClipState(clip, "playRate")).toBe(0);
+    expect(timelineClipState(clip, "playRate")).toBe(-3);
     timelineClipControl(runtime, clip, "setPlayRate", { playRate: 2 });
     runtime.play(clip);
     runtime.advance(0.25, [owner], () => true);
@@ -281,6 +281,27 @@ describe("TimelineRuntime", () => {
     expect(clip.destroyed).toBe(true);
     expect(release).toHaveBeenCalledWith(clip);
     expect(runtime.clip(owner, "intro")).toBeNull();
+  });
+
+  it("plays backwards at a Play Rate below 0, from the end a Once clip starts at, and a Reverse node turns that around", () => {
+    const { runtime, owner, clip, door, fired } = setup({ playRate: -1, autoPlay: true, eventTracks: [["Early", 0.5], ["Late", 1.5]].map(([name, time]) => ({ id: String(name), name: String(name), inputs: [], keys: [{ id: `${name}-key`, time: Number(time), values: {} }] })) });
+    const step = (dt: number) => { runtime.advance(dt, [owner], () => true); return door.transform.position.x; };
+    const beats = () => fired.splice(0).map(([name]) => name);
+    // Auto Play: from the end to the start, its events in reverse order.
+    expect([step(0.5), step(1), step(1), clip.playback.playing]).toEqual([3, 1, 0, false]);
+    expect(beats()).toEqual(["Late", "Early", "On_Finished"]);
+    // Reverse plays such a clip forwards, and a rate that changes meanwhile turns it around where it is.
+    runtime.play(clip, true);
+    expect([step(0.75), timelineClipState(clip, "reversed")]).toEqual([1.5, true]);
+    runtime.setPlayRate(clip, 1);
+    expect(step(0.5)).toBe(0.5);
+    expect(beats()).toEqual(["Early", "Early"]);
+    // Stop goes to the end it came from: that of a clip that plays backwards.
+    runtime.stop(clip);
+    expect(clip.playback.time).toBe(2);
+    runtime.setPlayRate(clip, -1);
+    runtime.playFromStart(clip);
+    expect([clip.playback.time, step(0.5)]).toEqual([2, 3]);
   });
 
   it("drops an ended owner's clips without stepping any while the game is paused", () => {

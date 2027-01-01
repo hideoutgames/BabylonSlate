@@ -3,6 +3,7 @@ import {
   storedOverlayVisibility,
   TIMELINE_CLIP_ASSET_CLIP_ID,
   advanceTimelinePlayback,
+  timelineTravel,
   type TimelinePlaybackState,
   evaluateTimelineTrack,
   multiplyQuats,
@@ -357,7 +358,7 @@ export class TimelineRuntime {
     this.fireStep(clip, result.sweeps, result.cycles, result.finished);
   }
 
-  /** Plays forwards, or in reverse, from where the clip is; a Once clip at the end it plays towards starts over. */
+  /** Plays forwards, or in reverse, from where the clip is; a Once clip at the end it moves towards starts over. */
   play(clip: TimelineClipObject, reverse = false): void {
     if (clip.destroyed) return;
     clip.generation += 1;
@@ -367,8 +368,9 @@ export class TimelineRuntime {
     const playback = clip.playback;
     const direction = reverse ? -1 : 1;
     const length = clip.clip.length;
-    const atEnd = reverse ? playback.time <= 0 : playback.time >= length;
-    const time = playback.loopMode === "once" && atEnd ? (reverse ? length : 0) : playback.time;
+    const backwards = timelineTravel({ direction, rate: playback.rate }) < 0;
+    const atEnd = backwards ? playback.time <= 0 : playback.time >= length;
+    const time = playback.loopMode === "once" && atEnd ? (backwards ? length : 0) : playback.time;
     clip.playback = { ...(time === playback.time ? playback : at(playback, time)), direction, playing: true };
     this.apply(clip);
   }
@@ -386,14 +388,14 @@ export class TimelineRuntime {
     clip.playback = { ...clip.playback, playing: false };
   }
 
-  /** Stops and returns to the start, or to the end while playing in reverse. */
+  /** Stops and returns to the start, or to the end while playing backwards. */
   stop(clip: TimelineClipObject): void {
     if (clip.destroyed) return;
     // A Stop shows the clip's start even when it was not playing: what was there before is what a later end restores.
     if (!clip.playback.playing) this.captureRestore(clip);
     clip.generation += 1;
     clip.started = true;
-    const time = clip.playback.playing && clip.playback.direction < 0 ? clip.clip.length : 0;
+    const time = clip.playback.playing && timelineTravel(clip.playback) < 0 ? clip.clip.length : 0;
     clip.playback = { ...at(clip.playback, time), playing: false };
     clip.resting = true;
     this.apply(clip);
@@ -418,9 +420,9 @@ export class TimelineRuntime {
     if (fireEvents && (to !== from || !keysFired)) this.fireStep(clip, [{ from, to, includeFrom: !keysFired, includeTo: true }], 0, false);
   }
 
-  /** Never below 0: Reverse plays backwards. */
+  /** Below 0 a playing clip turns around; Reverse then plays it forwards. */
   setPlayRate(clip: TimelineClipObject, rate: number): void {
-    if (Number.isFinite(rate)) clip.playback = { ...clip.playback, rate: Math.max(0, rate) };
+    if (Number.isFinite(rate)) clip.playback = { ...clip.playback, rate };
   }
 
   setLoopMode(clip: TimelineClipObject, loopMode: TimelineLoopMode): void {

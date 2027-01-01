@@ -3,14 +3,15 @@ import type { SerializedTimelineClip, TimelineEventTrack, TimelineLoopMode } fro
 /**
  * Where a playing Timeline Clip is: shared by Play and tests, so loop modes,
  * finishing and event keys behave the same everywhere. Time is in seconds
- * within 0 and the clip's Length; `direction` is 1 forwards, -1 in reverse.
+ * within 0 and the clip's Length; `direction` is 1 for Play and -1 for Reverse,
+ * and a negative `rate` turns either around (`timelineTravel`).
  * Play Rate and Loop Mode start as the clip's and scripts can change them.
  */
 export interface TimelinePlaybackState {
   time: number;
   playing: boolean;
   direction: 1 | -1;
-  /** Never negative; Reverse plays backwards. */
+  /** Below 0 it plays the other way: backwards after Play, forwards after Reverse, as an Unreal Timeline does. */
   rate: number;
   loopMode: TimelineLoopMode;
   /** The event keys at `time` have fired already (a Set Position that fires them): moving on does not fire them again. */
@@ -40,7 +41,23 @@ export interface TimelineAdvanceResult {
 }
 
 export function createTimelinePlayback(clip: Pick<SerializedTimelineClip, "playRate" | "loopMode">): TimelinePlaybackState {
-  return { time: 0, playing: false, direction: 1, rate: Math.max(0, clip.playRate), loopMode: clip.loopMode };
+  return { time: 0, playing: false, direction: 1, rate: clip.playRate, loopMode: clip.loopMode };
+}
+
+/** The way time moves: 1 towards the clip's end, -1 towards its start. */
+export function timelineTravel(state: Pick<TimelinePlaybackState, "direction" | "rate">): 1 | -1 {
+  return (state.direction < 0) !== (state.rate < 0) ? -1 : 1;
+}
+
+/**
+ * Where the editor's playhead is `dt` seconds on at the clip's Play Rate: it ends at the end it moves towards, or wraps
+ * with `looping`.
+ */
+export function previewTimelineTime(time: number, dt: number, clip: Pick<SerializedTimelineClip, "length" | "playRate">, looping: boolean): { time: number; ended: boolean } {
+  const { length } = clip, next = time + dt * clip.playRate;
+  if (clip.playRate < 0 ? next > 0 : next < length) return { time: next, ended: false };
+  if (looping && length > 0) return { time: ((next % length) + length) % length, ended: false };
+  return { time: clip.playRate < 0 ? 0 : length, ended: true };
 }
 
 /** A runaway Loop (a huge step on a tiny clip) stops wrapping after this many cycles in one step. */
@@ -48,28 +65,28 @@ const MAX_CYCLES_PER_STEP = 1000;
 
 /**
  * Moves the playback on by `dt` seconds at its Play Rate. Once stops at the
- * end it plays towards (the start in reverse); Loop wraps; Ping Pong turns at
+ * end it moves towards (the start when it plays backwards); Loop wraps; Ping Pong turns at
  * each end. A paused or zero-length clip does not move.
  */
 export function advanceTimelinePlayback(state: TimelinePlaybackState, length: number, dt: number): TimelineAdvanceResult {
-  const distance = dt * state.rate;
+  const distance = dt * Math.abs(state.rate);
   if (!state.playing || !(length > 0) || !Number.isFinite(distance) || distance <= 0) {
     return { state, finished: false, cycles: 0, sweeps: [] };
   }
   const sweeps: TimelineSweep[] = [];
   let remaining = distance;
   let time = Math.min(length, Math.max(0, state.time));
-  let direction = state.direction;
+  let direction = state.direction, travel = timelineTravel(state);
   let includeFrom = state.keysFired !== true;
   const moved = { ...state };
   delete moved.keysFired;
   let cycles = 0;
   for (;;) {
-    const boundary = direction > 0 ? length : 0;
+    const boundary = travel > 0 ? length : 0;
     const toBoundary = Math.abs(boundary - time);
     // A Ping Pong step that ends on the boundary turns with the next one, which fires the keys there: once, as for any key a step ends on.
     if (remaining < toBoundary || (state.loopMode === "pingPong" && remaining === toBoundary)) {
-      const to = time + direction * remaining;
+      const to = time + travel * remaining;
       sweeps.push({ from: time, to, includeFrom, includeTo: false });
       return { state: { ...moved, time: to, direction }, finished: false, cycles, sweeps };
     }
@@ -81,11 +98,12 @@ export function advanceTimelinePlayback(state: TimelinePlaybackState, length: nu
     cycles += 1;
     if (state.loopMode === "loop") {
       // The other end is the same instant: its keys fire too.
-      time = direction > 0 ? 0 : length;
+      time = travel > 0 ? 0 : length;
       includeFrom = true;
     } else {
       // Ping Pong turns at the end it reached, whose keys already fired.
       direction = direction > 0 ? -1 : 1;
+      travel = travel > 0 ? -1 : 1;
       time = boundary;
       includeFrom = false;
     }

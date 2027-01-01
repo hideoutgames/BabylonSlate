@@ -1085,7 +1085,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Timeline Clip Loop Mode](set-timeline-clip-loop-mode.md) | Sets whether a Timeline Clip stops at its end, starts over or turns around. |
 | [Set Timeline Clip Play Rate](set-timeline-clip-play-rate.md) | Sets how fast a Timeline Clip plays. |
 | [Set Timeline Clip Position](set-timeline-clip-position.md) | Moves a Timeline Clip to a time and applies its values there. |
-| [Stop Timeline Clip](stop-timeline-clip.md) | Stops a Timeline Clip and returns it to its start, or to its end while it plays in reverse. |
+| [Stop Timeline Clip](stop-timeline-clip.md) | Stops a Timeline Clip and returns it to its start, or to its end while it plays backwards. |
 | [Unbind All Timeline Proxies](unbind-all-timeline-proxies.md) | Clears every proxy of a Timeline Clip asset instance, so none of its tracks apply. |
 | [Unbind Timeline Proxy](unbind-timeline-proxy.md) | Clears every object bound to one proxy of a Timeline Clip asset instance, so its tracks stop applying. |
 
