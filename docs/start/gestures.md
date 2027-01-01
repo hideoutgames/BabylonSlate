@@ -77,7 +77,7 @@ Double-tapping does not zoom. Shaking a node back and forth in place while dragg
 | Swipe a tree row sideways | Add it to the selection. |
 | Two-finger tap a tree row | Select the range up to that row. |
 
-The **Outliner** uses the same tree gestures, except the sideways swipe: there, dragging a row sideways takes the actor along, onto the viewport to place a copy or onto the **Timeline**. To select several rows, use **Select** in a row's menu. Drag an actor onto another actor to parent it, or onto a folder to move it there. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
+The **Outliner** uses the same tree gestures, except the sideways swipe, which selects nothing there. To select several rows, use **Select** in a row's menu. Hold a row briefly, then drag it: onto another actor to parent it, onto a folder to move it there, onto the viewport to place a copy, or onto the **Timeline**. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
 
 In the **Inspector**, hold a component card's header for **Copy**, **Paste** and **Rename**. Tapping the header still collapses the card.
 
