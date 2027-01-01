@@ -47,10 +47,12 @@ export function modulePreamble(graph: LogicGraph, options: CompileOptions): stri
  * chain of it reached (`CHAIN_GROUP`), which can be while the first step still starts other chains. An error that ends
  * the generator after that has no caller left to go to, so it is reported here. Around each step it
  * notes the run in `ctx.$runs`, whose `parent` is the run that started it, so a wait knows which run replaced it.
+ * `open` counts what can still ask about a run: its own graph, and the outputs of its Sequence that wait on. At 0 the runs
+ * it started forget it (`__startedBy`), so an event that starts itself again keeps no record of the rounds before.
  * One line, declared with `var`, so concatenated modules may repeat it.
  */
 const LATENT_DRIVER = "var __latent = (ctx, it, entry, parent) => { let state = 0, value, waiting = []; " +
-  "const runs = ctx.$runs ?? {}, run = { parent: parent ?? runs.current ?? null }; " +
+  "const runs = ctx.$runs ?? {}, run = { parent: __startedBy(parent ?? runs.current), open: 1 }; " +
   "const settle = (s, v) => { if (state !== 0) { if (s === 2) ctx.$chainFailed?.(v); return; } state = s; value = v; for (const w of waiting.splice(0)) w[s - 1]?.(v); }; " +
   "const step = (input, thrown) => { const before = runs.current; let over = 0, result; runs.current = run; try { for (;;) { let r; " +
   "try { r = thrown ? it.throw(input) : it.next(input); } catch (error) { over = 2; result = error; break; } " +
@@ -60,9 +62,13 @@ const LATENT_DRIVER = "var __latent = (ctx, it, entry, parent) => { let state = 
   "let inline = true, resumed = false; " +
   "wait.then((v) => { if (inline) { resumed = true; input = v; thrown = false; } else step(v, false); }, " +
   "(e) => { if (inline) { resumed = true; input = e; thrown = true; } else step(e, true); }); " +
-  "inline = false; if (!resumed) break; } } finally { runs.current = before; } if (over) settle(over, result); }; " +
+  "inline = false; if (!resumed) break; } } finally { " +
+  "__startedAll(runs.current, run); runs.current = before; if (over) run.open--; } if (over) settle(over, result); }; " +
   "if (entry) entry.end = (v) => settle(1, v); step(undefined, false); " +
-  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; };";
+  "return { then(onDone, onFail) { if (state === 0) waiting.push([onDone, onFail]); else (state === 1 ? onDone : onFail)?.(value); } }; }; " +
+  "var __startedBy = (run) => { for (let at = run; at; at = at.parent) while (at.parent && !at.parent.open) at.parent = at.parent.parent; return run ?? null; }; " +
+  // Back in run `to`: a Sequence begun since, by now waited for or left by a Break or a Return, starts nothing more.
+  "var __startedAll = (at, to) => { for (; at && at !== to; at = at.parent) if (at.starting) { at.starting = false; at.open--; } };";
 
 /**
  * The wait of an input event's entry: each run it started this tick waits on its own. A run that fails calls back on

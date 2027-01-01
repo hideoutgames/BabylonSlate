@@ -33,4 +33,5 @@ Starts its outputs in order, from the first to the last, without waiting for a D
 - To run a node after a wait, connect it behind the node that waits, on the same output.
 - What comes after the whole Sequence waits for all its outputs: a loop around it starts its next pass, and a function without an **Output** node on any of them returns, once every output is over.
 - An output can leave the Sequence through [**Break**](break.md), a function's **Output** node or a wire back to an earlier node. Outputs that have not started yet then do not start, and those that wait go on.
+- A later call can end an earlier wait: a [**Retriggerable Delay**](retriggerable-delay.md) called again, or a new tween of the same value. When another output of the same Sequence does that, only the output that waited ends. When another run of the graph does, such as a second call of its event, the run that waited ends there, with the loop around it and, when it waited in a function, what called that.
 - Outputs are numbered from 0, so **Then 0** runs first.

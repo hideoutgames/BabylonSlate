@@ -69,13 +69,25 @@ describe("simulation-owned tweens", () => {
     const replacement = floatRequest(x, identity);
     replacement.reference.property = "x";
     const next = runtime.start(replacement);
-    expect(await old).toBe(false);
+    await expect(Promise.resolve(old)).rejects.toThrow("A later tween replaced this one");
     runtime.advance(2);
     expect(await next).toBe(true);
     expect(await independent).toBe(true);
     expect(oldValues).toEqual([2]);
     expect(x).toEqual([2, 10]);
     expect(other).toEqual([2, 10]);
+  });
+
+  it("keeps only the latest of several that start as the one before ends", async () => {
+    const runtime = new TweenRuntime(), identity = {}, first: unknown[] = [], again: unknown[] = [], second: unknown[] = [], ended: string[] = [];
+    runtime.start(floatRequest(first, identity)).then(() => ended.push("first"), () => {
+      runtime.start(floatRequest(again, identity)).then(() => ended.push("again"), () => ended.push("again replaced"));
+    });
+    runtime.start(floatRequest(second, identity)).then(() => ended.push("second"), () => ended.push("second replaced"));
+    expect(runtime.size).toBe(1);
+    runtime.advance(2);
+    expect([ended, runtime.size]).toEqual([["second replaced", "again"], 0]);
+    expect(second).toEqual([]);
   });
 
   it("cancels a component action when its actor is destroyed and unwinds all actions on stop", async () => {
