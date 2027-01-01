@@ -54,7 +54,7 @@ Class, Material, Animation Graph, Behaviour Tree and Particle Graph editors shar
 | Hold **Format** in the graph toolbar, or right-click it | Open **Format Whole Graph**, which lays out the whole graph whatever is selected. A tap on **Format** lays out the selection. |
 | Tap empty space | Clear the selection. |
 | Hold <kbd>Mod</kbd> (Command on Apple devices, Ctrl elsewhere) or <kbd>Shift</kbd> and tap a node | Add it to the selection, or take it out. |
-| Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then **Break Links** removes the pin's wires, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
+| Hold a pin or its name, or right-click it | Open the pin menu, with the pin highlighted. Every pin has one: its header names the pin's type, then, on a pin with wires, **Break Links** removes them, plus any actions the node offers for that pin. Moving your finger before the menu opens draws a wire instead. |
 | Hold a variable in the **Class** window, then drag it onto the graph | Release on empty space to choose **Get** or **Set** there; release close to an input it connects to (the input lights up and a wire follows your finger) to add its Get wired to that input. |
 | Hold a node, or right-click it | Open the node menu. Nodes in Class, Material and Particle graphs list **Copy**, **Paste**, **Duplicate**, **Delete**, **Connect to…**, **Disconnect…**, **Break Links** and **Refresh Node**, and every editable graph offers **Refresh Node**; holding an unselected node selects only that node. |
 
@@ -77,7 +77,7 @@ Double-tapping does not zoom. Shaking a node back and forth in place while dragg
 | Swipe a tree row sideways | Add it to the selection. |
 | Two-finger tap a tree row | Select the range up to that row. |
 
-The **Outliner** uses the same tree gestures. Drag an actor onto another actor to parent it, or onto a folder to move it there. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
+The **Outliner** uses the same tree gestures, except the sideways swipe: there, dragging a row sideways takes the actor along, onto the viewport to place a copy or onto the **Timeline**. To select several rows, use **Select** in a row's menu. Drag an actor onto another actor to parent it, or onto a folder to move it there. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
 
 In the **Inspector**, hold a component card's header for **Copy**, **Paste** and **Rename**. Tapping the header still collapses the card.
 

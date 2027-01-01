@@ -10,7 +10,7 @@ It is always the first document tab and cannot be closed. Press <kbd>Alt</kbd>+<
 - The asset grid on the right shows the selected folder. Double-tap an asset to open it, or a folder to go into it.
 - Each tile shows the asset's name and, below it, its type as **New Asset** names it, such as **Scene Layer** or **Material Instance**; an extension's asset shows the name its extension gives the type. A Class shows what it derives from instead: **Actor** for anything based on Actor, **Subsystem**, **Game Instance**, **Component**, **Function Library**, **Editor Function Library**, **Debug Command**, **Editor Utility Object**, **Behaviour Tree Task**, **Behaviour Tree Decorator**, **Behaviour Tree Service**, **Behaviour Tree Composite**, **Rich Text Appear Mode**, **Rich Text Letter Effect**, **Rich Text Decorator** or **Easing Curve**; any other Class shows **Object**.
 - An asterisk (**\***) after an asset's name, on its tile and in **Folders**, means the asset is unsaved: a new asset you have not saved yet, or one with unsaved changes in an open tab (see [New assets are unsaved until you save](undo-and-saving.md#new-assets-are-unsaved-until-you-save)). Folders are never marked.
-- On a phone, choose the folder button above the grid to open **Folders**.
+- On a phone, choose the folder button above the grid to open **Folders**. Choosing a row closes it again and shows the folder, or the asset selected, in the grid.
 
 The toolbar above the grid has:
 
