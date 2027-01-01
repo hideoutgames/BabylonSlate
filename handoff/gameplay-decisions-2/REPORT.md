@@ -1,6 +1,6 @@
 # The owner's five answers, built
 
-**State: all five answers are built and pushed. The complete checks are running. Their counts come with the last report.**
+**State: all five answers are built, checked and can be taken, at the head `2f82b58859`. Still to come: one merge of `main` once the batch this branch was cut from is in it.**
 
 Branch: `agent/gameplay-decisions-2-s14a`, cut from `6ea34c0b7e`. It holds no report and no file under `handoff/`.
 
@@ -32,3 +32,18 @@ Each as Unreal Engine does it, as far as I know it from use. I had no Unreal Eng
 ## For the owner to know
 
 A game that relied on a negative Play Rate to hold a frame has to use 0 now.
+
+## Checks at `2f82b58859`
+
+| Check | Result |
+| --- | --- |
+| All tests of the runtime | 276 files, 4,049 passed, 31 skipped |
+| Animation graph, core, nodes, compiler, object model, bridge, and the renderer's audio and animation | 300 files, 4,733 passed |
+| Editor (timelines, code, animation), the Feature Test with its gate, player | 113 files, 1,752 passed, 1 skipped |
+| Tooling | 315 of 315 |
+| Browser: save and Change Scene, saves in an export, navigation, Behaviour Tree, audio, animation, Timeline Clip proxies | 21 of 21 |
+| Types of six packages, the player and the editor, eslint, public hygiene, import cycles | Clean |
+
+Playing backwards was tested on the evaluated clocks, events and root motion. I did not look at it in the running game.
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
