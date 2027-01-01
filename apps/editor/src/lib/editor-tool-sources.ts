@@ -22,54 +22,73 @@ const DECLARING_TYPES: ReadonlySet<string> = new Set([
 ]);
 const ANIMATION_GRAPH_TYPES: ReadonlySet<string> = new Set(["AnimationGraph2D", "AnimationGraph3D"]);
 
+/** One lookup for each list of the registry, which is a new one only when something in it changes. */
+const assetsById = new WeakMap<readonly ToolSourceAsset[], ReadonlyMap<string, ToolSourceAsset>>();
+function byId(assets: readonly ToolSourceAsset[]): ReadonlyMap<string, ToolSourceAsset> {
+  let found = assetsById.get(assets);
+  if (!found) assetsById.set(assets, found = new Map(assets.map((asset) => [asset.header.guid, asset])));
+  return found;
+}
+
 /**
- * The files the compile of `documents` read: theirs, the types they use with the types those use, and a Class they name
- * with its Animation Graphs, whose variables a node compiles with. Not what such a Class names beyond that.
+ * The assets the compile of `documents` read, by id, so each is followed when it moves: theirs, `read` ones (the
+ * project's Save Game), the types they use with the types those use, and a Class they name with its Animation Graphs,
+ * whose variables a node compiles with. Not what such a Class names beyond that. One they name that is not there is
+ * listed too: it may come back.
  */
-export function editorToolSourcePaths(
+export function editorToolSources(
   documents: readonly { path: string; content: unknown }[],
   { open, assets }: ToolSourceSnapshot,
+  read: readonly string[] = [],
 ): string[] {
-  const byGuid = new Map(assets.map((asset) => [asset.header.guid, asset]));
-  const byPath = new Map(assets.map((asset) => [asset.path, asset]));
-  const compiled = new Map(documents.map(({ path, content }) => [path, content]));
-  const paths = new Set(compiled.keys());
-  const queue = [...paths];
-  for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
-    const asset = byPath.get(path);
+  const byGuid = byId(assets);
+  const byPath = new Map(assets.map((asset) => [asset.path, asset.header.guid]));
+  const compiled = new Map(documents.flatMap(({ path, content }) => {
+    const guid = byPath.get(path);
+    return guid ? [[guid, content] as const] : [];
+  }));
+  const sources = new Set([...compiled.keys(), ...read]);
+  const queue = [...sources];
+  for (let guid = queue.pop(); guid !== undefined; guid = queue.pop()) {
+    const asset = byGuid.get(guid);
     if (!asset) continue;
-    const content = compiled.get(path) ?? open.get(path);
+    const own = compiled.has(guid);
+    const content = compiled.get(guid) ?? open.get(asset.path);
     const named = content && typeof content === "object"
       ? assetHeaderDependencies(asset.header.type, content as Record<string, unknown>, assets, asset.header.parentClass)
       : asset.header.dependencies ?? [];
-    const follows = (type: string) => DECLARING_TYPES.has(type) ? compiled.has(path) || !isClassAssetType(asset.header.type)
-      : ANIMATION_GRAPH_TYPES.has(type) ? true : isClassAssetType(type) && compiled.has(path);
-    for (const guid of named) {
-      const next = byGuid.get(guid);
-      if (!next || paths.has(next.path) || !follows(next.header.type)) continue;
-      paths.add(next.path);
-      queue.push(next.path);
+    const follows = (type: string) => DECLARING_TYPES.has(type) ? own || !isClassAssetType(asset.header.type)
+      : ANIMATION_GRAPH_TYPES.has(type) ? true : isClassAssetType(type) && own;
+    for (const next of named) {
+      const found = byGuid.get(next);
+      if (sources.has(next) || (found ? !follows(found.header.type) : !own)) continue;
+      sources.add(next);
+      if (found) queue.push(next);
     }
   }
-  return [...paths];
+  return [...sources];
 }
 
 /** Each Class and Code asset with its parent, which also decides which ones a tool inherits from or starts with. */
-const classPaths = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [`${asset.path}\0${asset.header.parentClass ?? ""}`] : []));
+const classes = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [`${asset.path}\0${asset.header.parentClass ?? ""}`] : []));
 
 /**
- * Whether one of `sources` changed between two moments, or a Class or Code asset came, went, moved or got
- * another Parent Class, which a tool inherits from or may have been waiting for. `null` sources are not known: anything counts.
+ * Whether one of `sources` changed between two moments: edited, saved, moved, deleted or back. Also whether a Class or
+ * Code asset came, went, moved or got another Parent Class, which a tool inherits from or may have been waiting for.
+ * `null` sources are not known: then any asset or open tab that changed counts.
  */
 export function toolSourcesChanged(before: ToolSourceSnapshot, now: ToolSourceSnapshot, sources: readonly string[] | null): boolean {
-  if (!sources) return true;
-  if (sources.some((path) => before.open.get(path) !== now.open.get(path))) return true;
+  const [was, is] = [byId(before.assets), byId(now.assets)];
+  const changed = (guid: string) => {
+    const [old, current] = [was.get(guid), is.get(guid)];
+    if (old === undefined || current === undefined) return old !== current;
+    if (old.path !== current.path) return true;
+    // A tab's content is what compiles, whatever its file's header says.
+    const content = now.open.get(current.path);
+    return content !== before.open.get(old.path) || (content === undefined && old.header !== current.header);
+  };
+  if ((sources ?? [...is.keys()]).some(changed)) return true;
   if (before.assets === now.assets) return false;
-  const wanted = new Set(sources);
-  const headers = new Map(before.assets.flatMap((asset) => wanted.has(asset.path) ? [[asset.path, asset.header] as const] : []));
-  // A tab's content is what compiles, whatever its file's header says.
-  if (now.assets.some((asset) => wanted.has(asset.path) && !now.open.has(asset.path) && headers.get(asset.path) !== asset.header)) return true;
-  // Sets, not lists: the registry puts a saved asset last.
-  const [was, is] = [classPaths(before.assets), classPaths(now.assets)];
-  return was.size !== is.size || [...was].some((path) => !is.has(path));
+  const [had, has] = [classes(before.assets), classes(now.assets)];
+  return had.size !== has.size || [...had].some((entry) => !has.has(entry));
 }

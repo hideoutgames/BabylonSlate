@@ -76,7 +76,7 @@ import { knownClassLookup, registryClassParentLookup } from "../lib/class-asset-
 import { loadedModule } from "../lib/loaded-module";
 import { materialDomainsFromAssets } from "../lib/material-asset-filters";
 import { collectDataGraphAssets } from "../lib/data-graph";
-import { editorToolSourcePaths } from "../lib/editor-tool-sources";
+import { editorToolSources } from "../lib/editor-tool-sources";
 import { calledClassIds, selectEditorUtilityGraphs } from "../lib/editor-utility-scripts";
 import { inputAssetCatalog } from "../lib/input-asset-catalog";
 import { collectAnimGraphCatalog } from "../lib/anim-graph-catalog";
@@ -288,7 +288,7 @@ function reportLoadFailure(label: string, path: string, error: unknown, required
   console.error(`[play] failed to load ${label} ${path}`, error);
 }
 
-/** The compiled editor tools, and the files they were compiled from (`editorToolSourcePaths`), for telling when they change. */
+/** The compiled editor tools, and the assets they were compiled from (`editorToolSources`, by id), for telling when they change. */
 export interface EditorUtilityCompile {
   scripts: ScriptBundleEntry[];
   sources: string[];
@@ -700,24 +700,22 @@ export function createPlayContentService(options: PlayContentServiceOptions) {
         if (called.has(classId) || code.some((source) => named.test(source))) for (const id of walkAncestry(classId, parentOf)) wanted.add(id);
       }
     }
+    const settings = options.projectDocument()?.settings;
+    const open = [...documentService.getState().openDocuments.values()];
+    const saveGame = settings?.saveGame?.definitionGuid;
+    const sources = editorToolSources([...documents, ...codeDocuments], { open: new Map(open.map((doc) => [doc.ref.path, doc.content])), assets }, saveGame ? [saveGame] : []);
     const selected = selectEditorUtilityGraphs(documents, { headers, parentOf, classIds: wanted });
     // Code compiles as Play compiles it.
     const code = await compileCodeDocuments(codeDocuments, codeCompileOptions(parentOf));
-    const settings = options.projectDocument()?.settings;
     const { classes } = await graphCompileInputs({
       assets,
-      documents: [...documentService.getState().openDocuments.values()],
+      documents: open,
       settings,
       loadDocument: (kind, path) => projectService.loadDocument(kind, path),
       codeClasses: codeGraphCompileClasses(code.bundles, assets),
       scripts: selected.map((document) => document.content),
     });
-    return {
-      scripts: [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles],
-      sources: editorToolSourcePaths([...documents, ...codeDocuments], {
-        open: new Map([...documentService.getState().openDocuments.values()].map((doc) => [doc.ref.path, doc.content])), assets,
-      }),
-    };
+    return { scripts: [...compileGraphDocuments(selected, { ...classes, cache: compileCache }), ...code.bundles], sources };
   };
 
   const compileGameScripts = async (requiredGuids?: ReadonlySet<string>, sourceDocuments?: readonly OpenDocument[], sourceProject?: ProjectDocument, compileOptions?: GameScriptCompileOptions): Promise<{

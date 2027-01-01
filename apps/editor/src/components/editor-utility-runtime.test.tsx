@@ -387,6 +387,31 @@ describe("EditorUtilityRuntime", () => {
       expect(await edit(HERO)).toBe(0);
     });
 
+    it.each(["compile", "load"] as const)("looks again at tools whose %s fails only once a file of theirs changes", async (what) => {
+      // Several waits: React draws, and so starts the next look, only between them.
+      const rest = async () => { for (let wait = 0; wait < 6; wait += 1) await settle(1000); };
+      const { view } = await start();
+      view.unmount();
+      docs.compileEditorUtilityScripts.mockClear();
+      if (what === "compile") docs.compileEditorUtilityScripts.mockImplementation(async () => { throw new Error("broken"); });
+      else load.mockRejectedValueOnce(new Error("broken"));
+      const again = render(editor());
+      await rest();
+      expect(looks()).toBe(1);
+      expect(trust.appendLog).toHaveBeenCalledWith("Editor utility scripts could not start: broken");
+      const edit = async (path: string) => {
+        docs.openDocuments = docs.openDocuments.map((doc) => doc.ref.path === path ? { ...doc, content: {} } : doc);
+        docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
+        again.rerender(editor());
+        await rest();
+        return looks();
+      };
+      // What a compile that failed read is not known, so another file's edit counts once as well.
+      const other = what === "compile" ? 2 : 1;
+      expect(await edit(HERO)).toBe(other);
+      expect(await edit(TOOLS)).toBe(other + 1);
+    });
+
     it("looks at an edit made while it compiles for the one before", async () => {
       const { view } = await start();
       let finish!: (compiled: { scripts: Array<{ classId: string; source: string }>; sources: string[] }) => void;
