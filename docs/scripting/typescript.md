@@ -45,7 +45,7 @@ Haptic removes the types when it compiles the script and does not check them. A 
 
 The body can also use `ctx`, the script API that graph nodes run and that a Code class has as [`this.ctx`](code.md#the-object-and-the-script-api). It is untyped and only valid while the body runs, so use pins and regular nodes where they can do the same.
 
-These calls read and set variables by the names you see in the **Class** panel:
+These calls read and set variables by the names you see in the **Class** window:
 
 | Call | What it does |
 | --- | --- |
