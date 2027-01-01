@@ -54,7 +54,7 @@ export function editorToolSourcePaths(
   return [...paths];
 }
 
-const classPaths = (assets: readonly ToolSourceAsset[]) => assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [asset.path] : []);
+const classPaths = (assets: readonly ToolSourceAsset[]) => new Set(assets.flatMap((asset) => isClassAssetType(asset.header.type) ? [asset.path] : []));
 
 /**
  * Whether one of `sources` changed between two moments, or a Class or Code asset came, went or moved, which a tool that
@@ -68,6 +68,7 @@ export function toolSourcesChanged(before: ToolSourceSnapshot, now: ToolSourceSn
   const headers = new Map(before.assets.flatMap((asset) => wanted.has(asset.path) ? [[asset.path, asset.header] as const] : []));
   // A tab's content is what compiles, whatever its file's header says.
   if (now.assets.some((asset) => wanted.has(asset.path) && !now.open.has(asset.path) && headers.get(asset.path) !== asset.header)) return true;
+  // Sets, not lists: the registry puts a saved asset last.
   const [was, is] = [classPaths(before.assets), classPaths(now.assets)];
-  return was.length !== is.length || was.some((path, index) => path !== is[index]);
+  return was.size !== is.size || [...was].some((path) => !is.has(path));
 }

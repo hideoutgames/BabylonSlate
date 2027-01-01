@@ -1,4 +1,6 @@
-import { expect, it } from "vitest";
+import { MemoryStorageAdapter } from "@haptic/vfs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ProjectService } from "../services/project-service";
 import { editorToolSourcePaths, toolSourcesChanged, type ToolSourceAsset, type ToolSourceSnapshot } from "./editor-tool-sources";
 
 const asset = (name: string, type: string, dependencies: string[] = [], parentClass = "Actor"): ToolSourceAsset =>
@@ -35,4 +37,35 @@ it("tells an edit of one of them from every other edit", () => {
   expect(changed(at(open, [...ASSETS, asset("New", "Code")]))).toBe(true);
   expect(changed(at(open, [...ASSETS, asset("New", "Texture")]))).toBe(false);
   expect(toolSourcesChanged(before, before, null)).toBe(true);
+});
+
+describe("what the editor does to the files", () => {
+  let service: ProjectService;
+  beforeEach(async () => {
+    const storage = new MemoryStorageAdapter("documents");
+    await storage.openDocumentsProject("Tools");
+    service = new ProjectService(storage);
+    await service.loadCurrentProject();
+    for (const [name, parentClass] of [["Base", "EditorUtilityObject"], ["Other", "EditorUtilityObject"], ["Tool", "Base"], ["Hero", "Actor"], ["Last", "Actor"]]) await saveClass(name!, parentClass!);
+  });
+  afterEach(() => service.closeProject());
+  const file = (name: string) => `assets/${name}.class.hasset`;
+  let saves = 0;
+  const saveClass = (name: string, parentClass: string) => {
+    saves += 1;
+    return service.saveDocument("graph", file(name), { nodes: [], edges: [], members: [{ id: "v", kind: "variable", name: "V", typeId: "float", defaultValue: saves }] }, { parentClass });
+  };
+  const snapshot = (open: Record<string, unknown> = {}) => at(open, service.registry!.list());
+  const guidOf = (name: string) => service.registry!.list().find((entry) => entry.header.name === name)!.header.guid;
+  const sourcesOf = (before: ToolSourceSnapshot, ...tools: string[]) => editorToolSourcePaths(tools.map((name) => ({ path: file(name), content: before.open.get(file(name)) ?? null })), before);
+
+  it("counts no save of a file the tools do not come from, though the registry lists it last from then on", async () => {
+    const before = snapshot();
+    const sources = sourcesOf(before, "Tool", "Base");
+    await saveClass("Hero", "Actor");
+    expect(service.registry!.list().at(-1)!.header.guid).toBe(guidOf("Hero"));
+    expect(toolSourcesChanged(before, snapshot(), sources)).toBe(false);
+    await saveClass("Base", "EditorUtilityObject");
+    expect(toolSourcesChanged(before, snapshot(), sources)).toBe(true);
+  });
 });

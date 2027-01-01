@@ -352,7 +352,8 @@ describe("EditorUtilityRuntime", () => {
         docs.documentRevisions = { graph: (docs.documentRevisions.graph ?? 0) + 1 };
       });
       const save = (path: string) => after(() => {
-        docs.assetRegistry.list.mockReturnValue(docs.assetRegistry.list().map((entry) => (entry as { path: string }).path === path ? asset(path) : entry));
+        // The registry puts a saved asset last.
+        docs.assetRegistry.list.mockReturnValue([...docs.assetRegistry.list().filter((entry) => (entry as { path: string }).path !== path), asset(path)]);
         docs.registryEpoch += 1;
       });
       return { view, edit, save };
