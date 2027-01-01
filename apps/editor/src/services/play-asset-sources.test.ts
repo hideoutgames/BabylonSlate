@@ -996,6 +996,8 @@ describe("Play source ownership", () => {
     // With the project's switch on, the Scene without one of its own shows it.
     project.settings.render.effects!.colorGrading.enabled = true;
     expect(await textures("unset")).toEqual(["lut"]);
+    // So does every Scene that leaves it to the project, and none that has it off: it is no root of every session.
+    expect([await textures("plain"), await textures("off"), requiredProjectAssets(registry, project)]).toEqual([["lut"], [], []]);
     // A project LUT that is gone stops only what shows it.
     project.settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "gone" };
     expect([await textures("plain"), await textures("gone-off"), await textures("gone-unset")]).toEqual([[], [], []]);

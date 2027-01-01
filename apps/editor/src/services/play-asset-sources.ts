@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneLut, text2DLayoutTexts, timelineClipSummaries,
+  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, sceneLut, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene, type TextFontMode,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -400,7 +400,7 @@ export function requiredProjectAssets(registry: AssetRegistry, project: ProjectD
     parentOf: registryClassParentLookup(registry),
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audio.audioMixerGuid,
-    renderAssetGuids: [...renderEffectsAssetGuids(settings.render.effects), ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    renderAssetGuids: sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack),
   });
   const roots = [...startup.settingAssets];
   if (startup.gameInstance) roots.push(startup.gameInstance);
