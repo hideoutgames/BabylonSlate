@@ -15,7 +15,7 @@ import { RuntimeMaterialEditOwner } from "./runtime-material-edit";
 import { drainFinalAuthoringResources } from "./final-authoring-drain";
 import type { RuntimeTransformToolsOwner } from "./runtime-transform-tools";
 import { beginRenderFrameCapture, RenderFrameReportFeed, type RenderFrameReportReceipt } from "./render-frame-report";
-import { pausedSceneRedrawIssue, setSceneGameTimePaused } from "./scene-game-time";
+import { pausedSceneRedrawIssue, setSceneGameTimePaused, setSceneGameTimeRate } from "./scene-game-time";
 import { applyDynamicRuntimeMeshUpdate } from "./dynamic-runtime-mesh";
 import { PostProcessRetirement } from "./post-process-retirement";
 import { OverlayLayoutRenderer } from "./overlay-layout-render";
@@ -34,7 +34,7 @@ import { fitOrthographicDepthBeforeRender } from "./ortho-depth-fit";
 import { configureOverlayPaintOrder, OverlayPaintOrder } from "./overlay-paint-order";
 import { nodeMaterialTexturesSampleReady } from "./material-compiler";
 import { hasFogVolumes, removeFogVolumes, upsertFogVolumes } from "./fog-volumes";
-import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setDecalMaterialSource, setDecalPendingListener, setDecalTimePaused, upsertDecals, warmDecalMaterials } from "./decal-pass";
+import { clearDecals, refreshDecalMaterials, sceneDecalStats, removeDecals, setDecalMaterialSource, setDecalPendingListener, setDecalTimePaused, setDecalTimeScale, upsertDecals, warmDecalMaterials } from "./decal-pass";
 import { findSceneReflectionProbes } from "./reflection-probes";
 import { isFogVolumeOnlySceneEdit } from "./fog-volume-edit";
 import { isFoliageDistanceOnlySceneEdit } from "./foliage-mesh";
@@ -5327,6 +5327,9 @@ function initializeEngine(
     },
     resetParticleSession: () => {
       particleService?.resetSession();
+      // The session's game speed ends with it, for decals and Material time too.
+      setDecalTimeScale(scene, 1);
+      setSceneGameTimeRate(scene, 1);
     },
     isFreeCamEnabled: () => playFreeCam?.enabled() ?? false,
     steerPlayFreeCam: (forward, right) => {
