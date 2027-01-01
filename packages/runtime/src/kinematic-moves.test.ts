@@ -277,6 +277,19 @@ export function onPhysicsTick(ctx) { const p = ctx.self.transform.position; if (
     } finally { game.runtime.stop(); }
   });
 
+  it("reads, in Event Physics Tick, the place Event Tick moved it to first and then where each step of the frame took it", async () => {
+    const seen: number[] = [];
+    (globalThis as { __seen?: number[] }).__seen = seen;
+    const script: CompiledScript = { ...moving(""), entryPoints: ["onTick", "onPhysicsTick"].map((event) => ({ name: event, event, isAsync: false })),
+      source: `export function onTick(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x, y: p.y + 15, z: p.z }); }
+export function onPhysicsTick(ctx) { globalThis.__seen.push(ctx.self.transform.position.y); }` };
+    const game = await play(kind, [lift()], script, 20);
+    try {
+      game.run(0.1);
+      expect(seen.map((y) => Math.round(y * 100) / 100)).toEqual([15, 5, 10, 30, 20, 25]);
+    } finally { game.runtime.stop(); }
+  });
+
   // A Movement event runs inside the physics step: the body it moves goes there in that step and stays.
   it.each([[0.37, 0], [1, 0], [0.37, 1.13], [-0.83, 0.71], [1.5, -0.25]])("goes where a Movement event moves it, by %f and %f m, and no further", async (x, y) => {
     const hero = createActor("hero", "hero", { classId: "Hero", transform: { position: [0, 1.2 * M, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [{ id: "walk", classId: "MovementComponent", properties: {} }] as SerializedComponent[] });
