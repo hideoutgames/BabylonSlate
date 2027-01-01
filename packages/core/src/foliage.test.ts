@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import {
-  appendFoliageInstance, applyFoliageModelEdit, chooseFoliageModel, decodeFoliageChunk, encodeFoliageChunk, foliageInstancesFingerprint,
+  appendFoliageInstances, applyFoliageModelEdit, chooseFoliageModel, decodeFoliageChunk, encodeFoliageChunk, foliageInstancesFingerprint,
   encodeFoliageBase64, normalizeFoliageGroups, normalizeSerializedFoliageProperties, parseFoliageProperties, serializeFoliageProperties,
   type FoliageModel, type FoliageProperties,
 } from "./foliage";
@@ -10,9 +10,9 @@ import { UNITS_PER_METRE } from "./world-units";
 it("batches mixed Models by Model and Material while retaining one component payload", () => {
   const group = normalizeFoliageGroups([{ id: "forest", name: "Forest", models: [{ modelGuid: "tree" }, { modelGuid: "grass", materialGuid: "leaves" }] }])[0]!;
   const empty: FoliageProperties = { groupId: group.id, batches: [] };
-  const a = appendFoliageInstance(empty, group.models[0]!, identitySerializedTransform());
-  const b = appendFoliageInstance(a, group.models[1]!, { ...identitySerializedTransform(), position: [3, 0, 0] });
-  const c = appendFoliageInstance(b, group.models[0]!, { ...identitySerializedTransform(), position: [7, 0, 0] });
+  const a = appendFoliageInstances(empty, group.models[0]!, [identitySerializedTransform()]);
+  const b = appendFoliageInstances(a, group.models[1]!, [{ ...identitySerializedTransform(), position: [3, 0, 0] }]);
+  const c = appendFoliageInstances(b, group.models[0]!, [{ ...identitySerializedTransform(), position: [7, 0, 0] }]);
   expect(c.batches.map((batch) => [batch.modelGuid, batch.transforms.length / 10])).toEqual([["tree", 2], ["grass", 1]]);
   expect(Array.from(c.batches[0]!.transforms.subarray(10, 13))).toEqual([7, 0, 0]);
   expect(a.batches[0]!.transforms).toHaveLength(10);
@@ -41,7 +41,7 @@ it("defaults, clamps, and propagates foliage cull, fade, and shadow distances", 
   expect(group.models[0]).toMatchObject({ cullDistance: 60, fadeRange: 10, shadowDistance: 20 });
   expect(group.models[1]).toMatchObject({ cullDistance: 0, fadeRange: 1000 * UNITS_PER_METRE, shadowDistance: 45 * UNITS_PER_METRE });
 
-  const properties = appendFoliageInstance({ groupId: "meadow", batches: [] }, group.models[0]!, identitySerializedTransform());
+  const properties = appendFoliageInstances({ groupId: "meadow", batches: [] }, group.models[0]!, [identitySerializedTransform()]);
   expect(properties.batches[0]).toMatchObject({ cullDistance: 60, fadeRange: 10, shadowDistance: 20 });
   expect(parseFoliageProperties(serializeFoliageProperties(properties)).batches[0]).toMatchObject({ cullDistance: 60, fadeRange: 10, shadowDistance: 20 });
 });

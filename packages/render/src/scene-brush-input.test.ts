@@ -48,6 +48,11 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
     group: { id: "trees", name: "Trees", models: ["oak", "pine"].map((modelGuid) => ({ modelGuid, materialGuid: null, weight: 1, minScale: 1, maxScale: 1, cullDistance: 120 * M, fadeRange: 15 * M, shadowDistance: 45 * M })) },
   };
   const committed: SerializedScene[] = [];
+  const turns: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (turn: FrameRequestCallback) => turns.push(turn));
+  vi.stubGlobal("cancelAnimationFrame", () => { turns.length = 0; });
+  /** Runs the frames a wide stroke still plants in; returns how many there were. */
+  const frames = () => { let ran = 0; for (let turn = turns.shift(); turn; turn = turns.shift()) { turn(0); ran++; } return ran; };
   let seed = 1;
   const detach = attachSceneBrushInput({ scene, editor: { sync }, scheduler: new RenderScheduler() } as unknown as EngineHandle, canvas as unknown as HTMLCanvasElement, {
     getState: () => state,
@@ -60,7 +65,7 @@ function fixture(mode: "landscape" | "foliage" = "landscape", options: { transfo
     canvas.pointer(type, p.x, p.y, pointerType, id);
   };
   const centerHeight = () => sync.meshForComponent("land", "surface")!.getChildMeshes()[0]!.getVerticesData(VertexBuffer.PositionKind)![(16 * 33 + 16) * 3 + 1];
-  return { scene, initial, state, committed, sync, canvas, windowTarget, pointer, centerHeight };
+  return { scene, initial, state, committed, sync, canvas, windowTarget, pointer, frames, detach, centerHeight };
 }
 
 it.each(["mouse", "touch", "pen"])("commits one undoable landscape stroke for %s, preserving the document until release", async (pointerType) => {
@@ -254,6 +259,51 @@ it("plants a click at its Density, keeping Minimum Spacing, and one instance at 
   f.pointer("pointerdown", 5, 0); f.pointer("pointerup", 5, 0);
   await Promise.resolve();
   expect(plantsOf(f.state.scene!)).toHaveLength(1);
+});
+
+/** A 256 m landscape seen from above, and the rays the brush casts in each thing it is given to do. */
+function wideBrush(radius: number) {
+  const f = fixture("foliage", { subdivisions: 256 });
+  const camera = f.scene.activeCamera as ArcRotateCamera;
+  camera.beta = 0.01; camera.radius = 300 * M; camera.maxZ = 1_000 * M;
+  f.scene.render();
+  f.state.foliageBrush = { ...f.state.foliageBrush, radius: radius * M };
+  const cast = vi.spyOn(f.scene, "pickWithRay");
+  const rays = (run: () => void) => { cast.mockClear(); run(); return cast.mock.calls.length; };
+  return { ...f, rays };
+}
+
+it("plants a wide click at its Density, in the frames after an event that stays short", async () => {
+  const f = wideBrush(50);
+  expect(f.rays(() => { f.pointer("pointerdown"); f.pointer("pointerup"); })).toBeLessThanOrEqual(600);
+  expect(f.committed).toHaveLength(0);
+  expect(f.frames()).toBeGreaterThan(10);
+  await Promise.resolve();
+  expect(f.committed).toHaveLength(1);
+  // 7,854 square metres at one a square metre.
+  expect(Math.abs(plantsOf(f.state.scene!).length - 7_854)).toBeLessThan(80);
+});
+
+it.each([20, 50, 128])("keeps an event of a fast drag short at a radius of %s m", (radius) => {
+  const f = wideBrush(radius);
+  f.pointer("pointerdown", -100, 0);
+  // The pointer's own ray, the footprint ring's and one turn of planting.
+  expect(f.rays(() => f.pointer("pointermove", 100, 0))).toBeLessThanOrEqual(600);
+});
+
+it("takes back a wide stroke that is still planting on undo, and commits it when the brush goes away", async () => {
+  const f = wideBrush(50);
+  f.pointer("pointerdown"); f.pointer("pointerup");
+  const undo = Object.assign(new Event("keydown", { cancelable: true }), { key: "z", ctrlKey: true });
+  f.windowTarget.dispatchEvent(undo);
+  // The editor's own undo would take back the edit before the stroke.
+  expect(undo.defaultPrevented).toBe(true);
+  expect(f.frames()).toBe(0);
+  expect(f.committed).toHaveLength(0);
+  f.pointer("pointerdown"); f.pointer("pointerup");
+  f.detach();
+  await Promise.resolve();
+  expect(plantsOf(f.committed[0]!).length).toBeGreaterThan(7_000);
 });
 
 it.each([
