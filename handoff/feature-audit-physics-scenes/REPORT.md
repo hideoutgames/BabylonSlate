@@ -1,6 +1,6 @@
 # Audit of physics, Scenes and projects at run time
 
-**State: Part 1 (physics) is reviewed, and its fixes are on the clean branch `agent/physics-audit-clean-s15g`: see "After the review". Part 2 (Scenes and projects) comes next.**
+**State: both parts are done. Part 1 (physics) is reviewed, and its fixes are on the clean branch `agent/physics-audit-clean-s15g`. Part 2 (Scenes and projects) is at the end of this report and can be reviewed. Its complete checks are running, and their counts follow.**
 
 Branch: `agent/feature-audit-physics-scenes-s15a`, cut from `main` at `f78f036949`. It touches nothing that `agent/gameplay-audio-clean-s15b` fixes.
 
@@ -108,3 +108,54 @@ All ran at `6771403003`, where one editor test failed: it expected a Collider to
 3. **One-way platforms?** Haptic has none, in no page and no setting. Jumping up through a platform needs a script that switches collision layers.
    - *Recommended:* a **One Way** toggle on 2D Colliders and on a Tileset's shapes, as its own task.
    - Leave it out.
+
+# Part 2: Scenes and projects
+
+On `agent/feature-audit-physics-scenes-s15a`, after the physics commits:
+
+| Commit | What |
+| --- | --- |
+| `4e3bc70363` | The one fault, below |
+| `096c1ee71a` | Page: when a deferred spawn enters the game from Event Tick, and that it enters the Scene loaded then |
+| `dc27bbeba6` | Page: a pause and the time dilation stay after Change Scene |
+| `fdde98b903` | Test: the settings of a package and a Preview Build against Play |
+
+## Fixed
+
+**Begin Play after Change Scene.** At the start of the game each actor begins, then its components, then the next actor. After a script's Change Scene all actors began first and all components after them. So an actor that asks another one's component in its Begin Play found it ready on the first play and not ready once the level was loaded again. Now it is the order of the start, always. The test failed before. Unreal Engine also begins each actor together with its components.
+
+## Ledger
+
+How I measured the life cycle: two Scenes, a streamed one, a Game Instance, two Game Subsystems, a Scene Subsystem, Scene Scripts, actors with components and an attached actor, each writing down its events.
+
+| Claim | Measured |
+| --- | --- |
+| Start | Game Subsystems' On Init, the Game Instance's, Scene Start Loading, the Scene Subsystem's On Init, the Scene Script's Begin Play, then each actor with its components. Then Finish Loading, First Scene Loaded and the Scene Subsystem's On Scene Loaded |
+| Change Scene | The Scene Subsystem's On End, the Scene Script's Destroyed, On Scene Exit, then each actor's components and the actor. The Game Instance goes on, and First Scene Loaded does not run again. The same for the Scene one is in |
+| Two changes in one tick | Both run in full, in order |
+| Stop | The Scene ends as for a change, then the Game Instance's On End, then the Game Subsystems' in reverse. Actors run no Event On Actor Destroyed, components do |
+| What a change keeps | The Game Instance with its Delays, a pause, the time dilation. Gone: every actor, also spawned ones |
+| Scene Streaming | The actors appear and begin together, then On Streamed Scene Loaded. Unloading removes only them. Destroying the streaming actor unloads its Scene |
+| Spawn Actor | From Event Tick the actor enters after the running ticks, in the same frame, and from Begin Play at once. Spawned and destroyed in one tick, it begins once and is destroyed once |
+| Destroy Actor | Components first, then the actor, once, also when asked twice. In its own Begin Play too. What it spawns in its Destroyed event begins as usual |
+| Deferred spawn | Not found before it is finished. Finished twice: one error |
+| References and attached actors | A child of a destroyed actor has no parent any more, and Get Parent says so |
+| Project settings | 20 settings at other values than their defaults reach a package and a Preview Build as Play takes them: frame cap, physics, collision presets, 2D, audio, palettes, focus, fonts, loop detection and touch size |
+| Scene settings | By reading: Play and the player give each Scene to the same function of the renderer and to the same runtime. What starts a game is one typed list in which every host has to name every field |
+| Preview Build against export | By reading: one player and one exporter. They differ only in the debug tools |
+
+Not measured again, since tests hold them: Actor Tags, destroyed references, collection of created objects, streaming that fails or is cancelled, and plugins that a preset leaves out. Haptic has no Game Mode and no child actors inside a Class.
+
+Of `docs/projects`, most pages are about the editor. I checked what they say about Play and export only.
+
+## Questions for the owner
+
+4. **Should Change Scene end a pause and a time dilation?** Both stay today, and a test holds the pause on purpose. So a "Main Menu" button in a pause menu leads to a Scene that stands still, until the game ends the pause itself. The page says so now.
+   - *Recommended:* both start afresh with the new Scene, as in Unreal Engine, where they belong to the level.
+   - Only the pause ends.
+   - Leave it at the page.
+5. **Should an actor stay where it is when its parent is destroyed?** Its location now counts from the world's origin, so it can jump. Our page says so and advises to detach it first, which moves it the same way.
+   - *Recommended:* it keeps its place in the world, as in Unreal Engine.
+   - Leave it.
+
+Skills used: writing-tests, babylonjs, wait-efficiently.
