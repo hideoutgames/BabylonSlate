@@ -904,6 +904,9 @@ describe("AnimGraphEditor", () => {
     fireEvent.change(speed, { target: { value: "Mixed Values+4" } });
     expect(store.applyAssetDocumentChange).toHaveBeenCalledTimes(1);
     expect(["idle", "run"].map((id) => [id, playerData(lastCommit(), id)?.["default:playRate"]])).toEqual([["idle", 5], ["run", 6]]);
+    // Below 0 the clips play backwards.
+    fireEvent.change(speed, { target: { value: "-1" } });
+    expect(["idle", "run"].map((id) => playerData(lastCommit(), id)?.["default:playRate"])).toEqual([-1, -1]);
   });
 
   it("opens a nested transition rule graph from Details", async () => {
