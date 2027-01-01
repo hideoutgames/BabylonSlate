@@ -104,13 +104,13 @@ describe("unlit Material", () => {
     expect(plane.subMeshes[0]!.effect!.defines).toMatch(/#define UV1\b/);
   });
 
-  it("keeps the color of a sprite lit in 3D within what the scene holds, whatever its lights", async () => {
+  it("keeps the color of a lit sprite within what the scene holds, whatever its lights", async () => {
     const target = scene(), limit = `gl_FragColor.rgb = ${limitSceneColorGlsl("gl_FragColor.rgb")};`;
-    for (const lighting of [undefined, "3d"] as const) {
+    for (const lighting of [undefined, "2d", "3d"] as const) {
       const plane = MeshBuilder.CreatePlane("plane", {}, target);
       const material = setUnlitMaterial(plane, { ...solid, lighting }, binding());
       await ready(material, plane);
-      expect(material.compiledShaders.includes(limit), String(lighting)).toBe(lighting === "3d");
+      expect(material.compiledShaders.includes(limit), String(lighting)).toBe(lighting !== undefined);
     }
   });
 

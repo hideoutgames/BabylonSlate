@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
+import { ShaderStore } from "@babylonjs/core/Engines/shaderStore";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialBlendMode, type MaterialDocument, type MaterialDomain } from "@haptic/shader-graph";
 import { compileMaterialPlan } from "./material-compiler";
 import { limitSceneColorGlsl } from "./scene-color-limit";
+import { SKY_CAPTURE_SHADER, SKY_SHADER } from "./sky-shader";
 
 let engine: NullEngine, scene: Scene;
 beforeAll(() => {
@@ -49,5 +51,10 @@ describe("the limit of a scene color", () => {
     const encoded = [...(await fragment(domain)).split("void main(void)")[1]!.matchAll(/to(?:Gamma|Linear)Space\((.*)\);/g)].map(([, color]) => color!);
     expect(encoded.length).toBeGreaterThan(0);
     for (const color of encoded.filter((value) => value !== "gl_FragColor")) expect(color).toMatch(/^vec4\(max\(.*\.rgb, vec3\(0\.0\)\), .*\.a\)$/);
+  });
+
+  it.each(["drawn", "captured for its light"])("holds the Atmosphere as it is %s, however bright its sun", (kind) => {
+    const source = ShaderStore.ShadersStore[`${kind === "drawn" ? SKY_SHADER : SKY_CAPTURE_SHADER}FragmentShader`]!;
+    expect(source.slice(source.lastIndexOf("gl_FragColor"))).toMatch(/^gl_FragColor = vec4\(clamp\(sky(Hazed|Radiance)\(.*\), -64000\.0, 64000\.0\), 1\.0\);/);
   });
 });

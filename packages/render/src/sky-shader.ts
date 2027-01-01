@@ -233,6 +233,6 @@ void main(void) {
   // Without the disc: the sun's light reaches surfaces from its Directional Light. Nor the haze the fog lays over the
   // drawn sky: the light comes from the sky behind it.
   float disc;
-  gl_FragColor = vec4(skyRadiance(normalize(axisZ + axisX * (vUV.x * 2.0 - 1.0) + axisY * (vUV.y * 2.0 - 1.0)), false, disc), 1.0);
+  gl_FragColor = vec4(${limitSceneColorGlsl("skyRadiance(normalize(axisZ + axisX * (vUV.x * 2.0 - 1.0) + axisY * (vUV.y * 2.0 - 1.0)), false, disc)")}, 1.0);
 }
 `;
