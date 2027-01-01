@@ -72,6 +72,8 @@ const FLYER_CHECK = { seconds: 1, minRise: 0.3, maxRise: 1.5 } as const;
 const STUMBLER = { speed: 1.5, walkSeconds: 1, limpSeconds: 1, checkSeconds: 0.5 } as const;
 /** Throws a walker (mass 1) about 0.8 m up. */
 const WALKER_LAUNCH_IMPULSE = m(4);
+// The member ids of the Class variables a placed actor gives a value of its own.
+const HEADING_ID = "ft-phys-var-heading", HOP_ID = "ft-phys-var-hop", LAUNCH_IMPULSE_ID = "ft-phys-var-launch-impulse";
 const SWEEPER_ARM = 5.6;
 const SWEEPER_RING_RADIUS = 3.3;
 /**
@@ -416,11 +418,12 @@ function classActor(
   id: string,
   name: string,
   transform: SerializedTransform,
-  properties?: Record<string, unknown>,
+  /** The values this actor keeps of its Class variables, by member id. */
+  variables?: Record<string, unknown>,
 ): SerializedActor {
   return actor(id, name, transform, instanceComponents(id, placed.components), {
     classId: placed.ref.classId,
-    ...(properties ? { properties } : {}),
+    ...(variables ? { variables } : {}),
   });
 }
 
@@ -469,8 +472,8 @@ async function saveWalker(ctx: FeatureTestContext, palette: Palette, withBody: b
   const setInput = movementFunction("Set Movement Input");
   const jump = movementFunction("Jump");
   const turnRate = varMember("ft-phys-var-turn-rate", "TurnRate", "float", WALKER_TURN_RATE, { category: "Walker" });
-  const heading = varMember("ft-phys-var-heading", "Heading", "float", 0, { category: "Walker", unit: "deg" });
-  const hop = varMember("ft-phys-var-hop", "Hop", "bool", false, { category: "Walker" });
+  const heading = varMember(HEADING_ID, "Heading", "float", 0, { category: "Walker", unit: "deg" });
+  const hop = varMember(HOP_ID, "Hop", "bool", false, { category: "Walker" });
   // Capsule: radius 0.4, height 1.8, centred on the actor origin (the Rigid Body's collider too, as it has none).
   // The character-controller walker takes that capsule from its capsule Collider, which Movement names.
   const components: SerializedComponent[] = [
@@ -739,7 +742,7 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
 
 /** Static trigger volume that launches whatever enters it straight up. */
 async function saveLaunchPad(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
-  const impulse = varMember("ft-phys-var-launch-impulse", "LaunchImpulse", "float", LAUNCH_IMPULSE, { category: "Launch Pad" });
+  const impulse = varMember(LAUNCH_IMPULSE_ID, "LaunchImpulse", "float", LAUNCH_IMPULSE, { category: "Launch Pad" });
   const components: SerializedComponent[] = [
     visual("prefab-plate", "box", { position: [0, 0.1, 0], scale: fit(2, 0.2, 2), materialGuid: palette.emissive }),
     body("prefab-body", "static"),
@@ -1431,14 +1434,14 @@ function placeMovementZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: 
   add(classActor(refs.walker, "ft-phys-walker-a", "Movement Walker A", tf(at(round(4 - loopRadius), 1, 7))));
   add(classActor(refs.walker, "ft-phys-walker-b", "Movement Walker B",
     tf(at(round(4 + loopRadius), 1, 7), { rotationDeg: [0, 180, 0] }),
-    { Heading: 180, Hop: true }));
+    { [HEADING_ID]: 180, [HOP_ID]: true }));
   add(classActor(refs.bodyWalker, "ft-phys-walker-c", "Movement Body Walker", tf(at(round(-4 - loopRadius), 1, 7))));
   // Free movement: a Gravity Scale 0 Rigid Body that Movement steers up and down between the loops.
   add(classActor(refs.flyer, "ft-phys-flyer", "Movement Flyer", tf(at(0, 2.5, 7))));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-a", "Walker Launch Pad A", tf(at(4, 0, round(7 + loopRadius))),
-    { LaunchImpulse: WALKER_LAUNCH_IMPULSE }));
+    { [LAUNCH_IMPULSE_ID]: WALKER_LAUNCH_IMPULSE }));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-c", "Walker Launch Pad C", tf(at(-4, 0, round(7 + loopRadius))),
-    { LaunchImpulse: WALKER_LAUNCH_IMPULSE }));
+    { [LAUNCH_IMPULSE_ID]: WALKER_LAUNCH_IMPULSE }));
 }
 
 // ---------------------------------------------------------------------------

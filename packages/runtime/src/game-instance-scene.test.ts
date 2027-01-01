@@ -760,7 +760,7 @@ describe("Game Instance native events and scene APIs", () => {
       parentClassId: "GameInstance",
       source: [
         "export function onInit(ctx) {",
-        '  ctx.log("log", "Script", "lives:" + ctx.getVariable("lives"));',
+        '  ctx.log("log", "Script", "lives:" + ctx.getVariable("$lives"));',
         '  ctx.log("log", "Script", "greet:" + ctx.callInterface(ctx.self, "iface-greeter", "Greet", {}).text);',
         "}",
         'export function Greet() { return { text: "hello" }; }',

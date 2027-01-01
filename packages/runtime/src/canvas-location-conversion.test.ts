@@ -130,7 +130,7 @@ describe("Canvas to Drawn Location and Drawn to Canvas Location", () => {
     ["a tall window", async () => { const f = await play(); f.resize(900, 1600); return f; }, 600],
     ["a zoomed and moved Layer Camera", async () => {
       const f = await play(); f.resize(3200);
-      f.run((ctx) => { ctx.setVariableOn(f.layer.camera, "zoom", 2); ctx.setVariableOn(f.layer.camera, "location", { x: 40, y: 5 }); });
+      f.run((ctx) => { ctx.setVariableOn(f.layer.camera, "zoom", 2); ctx.setVariableOn(f.layer.camera, "$location", { x: 40, y: 5 }); });
       f.runtime.tick();
       expect(f.layer.camera.state).toMatchObject({ zoom: 2 });
       return f;
@@ -173,7 +173,7 @@ describe("Canvas to Drawn Location and Drawn to Canvas Location", () => {
     };
     const faller = {
       assetGuid: "faller", classId: "Faller", parentClassId: "SceneLayerActor", anchors: [],
-      source: ["onTick", "onHit", "onBeginOverlap"].map((event) => `export function ${event}(ctx) { ctx.getVariable("read")("${event}", ctx); }`).join("\n"),
+      source: ["onTick", "onHit", "onBeginOverlap"].map((event) => `export function ${event}(ctx) { ctx.getVariable("$read")("${event}", ctx); }`).join("\n"),
       entryPoints: [
         { name: "onTick", event: "onTick", isAsync: false },
         { name: "onHit", event: "onHit", isAsync: false, componentId: "collider" },
@@ -200,7 +200,7 @@ describe("Canvas to Drawn Location and Drawn to Canvas Location", () => {
       runtime.realizePlayWorld();
       runtime.applySceneLayerResize(3200, 900);
       const layer = runtime.createSceneLayer("hud", 0)!;
-      runtime.getWorld().findActor(`${layer.guid}:faller`)!.setVariable("read", read);
+      runtime.getWorld().findActor(`${layer.guid}:faller`)!.setVariable("$read", read);
       runtime.start();
       for (let tick = 0; tick < 40; tick++) runtime.tick();
       for (const event of ["onBeginOverlap", "onHit"]) {
@@ -263,8 +263,8 @@ describe("Canvas to Drawn Location and Drawn to Canvas Location", () => {
       runtime.tick();
       const corner = runtime.getWorld().findActor(`${layer.guid}:corner`)!;
       runtime.invokeScriptEvent("Probe", "Read", corner);
-      expectAt(corner.getVariable("Drawn") as Point, { x: 1400, y: 300, z: 0 });
-      expectAt(corner.getVariable("Canvas") as Point, { x: 600, y: 300, z: 0 });
+      expectAt(corner.getVariable("$Drawn") as Point, { x: 1400, y: 300, z: 0 });
+      expectAt(corner.getVariable("$Canvas") as Point, { x: 600, y: 300, z: 0 });
     } finally { runtime.stop(); }
   });
 });

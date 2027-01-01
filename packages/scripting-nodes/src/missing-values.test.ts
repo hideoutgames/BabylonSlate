@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatValue } from "@haptic/core";
+import { classVariableNameOf, formatValue } from "@haptic/core";
 import { compileGraph, type DefaultSchemas, type GraphNode, type LogicGraph } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 
@@ -53,11 +53,12 @@ function run(nodes: GraphNode[], edges: string[], variables: Record<string, unkn
   );
   const module = new Function(`${source.replace(/export /g, "")}\nreturn { run };`)() as { run(ctx: unknown): void };
   const printed: unknown[] = [];
-  const reference = (_target: unknown, name: string) => ({
-    get: () => variables[name], peek: () => variables[name], set: (value: unknown) => { variables[name] = value; },
-  });
+  const reference = (_target: unknown, key: string) => {
+    const name = classVariableNameOf(key)!;
+    return { get: () => variables[name], peek: () => variables[name], set: (value: unknown) => { variables[name] = value; } };
+  };
   module.run({
-    getVariable: (name: string) => variables[name], variableReference: reference,
+    getVariable: (key: string) => variables[classVariableNameOf(key)!], variableReference: reference,
     formatValue: (value: unknown) => value, print: (value: unknown) => printed.push(value), ...context,
   });
   return { printed, variables };
@@ -142,7 +143,7 @@ describe("a value a graph finds missing", () => {
   ])("an unconnected Structure input of %s is a new value", (_title, nodes, edges, read) => {
     const sent: Record<string, unknown> = { Items: [] };
     const result = run(nodes, ["start.execOut > use.execIn", ...edges], sent, typeSchemas,
-      { setVariable: (name: string, value: unknown) => { sent[name] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
+      { setVariable: (key: string, value: unknown) => { sent[classVariableNameOf(key)!] = value; }, invokeFunction: (_target: unknown, _name: string, args: { In: unknown }) => { sent.sent = args.In; } });
     expect(read(result)).toEqual(STATS);
   });
 

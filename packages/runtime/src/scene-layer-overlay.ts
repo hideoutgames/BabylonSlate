@@ -30,7 +30,7 @@ import {
   Actor,
   ActorComponent,
   attachSerializedComponents,
-  hydrateClassVariableValue,
+  hydrateContainers,
   type SceneActorHooks,
   type SceneLayer,
   type World,
@@ -810,10 +810,7 @@ export class SceneLayerOverlay {
     let actor: Actor | null = null;
     try {
       const variables = structuredClone(defaults);
-      for (const variable of world.classRegistry.inheritedVariables(classId)) {
-        if (!Object.hasOwn(variables, variable.name) || !variable.container) continue;
-        variables[variable.name] = hydrateClassVariableValue({ ...variable, defaultValue: variables[variable.name] });
-      }
+      hydrateContainers(variables, world.classRegistry.inheritedVariables(classId));
       actor = world.createActor({
         classId, sceneLayerId: parent.sceneLayerId,
         variables: { ...variables, parentId: parent.guid },

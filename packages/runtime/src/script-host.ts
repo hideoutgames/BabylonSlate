@@ -1,4 +1,4 @@
-import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, formatMemberName, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService } from "@haptic/core";
+import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY, formatMemberName, loadExtensionGameLibraries, RandomStream, sourceUrlLabel, SaveGameError, type ExtensionLibraries, type ExtensionObjectRuntime, type SaveGameMigrationData, type SaveGameService, classVariableKey } from "@haptic/core";
 import {
   interfaceHandlerKey,
   isCreatableObjectChain,
@@ -104,9 +104,9 @@ const NO_ENTRY_POINTS: readonly IndexedEntryPoint[] = [];
 
 /** A member other Code reaches on an object (`CodeMemberResolver`), found once per class and name. */
 type ObjectMember =
-  | { kind: "codeField"; variable: string }
+  | { kind: "codeField"; key: string }
   | { kind: "codeMethod"; codeClassId: string; method: string; exportName: string; title: string }
-  | { kind: "graphVariable"; variable: string }
+  | { kind: "graphVariable"; key: string }
   | { kind: "graphFunction"; exportName: string; title: string; inputs: readonly string[]; outputs: readonly string[] }
   | { kind: "graphEvent"; event: string; inputs: readonly string[] }
   /** An Event Dispatcher the object's Code class, graph Class or engine class declares: its handle. */
@@ -423,9 +423,9 @@ export class ScriptHost {
     const runtime: ExtensionObjectRuntime = {
       isA: (object, classId) => object instanceof EngineObject &&
         (this.services.classRegistry?.isA(object.classId, classId) ?? object.classId === classId),
-      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.getVariableFrom(object, name)) : undefined),
+      getVariable: (object, name) => (object instanceof EngineObject ? withContext((ctx) => ctx.getVariableFrom(object, classVariableKey(name))) : undefined),
       setVariable: (object, name, value) => {
-        if (object instanceof EngineObject) withContext((ctx) => ctx.setVariableOn(object, name, value));
+        if (object instanceof EngineObject) withContext((ctx) => ctx.setVariableOn(object, classVariableKey(name), value));
       },
       fireDispatcher: (object, dispatcher, values) => {
         if (live && object instanceof EngineObject) this.fireDispatcher(object, dispatcher, values);
@@ -1269,7 +1269,7 @@ export class ScriptHost {
     if (byName.has(name)) return byName.get(name)!;
     let member: ObjectMember | null = null;
     const code = codeClassId === null ? null : this.code.codeMember(codeClassId, name);
-    if (code?.kind === "field") member = { kind: "codeField", variable: code.variable };
+    if (code?.kind === "field") member = { kind: "codeField", key: classVariableKey(code.variable) };
     else if (code?.kind === "dispatcher") member = { kind: "dispatcher", spec: code.spec };
     else if (code?.kind === "method") {
       const title = formatMemberName(name);
@@ -1285,7 +1285,7 @@ export class ScriptHost {
         }
         const variable = script.variables?.find((entry) => camelCaseName(entry.name) === name);
         if (variable) {
-          member = { kind: "graphVariable", variable: variable.name };
+          member = { kind: "graphVariable", key: classVariableKey(variable.name) };
           break;
         }
         const dispatcher = script.dispatchers?.find((entry) => camelCaseName(entry.name) === name);
@@ -1332,9 +1332,9 @@ export class ScriptHost {
       case "codeField":
         // A Code object's first access makes its instance, so its computed initialisers have run, as a call would.
         if (!target.destroyed) this.code.ensureInstance(target);
-        return this.variableForCode(call.ctx, target, member.variable);
+        return this.variableForCode(call.ctx, target, member.key);
       case "graphVariable":
-        return this.variableForCode(call.ctx, target, member.variable);
+        return this.variableForCode(call.ctx, target, member.key);
       case "codeMethod":
       case "graphFunction":
       case "graphEvent":
@@ -1349,16 +1349,16 @@ export class ScriptHost {
   }
 
   /** `target`'s variable as another object's Code reads it: as its own class's Code does (`ownValue`), to change in place. */
-  private variableForCode(ctx: ScriptContext, target: EngineObject, name: string): unknown {
-    const held = target.getVariable(name);
-    const reference = held !== null && typeof held === "object" ? ctx.variableReference(target, name) : null;
-    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.getVariableFrom(target, name);
+  private variableForCode(ctx: ScriptContext, target: EngineObject, key: string): unknown {
+    const held = target.getVariable(key);
+    const reference = held !== null && typeof held === "object" ? ctx.variableReference(target, key) : null;
+    return reference?.peek ? ownValue(target, reference.peek(), (own) => { reference.set(own); }) : ctx.getVariableFrom(target, key);
   }
 
   /** Sets `target`'s variable from another object's Code, as its own class's Code does. */
-  private setVariableForCode(ctx: ScriptContext, target: EngineObject, name: string, value: unknown): void {
-    if (value !== target.getVariable(name)) noteStored(target, value);
-    ctx.setVariableOn(target, name, value);
+  private setVariableForCode(ctx: ScriptContext, target: EngineObject, key: string, value: unknown): void {
+    if (value !== target.getVariable(key)) noteStored(target, value);
+    ctx.setVariableOn(target, key, value);
   }
 
   /** `CodeMemberResolver.set`: false when no Code runs here or `target` has no such member. */
@@ -1369,10 +1369,10 @@ export class ScriptHost {
     switch (member?.kind) {
       case "codeField":
         if (!target.destroyed) this.code.ensureInstance(target);
-        this.setVariableForCode(call.ctx, target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.key, value);
         return true;
       case "graphVariable":
-        this.setVariableForCode(call.ctx, target, member.variable, value);
+        this.setVariableForCode(call.ctx, target, member.key, value);
         return true;
       case "codeMethod":
       case "graphFunction":

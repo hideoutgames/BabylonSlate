@@ -63,8 +63,8 @@ describe("a Code Function Library", () => {
     runtime.start();
     try {
       // The library's one instance keeps its field between calls.
-      expect(runtime.spawnScriptedActor({ classId: "Caller" })!.getVariable("Result")).toBe(42.1);
-      expect(runtime.spawnScriptedActor({ classId: "Caller" })!.getVariable("Result")).toBe(42.2);
+      expect(runtime.spawnScriptedActor({ classId: "Caller" })!.getVariable("$Result")).toBe(42.1);
+      expect(runtime.spawnScriptedActor({ classId: "Caller" })!.getVariable("$Result")).toBe(42.2);
     } finally {
       runtime.stop();
     }

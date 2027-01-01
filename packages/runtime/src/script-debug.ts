@@ -7,7 +7,7 @@ import type {
 } from "@haptic/bridge";
 import { sameDebugObserveTarget } from "@haptic/bridge";
 import { formatValue } from "@haptic/core";
-import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World } from "@haptic/object-model";
+import { EngineObject, Scene, SceneLayer, embeddedScriptParentOf, type Actor, type World, variableKey, type VariableDef } from "@haptic/object-model";
 import { animGraphGuidOf, behaviourTreeGuidOf, evaluatedBehaviourTreeComponent } from "./component-assets";
 import type { ScriptBreakpoints } from "./script-breakpoints";
 import { componentOwners } from "./world-component-index";
@@ -757,10 +757,12 @@ export class ScriptDebugObserver {
     if (revision === this.variablesRevision) return;
     this.variablesRevision = revision;
     const values: Array<[string, string]> = [];
-    const names = target.kind === "animationGraph" ? this.host.animGraphVariables(object)
-      : this.host.world().classRegistry.inheritedVariables(object.classId).map(({ name }) => name);
-    for (const name of names) {
-      const text = formatDebugValue(object.variables.get(name));
+    const variables: ReadonlyArray<Pick<VariableDef, "name" | "engineOwned">> = target.kind === "animationGraph"
+      ? this.host.animGraphVariables(object).map((name) => ({ name }))
+      : this.host.world().classRegistry.inheritedVariables(object.classId);
+    for (const variable of variables) {
+      const { name } = variable;
+      const text = formatDebugValue(object.variables.get(variableKey(variable)));
       if (this.variableTexts.get(name) === text) continue;
       this.variableTexts.set(name, text);
       values.push([name, text]);

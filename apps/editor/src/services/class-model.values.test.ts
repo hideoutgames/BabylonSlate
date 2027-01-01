@@ -58,7 +58,7 @@ describe("a Class without events of its own", () => {
 
   it("runs its parent's events, placed and spawned, and holds its own variables", async () => {
     const begin = beginPlay("begin"), show = node("show", "debug.executeScript", { inputs: [], outputs: [], body: `
-      const loot = (object) => object ? object.classId + " " + object.getVariable("Loot") : "none";
+      const loot = (object) => object ? object.classId + " " + object.getVariable("$Loot") : "none";
       const placed = [...ctx.self.world.getActors()].filter((actor) => actor !== ctx.self).map(loot);
       ctx.log("log", "Kit", [...placed, loot(ctx.spawnActor("Goblin", { x: 0, y: 0, z: 0 })), loot(ctx.createObject("Potion"))].join(", "));` });
     const docs = [

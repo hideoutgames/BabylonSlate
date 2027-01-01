@@ -9,6 +9,7 @@ import type { CompileAnchor, CompileOptions } from "./compile-types";
 import { collapseReroutes } from "./reroute";
 import { copyExpression, COW_HELPERS, holdsRecord, isCopiedByValue } from "./cow-helpers";
 import { typeDefaultLiteral } from "./type-default-literal";
+import { storedVariableKey } from "./variable-references";
 import type { PinType } from "./types";
 import {
   execSuccessorEdges,
@@ -345,15 +346,6 @@ export const ENGINE_ONLY_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "sprite.setFlip", "sprite.setTint", "tilemap.setTile", "tilemap.clearTile",
 ]);
 
-function variableStoreKey(node: GraphNode): string {
-  const name = typeof node.properties.variableName === "string" && node.properties.variableName.trim()
-    ? node.properties.variableName.trim()
-    : "Value";
-  return typeof node.properties.propertyKey === "string" && node.properties.propertyKey.length > 0
-    ? node.properties.propertyKey
-    : name;
-}
-
 /**
  * Conservatively proves that `loopNode`'s body (`loopBodyPin`) cannot mutate
  * the container fed into `containerPinId`, so `For Each` / `For Each Map` can
@@ -419,9 +411,8 @@ export function isLoopBodyReadOnlyFor(
       // A non-implicitSelf `variables.set` could target `ctx.self` at runtime.
       if (
         selfKey !== undefined &&
-        node.properties.scope !== "local" &&
         node.properties.implicitSelf !== true &&
-        variableStoreKey(node) === selfKey
+        storedVariableKey(node.properties) === selfKey
       ) {
         return false;
       }
@@ -435,15 +426,9 @@ export function isLoopBodyReadOnlyFor(
 function variableIdentityKey(node: GraphNode): string | undefined {
   if (node.typeId !== "variables.get" && node.typeId !== "variables.set") return undefined;
   if (typeof node.properties.componentId === "string" && node.properties.componentId.length > 0) return undefined;
-  const name = typeof node.properties.variableName === "string" && node.properties.variableName.trim()
-    ? node.properties.variableName.trim()
-    : "Value";
-  if (node.properties.scope === "local") return `local:${name}`;
-  if (node.properties.implicitSelf !== true) return undefined;
-  const propertyKey = typeof node.properties.propertyKey === "string" && node.properties.propertyKey.length > 0
-    ? node.properties.propertyKey
-    : name;
-  return `self:${propertyKey}`;
+  const key = storedVariableKey(node.properties);
+  if (key === undefined) return `local:${String(node.properties.variableName ?? "").trim() || "Value"}`;
+  return node.properties.implicitSelf === true ? `self:${key}` : undefined;
 }
 
 /** A data dependency that can run script code when it is read: a Pure Call, of a parent's function too, or Execute Script. */

@@ -8,6 +8,7 @@ import type {
 } from "@haptic/bridge";
 import {
   Actor, ActorComponent, EngineObject, LIVE_SCALAR_TYPE_IDS, MaterialObject, engineComponentPropertyCapability, engineScriptApiFor, type World,
+  variableKey,
 } from "@haptic/object-model";
 import type { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { storedComponentWrite } from "./runtime-property-writes";
@@ -176,9 +177,10 @@ export class RuntimeInspector {
       }
     }
     for (const variable of this.host.world.classRegistry.inheritedVariables(target.classId)) {
-      if (FORBIDDEN.has(variable.name) || values.has(variable.name)) continue;
+      const key = variableKey(variable);
+      if (values.has(key) || (variable.engineOwned && FORBIDDEN.has(key))) continue;
       const capability = LIVE_SCALAR_TYPE_IDS.has(variable.type) && !["class", "asset"].includes(variable.type) ? "live" : "readOnly";
-      values.set(variable.name, { key: variable.name, name: variable.name, typeId: variable.type,
+      values.set(key, { key, name: variable.name, typeId: variable.type,
         ...(variable.typeClassId ? { typeClassId: variable.typeClassId } : {}), ...(variable.container ? { container: variable.container } : {}),
         ...(variable.keyTypeId ? { keyTypeId: variable.keyTypeId } : {}), capability,
         ...(capability === "readOnly" ? { reason: "A value of this type cannot be changed while the game runs." } : {}) });

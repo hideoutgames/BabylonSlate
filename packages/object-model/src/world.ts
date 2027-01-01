@@ -5,7 +5,7 @@ import {
   type Rng,
   type ScenePostProcessEntry,
 } from "@haptic/core";
-import { ClassRegistry, hydrateClassVariableValue } from "./class-registry";
+import { ClassRegistry, hydrateClassVariableValue, variableKey } from "./class-registry";
 import { InterfaceRegistry } from "./interfaces";
 import {
   Actor,
@@ -1411,7 +1411,7 @@ export class World {
     for (const variable of this.classRegistry.inheritedVariables(classId)) {
       const value = hydrateClassVariableValue(variable);
       if (value !== undefined) {
-        variables[variable.name] = value;
+        variables[variableKey(variable)] = value;
       }
     }
     Object.assign(variables, options.variables ?? {});

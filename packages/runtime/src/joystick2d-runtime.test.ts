@@ -177,14 +177,14 @@ describe("Movement Vector 2D", () => {
     it("equals the component's Movement Vector 2D in Event Tick of the same tick, and is zero before its first tick and without a Target", async () => {
       const { runtime, actor, push, vector } = await joystickRuntime({}, graphReader);
       try {
-        expect(actor.getVariable("First")).toEqual({ x: 0, y: 0 });
+        expect(actor.getVariable("$First")).toEqual({ x: 0, y: 0 });
         const pushed = joystick2DValue(45, 60, parseJoystick2DProperties({}));
         push(pushed.x, pushed.y);
         expect(vector()).toEqual({ x: pushed.x, y: pushed.y });
-        expect(actor.getVariable("Direct")).toEqual(vector());
+        expect(actor.getVariable("$Direct")).toEqual(vector());
         push(0.8, -0.2);
-        expect(actor.getVariable("Direct")).toEqual({ x: 0.8, y: -0.2 });
-        expect(actor.getVariable("Nobody")).toEqual({ x: 0, y: 0 });
+        expect(actor.getVariable("$Direct")).toEqual({ x: 0.8, y: -0.2 });
+        expect(actor.getVariable("$Nobody")).toEqual({ x: 0, y: 0 });
       } finally { runtime.stop(); }
     });
   });

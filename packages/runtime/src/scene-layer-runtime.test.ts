@@ -21,6 +21,7 @@ import {
   type SerializedActor,
   type SerializedScene,
   type SerializedSceneLayer,
+  classVariableKey,
 } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
@@ -723,7 +724,7 @@ describe("SceneLayer runtime compositor", () => {
       const actor = (id: string) => runtime.getWorld().findActor(inLayer(layer, id))!;
       const read = (id: string) => {
         runtime.invokeScriptEvent("AnchorProbe", "Read", actor(id));
-        const vector = (name: string) => Object.values(actor(id).getVariable(name) as Record<string, number>);
+        const vector = (name: string) => Object.values(actor(id).getVariable(classVariableKey(name)) as Record<string, number>);
         return { location: vector("Location"), scale: vector("Scale"), canvasPosition: vector("CanvasPosition"), canvasSize: vector("CanvasSize"), world: vector("WorldLocation") };
       };
       const run = (id: string, event: string) => { runtime.invokeScriptEvent("AnchorProbe", event, actor(id)); runtime.tick(); };
@@ -1455,7 +1456,7 @@ describe("SceneLayer runtime compositor", () => {
           `export function laid(ctx) { ctx.setVariableOn(${slider}, "width", 400); }`,
           `export function same(ctx) { ctx.setVariableOn(${slider}, "width", 100); }`,
           // Tween Text Wrap Size with no duration: writes B (the actor's Wrap variable) at once.
-          `export function wrap(ctx) { const b = { x: ctx.getVariable("Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
+          `export function wrap(ctx) { const b = { x: ctx.getVariable("$Wrap"), y: 0 }; ctx.tweenProperty(${label}, "text.wrapSize", "vec2", b, b, 0, null); }`,
         ].join("\n"),
         entryPoints: [{ name: "read", event: "Read", isAsync: false }, { name: "bump", event: "Bump", isAsync: false }, { name: "laid", event: "Laid", isAsync: false }, { name: "same", event: "Same", isAsync: false },
           { name: "wrap", event: "Wrap", isAsync: false }],
@@ -1505,7 +1506,7 @@ describe("SceneLayer runtime compositor", () => {
       try {
         // Tween Text Wrap Size writing exactly the wrap the Fill gave the text: the text keeps it as its own.
         const laidOut = component("label").getVariable("wrapWidth") as number;
-        component("label").owner!.setVariable("Wrap", laidOut);
+        component("label").owner!.setVariable("$Wrap", laidOut);
         run("Wrap");
         expect(read()).toBe(`100 ${laidOut}`);
       } finally { runtime.stop(); }
@@ -1749,13 +1750,13 @@ describe("SceneLayer runtime compositor", () => {
     assetGuid: "badge-script",
     classId: "HudBadge",
     parentClassId: "SceneLayerActor",
-    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("Label")); }',
+    source: 'export function begin(ctx) { ctx.self.setVariable("seenLabel", ctx.self.getVariable("$Label")); }',
     anchors: [],
     entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
     variables: [{ name: "Label", type: "string", defaultValue: "none" }],
     components: [{ id: "sprite", classId: "SpriteComponent", properties: {} }],
   };
-  const SPAWN_BADGE = 'export function begin(ctx) { ctx.self.setVariable("badge", ctx.spawnActorAsync("HudBadge", { position: { x: 2, y: 1, z: 0 } }, { Label: "Gold" })); }';
+  const SPAWN_BADGE = 'export function begin(ctx) { ctx.self.setVariable("badge", ctx.spawnActorAsync("HudBadge", { position: { x: 2, y: 1, z: 0 } }, { $Label: "Gold" })); }';
 
   it.each([
     ["the layer's SceneLayerScript", { assetGuid: "hud-script", classId: "SceneLayer:hud", parentClassId: "SceneLayer" }, (layer: { guid: string }) => layer.guid],

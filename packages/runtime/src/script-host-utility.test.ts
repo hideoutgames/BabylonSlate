@@ -237,15 +237,15 @@ describe("ScriptHost utility bindings", () => {
     const runner = new Actor({ classId: "Runner" });
     await host.load(toScript(graph, registry, "Runner"));
     host.invokeEvent("Runner", "onBeginPlay", runner);
-    expect(runner.getVariable("First")).toBe(first);
-    const all = runner.getVariable("All") as ActorComponent[];
+    expect(runner.getVariable("$First")).toBe(first);
+    const all = runner.getVariable("$All") as ActorComponent[];
     expect(all).toHaveLength(4);
     expect(all[0]).toBe(first);
     expect(all[1]).toBe(second);
     expect(all[2]).toBe(third);
     expect(all[3]).toBe(overlay);
-    expect(first.getVariable("Health")).toBe(0);
-    expect(second.getVariable("Health")).toBeUndefined();
+    expect(first.getVariable("$Health")).toBe(0);
+    expect(second.getVariable("$Health")).toBeUndefined();
 
     // Query the current scene each time, rather than retaining earlier results.
     const ctx = host.createContext(runner, 0, 0);

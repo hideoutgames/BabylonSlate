@@ -1,3 +1,4 @@
+import { classVariableKey } from "@haptic/core";
 import {
   diagnostic,
   listValidationRules,
@@ -43,7 +44,7 @@ export const SPAWN_VARIABLE_CLASS_PINS: ReadonlyMap<string, string> = new Map([
 
 /**
  * One Expose on Spawn variable of the Class picked on a spawn or create node, as the node keeps it in
- * `spawnVariables`: the variable's stable member id (its pin id), name (its runtime key and pin label), type and
+ * `spawnVariables`: the variable's stable member id (its pin id), name (its pin label), type and
  * default. The editor refreshes the rows from the Class and its parents (`applySpawnVariables`); pins follow them.
  */
 export type SpawnVariableRow = {
@@ -88,8 +89,8 @@ export function spawnVariablePin(row: SpawnVariableRow): GraphPin {
 }
 
 /**
- * The values record a spawn or create node passes: only the inputs wired or set on the node, keyed by variable
- * name, so the others keep the Class default. Null when there are none.
+ * The values record a spawn or create node passes: only the inputs wired or set on the node, by the key the new object
+ * keeps each variable under, so the others keep the Class default. Null when there are none.
  */
 export function spawnVariableValues(ctx: CodegenContext): string | null {
   const values = spawnVariableRows(ctx.node.properties).flatMap((row) => {
@@ -97,7 +98,7 @@ export function spawnVariableValues(ctx: CodegenContext): string | null {
     if (!ctx.isWired(pinId) && ctx.node.properties[pinDefaultPropertyKey(pinId)] === undefined) return [];
     const type = ctx.node.pins.find((entry) => entry.id === pinId && entry.direction === "in")?.type;
     // The new object owns its value: an array or Map passed in is shared with the caller's.
-    return [`${objectLiteralKey(row.name)}: ${shareIfContainerType(ctx, type, ctx.input(pinId))}`];
+    return [`${objectLiteralKey(classVariableKey(row.name))}: ${shareIfContainerType(ctx, type, ctx.input(pinId))}`];
   });
   return values.length ? `{ ${values.join(", ")} }` : null;
 }

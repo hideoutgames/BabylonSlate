@@ -3,7 +3,7 @@ import {
   createExtensionSettings, decodeAssetDocument, normalizeExtensionContributions, type ExtensionDescriptor,
 } from "@haptic/assets";
 import { readHassetHeader } from "@haptic/assets/hasset";
-import { extensionGeneratedGuid, loadExtensionGameLibraries, type ExtensionGameLibrary, type SerializedGraph } from "@haptic/core";
+import { classVariableKey, extensionGeneratedGuid, loadExtensionGameLibraries, type ExtensionGameLibrary, type SerializedGraph } from "@haptic/core";
 import { loadCompiledModule } from "@haptic/runtime";
 import { compileGraphDocument, functionGraphExportName } from "../services/script-compiler";
 import { materializeLogicGraph, defaultNodeRegistry } from "../services/graph-hydration";
@@ -186,7 +186,7 @@ describe("Generated extension assets", () => {
       parentOf: (id) => (id === "Chatter" ? "Talker" : id === "Talker" ? "Object" : null), otherClassGraphs: { Talker: graph },
     })!.source;
     const [library] = extensionLibraryClasses(extension);
-    expect(source).toContain(`ctx.getVariable(${JSON.stringify(library!.properties[1]!.variable)})`);
+    expect(source).toContain(`ctx.getVariable(${JSON.stringify(classVariableKey(library!.properties[1]!.variable))})`);
     expect(source).toContain(JSON.stringify(library!.events[0]!.dispatcher));
   });
 });

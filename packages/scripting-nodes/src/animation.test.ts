@@ -10,6 +10,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { animationNodes } from "./animation";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -169,7 +170,7 @@ describe("animation nodes", () => {
     const evaluate = loadEvaluate(compiled.source);
     expect(
       evaluate({
-        getVariable: (name: string) => name === "moving",
+        getVariable: (key: string) => key === classVariableKey("moving"),
       }),
     ).toEqual({ enter: true, exit: true });
     expect(

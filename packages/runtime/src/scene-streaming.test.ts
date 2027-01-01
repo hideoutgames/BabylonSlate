@@ -651,7 +651,7 @@ describe("additive scene streaming", () => {
     const logs = (category: string) => commands.flatMap((command) => command.type === "log" && command.category === category ? [command.message] : []);
     try {
       const actor = spawns(runtime).spawnScriptedActor({ classId: "Remote" })!;
-      const call = (name: string) => { actor.setVariable("Do", name); runtime.tick(); actor.setVariable("Do", ""); };
+      const call = (name: string) => { actor.setVariable("$Do", name); runtime.tick(); actor.setVariable("$Do", ""); };
       const state = () => { runtime.tick(); return logs("Read").slice(-reads.length).join(" "); };
       expect(state()).toBe("Unloaded 0 false Child");
       call("UnloadBlocking");

@@ -11,6 +11,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { localVariableIdent } from "./member-pins";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -234,7 +235,7 @@ describe("variables.get / variables.set", () => {
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => logs.push(message),
     });
-    expect([...store]).toEqual([["Health", 8]]);
+    expect([...store]).toEqual([[classVariableKey("Health"), 8]]);
     expect(logs).toEqual(["8"]);
   });
 
@@ -275,7 +276,7 @@ describe("variables.get / variables.set", () => {
     expect(compiled.source).toContain(
       'ctx.getComponentById(ctx.self, "text-1")',
     );
-    expect(compiled.source).not.toContain('ctx.getVariable("3D Text")');
+    expect(compiled.source).not.toContain('ctx.getVariable("$3D Text")');
   });
 
   it("compiles a wired Target component-ref Get to getComponentById on that actor", () => {
@@ -556,7 +557,7 @@ describe("variables.get / variables.set", () => {
       formatValue: String,
       log: (_severity: string, _category: string, message: unknown) => logs.push(message),
     });
-    expect(reads).toEqual([[guard, "Health"]]);
+    expect(reads).toEqual([[guard, classVariableKey("Health")]]);
     expect(logs).toEqual(["12"]);
   });
 
@@ -649,7 +650,7 @@ describe("variables.get / variables.set", () => {
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => messages.push(message),
     });
-    expect(writes).toEqual([[guard, name, 3]]);
+    expect(writes).toEqual([[guard, classVariableKey(name), 3]]);
     expect(messages).toEqual(["3"]);
   });
 
@@ -736,7 +737,7 @@ describe("variables.get / variables.set", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain('ctx.getVariable("Target")');
+    expect(compiled.source).toContain('ctx.getVariable("$Target")');
     expect(compiled.source).toContain("} else {");
 
     const body = compiled.source.replace(
@@ -748,7 +749,7 @@ describe("variables.get / variables.set", () => {
     const messages: string[] = [];
     const ctx = {
       getVariable: (name: string): unknown =>
-        name === "Target" ? { classId: "Actor" } : undefined,
+        name === classVariableKey("Target") ? { classId: "Actor" } : undefined,
       formatValue: String,
       log: (_severity: string, _category: string, message: string) => {
         messages.push(message);

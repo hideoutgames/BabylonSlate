@@ -29,10 +29,10 @@ describe("Tween script targets", () => {
   it("writes retained scalar references and native color storage through the property refresh path", async () => {
     const { ctx, component, tweens, actor, refresh } = harness();
     const text = component("2DTextComponent", { color: [1, 1, 1] });
-    const scalar = ctx.tweenValue(ctx.variableReference(null, "score", true), "float", 10, 20, 2, "linear");
+    const scalar = ctx.tweenValue(ctx.variableReference(null, "$score", true), "float", 10, 20, 2, "linear");
     const color = ctx.tweenValue(ctx.variableReference(text, "color"), "color", [1, 0, 0], [0, 0, 1], 2, "linear");
     tweens.advance(1);
-    expect(actor.getVariable("score")).toBe(15);
+    expect(actor.getVariable("$score")).toBe(15);
     expect(text.getVariable("color")).toEqual([0.5, 0, 0.5]);
     expect(refresh).toHaveBeenLastCalledWith(text, "color");
     tweens.advance(1);
@@ -106,12 +106,12 @@ describe("Tween script targets", () => {
     const { ctx, tweens, actor } = harness();
     try {
       setCustomEasingCurves({ Square: Array.from({ length: 129 }, (_, index) => (index / 128) ** 2) });
-      const done = ctx.tweenValue(ctx.variableReference(null, "score", true), "float", 0, 100, 2, "class:Square");
+      const done = ctx.tweenValue(ctx.variableReference(null, "$score", true), "float", 0, 100, 2, "class:Square");
       tweens.advance(1);
-      expect(actor.getVariable("score")).toBe(25);
+      expect(actor.getVariable("$score")).toBe(25);
       tweens.advance(1);
       expect(await done).toBe(true);
-      expect(actor.getVariable("score")).toBe(100);
+      expect(actor.getVariable("$score")).toBe(100);
       expect(ctx.easeAlpha("class:Square", 0.5)).toBe(0.25);
       expect(ctx.easeAlpha("class:Gone", 0.5)).toBe(0.5);
     } finally { setCustomEasingCurves({}); }
@@ -124,8 +124,8 @@ describe("Tween script targets", () => {
       ({ id, typeId, properties, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties) });
     const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
       ({ id: `${source}:${target}:${targetPin}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
-    actor.setVariable("score", 3);
-    actor.setVariable("Other", null);
+    actor.setVariable("$score", 3);
+    actor.setVariable("$Other", null);
     const variable = node("variable", "variables.get", { variableName: "score", typeId: "float", classId: "Actor" });
     const graph: LogicGraph = { id: "targets", kind: "event", nodes: [node("entry", "flow.entry"),
       node("owner", "variables.get", { variableName: "Other", typeId: "object", typeClassId: "Actor", implicitSelf: true }),
@@ -142,16 +142,16 @@ describe("Tween script targets", () => {
     const missing = run();
     tweens.advance(1);
     await missing;
-    expect(actor.getVariable("score")).toBe(3);
+    expect(actor.getVariable("$score")).toBe(3);
     expect(completed).not.toHaveBeenCalled();
 
     variable.properties.implicitSelf = true;
     variable.pins = registry.get(variable.typeId)!.pins(variable.properties);
     graph.edges = graph.edges.filter((entry) => entry.targetNodeId !== "variable");
     const implicit = run();
-    expect(actor.getVariable("score")).toBe(10);
+    expect(actor.getVariable("$score")).toBe(10);
     tweens.advance(1); await implicit;
-    expect(actor.getVariable("score")).toBe(20);
+    expect(actor.getVariable("$score")).toBe(20);
     expect(completed).toHaveBeenCalledOnce();
 
     graph.nodes = [node("entry", "flow.entry"),

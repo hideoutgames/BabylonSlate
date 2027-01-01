@@ -87,13 +87,13 @@ describe("complete simulation scene capture", () => {
     spawned.attachComponent(spawnedMesh); world.spawnActorNow(spawned);
     world.destroyActor("deleted"); world.tick();
     hero.components[1]!.destroyed = true;
-    hero.setVariable("Health", 5);
+    hero.setVariable("$Health", 5);
     hero.setVariable("name", "Renamed During Play");
-    hero.setVariable("Target", spawned);
-    hero.setVariable("Parts", new Map([["created", spawnedMesh]]));
-    hero.setVariable("State", { Score: 8, Target: spawned });
-    hero.setVariable("Note", undefined);
-    hero.setVariable("Tags", { Tags: [1, 2] });
+    hero.setVariable("$Target", spawned);
+    hero.setVariable("$Parts", new Map([["created", spawnedMesh]]));
+    hero.setVariable("$State", { Score: 8, Target: spawned });
+    hero.setVariable("$Note", undefined);
+    hero.setVariable("$Tags", { Tags: [1, 2] });
     hero.transform.position.x = 12;
     spawnedMesh.transform.position.y = 2;
     const material = hero.components[0]!.getVariable("materialObject") as MaterialObject;
@@ -105,24 +105,36 @@ describe("complete simulation scene capture", () => {
     expect(result.byteSize).toBe(new TextEncoder().encode(JSON.stringify(result.scene)).byteLength);
     expect(result.scene.actors).toHaveLength(2);
     expect(result.scene.actors[0]).toMatchObject({ id: "hero", name: "Renamed During Play", locked: true, folderId: "folder", suppressedComponentSourceIds: ["source-removed"],
-      transform: { position: [12, 0, 0] }, properties: { Health: 5 }, components: [{ id: "mesh", sourceId: "source-mesh", materialInstance: {
+      transform: { position: [12, 0, 0] }, properties: { $Health: 5 }, components: [{ id: "mesh", sourceId: "source-mesh", materialInstance: {
         materialGuid: "mat", parameters: { Gain: { kind: "float", value: 0.25 }, Texture: { kind: "texture", textureAssetGuid: "texture" } },
       } }] });
     expect(result.scene.actors[1]).toMatchObject({ name: "Created", parentId: "hero", components: [{ transform: { position: [0, 2, 0] } }] });
     const reopened = load(normalizeScene(JSON.parse(JSON.stringify(result.scene))));
     const [loadedHero, loadedSpawn] = reopened.actors;
     expect(loadedHero!.getVariable("name")).toBe("Renamed During Play");
-    expect(loadedHero!.getVariable("Target")).toBe(loadedSpawn);
-    expect(loadedHero!.getVariable("Parts")).toEqual(new Map([["created", loadedSpawn!.components[0]]]));
-    expect(loadedHero!.getVariable("State")).toEqual({ Score: 8, Target: loadedSpawn });
-    expect(loadedHero!.variables.has("Note")).toBe(true);
-    expect(loadedHero!.getVariable("Note")).toBeUndefined();
-    expect(loadedHero!.getVariable("Tags")).toEqual({ Tags: [1, 2] });
+    expect(loadedHero!.getVariable("$Target")).toBe(loadedSpawn);
+    expect(loadedHero!.getVariable("$Parts")).toEqual(new Map([["created", loadedSpawn!.components[0]]]));
+    expect(loadedHero!.getVariable("$State")).toEqual({ Score: 8, Target: loadedSpawn });
+    expect(loadedHero!.variables.has("$Note")).toBe(true);
+    expect(loadedHero!.getVariable("$Note")).toBeUndefined();
+    expect(loadedHero!.getVariable("$Tags")).toEqual({ Tags: [1, 2] });
     expect(loadedHero!.components).toHaveLength(1);
     const reloadedParameters = new RuntimeMaterialParameters({ mat: { domain: "surface", planHash: "m", parameters: {
       Gain: { kind: "float", value: 1 }, Texture: { kind: "texture", textureAssetGuid: null },
     } } }, ["texture"]);
     expect(reloadedParameters.get(loadedHero!.components[0]!.getVariable("materialObject") as MaterialObject, "Gain", "float")).toEqual({ kind: "float", value: 0.25 });
+  });
+
+  it("keeps a Class variable named like a value the engine keeps by its member id, and the engine's value as it is", () => {
+    const { input, world, actors } = fixture();
+    world.classRegistry.ensure({ id: "Hero", parentClassId: "Actor", kind: "actor", implementedInterfaces: [], variables: [
+      { id: "v-visible", name: "visible", type: "int", defaultValue: 2 }, { id: "v-name", name: "name", type: "string", defaultValue: "" },
+    ] });
+    actors[0]!.setVariable("$visible", 0);
+    actors[0]!.setVariable("$name", "Bolt");
+    const [hero] = complete(captureSimulationScene(input)).scene.actors;
+    expect(hero).toMatchObject({ name: "Hero", visible: true, variables: { "v-visible": 0, "v-name": "Bolt" } });
+    expect(Object.keys(hero!.properties ?? {})).not.toContain("$visible");
   });
 
   it("retains spawned component authoring fields outside the Inspector's writable whitelist", () => {
@@ -147,15 +159,15 @@ describe("complete simulation scene capture", () => {
   it("names malformed values, missing references and unsupported resources instead of dropping fields", () => {
     const { input, actors, world } = fixture();
     const hero = actors[0]!;
-    hero.setVariable("Health", NaN);
+    hero.setVariable("$Health", NaN);
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "value", path: "hero.properties.Health" });
-    hero.setVariable("Health", 10);
-    hero.setVariable("Target", world.createActor({ classId: "Actor" }));
+    hero.setVariable("$Health", 10);
+    hero.setVariable("$Target", world.createActor({ classId: "Actor" }));
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "reference", path: "hero.properties.Target" });
-    hero.setVariable("Target", null);
-    hero.setVariable("State", { Score: 2, Surprise: true });
+    hero.setVariable("$Target", null);
+    hero.setVariable("$State", { Score: 2, Surprise: true });
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "value", path: "hero.properties.State.Surprise" });
-    hero.setVariable("State", { Score: 0, Target: null });
+    hero.setVariable("$State", { Score: 0, Target: null });
     hero.components[0]!.setVariable("materialGuid", "not-authored");
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "resource" });
   });
@@ -168,9 +180,9 @@ describe("complete simulation scene capture", () => {
     };
     const hero = actors[0]!;
     hero.setVariable("name", "Swing Door");
-    hero.setVariable("Swing", new EngineObject({ classId: "Object" }));
+    hero.setVariable("$Swing", new EngineObject({ classId: "Object" }));
     expect(reason()).toBe("Swing Door > Swing: It holds an object that exists only while the game runs. A Scene can keep references to its actors and components only.");
-    hero.setVariable("Swing", null);
+    hero.setVariable("$Swing", null);
     hero.components[0]!.setVariable("materialGuid", "not-authored");
     expect(reason()).toBe("Swing Door > Body > Material: Asset not-authored is not available to the authored scene.");
     hero.components[0]!.setVariable("materialGuid", "mat");
@@ -181,12 +193,12 @@ describe("complete simulation scene capture", () => {
   it("keeps a custom easing curve in a curve Enum variable, whether or not its Class exists, and in no other Enum", () => {
     const { input, actors } = fixture();
     const hero = actors[0]!;
-    hero.setVariable("Ease", "class:Gone");
-    expect(complete(captureSimulationScene(input)).scene.actors[0]!.properties?.Ease).toBe("class:Gone");
-    hero.setVariable("Ease", "class:");
+    hero.setVariable("$Ease", "class:Gone");
+    expect(complete(captureSimulationScene(input)).scene.actors[0]!.properties?.$Ease).toBe("class:Gone");
+    hero.setVariable("$Ease", "class:");
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "value", path: "hero.properties.Ease" });
-    hero.setVariable("Ease", "linear");
-    hero.setVariable("Mode", "class:Gone");
+    hero.setVariable("$Ease", "linear");
+    hero.setVariable("$Mode", "class:Gone");
     expect(captureSimulationScene(input)).toMatchObject({ ok: false, code: "value", path: "hero.properties.Mode" });
   });
 
@@ -195,7 +207,7 @@ describe("complete simulation scene capture", () => {
     const result = complete(captureSimulationScene(input));
     expect(captureSimulationScene({ ...input, maxBytes: result.byteSize - 1 })).toMatchObject({ ok: false, code: "budget" });
     expect(captureSimulationScene({ ...input, maxNodes: 3 })).toMatchObject({ ok: false, code: "budget" });
-    actors[0]!.setVariable("Note", "界".repeat(2048));
+    actors[0]!.setVariable("$Note", "界".repeat(2048));
     expect(captureSimulationScene({ ...input, maxBytes: 4096 })).toMatchObject({ ok: false, code: "budget" });
   });
 });

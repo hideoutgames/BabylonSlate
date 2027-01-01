@@ -12,7 +12,7 @@ describe("SceneLayer actor switcher", () => {
   it("spawns inherited prefab components with per-entry defaults, switches through graph functions and disposes stale selections", async () => {
     const layer = createDefaultSceneLayer();
     layer.actors = [createActor("switcher", "Menu", { classId: "Menu", properties: {
-      initialIndex: 0, sceneLayerActors: [{ classId: "Panel", defaults: { title: "First", data: { count: 1 }, labels: [{ key: "locale", value: "en" }] } }, { classId: "Panel", defaults: { title: "Second" } }, "Actor"],
+      initialIndex: 0, sceneLayerActors: [{ classId: "Panel", defaults: { $title: "First", data: { count: 1 }, $labels: [{ key: "locale", value: "en" }] } }, { classId: "Panel", defaults: { $title: "Second" } }, "Actor"],
     } })];
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { menu: layer }, onCommand: command => commands.push(command) });
@@ -22,7 +22,7 @@ describe("SceneLayer actor switcher", () => {
           components: [{ id: "caption", classId: "2DTextComponent", properties: { text: "Panel" } }],
           variables: [{ name: "title", type: "string", defaultValue: "Default" }, { name: "labels", type: "string", container: "map", keyTypeId: "string", defaultValue: [] }],
           entryPoints: entryPoints("onBeginPlay", "onDestroyed", "onSceneLayerActorSwitchedTo", "onSceneLayerActorSwitchedFrom"),
-          source: `export function onBeginPlay(ctx) { ctx.self.setVariable("beganWith", ctx.self.getVariable("title")); }
+          source: `export function onBeginPlay(ctx) { ctx.self.setVariable("beganWith", ctx.self.getVariable("$title")); }
             export function onDestroyed(ctx) { ctx.self.setVariable("ended", true); }
             export function onSceneLayerActorSwitchedTo(ctx) { ctx.self.setVariable("entered", ctx.args.index); ctx.self.setVariable("beganWhenEntered", ctx.self.getVariable("beganWith")); }
             export function onSceneLayerActorSwitchedFrom(ctx) { ctx.self.setVariable("left", ctx.args.index); }`,
@@ -58,8 +58,8 @@ describe("SceneLayer actor switcher", () => {
       expect(switcher.getVariable("classes")).toEqual(["Panel", "Panel", "Actor"]);
       expect(first.sceneLayerId).toBe(liveLayer.guid);
       expect(first.getVariable("parentId")).toBe(switcher.guid);
-      expect(first.getVariable("title")).toBe("First");
-      expect(first.getVariable("labels")).toEqual(new Map([["locale", "en"]]));
+      expect(first.getVariable("$title")).toBe("First");
+      expect(first.getVariable("$labels")).toEqual(new Map([["locale", "en"]]));
       expect(first.getVariable("beganWith")).toBe("First");
       expect(first.getVariable("entered")).toBe(0);
       expect(first.components[0]).toMatchObject({ sourceId: "caption", classId: "2DTextComponent" });
@@ -75,7 +75,7 @@ describe("SceneLayer actor switcher", () => {
       runtime.tick();
       const second = switcher.currentActor!;
       expect(second).not.toBe(first);
-      expect(second.getVariable("title")).toBe("Second");
+      expect(second.getVariable("$title")).toBe("Second");
       expect(first.destroyed).toBe(true);
       expect(nested.destroyed).toBe(true);
       expect(releasedFirst.get("left")).toBe(0);
@@ -109,7 +109,7 @@ describe("SceneLayer actor switcher", () => {
       switcher.setVariable("nextIndex", 0);
       runtime.tick();
       const last = switcher.currentActor!;
-      expect(last.getVariable("title")).toBe("Default");
+      expect(last.getVariable("$title")).toBe("Default");
       expect(switcher.sceneLayerActorEntries).toEqual(["Panel"]);
       runtime.removeSceneLayer(liveLayer.guid);
       expect(last.destroyed).toBe(true);

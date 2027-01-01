@@ -1,4 +1,4 @@
-import { assetTypeLabel, formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
+import { assetTypeLabel, classVariableNameOf, formatValue, normalizePaletteColorValue, normalizeTag, normalizeTagContainer, parseMapDefaultEntries, quaternionToEulerDegrees } from "@haptic/core";
 import { normalizeRangeFieldValue } from "@haptic/editor-kit";
 import type {
   ColorValue,
@@ -338,10 +338,10 @@ export function playInspectVariableRows(
   return playInspectPropertyRows(
     Object.entries(variables).map(([key, value]) => ({
       id: key,
-      label: key,
+      label: classVariableNameOf(key) ?? key,
       value,
       type: variableTypes?.[key],
-      testId: `debug-inspect-var-${key}`,
+      testId: `debug-inspect-var-${classVariableNameOf(key) ?? key}`,
     })),
     assetOf,
   );

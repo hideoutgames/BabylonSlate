@@ -1636,7 +1636,7 @@ describe("script host runs compiled graphs", () => {
     runtime.start();
     await flushMicrotasks();
     const child = runtime.getWorld().getActors().find((actor) => actor.classId === "Child");
-    expect(child?.getVariable("SeenHealth")).toBe(42);
+    expect(child?.getVariable("$SeenHealth")).toBe(42);
     runtime.stop();
   });
 
@@ -1683,9 +1683,9 @@ describe("script host runs compiled graphs", () => {
     runtime.start();
     await flushMicrotasks();
     const child = runtime.getWorld().getActors().find((actor) => actor.classId === "Child");
-    expect(child?.getVariable("SeenHealth")).toBe(42);
+    expect(child?.getVariable("$SeenHealth")).toBe(42);
     // An input left unset keeps the Class default.
-    expect(child?.getVariable("Name")).toBe("Child");
+    expect(child?.getVariable("$Name")).toBe("Child");
     runtime.stop();
   });
 
@@ -1803,7 +1803,7 @@ describe("script host runs compiled graphs", () => {
           "MeshComponent",
           "ColliderComponent",
         ]);
-        expect(child.getVariable("sawMesh")).toBe(true);
+        expect(child.getVariable("$sawMesh")).toBe(true);
         expect(child.transform.position).toEqual({ x: 10, y: 20, z: 30 });
         expect(child.components[1]!.parentId).toBe(child.components[0]!.guid);
         expect(child.components[0]!.sourceId).toBe("mesh");
@@ -2796,7 +2796,7 @@ describe("script host runs compiled graphs", () => {
       },
     ]);
     const actor = runtime.spawnScriptedActor({ classId: "Hero" });
-    expect(actor?.getVariable("Health")).toBe(7);
+    expect(actor?.getVariable("$Health")).toBe(7);
     const logs = commands.filter((c) => c.type === "log");
     expect(String((logs[0] as { message: string }).message)).toContain("7");
     runtime.stop();

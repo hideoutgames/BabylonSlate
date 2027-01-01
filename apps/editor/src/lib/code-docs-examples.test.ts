@@ -312,7 +312,7 @@ const REGISTRY: Record<string, Entry> = {
         run.act(scorer, "Add_Points", { Points: 4 });
         await run.tick();
         expect(run.errors()).toEqual([]);
-        expect(scorer.getVariable("Score")).toBe(7);
+        expect(scorer.getVariable("$Score")).toBe(7);
       } finally {
         run.runtime.stop();
       }

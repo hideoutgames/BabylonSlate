@@ -10,6 +10,7 @@ import {
   type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -637,7 +638,7 @@ describe("structured flow compile + runtime", () => {
     });
     (loadModule(compiled.source).run as (c: unknown) => void)(ctx);
     expect(logs).toEqual(["1", "0", "2", "0", "3", "0", "4", "0"]);
-    expect(vars.get("Items")).toEqual([]);
+    expect(vars.get(classVariableKey("Items"))).toEqual([]);
   });
 
   it("iterates read-only For Each Map directly without __mapEntries while snapshotting mutating loops", () => {

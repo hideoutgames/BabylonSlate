@@ -79,18 +79,18 @@ describe("Tier 2 scripting optimizations: runtime parity and caching", () => {
     }]);
     const actor = runtime.spawnScriptedActor({
       classId: "Summer",
-      variables: { Values: [2, 3, 5, 7], Total: 0 },
+      variables: { $Values: [2, 3, 5, 7], $Total: 0 },
     })!;
     runtime.start();
 
     for (let i = 0; i < 5; i++) runtime.tick();
-    expect(actor.getVariable("Total")).toBe(85);
+    expect(actor.getVariable("$Total")).toBe(85);
 
     // Unchanged primitive write does not bump revision; changed write does.
     const revBefore = actor.variablesRevision;
-    actor.setVariable("Total", 85);
+    actor.setVariable("$Total", 85);
     expect(actor.variablesRevision).toBe(revBefore);
-    actor.setVariable("Total", 86);
+    actor.setVariable("$Total", 86);
     expect(actor.variablesRevision).toBe(revBefore + 1);
     runtime.stop();
   });

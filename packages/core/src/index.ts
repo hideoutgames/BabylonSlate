@@ -1,3 +1,4 @@
+export { classVariableKey, classVariableNameOf } from "./class-variable-key";
 export * from "./storage-port";
 export * from "./map-with-concurrency";
 export * from "./command-bus";

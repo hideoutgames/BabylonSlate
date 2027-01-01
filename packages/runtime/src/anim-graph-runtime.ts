@@ -26,7 +26,7 @@ import {
   type AnimTransition,
 } from "@haptic/anim-graph";
 import { ANIM_NOTIFY_EVENT, isCustomEasingCurveEnumValue } from "@haptic/scripting";
-import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode } from "@haptic/core";
+import { FrameMap, namePlaces, ANIMATION_TICK_MODE_PROPERTY, parseAnimationTickMode, classVariableKey } from "@haptic/core";
 import { animGraphGuidOf } from "./component-assets";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import type { ScriptBreakpoints } from "./script-breakpoints";
@@ -607,9 +607,9 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     if (!resolved) return null;
     const { component } = resolved;
     return {
-      getVariable: (name) => component.getVariable(name),
+      getVariable: (name) => component.getVariable(classVariableKey(name)),
       setVariable: (name, value) => {
-        component.setVariable(name, value);
+        component.setVariable(classVariableKey(name), value);
       },
       getCurrentState: () => this.getCurrentState(component),
       jumpToState: (state) => this.jumpToState(component, state),
@@ -668,8 +668,9 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
   readVariable(component: ActorComponent, name: string): unknown {
     const guid = animGraphGuidOf(component);
     const document = guid ? this.documents.get(guid)?.document : undefined;
-    if (document && component.getVariable(name) === undefined) this.seedVariables(component, document);
-    return component.getVariable(name);
+    const key = classVariableKey(name);
+    if (document && component.getVariable(key) === undefined) this.seedVariables(component, document);
+    return component.getVariable(key);
   }
 
   /**
@@ -683,10 +684,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
     const seeded = this.seededVariables.get(component);
     if (seeded?.document === document && seeded.revision === component.variablesRevision) return;
     for (const variable of document.variables) {
-      if (component.getVariable(variable.name) !== undefined) continue;
+      const key = classVariableKey(variable.name);
+      if (component.getVariable(key) !== undefined) continue;
       // Each component owns its copy: an object default must not be shared with the document or other components.
       component.setVariable(
-        variable.name,
+        key,
         variable.defaultValue !== undefined
           ? structuredClone(variable.defaultValue)
           : defaultAnimVariableValue(variable.typeId, variable.typeClassId),

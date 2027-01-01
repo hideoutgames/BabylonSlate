@@ -120,12 +120,12 @@ describe("ActorComponent lifecycle boundaries", () => {
       await runtime.loadScripts([
         componentScript("Health", ["damage", "onBeginPlay"], `
           export function damage(ctx) {
-            const health = ctx.getVariable("health") - ctx.args.amount;
-            ctx.setVariable("health", health);
+            const health = ctx.getVariable("$health") - ctx.args.amount;
+            ctx.setVariable("$health", health);
             return { health };
           }
           export function onBeginPlay(ctx) {
-            ctx.setVariable("healthAtBeginPlay", ctx.getVariable("health"));
+            ctx.setVariable("healthAtBeginPlay", ctx.getVariable("$health"));
           }
         `, {
           variables: [{ name: "health", type: "float", defaultValue: 50 }],
@@ -146,7 +146,7 @@ describe("ActorComponent lifecycle boundaries", () => {
       const owner = runtime.getWorld().findActor("owner")!;
       const health = owner.components[0]!;
       expect(owner.getVariable("healthResult")).toBe(33);
-      expect(health.getVariable("health")).toBe(33);
+      expect(health.getVariable("$health")).toBe(33);
       expect(health.getVariable("healthAtBeginPlay")).toBe(33);
     } finally {
       runtime.stop();

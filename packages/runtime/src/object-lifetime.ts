@@ -4,6 +4,7 @@ import {
   type CollectionResult,
   type EngineObject,
   type World,
+  variableKey,
 } from "@haptic/object-model";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
@@ -189,7 +190,7 @@ export class RuntimeObjectLifetime implements RuntimeSubsystem {
     let names = this.scalarCache.get(classId);
     if (!names) {
       const declared = registry.inheritedVariables(classId);
-      names = new Set(declared.filter((variable) => !canHoldReference(variable)).map((variable) => variable.name));
+      names = new Set(declared.filter((variable) => !canHoldReference(variable)).map(variableKey));
       this.scalarCache.set(classId, names);
     }
     return names;

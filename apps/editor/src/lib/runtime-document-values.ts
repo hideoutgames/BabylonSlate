@@ -12,14 +12,15 @@
  * Compare Blackboard Value values (by the key's type), Animation Graph variables' defaults, Timeline Enum keys on
  * Class-variable tracks and event-track key values. Data Tree entries lose their field-id `schema` snapshot on the way to the game, which keys them by name.
  *
- * Class variables are named by member id too, and the game gets names: an Actor Switcher entry's `variables` join its
- * spawn `defaults` by variable name, and a Class-variable Timeline track's `target.property` (a member id) becomes the
- * variable's name. A value or track whose variable is gone, a value the variable's type no longer takes and a track
- * whose value type no longer matches its variable never reach the game; documents keep them (they are reported).
+ * Class variables are named by member id too, and the game gets the keys its objects keep them under
+ * (`classVariableKey`): an Actor Switcher entry's `variables` join its spawn `defaults`, and a Class-variable Timeline
+ * track's `target.property` (a member id) becomes the variable's. A value or track whose variable is gone, a value the
+ * variable's type no longer takes and a track whose value type no longer matches its variable never reach the game;
+ * documents keep them (they are reported).
  */
 import { holdsBlackboardValue } from "@haptic/behaviour-tree/catalog";
 import { walkAncestry } from "@haptic/editor-kit";
-import { CODE_ASSET_TYPE, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, classIdForAssetPath, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
+import { CODE_ASSET_TYPE, ENGINE_DATA_TREE_ENTRY_STRUCT_ID, classIdForAssetPath, classVariableKey, inheritedDataDefinition, timelineValueTypeFor, type DataAssetCatalogEntry, type GraphClassMember } from "@haptic/core";
 import {
   dataTypeSchemas,
   typedValueSlotOfPinType,
@@ -318,6 +319,9 @@ function variableKey(slot: { id?: string; name: string }): string {
   return slot.id ?? slot.name;
 }
 
+/** The key the running game keeps the variable's value under. */
+const runtimeKey = (slot: { name: string }): string => classVariableKey(slot.name);
+
 function walkContext(context: RuntimeValueContext): StoredValueWalkContext {
   const { structs, dataDefinitions } = context.schemas;
   return {
@@ -411,7 +415,7 @@ function walkDocumentTypedValues(
   const toGame = keys.to === "name" && keys.from === "id";
   const fromGame = keys.from === "name" && keys.to === "id";
   const switcherEntries = new WeakSet<object>();
-  /** The game's spawn values of an Actor Switcher entry: `defaults`, Class variables among them by name. */
+  /** The game's spawn values of an Actor Switcher entry: `defaults`, Class variables among them by the key an object keeps them under. */
   const switcherEntryForGame = (entry: Record<string, unknown>, classId: string) => {
     if (!isRecord(entry.variables)) return;
     const variables = entry.variables;
@@ -419,7 +423,7 @@ function walkDocumentTypedValues(
     for (const slot of context.classVariables(classId)) {
       const key = variableKey(slot);
       // A value its retyped variable no longer takes leaves the variable's default (`member.value_type_mismatch`).
-      if (Object.hasOwn(variables, key) && valueFitsSlot(slot, variables[key])) defaults[slot.name] = variables[key];
+      if (Object.hasOwn(variables, key) && valueFitsSlot(slot, variables[key])) defaults[runtimeKey(slot)] = variables[key];
     }
     entry.defaults = defaults;
     delete entry.variables;
@@ -433,9 +437,10 @@ function walkDocumentTypedValues(
     const variables: Record<string, unknown> = isRecord(entry.variables) ? { ...entry.variables } : {};
     let moved = false;
     for (const slot of context.classVariables(classId)) {
-      if (!slot.id || !Object.hasOwn(defaults, slot.name)) continue;
-      variables[slot.id] = defaults[slot.name];
-      delete defaults[slot.name];
+      const key = runtimeKey(slot);
+      if (!slot.id || !Object.hasOwn(defaults, key)) continue;
+      variables[slot.id] = defaults[key];
+      delete defaults[key];
       moved = true;
     }
     if (!moved) return;
@@ -541,7 +546,7 @@ function walkDocumentTypedValues(
         }
         const target = track.target;
         const slot = fromGame
-          ? slots.find((variable) => variable.name === target.property)
+          ? slots.find((variable) => runtimeKey(variable) === target.property)
           : slots.find((variable) => variableKey(variable) === target.property);
         // The game never animates a variable that is gone, or one whose type no longer matches the track's.
         const animates = slot && (slot.container ?? "single") === "single" && timelineValueTypeFor(slot.typeId) === track.valueType;
@@ -557,7 +562,7 @@ function walkDocumentTypedValues(
             if (isRecord(key)) { holder = key; set(key, "Value", slot, { kind: "timelineKey", parts: named(clip, owner, slot.name) }); }
           }
         }
-        const property = toGame ? slot.name : fromGame ? variableKey(slot) : target.property;
+        const property = toGame ? runtimeKey(slot) : fromGame ? variableKey(slot) : target.property;
         if (property !== target.property) {
           track.target = { ...target, property };
           changed = true;

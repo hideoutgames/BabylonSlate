@@ -2,7 +2,7 @@ import { instrumentJsLoops } from "@haptic/debugger";
 import type { GraphNode, GraphPin } from "./ir";
 import { isPureNode, trustGateOf, type CodegenContext, type UnboxedVector } from "./node-registry";
 import { pinTypeEquals, type PinType } from "./types";
-import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput } from "./variable-references";
+import { byReferenceArgument, isByReferenceFunctionInput, isWritableVariableOutput, storedVariableKey } from "./variable-references";
 import { structFieldDefaultLiteral } from "./type-default-literal";
 import { jsIdent, localVariableIdent } from "./compile-events";
 import { mayBeCowContainer } from "./cow-helpers";
@@ -286,8 +286,7 @@ function referenceParts(s: CodegenState, node: GraphNode, pinName: string):
     s.outputDecls.set(reference, `  const ${reference} = { identity: {}, property: ${JSON.stringify(name)}, get: () => ${read}, peek: () => ${local}, set: value => { ${local} = value; } };`);
     return { reference: () => reference };
   }
-  const property = typeof source.properties.propertyKey === "string" && source.properties.propertyKey
-    ? source.properties.propertyKey : name;
+  const property = storedVariableKey(source.properties);
   const ownerPin = pinForCodegen(source, "target", "in");
   const connected = ownerPin && s.index.incoming(source.id, ownerPin.id);
   const implicitSelf = !ownerPin || (!connected && source.properties.implicitSelf === true);

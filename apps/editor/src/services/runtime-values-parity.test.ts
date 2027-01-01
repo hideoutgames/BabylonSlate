@@ -179,13 +179,13 @@ describe("Enum and Structure values in what Play and Export hand the game", () =
     const exported = await exportedGame();
     const entries = (scene: { actors: Array<{ id: string; properties?: Record<string, unknown> }> } | undefined) =>
       scene?.actors.find((actor) => actor.id === "switcher")?.properties?.sceneLayerActors;
-    // The game spawns the entry with its values by name; the deleted variable's and the misfit value are left out.
-    expect(entries(play.scene)).toEqual([{ classId: "Hero", defaults: { name: "First", Side: "Navy", Velocity: 4 } }]);
+    // The game spawns the entry with each value under its variable's key; the deleted variable's and the misfit value are left out.
+    expect(entries(play.scene)).toEqual([{ classId: "Hero", defaults: { name: "First", $Side: "Navy", $Velocity: 4 } }]);
     const tracks = (scene: { timelineClips?: Array<{ objects: Array<{ tracks: unknown[] }> }> } | undefined) => scene?.timelineClips?.[0]?.objects[0]?.tracks;
-    // Tracks name the variable as the game knows it; one whose variable is gone or retyped does not animate.
+    // Tracks name the variable's key in the game; one whose variable is gone or retyped does not animate.
     expect(tracks(play.scene)).toEqual([
-      expect.objectContaining({ id: "t-speed", target: { kind: "variable", property: "Velocity" } }),
-      expect.objectContaining({ id: "t-side", target: { kind: "variable", property: "Side" }, keys: [expect.objectContaining({ Value: "Navy" })] }),
+      expect.objectContaining({ id: "t-speed", target: { kind: "variable", property: "$Velocity" } }),
+      expect.objectContaining({ id: "t-side", target: { kind: "variable", property: "$Side" }, keys: [expect.objectContaining({ Value: "Navy" })] }),
     ]);
     expect(entries(exported.scene)).toEqual(entries(play.scene));
     expect(tracks(exported.scene)).toEqual(tracks(play.scene));

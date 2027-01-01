@@ -12,6 +12,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { flowNodes } from "./flow";
+import { classVariableNameOf } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -622,7 +623,7 @@ describe("chains that meet again", () => {
     const logs: string[] = [];
     const waits: Array<() => void> = [];
     (loadModule(compiled.source).onBeginPlay as (ctx: unknown) => void)({
-      getVariable: read, formatValue: String,
+      getVariable: (key: string) => read(classVariableNameOf(key)!), formatValue: String,
       log: (_severity: string, _category: string, message: string) => logs.push(message),
       delay: () => ({ then: (done: () => void) => waits.push(done) }),
     });

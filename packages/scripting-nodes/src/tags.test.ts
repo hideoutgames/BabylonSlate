@@ -13,6 +13,7 @@ import {
   type PinType,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
+import { classVariableNameOf, classVariableKey } from "@haptic/core";
 
 const tagRegistry: TagRegistry = {
   tags: [
@@ -130,8 +131,8 @@ describe("compiled Tags", () => {
       setVariable: (name: string, value: unknown) => { variables.set(name, value); },
     });
     expect(values).toEqual({ CurrentTag: 3, CurrentTags: { Tags: [3, 6] } });
-    expect(variables.get("CurrentTag")).toBe(3);
-    expect(variables.get("CurrentTags")).toEqual({ Tags: [3, 6] });
+    expect(variables.get("$CurrentTag")).toBe(3);
+    expect(variables.get("$CurrentTags")).toEqual({ Tags: [3, 6] });
   });
 
   it.each([
@@ -236,9 +237,9 @@ describe("compiled Tags", () => {
       f.capture(f.add(`${id}-read`, "variables.get", tags), "value");
     }
     const values = f.run({
-      getVariable: (name: string) => stored.get(name),
-      variableReference: (_owner: unknown, name: string) => ({
-        get: () => stored.get(name), set: (value: unknown) => { stored.set(name, value); },
+      getVariable: (key: string) => stored.get(classVariableNameOf(key)!),
+      variableReference: (_owner: unknown, key: string) => ({
+        get: () => stored.get(classVariableNameOf(key)!), set: (value: unknown) => { stored.set(classVariableNameOf(key)!, value); },
       }),
     });
 
@@ -315,7 +316,7 @@ describe("compiled Tags", () => {
     f.wire(containerVariable, "value", toArray, "container");
     f.capture(fromArray);
     f.capture(toArray);
-    const values = f.run({ getVariable: (name: string) => name === "Ids" ? ids : stored });
+    const values = f.run({ getVariable: (key: string) => key === classVariableKey("Ids") ? ids : stored });
 
     expect(values).toEqual({
       union: { Tags: [3, 4, 6] }, intersection: { Tags: [4] }, difference: { Tags: [3] },

@@ -60,8 +60,8 @@ async function play(code = "x", device = "mouseAxis") {
   return {
     runtime,
     call: (name: string) => runtime.invokeScriptEvent("Player", name, player),
-    turn: () => player.getVariable("Turn"),
-    locked: () => player.getVariable("Locked"),
+    turn: () => player.getVariable("$Turn"),
+    locked: () => player.getVariable("$Locked"),
     /** What the host was told, in order: `ask` for a script's request. */
     allowed: () => commands.flatMap((command) => command.type === "setMouseLock" ? [command.ask ? "ask" : command.allowed] : []),
   };

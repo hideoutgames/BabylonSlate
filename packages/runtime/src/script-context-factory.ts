@@ -27,6 +27,7 @@ import { componentValueOptions, isComponentValueOption,
   formatValue,
   normalizeQuat,
   type TweenValueType,
+  classVariableNameOf,
 } from "@haptic/core";
 import {
   Actor,
@@ -665,7 +666,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       /** The value a variable holds, as Get reads it, still owned by the variable alone (see `readVariableFrom`). */
       const readStoredVariable = (object: EngineObject | null | undefined, name: string): unknown => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "access", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "access", classVariableNameOf(name) ?? name, object);
           return null;
         }
         // A size Scene Layer layout gave the component (a Fill slot, the cell clamp, a stretch anchor) reads authored.
@@ -716,7 +717,7 @@ export function createScriptContextClass(host: ScriptContextHost): ScriptContext
       const readVariableFrom = (object: EngineObject | null | undefined, name: string): unknown => shareValue(readStoredVariable(object, name));
       const writeVariableOnFor = (callerSelf: EngineObject | null, object: EngineObject | null | undefined, name: string, written: unknown): void => {
         if (isReleasedObject(object)) {
-          reportDestroyedTarget(services, host.classDisplayName, "set", name, object);
+          reportDestroyedTarget(services, host.classDisplayName, "set", classVariableNameOf(name) ?? name, object);
           return;
         }
         if (refusesNumber(object, name, written) || refusesOption(object, name, written)) return;

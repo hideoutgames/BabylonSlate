@@ -14,6 +14,7 @@ import {
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "./index";
 import { SUBSYSTEM_GET_NODE_ID, subsystemGetProperties } from "./subsystem";
+import { classVariableKey } from "@haptic/core";
 
 function node(
   registry: NodeRegistry,
@@ -157,7 +158,7 @@ describe("Get <Subsystem>", () => {
     expect(diagnostics).toEqual([]);
 
     const compiled = compileGraph(graph, { assetGuid: "hud", registry });
-    const inventory = { vars: { Capacity: 5 } as Record<string, unknown> };
+    const inventory = { vars: { [classVariableKey("Capacity")]: 5 } as Record<string, unknown> };
     const requested: string[] = [];
     const calls: Array<{ target: unknown; name: string; args: unknown }> = [];
     loadExports(compiled.source, ["onInit"]).onInit!({
@@ -179,7 +180,7 @@ describe("Get <Subsystem>", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.target).toBe(inventory);
     expect(calls[0]).toMatchObject({ name: "Add_Item", args: { count: 5 } });
-    expect(inventory.vars["Last Total"]).toBe(12);
+    expect(inventory.vars[classVariableKey("Last Total")]).toBe(12);
   });
 });
 

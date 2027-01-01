@@ -995,11 +995,11 @@ describe("after an await", () => {
     const { runtime, logs, commands } = await session(bundles);
     try {
       const door = runtime.spawnScriptedActor({ classId: "Door" })!;
-      runtime.spawnScriptedActor({ classId: "Lever", variables: { Door: door } });
+      runtime.spawnScriptedActor({ classId: "Lever", variables: { $Door: door } });
       await ticks(runtime, 5);
       expect(problems(commands)).toEqual([]);
       expect(logs()).toEqual(["locked true", "opened"]);
-      expect(door.getVariable("Locked")).toBe(false);
+      expect(door.getVariable("$Locked")).toBe(false);
     } finally {
       runtime.stop();
     }
@@ -1065,7 +1065,7 @@ describe("after an await", () => {
       const waiter = runtime.spawnScriptedActor({ classId: "Waiter" })!;
       await ticks(runtime, 8);
       expect(problems(commands)).toEqual([]);
-      expect(waiter.getVariable("Outcome")).toBe("resumed 0, callback has none");
+      expect(waiter.getVariable("$Outcome")).toBe("resumed 0, callback has none");
     } finally {
       runtime.stop();
     }

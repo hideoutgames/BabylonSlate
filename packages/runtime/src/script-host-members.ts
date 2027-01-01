@@ -75,6 +75,7 @@ import {
   ANIMATION_TICK_MODE_PROPERTY,
   parseAnimationTickMode,
   DEFAULT_CAMERA_ORTHOGRAPHIC_SIZE,
+  classVariableKey,
 } from "@haptic/core";
 import { Actor, ActorComponent, CurveObject, EngineObject, MaterialObject, PostProcessMaterialObject, Scene, SceneLayer, TimelineClipInstance, TimelineClipObject, TimelineObject } from "@haptic/object-model";
 import { scriptLayoutBlock, setScriptLayoutBlock, type LayoutBlockName } from "./scene-layer-layout-script";
@@ -830,7 +831,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
       }
       const key = String(name ?? "");
       undeclaredAnimVariable("Get Anim Graph Variable", component, key);
-      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(key);
+      return services.animGraphs?.readVariable ? services.animGraphs.readVariable(component, key) : component.getVariable(classVariableKey(key));
     },
     setAnimGraphVariable: (target, name, value) => {
       const component = animationGraphComponentOf(target);
@@ -847,7 +848,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
           refused.members.length > 0 ? ` Use one of: ${refused.members.join(", ")}.` : " The Enum has no members."}`);
         return;
       }
-      component.setVariable(key, value);
+      component.setVariable(classVariableKey(key), value);
     },
     getAnimGraphCurrentState: (target) =>
       services.animGraphs?.getCurrentState(target) ?? null,

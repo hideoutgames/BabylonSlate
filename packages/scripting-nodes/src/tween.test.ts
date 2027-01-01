@@ -4,6 +4,7 @@ import {
   type GraphNode, type LogicGraph, type NodeRegistry,
 } from "@haptic/scripting";
 import { createDefaultNodeRegistry, tweenNodes } from "./index";
+import { classVariableNameOf } from "@haptic/core";
 
 function node(registry: NodeRegistry, id: string, typeId: string, properties: Record<string, unknown> = {}): GraphNode {
   return { id, typeId, properties, position: { x: 0, y: 0 }, pins: registry.get(typeId)!.pins(properties) };
@@ -43,7 +44,7 @@ describe("Tween compilation", () => {
     const calls: unknown[][] = [];
     const running = load(graph, registry)({
       nextTarget: () => { reads += 1; return selected; },
-      variableReference: (target: typeof first, property: "Amount") => ({ set: (value: number) => { target[property] = value; } }),
+      variableReference: (target: typeof first, key: string) => ({ set: (value: number) => { target[classVariableNameOf(key) as "Amount"] = value; } }),
       tweenValue: (reference: { set(value: number): void }, ...args: unknown[]) => {
         calls.push(args); reference.set(args[1] as number);
         return new Promise<boolean>((resolve) => { finish = () => { reference.set(args[2] as number); resolve(true); }; });
