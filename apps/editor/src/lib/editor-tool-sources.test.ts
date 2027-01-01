@@ -112,16 +112,18 @@ describe("what the editor does to the files", () => {
     expect(await counts(() => registry.deleteAsset(colors))).toBe(true);
   });
 
-  it("counts a closed Code tool, parent or library whose .ts alone was written outside the editor", async () => {
-    const path = "assets/Coded.code.hasset";
-    const source = (text: string) => `export default class Coded extends EditorUtilityObject {\n  override editorStartup() { this.log("${text}"); }\n}\n`;
-    await service.saveDocument("code", path, { source: source("before") }, { parentClass: "EditorUtilityObject" });
+  it.each(["tool", "parent", "library"] as const)("counts a closed Code %s whose .ts alone was written outside the editor", async (changed) => {
+    const pathOf = (name: string) => `assets/${name}.code.hasset`;
+    const files = { parent: ["CodedBase", "EditorUtilityObject"], library: ["CodedLib", "EditorFunctionLibrary"], tool: ["Coded", "CodedBase"] } as const;
+    const source = (name: string, parent: string, text: string) => `export default class ${name} extends ${parent} {\n  ${parent === "EditorFunctionLibrary" ? "static say()" : "override editorStartup()"} { console.log("${text}"); }\n}\n`;
+    for (const [name, parent] of Object.values(files)) await service.saveDocument("code", pathOf(name), { source: source(name, parent, "before") }, { parentClass: parent });
     const before = snapshot();
-    const sources = editorToolSources([{ path, content: { source: source("before") } }], before);
+    const sources = editorToolSources(Object.values(files).map(([name, parent]) => ({ path: pathOf(name), content: { source: source(name, parent, "before") } })), before);
     expect(toolSourcesChanged(before, snapshot(), sources)).toBe(false);
     // Past the time the file system keeps for the first write.
     vi.setSystemTime(Date.now() + 5000);
-    await storage.writeText("assets/Coded.ts", source("after!"));
+    const [name, parent] = files[changed];
+    await storage.writeText(`assets/${name}.ts`, source(name, parent, "after!"));
     await service.remountRegistry();
     expect(toolSourcesChanged(before, snapshot(), sources)).toBe(true);
     expect(toolSourcesChanged(snapshot(), snapshot(), sources)).toBe(false);
