@@ -115,6 +115,30 @@ describe("what a 2D Button that is off turns off in a running game", () => {
     }
   });
 
+  it("gives up a Scroll Box that the player drags, for good until the next press", async () => {
+    const list = (parentId: string | null) => [layerPart("list", "2DScrollBoxComponent", { width: 100, height: 100 }, { parentId }), layerPart("content", "2DPanelComponent", { layoutSize: { minWidth: 100, minHeight: 600 } }, { parentId: "list" })];
+    for (const game of [await play([holder(200)], child("card", "form", ...list(null), slider(null, 200))), await play([holder(200), ...list("outer"), slider(null, 200)])]) {
+      const place = () => Number(game.part("list").getVariable("scrollY") ?? 0);
+      const moved = (y: number) => { const before = place(); game.pointer("pointermove", 0, y); game.settle(); return place() - before; };
+      game.press(-40); game.settle();
+      expect([moved(-20), moved(-10)]).toEqual([20, 10]);
+      // The view sent this one before it heard that the button is off.
+      const before = place();
+      game.pointer("pointermove", 0, 0);
+      game.run("Off"); game.deliver(); game.tick();
+      expect([place() - before, moved(10)]).toEqual([0, 0]);
+      game.run("On");
+      expect(moved(20)).toBe(0);
+      game.lift(20); game.settle();
+      expect(game.actor.getVariable("clicked")).toBeUndefined();
+      game.press(-40); game.settle();
+      expect(moved(-20)).toBe(20);
+      // On again before the finger moved.
+      game.run("Off"); game.run("On");
+      expect(moved(0)).toBe(0);
+    }
+  });
+
   it("gives up a stick, a slider and a press that the player holds", async () => {
     const stick = await play([holder(200)], child("card", "form", layerPart("stick", "2DJoystickComponent", { radius: 40, joystickRadius: 10, deadZone: 0 })));
     stick.press(15);

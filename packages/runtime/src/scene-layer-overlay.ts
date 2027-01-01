@@ -561,6 +561,12 @@ export class SceneLayerOverlay {
     return deferred;
   }
 
+  /** The player's wheel or drag scrolls a box: not one that takes no input by now, which the view had not heard yet. */
+  applyPlayerScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
+    if (this.layout.entries(layerId).get(overlayLayoutKey(actorId, componentId))?.interactive === false) return;
+    this.applyScroll(layerId, actorId, componentId, deltaX, deltaY);
+  }
+
   applyScroll(layerId: string, actorId: string, componentId: string, deltaX: number, deltaY: number): void {
     const actor = this.deps.world.findActor(actorId);
     if (!actor || actor.sceneLayerId !== layerId || !this.deps.admission.canTickActor(actor)) return;
