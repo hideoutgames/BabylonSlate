@@ -18,16 +18,17 @@ import { toolSourcesChanged, toolSourceSnapshot, type ToolSourceAsset, type Tool
 import {
   createEditorUtilityDelays,
   createEditorUtilityObjects,
+  editorUtilitiesDiffer,
   editorUtilityFailure,
   editorUtilityKeptMessage,
   editorUtilityNotStartedMessage,
   EDITOR_UTILITY_EVENTS,
   EDITOR_UTILITY_LIFECYCLE_EVENT,
   editorUtilityBootEvents,
-  editorUtilityScriptsKey,
   fireEditorUtilityEvent,
   shutdownEditorUtilityHost,
 } from "../lib/editor-utility-scripts";
+import type { EditorUtilityCompile } from "../services/play-content-service";
 import { useAuthoringLock } from "../lib/use-authoring-lock";
 import { createEditorDataReader } from "../services/editor-data-reader";
 import { createEditorDataAuthoringApi } from "../services/editor-data-authoring";
@@ -114,11 +115,8 @@ export function EditorUtilityRuntime() {
     latestRef.current = latest;
   });
   const sessionsRef = useRef<ToolSession[]>([]);
-  /**
-   * What the tools were last started from, and what they run, which is older for one that Restart Tools left running
-   * (`editorUtilityScriptsKey`). Null while none run.
-   */
-  const [running, setRunning] = useState<{ tried: string; runs: string } | null>(null);
+  /** The listed tools once started, with those that could not start or were left as they were. Null while none are. */
+  const [running, setRunning] = useState<{ registered: readonly string[]; failed: ReadonlySet<string> } | null>(null);
   /** The tools' files at the compile looked at last, and which they were: null when it did not come to say. */
   const lookedAtRef = useRef<{ snapshot: ToolSourceSnapshot; sources: readonly string[] | null } | null>(null);
   /** A look compiles one at a time; `looks` counts those done, so an edit made meanwhile is looked at after it. */
@@ -208,10 +206,10 @@ export function EditorUtilityRuntime() {
       }
       for (const [classId, reason] of failures) say(`${classId} does not compile: ${reason}`);
     };
-    const settled = (snapshot: ToolSourceSnapshot, sources: readonly string[] | null, tried: string) => {
+    const settled = (snapshot: ToolSourceSnapshot, sources: readonly string[] | null, scripts: readonly ScriptBundleEntry[], failures: ReadonlyMap<string, string>) => {
       if (registeredKey) {
         lookedAtRef.current = { snapshot, sources };
-        setRunning({ tried, runs: editorUtilityScriptsKey([...new Map(sessionsRef.current.flatMap(({ scripts, objects }) => objects.size > 0 ? scripts : []).map((script) => [script.classId, script])).values()]) });
+        setRunning({ registered, failed: new Set(registered.filter((classId) => editorUtilityFailure(classId, scripts, failures) !== null)) });
       }
       setChanged(false);
     };
@@ -219,25 +217,25 @@ export function EditorUtilityRuntime() {
     // An edit made while these compile is a change to what then runs.
     const snapshot = latestRef.current.snapshot();
     let sources: readonly string[] | null = null;
-    void latestRef.current.compileScripts().then(async (compiled) => {
+    void latestRef.current.compileScripts({ check: true }).then(async (compiled) => {
       sources = compiled.sources;
       const { scripts, failures } = compiled;
       const session = await load(scripts, registered.filter((classId) => !editorUtilityFailure(classId, scripts, failures)));
       if (!session) return;
       boot(session);
       report(failures, new Set());
-      settled(snapshot, sources, editorUtilityScriptsKey(scripts));
+      settled(snapshot, sources, scripts, failures);
     }).catch((error: unknown) => {
       if (cancelled) return;
       latestRef.current.appendLog(`Editor utility scripts could not start: ${error instanceof Error ? error.message : String(error)}`);
       // Whatever compiles after the next edit differs from nothing.
-      settled(snapshot, sources, "");
+      settled(snapshot, sources, [], new Map());
     });
 
     // The new code is compiled and loaded before any tool is shut down: one that cannot start leaves what runs alone.
-    restartRef.current = async () => {
+    const restartTools = async () => {
       const snapshot = latestRef.current.snapshot();
-      const { scripts, sources, failures } = await latestRef.current.compileScripts();
+      const { scripts, sources, failures } = await latestRef.current.compileScripts({ check: true });
       if (cancelled || heldRef.current) return false;
       const fails = (classId: string) => editorUtilityFailure(classId, scripts, failures) !== null;
       const running = sessionsRef.current;
@@ -251,8 +249,15 @@ export function EditorUtilityRuntime() {
       for (const old of running) end(old, kept);
       if (session) boot(session);
       report(failures, kept);
-      settled(snapshot, sources, editorUtilityScriptsKey(scripts));
+      settled(snapshot, sources, scripts, failures);
       return true;
+    };
+    // One at a time: a second press would start each tool beside the one the first starts.
+    let restarting = false;
+    restartRef.current = async () => {
+      if (restarting) return false;
+      restarting = true;
+      try { return await restartTools(); } finally { restarting = false; }
     };
     return () => {
       cancelled = true;
@@ -290,17 +295,21 @@ export function EditorUtilityRuntime() {
     const timer = setTimeout(() => {
       lookingRef.current = true;
       const snapshot = latestRef.current.snapshot();
-      const look = (sources: readonly string[] | null, scripts?: string) => {
+      const look = (sources: readonly string[] | null, compiled?: EditorUtilityCompile) => {
         lookingRef.current = false;
         // Tools restarted meanwhile were looked at then; an edit since is still to look at.
         if (runningRef.current !== running) return setLooks((count) => count + 1);
         lookedAtRef.current = { snapshot, sources };
         // What cannot compile now is looked at again after the next change of its files.
-        if (scripts !== undefined) setChanged(scripts !== running.tried && scripts !== running.runs);
+        if (compiled) setChanged(editorUtilitiesDiffer({
+          ...running, ...compiled,
+          running: (classId) => sessionsRef.current.find((session) => session.objects.has(classId))?.scripts ?? null,
+        }));
         setLooks((count) => count + 1);
       };
-      void latestRef.current.compileScripts().then(
-        ({ scripts, sources }) => look(sources, editorUtilityScriptsKey(scripts)),
+      // A graph's repair can leave its code as it was, so while a tool waits for one its errors are looked at too.
+      void latestRef.current.compileScripts({ check: running.failed.size > 0 }).then(
+        (compiled) => look(compiled.sources, compiled),
         () => look(lookedAt.sources),
       );
     }, CHANGE_CHECK_DELAY_MS);

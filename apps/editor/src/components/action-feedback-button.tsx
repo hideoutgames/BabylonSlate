@@ -167,10 +167,10 @@ export function ActionFeedbackButton({
           />
           {children}
         </TooltipTrigger>
-        <TooltipContent>
-          {message || label}
-          {message ? null : <ShortcutKeys chord={chord} decorative />}
-          {message || !hint ? null : <span className="block max-w-64 opacity-80">{hint}</span>}
+        <TooltipContent className={hint && !message ? "flex-col items-start gap-1" : undefined}>
+          {hint && !message ? <span className="flex items-center gap-2.5">{label}<ShortcutKeys chord={chord} decorative /></span> : message || label}
+          {hint || message ? null : <ShortcutKeys chord={chord} decorative />}
+          {hint && !message ? <span className="text-muted-foreground">{hint}</span> : null}
         </TooltipContent>
       </Tooltip>
       {hint ? <span id={hintId} className="sr-only">{hint}</span> : null}
