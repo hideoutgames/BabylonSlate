@@ -35,7 +35,7 @@ export async function nextStage(host: GameHost, name: string): Promise<void> {
 /** What one host showed: a picture for each stage, and the lines that the game and the engine printed. */
 export interface Shown { pictures: Record<string, Buffer>; lines: string[] }
 
-/** Takes a picture of each of `stages`, at each of `sizes` of the window, and then the lines under `keys`. */
+/** Takes a picture of each of `stages`, at each of `sizes` of the window, and then the lines under `keys`. A heavy game is drawn in a small one: in software each pixel costs. */
 export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]] }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[] } = {}): Promise<Shown> {
   const { page } = host, pictures: Shown["pictures"] = {}, warnings = new Set<string>();
   const hear = (message: { type(): string; text(): string }) => { if (["warning", "error"].includes(message.type())) warnings.add(message.text().split("\n")[0]!.slice(0, 300)); };
@@ -47,14 +47,16 @@ export async function showStages(host: GameHost, stages: readonly string[], { ke
         await page.setViewportSize({ width, height });
         pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host);
       }
-      await page.setViewportSize({ width: 1280, height: 720 });
       await nextStage(host, name);
     }
     await expect(host.said("stage")).toHaveText("stage: done", { timeout: 90_000 });
     const lines: string[] = [];
     for (const key of keys) lines.push(...await host.said(key).allInnerTexts());
     return { pictures, lines: [...lines, ...[...warnings].filter((line) => /\[render\]|\[haptic|shader|GL_INVALID|WebGL/i.test(line)).sort()] };
-  } finally { page.off("console", hear); }
+  } finally {
+    page.off("console", hear);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 }
 
 /** Counts the pixels in which two pictures differ, by how much at most, and where. */
