@@ -129,6 +129,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
         if (first && !rt.ticks.processing) queueMicrotask(() => { if (!rt.stopped) rt.renderEmitter.flushTilemapCells(); });
         // The next physics step rebuilds its collision once, however many cells were written.
         rt.physics.forActor(owner)?.markActorsDirty([owner]);
+        rt.navigation.groundChanged(owner);
       },
     },
     physicsWorldKindOf: (actor) => (actor.sceneLayerId ? "2d" : rt.physics.kind),

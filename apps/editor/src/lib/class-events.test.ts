@@ -15,6 +15,7 @@ describe("nativeEventStubs", () => {
       "flow.event.physicsTick",
       "flow.event.destroyed",
       "flow.event.stateRestored",
+      "flow.event.navigationGenerationFinished",
       "flow.event.portalTraveled",
     ]);
     expect(stubs.find((stub) => stub.eventType === "flow.event.physicsTick")?.name).toBe("Event Physics Tick");
@@ -27,6 +28,7 @@ describe("nativeEventStubs", () => {
       "flow.event.physicsTick",
       "flow.event.destroyed",
       "flow.event.stateRestored",
+      "flow.event.navigationGenerationFinished",
       "flow.event.portalTraveled",
     ]);
   });
@@ -105,6 +107,7 @@ describe("nativeEventStubs", () => {
       "flow.event.sceneStartLoading",
       "flow.event.sceneFinishLoading",
       "flow.event.sceneExit",
+      "flow.event.navigationGenerationFinished",
     ]);
     expect(
       isScriptCatalogNodeAllowed("flow.event.beginPlay", {
@@ -176,6 +179,7 @@ describe("nativeEventStubs", () => {
         "flow.event.sceneStartLoading",
         "flow.event.sceneFinishLoading",
         "flow.event.sceneExit",
+        "flow.event.navigationGenerationFinished",
       ]);
     });
 
@@ -191,6 +195,7 @@ describe("nativeEventStubs", () => {
         "Event On Scene Layer Removed",
         "Event On Scene Actor Spawned",
         "Event On Scene Actor Destroyed",
+        "Event On Navigation Generation Finished",
       ]);
     });
 

@@ -704,6 +704,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("TransformNode", "_isSynchronized", 0), referenced("TransformNode", "worldMatrixCamera"), field("Scene", "_activeMeshesFrozen", "boolean"),
   ],
   "shadow-atlas.ts": [
+    method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_cascades"),
     method("ShadowGenerator", "_applyFilterValues", 0), method("RenderTargetTexture", "_bindFrameBuffer"), method("RenderTargetTexture", "_unbindFrameBuffer"),
     method("Engine", "_bindUnboundFramebuffer"), field("Scene", "_blockEntityCollection", "boolean"),
     field("ShadowGenerator", "_cachedDirection", "object"), field("ShadowGenerator", "_cachedPosition", "object"),

@@ -958,6 +958,16 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
       `Animation Graph "${document.name}" on ${actorName} plays nothing: its Skeleton is not the one Model "${model.name}" is on. Choose an Animation Graph made for that Skeleton, or another Model.`);
   }
 
+  /** The Model of `actor` that `document` plays on: the first on its Skeleton. */
+  private playingModel(actor: Actor, document: AnimGraphDocument): AnimClipCatalogEntry | undefined {
+    for (const component of actor.components) {
+      if (component.classId !== "MeshComponent" || component.destroyed) continue;
+      const entry = this.clipCatalog.get(String(component.getVariable("assetGuid") ?? ""));
+      if (entry?.type === "Model" && (entry.skeletonGuid ?? null) === (document.skeletonGuid ?? null)) return entry;
+    }
+    return undefined;
+  }
+
   /** The graph `actor` shows: the last of its Animation Graph components that plays. The others run unseen. */
   private shownComponent(actor: Actor): ActorComponent | null {
     for (let i = actor.components.length - 1; i >= 0; i--) {
@@ -1073,7 +1083,11 @@ export class AnimGraphRuntime implements RuntimeSubsystem {
         },
       );
       this.evalByComponent.set(evalKey, next);
-      if (next.rootMotion && component === shown) this.host.applyRootMotion(actor, next.rootMotion, dtSeconds);
+      if (next.rootMotion && component === shown) {
+        // By the Model that plays them, as its bones are: a clip of another file on its Skeleton has no size of its own.
+        const { x, z, yaw } = next.rootMotion, scale = this.playingModel(actor, document)?.importScale ?? 1;
+        this.host.applyRootMotion(actor, { x: x * scale, z: z * scale, yaw }, dtSeconds);
+      }
       // A play's waits resume their scripts here, in the tick it blended out or ended.
       if (next.slotEvents) {
         for (let i = 0; i < next.slotEvents.length; i++) this.settleSlotEvent(next.slotEvents[i]!);

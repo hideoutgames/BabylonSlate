@@ -29,3 +29,28 @@ it.each(["static", "dynamicObstacles", null] as const)("loads nothing of a Dynam
   expect((runtime as unknown as { navigation: { ground: unknown } }).navigation.ground).toBeNull();
   runtime.stop();
 });
+
+it("starts a Scene without one in the order it always had: its agents join, its blockers count, then its start camera is possessed", async () => {
+  await initNavigation();
+  const floor = { positions: [-1000, 0, -1000, 1000, 0, -1000, 1000, 0, 1000, -1000, 0, 1000], indices: [0, 3, 2, 0, 2, 1] };
+  const runtime = createInProcessRuntime({ seed: 1, playScene: {
+    name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [],
+    actors: [
+      createActor("walker", "walker", { components: [{ id: "a", classId: "NavAgentComponent", properties: {} }] }),
+      createActor("hero", "hero", { components: [{ id: "eyes", classId: "CameraComponent", properties: { attemptPossessViewTarget: true } }] }),
+    ],
+  } });
+  await runtime.loadNavMesh(await generateNavMesh(floor));
+  const { navigation, camera } = runtime as unknown as Record<"navigation" | "camera", Record<string, () => void>>, order: string[] = [];
+  const note = (owner: Record<string, () => void>, name: string) => {
+    const call = owner[name]!;
+    vi.spyOn(owner, name).mockImplementation(function (this: unknown, ...args: []) { order.push(name); return call.apply(owner, args); });
+  };
+  for (const name of ["registerAgents", "registerObstacles"]) note(navigation, name);
+  note(camera, "possessStartCamera");
+  runtime.start();
+  await runtime.realizePlayWorld();
+  expect(order).toEqual(["registerAgents", "registerObstacles", "possessStartCamera"]);
+  expect((camera as unknown as { cameraActor(): { guid: string } | null }).cameraActor()?.guid).toBe("hero");
+  runtime.stop();
+});

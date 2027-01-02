@@ -115,6 +115,7 @@ export const EVENT_BY_TYPE_ID: Record<string, ScriptEventName> = {
   "flow.event.movementLanded": "onMovementLanded",
   "flow.event.portalActorTraveled": "onPortalActorTraveled",
   "flow.event.portalTraveled": "onPortalTraveled",
+  "flow.event.navigationGenerationFinished": "onNavigationGenerationFinished",
   "bt.event.activate": "onActivate",
   "bt.event.tick": "onBtTick",
   "bt.event.abort": "onAbort",

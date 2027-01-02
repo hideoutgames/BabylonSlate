@@ -280,6 +280,8 @@ describe("FeatureTest starter", () => {
     // The Velociraptor comes from FBX: a Model on its own Skeleton with the file's clips.
     const raptor = skeletonOfModel("Velociraptor");
     expect(raptor).toBeTruthy();
+    // Its file is not life-size in metres, so its Import Scale is not the default.
+    expect(normalizeModelPayload(assets.find((asset) => asset.header.type === "Model" && asset.header.name === "Velociraptor")!.header.payload).importScale).toBe(15);
     expect(clipsOn(raptor).map((clip) => clip.slice(clip.lastIndexOf("_") + 1))).toEqual(expect.arrayContaining(["Run", "Idle", "Walk"]));
   });
 

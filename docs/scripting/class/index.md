@@ -42,6 +42,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Event On Movement Left Ground](event-on-movement-left-ground.md) | Runs when the actor's Movement component stops being on the ground. |
 | [Event On Movement Started](event-on-movement-started.md) | Runs when the actor's Movement component starts moving horizontally. |
 | [Event On Movement Stopped](event-on-movement-stopped.md) | Runs when the actor's Movement component stops moving horizontally. |
+| [Event On Navigation Generation Finished](event-on-navigation-generation-finished.md) | Runs each time a navigation mesh that is built while the game runs is complete. |
 | [Event On Particles Finished](event-on-particles-finished.md) | Runs when a Particle component stops playing and its last particles are gone. |
 | [Event On Portal Traveled](event-on-portal-traveled.md) | Runs on an actor that went through a Portal, in the frame it came out. |
 | [Event On Press End](event-on-press-end.md) | Runs when a press on a 2D Button ends. |
@@ -894,6 +895,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Find Path to](find-path-to.md) | Finds a walkable route between two points on the navigation mesh. |
 | [Get Closest Navigable Point](get-closest-navigable-point.md) | Finds the point on the navigation mesh nearest to a position. |
 | [Get Random Point in Radius](get-random-point-in-radius.md) | Picks a random walkable point within a radius of a position. |
+| [Is Navigation Being Built](is-navigation-being-built.md) | Returns whether the navigation mesh is being built while the game runs. |
 | [Is Path Valid](is-path-valid.md) | Checks whether a walkable route exists between two points. |
 | [Move to](move-to.md) | Sends an actor toward a destination along the navigation mesh. |
 | [Remove Obstacle](remove-obstacle.md) | Removes an obstacle that Add Obstacle placed, making the area walkable again. |

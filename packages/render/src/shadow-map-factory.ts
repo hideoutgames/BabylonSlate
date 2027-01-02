@@ -27,8 +27,10 @@ import type { RetainedShadowCasters } from "./shadow-retained-casters";
 import {
   casterNormalBias,
   resolveDirectionalShadowBias,
+  SMOOTH_CASTER_NORMAL_BIAS_TEXELS,
   type DirectionalShadowBiasInput,
 } from "./shadow-bias";
+import { shadowCascadeReach } from "./shadow-filter";
 import { readEngineDrawCalls } from "./draw-calls";
 import { beginShadowAllocationValidation } from "./shadow-allocation-validation";
 import { beginEngineAllocationCheckpoint } from "./allocation-checkpoint";
@@ -154,6 +156,7 @@ function applyCascadeSplit(generator: CascadedShadowGenerator): void {
   });
   generator.lambda = split.lambda;
   generator.setMinMaxDistance(start === near ? split.minDistance : (start + split.minDistance * (far - start) - near) / (far - near), 1);
+  if (generator instanceof AtlasCascadedShadowGenerator) generator.splitView(split.firstEnd);
 }
 
 /**
@@ -191,7 +194,8 @@ export function createShadowGenerator(
     generator.stabilizeCascades = true;
     generator.lambda = CASCADE_UNIFORM_LAMBDA;
     generator.shadowMaxZ = settings.distance;
-    generator.cascadeBlendPercentage = 0.05;
+    // The light block reads both cascades there and mixes them.
+    generator.cascadeBlendPercentage = 0.1;
     generator.autoCalcDepthBounds = false;
     generator.depthClamp = true;
     generator.freezeShadowCastersBoundingInfo = true;
@@ -225,8 +229,8 @@ export function createShadowGenerator(
   if (generator instanceof CascadedShadowGenerator)
     map?.onBeforeBindObservable.add(
       () => {
-        applyCascadeSplit(generator);
         generator.splitFrustum();
+        applyCascadeSplit(generator);
       },
       -1,
       true,
@@ -237,6 +241,7 @@ export function createShadowGenerator(
   let preparedBias: EffectiveShadowBias | null = null;
   let clearedForDraw = false;
   let layerTexelSize = 0;
+  let layerReach = SMOOTH_CASTER_NORMAL_BIAS_TEXELS;
   // The resolver reads its input synchronously; each map reuses one.
   const biasInput: DirectionalShadowBiasInput = {
     width: 0, height: 0, depth: 0, mapWidth: 0, mapHeight: 0, filter: "none", filterQuality: "low",
@@ -281,12 +286,13 @@ export function createShadowGenerator(
     record.depthScale = effective.depthScale;
     record.mode = !settings.autoBias ? "manual" : automatic ? "directional-auto" : "local-authored";
     layerTexelSize = automatic ? effective.worldTexelSize : 0;
+    layerReach = generator instanceof AtlasCascadedShadowGenerator ? shadowCascadeReach(generator, layer) : SMOOTH_CASTER_NORMAL_BIAS_TEXELS;
   });
   // Babylon binds biasAndScaleSM per caster just before these observers run.
   let caster: AbstractMesh | null = null;
   generator.onBeforeShadowMapRenderMeshObservable.add((mesh) => { caster = mesh; });
   generator.onBeforeShadowMapRenderObservable.add((effect) => {
-    const normalBias = caster ? casterNormalBias(caster, generator.normalBias, layerTexelSize) : generator.normalBias;
+    const normalBias = caster ? casterNormalBias(caster, generator.normalBias, layerTexelSize, layerReach) : generator.normalBias;
     if (normalBias !== generator.normalBias) effect.setFloat3("biasAndScaleSM", generator.bias, normalBias, generator.depthScale);
   });
   // Native readiness probes emit before/after-render without drawing.

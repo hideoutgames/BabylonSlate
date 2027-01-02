@@ -13,7 +13,7 @@ import { sceneRenderingSettings } from "./render-settings";
 import { lightsInCreationOrder } from "./light-policy";
 import { findSceneShadowController } from "./shadow-controller";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, shadowTileSize } from "./shadow-atlas";
-import { shadowFilterFetches, shadowViewTexelRatios } from "./shadow-filter";
+import { shadowViewFetches } from "./shadow-filter";
 
 export interface ShadowDiagnosticOptions {
   /** Caller-supplied host name; it is deliberately not inferred from an adapter name. */
@@ -153,8 +153,8 @@ export function captureShadowDiagnostics(
     lights: lights.map((light, index) => {
       const generator = controller?.generator(light);
       const receiverPlane = !!generator && state.shadows.autoBias && light instanceof DirectionalLight && generator.usePercentageCloserFiltering;
-      const quality = generator?.filteringQuality === ShadowGenerator.QUALITY_LOW ? "low"
-        : generator?.filteringQuality === ShadowGenerator.QUALITY_MEDIUM ? "medium" : "high";
+      const fetches = generator && (generator.usePercentageCloserFiltering || generator.useContactHardeningShadow)
+        && (generator instanceof AtlasShadowGenerator || generator instanceof AtlasCascadedShadowGenerator) ? shadowViewFetches(generator) : null;
       const map = generator?.getShadowMap();
       const dimensions = map?.getSize();
       const shadowLight =
@@ -219,10 +219,9 @@ export function captureShadowDiagnostics(
               filteringQuality: generator.filteringQuality,
               autoBias: state.shadows.autoBias,
               receiverCorrection: receiverPlane ? { method: "pcf-receiver-plane" } : null,
-              // Per shaded pixel, per view (cascade or tile) as last drawn: the kernel each view filters with.
-              textureFetches: generator.usePercentageCloserFiltering && (generator instanceof AtlasShadowGenerator || generator instanceof AtlasCascadedShadowGenerator)
-                ? shadowViewTexelRatios(generator).map((ratio) => shadowFilterFetches(quality, ratio))
-                : null,
+              // Per lit pixel, per view (cascade or tile) as last drawn: the kernel each view filters with, or Contact
+              // Hardening's search and compare taps, at most. A cascade's `reads` say how they change with the distance.
+              textureFetches: fetches?.map(({ bands }) => bands[0]!.edge) ?? null,
               // For CSM these scalars may be restored after drawing; never label
               // them as the value that was used by every cascade.
               currentBias: {
@@ -268,6 +267,10 @@ export function captureShadowDiagnostics(
                     texelsPerMetre: generator instanceof CascadedShadowGenerator && extents?.width
                       ? finite(shadowTileSize(generator, layer) / extents.width * UNITS_PER_METRE)
                       : null,
+                    // The view depth from which its filter widens; null where it does not.
+                    widensAt: generator instanceof AtlasCascadedShadowGenerator ? finite(fetches?.[layer]?.widensAt) : null,
+                    // A lit pixel's texture fetches by view depth, at a shadow's edge and off it (`shadowViewFetches`).
+                    reads: generator instanceof AtlasCascadedShadowGenerator ? fetches?.[layer]?.bands ?? null : null,
                   };
                 },
               ),

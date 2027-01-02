@@ -278,7 +278,7 @@ export interface RuntimeSceneContent {
   materialCubeTextureAssetGuids?: string[];
   renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
-  animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string }>;
+  animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string; importScale?: number }>;
 }
 
 export type ControlMessage =
@@ -425,6 +425,7 @@ export type ControlMessage =
         durationMs?: number;
         skeletonGuid?: string | null;
         modelGuid?: string;
+        importScale?: number;
       }>;
     }
   | {
@@ -492,6 +493,15 @@ export type ControlMessage =
       meshes: CookedCollisionMeshEntry[];
       /** Requested Models the host could not cook (source not loaded, no triangles, or Draco or meshopt geometry). */
       unavailable?: string[];
+    }
+  | {
+      /**
+       * Host answer to `requestModelTriangles`: the Model's rest-pose triangles, which the host transfers, so they must be a
+       * private copy. Null when it has none it can read.
+       */
+      type: "loadModelTriangles";
+      assetGuid: string;
+      mesh: CollisionTriangleMesh | null;
     }
   | {
       type: "loadNavMesh";
@@ -1167,6 +1177,8 @@ export type CommandMessage =
   | { type: "requestText2DGlyphs"; requests: import("@haptic/core").Text2DGlyphRequest[] }
   /** A Complex Collision Model had no cooked mesh; the host answers with `loadComplexCollision`. */
   | { type: "requestComplexCollision"; assetGuid: string }
+  /** A Dynamic NavMesh counts the Model as ground; the host answers with `loadModelTriangles`. Asked once while it is in use. */
+  | { type: "requestModelTriangles"; assetGuid: string }
   | { type: "sceneStreamRealized"; actorGuid: string; streamLoadId: number; slotIds: number[] }
   | {
       /** The streamed Scene's first tick after its Begin Play ended, behind that tick's pose and commands: its actors may show. */

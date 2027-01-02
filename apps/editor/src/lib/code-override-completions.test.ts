@@ -23,7 +23,7 @@ async function complete(text: string, parents: CodeParentMembers, explicit = fal
 const ACTOR: CodeParentMembers = { members: codeBaseMembersFor("Actor").members, ancestors: [] };
 /** A streamed Scene's kept state, an Actor's passage through a Portal and save migration, then its component event methods in the engine catalog's order: offered after its lifecycle. */
 const COMPONENT_EVENTS = [
-  "stateRestored", "portalTraveled", "saveMigration", "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
+  "stateRestored", "navigationGenerationFinished", "portalTraveled", "saveMigration", "uiValueChanged", "focusEnter", "focusLeave", "focusActivate", "uiRangeChanged", "uiCheckedChanged", "uiTextChanged", "uiTextSubmitted",
   "uiSelectionChanged", "textChanged", "letterShown", "appearFinished", "disappearFinished", "portalActorTraveled", "audioFinished", "particlesFinished", "hit",
   "beginOverlap", "endOverlap", "movementStarted", "movementStopped", "movementJumped", "movementLeftGround", "movementLanded", "mouseEnter",
   "mouseLeave", "click", "pressStart", "pressEnd",

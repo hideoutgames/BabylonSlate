@@ -1,6 +1,6 @@
 import type { CodeGraphCompileClass } from "./script-compiler";
 import type { PlayFrameCap, SaveGameConfiguration } from "@haptic/core";
-import { CODE_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, areaEmissionTextureGuids, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload, renderEffectsAssetGuids } from "@haptic/core";
+import { CODE_ASSET_TYPE, assetTypeLabel, isExtensionAssetType, areaEmissionTextureGuids, classIdForAssetPath, isAnimGraphAssetType, isClassAssetType, isEditorOnlyAsset, isFoliageChunkId, isInputAssetType, normalizeEmbeddedScript, normalizeInputAssetPayload } from "@haptic/core";
 import {
   collectExportReachability,
   exportAssetForm,
@@ -130,8 +130,7 @@ export function exportRootSettings(settings: {
     saveGameDefinitionGuid: settings.saveGameDefinitionGuid,
     gameInstanceClass: settings.gameInstanceClass,
     audioMixerGuid: settings.audioMixerGuid,
-    renderAssetGuids: [...renderEffectsAssetGuids(settings.renderSettings.effects),
-      ...sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack)],
+    renderAssetGuids: sceneLayerPostProcessAssetGuids(settings.sceneLayerPostProcessStack),
     colorGrading: settings.renderSettings.effects?.colorGrading,
     // Not a root: an export ships it only when a reached text may draw with it.
     defaultFontGuid: settings.defaultFontGuid ?? null,

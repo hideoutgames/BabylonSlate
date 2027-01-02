@@ -392,7 +392,7 @@ export function blockerWorldMatrix(
  * on Recast Y from 0 to `NAV_2D_WALL_HEIGHT` (`flatWall`). On X/Z it adds no
  * surface: the bake closes the ground inside it, as a dynamic one does in Play.
  */
-function blockerSolid(
+export function blockerSolid(
   kind: NavObstacleKind,
   world: Affine,
   plane: NavMeshPlane,
