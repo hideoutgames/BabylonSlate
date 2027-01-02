@@ -170,7 +170,7 @@ export function syncPlayRenderTransforms(binding: SnapshotSceneBinding): void {
         break;
       }
       specs.set(root, {
-        actor: entry.actor, inherit: inheritRoot, actorRectSources: () => parts.filter((mesh) => !mesh.isDisposed()),
+        actor: entry.actor, inherit: inheritRoot, actorRectSources: () => parts,
         ...(wholeActorComponent ? { wholeActorComponent } : {}),
         ...(entry.boxes.length ? { boxes: entry.boxes.map((box) => boxFollow(binding, box)) } : {}),
       });

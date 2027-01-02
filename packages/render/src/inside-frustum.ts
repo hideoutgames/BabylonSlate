@@ -5,6 +5,7 @@ import type { CommandMessage } from "@haptic/bridge";
 import { isEditorHelperMesh } from "./helper-mesh";
 import type { SlotRootMap } from "./snapshot-binding";
 import { playVisualComponentsOf } from "./snapshot-component-commands";
+import { childrenOf } from "./node-children";
 
 type WatchCommand = Extract<CommandMessage, { type: "watchInsideFrustum" }>;
 
@@ -17,11 +18,6 @@ export interface InsideFrustumBinding {
 interface Entry {
   readonly slotId: number;
   readonly componentId: string;
-}
-
-/** A node's children as Babylon holds them (Babylon 9.40 internals): `getChildren` would allocate on every walk. */
-function childrenOf(node: Node): readonly Node[] | null | undefined {
-  return (node as unknown as { _children?: Node[] | null })._children;
 }
 
 /**

@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, createSeededRng, identitySerializedTransform, resolveOverlayLayout, type OverlayLayoutRect, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { createInProcessRuntime } from "@haptic/runtime";
+import { countMade } from "@haptic/test-kit/made-objects";
 import { createTestEngine } from "./test-support/test-engine";
 import { EditorSceneSync } from "./editor-scene-sync";
 import { applyEditorLayoutClips, OverlayLayoutRenderer, overlayClipAllowsPoint, overlayClipOf, overlayClipPixels, overlayDrawClip } from "./overlay-layout-render";
@@ -55,6 +56,32 @@ describe("SceneLayer layout rendering", () => {
       seen.add(Object.values(into).join());
     }
     expect(seen.size).toBeGreaterThan(300);
+  });
+
+  it("makes nothing for each of a layer's entries, neither as they move nor as the layer's meshes change", () => {
+    const applied = (count: number) => {
+      const { engine, scene } = createTestEngine(), layout = new OverlayLayoutRenderer(() => scene);
+      cleanup.push(() => { layout.dispose(); scene.dispose(); engine.dispose(); });
+      for (let slot = 0; slot < count; slot += 1) MeshBuilder.CreatePlane(`actor-${slot}|part`, { size: 1 }, scene).parent = MeshBuilder.CreatePlane(`actor-${slot}`, { size: 1 }, scene);
+      let at = 0;
+      const command = (): Extract<CommandMessage, { type: "sceneLayerLayout" }> => {
+        at += 1;
+        return { type: "sceneLayerLayout", layerId: "hud", entries: Array.from({ length: count }, (_, slotId) => ({
+          slotId, actorId: `actor-${slotId}`, componentId: "part", rect: { x: 0, y: 0, width: 4, height: 2 }, clip: { x: at, y: 0, width: 4, height: 2 }, scrollAncestors: [],
+          transform: { position: [at, slotId, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] },
+        })) };
+      };
+      for (let round = 0; round < 3; round += 1) layout.apply(command());
+      const moves = command(), moved = countMade(() => { layout.apply(moves); });
+      expect(scene.getMeshByName("actor-1|part")!.position.x).toBe(at);
+      const joins = command();
+      // Another mesh: every entry finds its own again.
+      MeshBuilder.CreatePlane("another", { size: 1 }, scene);
+      const synced = countMade(() => { layout.apply(joins); });
+      return { moved: moved.total, synced: synced.total, names: [...moved.sites.keys(), ...synced.sites.keys()] };
+    };
+    const few = applied(4), many = applied(40);
+    expect({ moved: many.moved, synced: many.synced }, many.names.join("\n")).toEqual({ moved: few.moved, synced: few.synced });
   });
 
   it("lays top-level elements out for a Preview Size's view by their Canvas slots, and back on the canvas", () => {
