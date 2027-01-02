@@ -16,6 +16,9 @@ const LAYER_MAGIC = 0x44544c52;
 /** Two bounds closer than this many cells count as touching: Detour compares them in single precision. */
 const TOUCH_SLACK = 1e-3;
 
+/** A tile by its place along X and Z, each of which Detour counts in 32 bits and no mesh has near as many of. */
+const tileKey = (x: number, z: number): number => z * 2 ** 26 + x;
+
 /**
  * The walkable layers of a tile-cache bake, read from its bytes since Recast's bindings do not hand them out: one per
  * storey of each tile, with the bounds Detour looks an obstacle's layers up by (`dtTileCache::queryTiles`).
@@ -34,8 +37,8 @@ export class TileCacheLayers {
     min: { x: Infinity, y: Infinity, z: Infinity }, max: { x: -Infinity, y: -Infinity, z: -Infinity },
   };
   private readonly bounds: LayerBounds[] = [];
-  /** Layer numbers by tile, `x:z`. */
-  private readonly tiles = new Map<string, number[]>();
+  /** Layer numbers by tile (`tileKey`). */
+  private readonly tiles = new Map<number, number[]>();
   /** The last tile along X and Z; the first is 0. */
   private readonly lastTile = { x: -1, z: -1 };
 
@@ -64,9 +67,9 @@ export class TileCacheLayers {
         this.extent.max[axis] = Math.max(this.extent.max[axis], max[axis]);
       }
       const tileX = int(header + 8), tileZ = int(header + 12);
-      const tile = this.tiles.get(`${tileX}:${tileZ}`);
+      const tile = this.tiles.get(tileKey(tileX, tileZ));
       if (tile) tile.push(index);
-      else this.tiles.set(`${tileX}:${tileZ}`, [index]);
+      else this.tiles.set(tileKey(tileX, tileZ), [index]);
       this.lastTile.x = Math.max(this.lastTile.x, tileX);
       this.lastTile.z = Math.max(this.lastTile.z, tileZ);
       at = header + int(at + 4);
@@ -77,12 +80,14 @@ export class TileCacheLayers {
   touched({ min, max }: LayerBounds): number[] {
     const slack = this.cellSize * TOUCH_SLACK;
     const layers: number[] = [];
-    const first = (axis: "x" | "z") => Math.max(0, Math.floor((min[axis] - slack - this.origin[axis]) / this.tileSize));
-    const last = (axis: "x" | "z") => Math.min(this.lastTile[axis], Math.floor((max[axis] + slack - this.origin[axis]) / this.tileSize));
-    for (let z = first("z"); z <= last("z"); z += 1) {
-      for (let x = first("x"); x <= last("x"); x += 1) {
-        for (const index of this.tiles.get(`${x}:${z}`) ?? []) {
-          const layer = this.bounds[index]!;
+    const { origin, tileSize, lastTile } = this;
+    const firstX = Math.max(0, Math.floor((min.x - slack - origin.x) / tileSize)), lastX = Math.min(lastTile.x, Math.floor((max.x + slack - origin.x) / tileSize));
+    const firstZ = Math.max(0, Math.floor((min.z - slack - origin.z) / tileSize)), lastZ = Math.min(lastTile.z, Math.floor((max.z + slack - origin.z) / tileSize));
+    for (let z = firstZ; z <= lastZ; z += 1) {
+      for (let x = firstX; x <= lastX; x += 1) {
+        const tile = this.tiles.get(tileKey(x, z));
+        if (tile) for (let at = 0; at < tile.length; at += 1) {
+          const index = tile[at]!, layer = this.bounds[index]!;
           if (layer.min.x <= max.x + slack && layer.max.x >= min.x - slack &&
             layer.min.y <= max.y + slack && layer.max.y >= min.y - slack &&
             layer.min.z <= max.z + slack && layer.max.z >= min.z - slack) layers.push(index);

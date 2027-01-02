@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { NavMeshQuery } from "@recast-navigation/core";
+import { Raw } from "@recast-navigation/core";
 import { mergeNavBakeMeshes } from "./geometry";
 import { solidBlockerMesh } from "./blockers";
 import { generateNavMesh } from "./bake";
@@ -202,7 +202,8 @@ describe("navmesh cost volumes vs unwalkable carve", () => {
     const bytes = await generateNavMesh(corridorGenerateInput());
     const nav = createNavigationBackend();
     nav.importNavMesh(bytes);
-    const query = vi.spyOn(NavMeshQuery.prototype, "queryPolygons");
+    // The query itself, by whichever way it is asked.
+    const query = vi.spyOn((Raw.Module as unknown as { NavMeshQuery: { prototype: { queryPolygons: (...args: unknown[]) => unknown } } }).NavMeshQuery.prototype, "queryPolygons");
     const volumes = Array.from({ length: 20 }, (_, index) => ({ ...corridorBox, id: `cost-${index}` }));
     try {
       const openLength = pathLength(nav.findPath(from, to));

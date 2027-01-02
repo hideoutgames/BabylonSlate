@@ -61,23 +61,17 @@ function collectPieces(volume: ObstacleVolume, layers: TileCacheLayers, pieces: 
   return parts !== null && parts.every((part) => collectPieces(part, layers, pieces));
 }
 
+const sameCell = (one: number, other: number, from: number, cell: number) => Math.floor((one - from) / cell) === Math.floor((other - from) / cell);
+
 /** Whether Detour closes the same cells for `a` and `b`: it rounds a box's centre and any piece's heights to cells. */
-export function sameObstaclePieces(
-  a: readonly ObstaclePiece[],
-  b: readonly ObstaclePiece[],
-  { origin, cellSize, cellHeight }: TileCacheLayers,
-): boolean {
-  const sameCell = (one: number, other: number, from: number, cell: number) =>
-    Math.floor((one - from) / cell) === Math.floor((other - from) / cell);
-  return a.length === b.length && a.every((piece, index) => {
-    const other = b[index]!;
-    const samePlace = piece.kind === "box"
-      ? sameCell(piece.x, other.x, origin.x, cellSize) && sameCell(piece.z, other.z, origin.z, cellSize) && piece.yaw === other.yaw
-      : piece.x === other.x && piece.z === other.z;
-    return samePlace && piece.kind === other.kind && piece.sizeX === other.sizeX && piece.sizeZ === other.sizeZ &&
-      sameCell(piece.bottom, other.bottom, origin.y, cellHeight) && sameCell(piece.top, other.top, origin.y, cellHeight) &&
-      piece.layers.length === other.layers.length && piece.layers.every((layer, at) => layer === other.layers[at]);
-  });
+export function sameObstaclePiece(a: ObstaclePiece, b: ObstaclePiece, { origin, cellSize, cellHeight }: TileCacheLayers): boolean {
+  const samePlace = a.kind === "box"
+    ? sameCell(a.x, b.x, origin.x, cellSize) && sameCell(a.z, b.z, origin.z, cellSize) && a.yaw === b.yaw
+    : a.x === b.x && a.z === b.z;
+  if (!samePlace || a.kind !== b.kind || a.sizeX !== b.sizeX || a.sizeZ !== b.sizeZ || a.layers.length !== b.layers.length ||
+    !sameCell(a.bottom, b.bottom, origin.y, cellHeight) || !sameCell(a.top, b.top, origin.y, cellHeight)) return false;
+  for (let index = 0; index < a.layers.length; index += 1) if (a.layers[index] !== b.layers[index]) return false;
+  return true;
 }
 
 /** How far from its axis Detour takes an obstacle to go. */

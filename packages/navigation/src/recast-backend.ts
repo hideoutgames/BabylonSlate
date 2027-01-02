@@ -8,15 +8,17 @@ import {
   TileCache,
   TileCacheMeshProcess,
   Raw,
+  UnsignedIntArray,
   crowdAgentParamsDefaults,
   init,
   statusDetail,
+  statusSucceed,
   type CrowdAgentParams,
   type CylinderObstacle,
   type Obstacle,
 } from "@recast-navigation/core";
 import { readBakedNavMesh } from "./chunk";
-import { obstaclePieces, sameObstaclePieces, type ObstaclePiece, type ObstacleVolume } from "./obstacle-pieces";
+import { obstaclePieces, sameObstaclePiece, type ObstaclePiece, type ObstacleVolume } from "./obstacle-pieces";
 import { DEFAULT_NAV_AGENT_PARAMS, SURFACE_ROUNDING } from "./settings";
 import { TileCacheLayers } from "./tile-cache-layers";
 import {
@@ -282,6 +284,19 @@ function addCylinderObstacle(tileCache: TileCache, position: NavPoint, radius: n
 /** One piece of an obstacle; `obstacle` is Detour's, once its request was sent. */
 type PlacedPiece = { piece: ObstaclePiece; obstacle: Obstacle | null };
 
+/** Whether Detour closes the same cells for what was placed and for `pieces`. */
+function samePlacedPieces(placed: readonly PlacedPiece[], pieces: readonly ObstaclePiece[], layers: TileCacheLayers): boolean {
+  if (placed.length !== pieces.length) return false;
+  for (let index = 0; index < placed.length; index += 1) if (!sameObstaclePiece(placed[index]!.piece, pieces[index]!, layers)) return false;
+  return true;
+}
+
+/** Whether `value` is among the first `count` of `list`. */
+function isListed(list: readonly number[], count: number, value: number): boolean {
+  for (let index = 0; index < count; index += 1) if (list[index] === value) return true;
+  return false;
+}
+
 type LoadedNavMesh = {
   plane: NavMeshPlane;
   imported: ImportedNavMesh;
@@ -315,6 +330,8 @@ class RecastNavigationBackend implements NavigationBackend {
   private holdsModule = false;
   /** Pieces to add to the tile cache or, once in it, to take out: in order, applied before the next query. */
   private obstacleQueue: PlacedPiece[] = [];
+  /** The tile layers a batch has Detour rebuild, while it is put together. */
+  private readonly batchLayers: number[] = [];
   /** An update failed with tile rebuilds unfinished; the queue waits until a retry completes them. */
   private tileCacheStalled = false;
   private costVolumesDirty = false;
@@ -328,12 +345,13 @@ class RecastNavigationBackend implements NavigationBackend {
   private readonly agentSyncs = new Map<string, AgentSync>();
   /** Advances on an import, a dispose and each flush that rebuilt tiles or restamped areas, which can move a projection. */
   private meshRevision = 0;
-  private costVolumes = new Map<
-    string,
-    { volume: NavCostVolume; polyRefs: number[] }
-  >();
+  private costVolumes = new Map<string, CostRecord>();
   private nextCost = 1;
   private costAreas = new Map<number, number>();
+  /** The volumes, a dearer one after a cheaper, which it then prices over; null once one joined, left or changed. */
+  private costOrder: CostRecord[] | null = null;
+  /** What the query for a volume's polygons answers into, kept while the navmesh is. */
+  private volumePolys: { refs: UnsignedIntArray; count: InstanceType<typeof Raw.IntRef>; room: number } | null = null;
   /** The Walkable Height the navmesh was baked with, in world units; 0 on the X/Y plane, where nothing is overhead. */
   private headroom = 0;
 
@@ -489,7 +507,7 @@ class RecastNavigationBackend implements NavigationBackend {
     if (!placed || !layers) return false;
     // It may use the places it has.
     const pieces = this.fittingPieces(this.obstacleVolume(kind, pose, size, yaw), refused, placed.length);
-    if (pieces && sameObstaclePieces(placed.map(({ piece }) => piece), pieces, layers)) return true;
+    if (pieces && samePlacedPieces(placed, pieces, layers)) return true;
     this.removeObstacle(id);
     if (pieces) this.placePieces(id, pieces);
     return pieces !== null;
@@ -505,9 +523,11 @@ class RecastNavigationBackend implements NavigationBackend {
     this.obstacles.delete(id);
     this.obstaclePlaces -= placed.length;
     // A piece Detour never got leaves the queue; one it has leaves the tile cache.
-    const unsent = new Set(placed.filter(({ obstacle }) => !obstacle));
-    if (unsent.size > 0) this.obstacleQueue = this.obstacleQueue.filter((entry) => !unsent.has(entry));
-    this.obstacleQueue.push(...placed.filter(({ obstacle }) => obstacle));
+    for (let index = 0; index < placed.length; index += 1) {
+      const entry = placed[index]!, at = entry.obstacle ? -1 : this.obstacleQueue.indexOf(entry);
+      if (entry.obstacle) this.obstacleQueue.push(entry);
+      else if (at >= 0) this.obstacleQueue.splice(at, 1);
+    }
   }
 
   /** The volume an obstacle closes ground in, in the bake's own terms; null when it has none. */
@@ -577,16 +597,13 @@ class RecastNavigationBackend implements NavigationBackend {
         ? volume.cost
         : DEFAULT_COST_AREA_COST;
     const id = volume.id?.trim() ? volume.id : `cost-${this.nextCost++}`;
-    const record: NavCostVolume = {
-      id,
-      kind: volume.kind === "cylinder" ? "cylinder" : "box",
-      pose: { ...volume.pose },
-      size: { ...volume.size },
-      cost,
-      baked: volume.baked === true,
-    };
+    const kind = volume.kind === "cylinder" ? "cylinder" : "box", baked = volume.baked === true, { pose, size } = volume;
     const previous = this.costVolumes.get(id);
     const before = previous?.volume;
+    // Given at every tick, moved or not.
+    if (before && before.cost === cost && before.kind === kind && before.baked === baked &&
+      before.pose.x === pose.x && before.pose.y === pose.y && before.pose.z === pose.z &&
+      before.size.x === size.x && before.size.y === size.y && before.size.z === size.z) return;
     if (before?.cost !== cost) {
       const distinctCosts = new Set([cost]);
       for (const [otherId, other] of this.costVolumes) {
@@ -596,22 +613,22 @@ class RecastNavigationBackend implements NavigationBackend {
         throw new RangeError(`Navigation supports at most ${MAX_COST_AREAS} distinct volume costs.`);
       }
     }
-    const changed = !before || before.cost !== record.cost || before.kind !== record.kind || before.baked !== record.baked ||
-      before.pose.x !== record.pose.x || before.pose.y !== record.pose.y || before.pose.z !== record.pose.z ||
-      before.size.x !== record.size.x || before.size.y !== record.size.y || before.size.z !== record.size.z;
+    const record: NavCostVolume = { id, kind, pose: { ...pose }, size: { ...size }, cost, baked }, half = costVolumeHalfExtents(record);
     // Keep the previous polygon refs until the batch restores their old areas.
-    this.costVolumes.set(id, { volume: record, polyRefs: previous?.polyRefs ?? [] });
-    if (changed) this.costVolumesDirty = true;
+    this.costVolumes.set(id, {
+      volume: record, half, centerArray: [pose.x, pose.y, pose.z], halfArray: [half.x, half.y, half.z],
+      polyRefs: previous?.polyRefs ?? [], priced: previous?.priced ?? 0,
+    });
+    this.costOrder = null;
+    this.costVolumesDirty = true;
   }
 
   removeCostVolume(id: string): void {
     const record = this.costVolumes.get(id);
     if (!record) return;
-    const walkable = this.walkablePolyArea();
-    for (const ref of record.polyRefs) {
-      if (ref) this.navMesh?.setPolyArea(ref, walkable);
-    }
+    this.restorePolys(record);
     this.costVolumes.delete(id);
+    this.costOrder = null;
     // Overlapping volumes and the area table restamp before the next query.
     this.costVolumesDirty = true;
   }
@@ -815,12 +832,13 @@ class RecastNavigationBackend implements NavigationBackend {
 
   /** Hands Detour as many queued changes as it can apply at once, and returns how many. */
   private sendObstacleBatch(tileCache: TileCache): number {
-    const rebuilds = new Set<number>();
-    let sent = 0;
-    for (const entry of this.obstacleQueue) {
-      const { layers } = entry.piece;
-      const added = layers.filter((layer) => !rebuilds.has(layer)).length;
-      if (sent === TILE_CACHE_MAX_REQUESTS || rebuilds.size + added > TILE_CACHE_MAX_REBUILDS) break;
+    const queue = this.obstacleQueue, rebuilds = this.batchLayers;
+    let sent = 0, listed = 0;
+    for (; sent < queue.length; sent += 1) {
+      const entry = queue[sent]!, { layers } = entry.piece;
+      let added = 0;
+      for (let index = 0; index < layers.length; index += 1) if (!isListed(rebuilds, listed, layers[index]!)) added += 1;
+      if (sent === TILE_CACHE_MAX_REQUESTS || listed + added > TILE_CACHE_MAX_REBUILDS) break;
       if (entry.obstacle) {
         if (!tileCache.removeObstacle(entry.obstacle).success) break;
       } else {
@@ -829,10 +847,10 @@ class RecastNavigationBackend implements NavigationBackend {
         if (!obstacle) break;
         entry.obstacle = obstacle;
       }
-      for (const layer of layers) rebuilds.add(layer);
-      sent += 1;
+      for (let index = 0; index < layers.length; index += 1) if (!isListed(rebuilds, listed, layers[index]!)) rebuilds[listed++] = layers[index]!;
     }
-    this.obstacleQueue.splice(0, sent);
+    for (let index = sent; index < queue.length; index += 1) queue[index - sent] = queue[index]!;
+    queue.length -= sent;
     return sent;
   }
 
@@ -841,7 +859,7 @@ class RecastNavigationBackend implements NavigationBackend {
     if (this.costVolumesDirty) {
       this.meshRevision += 1;
       this.restoreCostVolumePolys();
-      this.applyAreaCosts();
+      if (!this.costOrder) this.applyAreaCosts();
       this.stampCostVolumes();
       this.costVolumesDirty = false;
     }
@@ -852,17 +870,18 @@ class RecastNavigationBackend implements NavigationBackend {
   }
 
   private restoreCostVolumePolys(): void {
-    if (!this.navMesh) return;
-    const walkable = this.walkablePolyArea();
-    for (const record of this.costVolumes.values()) {
-      for (const ref of record.polyRefs) {
-        if (!ref) continue;
-        this.navMesh.setPolyArea(ref, walkable);
-      }
-      record.polyRefs = [];
-    }
+    this.costVolumes.forEach(this.restorePolys);
   }
 
+  /** Takes a volume's price off the polygons it is on. */
+  private readonly restorePolys = (record: CostRecord): void => {
+    if (!this.navMesh) return;
+    const walkable = this.walkablePolyArea();
+    for (let index = 0; index < record.priced; index += 1) this.navMesh.setPolyArea(record.polyRefs[index]!, walkable);
+    record.priced = 0;
+  };
+
+  /** Gives each distinct cost an area of its own. They change only with the volumes, and with them the order these are stamped in. */
   private applyAreaCosts(): void {
     const costs = [...new Set([...this.costVolumes.values()].map((record) => record.volume.cost))].sort((a, b) => a - b);
     this.costAreas = new Map(costs.map((cost, index) => [cost, index + 1]));
@@ -878,48 +897,58 @@ class RecastNavigationBackend implements NavigationBackend {
     }
   }
 
+  /**
+   * Puts each volume's price on the polygons it prices: for a `baked` one those cut out for a volume whose centre it holds,
+   * else all it touches. At every tick an obstacle moves in, each volume asks again, so the lists and the query's buffer stay.
+   */
   private stampCostVolumes(): void {
     if (!this.query || !this.navMesh) return;
     // More expensive overlapping volumes win independently of insertion order.
-    const volumes = [...this.costVolumes.values()].sort((a, b) => a.volume.cost - b.volume.cost);
-    for (const record of volumes) {
-      const refs: number[] = [];
-      for (const ref of this.costVolumePolys(this.query, record.volume)) {
-        if (!ref) continue;
-        this.navMesh.setPolyArea(ref, this.costAreas.get(record.volume.cost)!);
-        refs.push(ref);
+    const volumes = (this.costOrder ??= [...this.costVolumes.values()].sort((a, b) => a.volume.cost - b.volume.cost));
+    for (let at = 0; at < volumes.length; at += 1) {
+      const record = volumes[at]!, { volume, polyRefs } = record, area = this.costAreas.get(volume.cost)!;
+      const found = this.polysInBox(this.query, record), refs = this.volumePolys?.refs;
+      let priced = 0;
+      for (let index = 0; index < found; index += 1) {
+        const ref = refs!.get(index);
+        if (!ref || (volume.baked && !this.isCutPolyIn(ref, volume.pose, record.half))) continue;
+        this.navMesh.setPolyArea(ref, area);
+        polyRefs[priced++] = ref;
       }
-      record.polyRefs = refs;
+      record.priced = priced;
     }
   }
 
-  /** The polygons a volume prices: for a `baked` one those cut out for a volume whose centre it holds, else all it touches. */
-  private costVolumePolys(query: NavMeshQuery, volume: NavCostVolume): number[] {
-    const halfExtents = costVolumeHalfExtents(volume);
-    const refs = this.polysInBox(query, volume.pose, halfExtents);
-    return volume.baked ? refs.filter((ref) => this.isCutPolyIn(ref, volume.pose, halfExtents)) : refs;
-  }
-
   private isCutPolyIn(ref: number, center: NavPoint, half: NavPoint): boolean {
-    const { tile, poly } = this.navMesh!.getTileAndPolyByRefUnsafe(ref);
-    if (!(poly.flags() & COST_CUT_FLAG)) return false;
-    const count = poly.vertCount();
+    // As `NavMesh.getTileAndPolyByRefUnsafe`, which wraps what it finds in three objects.
+    const { tile, poly } = this.navMesh!.raw.getTileAndPolyByRef(ref);
+    if (!(poly.flags & COST_CUT_FLAG)) return false;
+    const count = poly.vertCount;
     let x = 0;
     let z = 0;
     for (let i = 0; i < count; i += 1) {
-      const vertex = poly.verts(i) * 3;
-      x += tile.verts(vertex) / count;
-      z += tile.verts(vertex + 2) / count;
+      const vertex = poly.get_verts(i) * 3;
+      x += tile.get_verts(vertex) / count;
+      z += tile.get_verts(vertex + 2) / count;
     }
     return Math.abs(x - center.x) <= half.x && Math.abs(z - center.z) <= half.z;
   }
 
-  /** Every polygon overlapping the box, growing the result buffer until none are left out. */
-  private polysInBox(query: NavMeshQuery, center: NavPoint, halfExtents: NavPoint): number[] {
-    for (let maxPolys = COST_VOLUME_QUERY_POLYS; ; maxPolys *= 2) {
-      const result = query.queryPolygons(center, halfExtents, { maxPolys });
-      if (!result.success) return [];
-      if (!statusDetail(result.status, Detour.DT_BUFFER_TOO_SMALL)) return result.polyRefs;
+  /**
+   * Finds every polygon that overlaps a volume's box into `volumePolys`, whose room grows until none are left out, and
+   * returns how many. As `NavMeshQuery.queryPolygons`, which copies its whole buffer into a list at each call.
+   */
+  private polysInBox(query: NavMeshQuery, { centerArray, halfArray }: CostRecord): number {
+    let polys = this.volumePolys;
+    if (!polys) {
+      polys = this.volumePolys = { refs: new UnsignedIntArray(), count: new Raw.IntRef(), room: COST_VOLUME_QUERY_POLYS };
+      polys.refs.resize(polys.room);
+    }
+    for (;;) {
+      const status = query.raw.queryPolygons(centerArray, halfArray, query.defaultFilter.raw, polys.refs.raw, polys.count, polys.room);
+      if (!statusSucceed(status)) return 0;
+      if (!statusDetail(status, Detour.DT_BUFFER_TOO_SMALL)) return polys.count.value;
+      polys.refs.resize(polys.room *= 2);
     }
   }
 
@@ -942,6 +971,11 @@ class RecastNavigationBackend implements NavigationBackend {
       Raw.destroy(this.crowd.navMeshQuery.raw);
     }
     this.crowd?.destroy();
+    if (this.volumePolys) {
+      this.volumePolys.refs.destroy();
+      Raw.destroy(this.volumePolys.count);
+      this.volumePolys = null;
+    }
     if (this.query) {
       this.query.destroy();
       Raw.destroy(this.query.defaultFilter.raw);
@@ -966,8 +1000,15 @@ class RecastNavigationBackend implements NavigationBackend {
     this.agentSyncs.clear();
     this.costVolumes.clear();
     this.costAreas.clear();
+    this.costOrder = null;
   }
 }
+
+/**
+ * A cost volume with half its search box, both as the query takes them too, and the polygons its price is on: the first
+ * `priced` of `polyRefs`.
+ */
+type CostRecord = { volume: NavCostVolume; half: NavPoint; centerArray: number[]; halfArray: number[]; polyRefs: number[]; priced: number };
 
 type AgentSync = { x: number; y: number; z: number; px: number; py: number; pz: number; revision: number };
 
