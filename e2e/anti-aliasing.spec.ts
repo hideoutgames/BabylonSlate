@@ -61,7 +61,7 @@ test("a static camera draws identical frames and MSAA smooths geometric and alph
   const alphas = (pixels: number[], from: number, to: number) => pixels.filter((value, i) => i % 4 === 3 && value >= from && value <= to).length;
   const { "cutout see-through": over, ...opaque } = capture;
   expect(Object.values(opaque).filter(({ first }) => alphas(first, 0, 254)).map(({ label }) => label)).toEqual([]);
-  // A view cleared see-through, such as a thumbnail, keeps its background open and its edges soft.
+  // A view cleared see-through keeps its background open and its edges soft.
   expect(alphas(over!.first, 0, 0)).toBeGreaterThan(1000);
   expect(alphas(over!.first, 24, 231)).toBeGreaterThan(40);
   // A multisampled view without a chain is presented by one blit to the backbuffer; a chain resolves and copies.

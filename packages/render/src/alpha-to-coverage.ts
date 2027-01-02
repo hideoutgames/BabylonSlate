@@ -26,7 +26,7 @@ import { RegisterEnginesExtensionsEngineAlphaToCoverage } from "@babylonjs/core/
  *
  * The coverage is no opacity: kept as a pixel's alpha, it would let what lies behind the canvas show through the smoothed
  * edges. So a view cleared opaque masks the alpha of these draws (the GPU takes the coverage from the shader's alpha
- * before the mask) and stays opaque; one cleared see-through, such as a thumbnail, needs the alpha and keeps it.
+ * before the mask) and stays opaque; one cleared see-through would need the alpha and keeps it.
  */
 
 /** Uniform the coverage clip reads: x 1 while the draw writes coverage. */
