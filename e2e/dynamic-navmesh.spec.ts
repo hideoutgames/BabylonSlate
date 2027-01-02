@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { encodeGlbJsonBin } from "../packages/assets/src/importers/glb-parse";
 import { normalizeModelPayload } from "../packages/assets/src/model-payload";
-import { createActor, createDefaultScene, createSceneStreamingActor, identitySerializedTransform } from "../packages/core/src/index";
+import { createActor, createDefaultScene, createSceneStreamingActor, identitySerializedTransform, type SerializedGraph } from "../packages/core/src/index";
 import { expectAlike, inEveryHost, onEvent } from "./four-hosts";
 
 const MODEL = "5a7e0000-0000-4000-8000-0000000000e1", ROOM = "5a7e0000-0000-4000-8000-0000000000e2";
@@ -33,22 +33,35 @@ await ctx.loadSceneBlocking(room);
 await built();
 say("joined", ctx.isPathValid(from, to) + ", corners " + ctx.findPathTo(from, to).length);
 ctx.moveTo(ctx.self, to);
-const places = [];
-for (let tick = 1; tick <= 400; tick++) {
-  await ctx.delayOneTick();
-  if (tick % 20 === 0) { const at = ctx.getActorWorldLocation(ctx.self); places.push(Math.round(at.x) + " " + Math.round(at.z)); }
-}
-say("walk", places.join(", "));
+while (Number(ctx.self.getVariable("steps") ?? 0) < 400) await ctx.delayOneTick();
+say("walk", ctx.self.getVariable("places"));
 await ctx.unloadSceneBlocking(room);
 await built();
 say("left", ctx.isPathValid(from, to));`;
+
+/** Notes every 20th place from the first step on. Counted here, since several ticks can pass between two awaits when a frame catches up. */
+const NOTE = `
+const at = ctx.getActorWorldLocation(ctx.self), steps = Number(ctx.self.getVariable("steps") ?? 0);
+if (steps > 0 || at.x > -599) {
+  ctx.self.setVariable("steps", steps + 1);
+  if (steps % 20 === 0 && steps < 400) ctx.self.setVariable("places", (steps ? ctx.self.getVariable("places") + ", " : "") + Math.round(at.x) + " " + Math.round(at.z));
+}`;
+
+function guard(): SerializedGraph {
+  const begin = onEvent("flow.event.beginPlay", GUARD);
+  return {
+    nodes: [...begin.nodes, { id: "tick", type: "flow.event.tick", position: { x: 0, y: 400 }, data: {} },
+      { id: "note", type: "debug.executeScript", position: { x: 300, y: 400 }, data: { async: false, body: NOTE } }],
+    edges: [...begin.edges, { id: "tick-note", source: "tick", sourceHandle: "execOut", target: "note", targetHandle: "execIn" }],
+  };
+}
 
 test("an agent walks over floors that no one baked, its Scene's and a streamed room's, in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
   const transform = identitySerializedTransform();
   const floor = (id: string) => createActor(id, id, { components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: { assetGuid: MODEL }, parentId: null, transform }] });
   const found = await inEveryHost(page, {
-    classes: { Guard: { guid: "5a7e0000-0000-4000-8000-0000000000e0", graph: onEvent("flow.event.beginPlay", GUARD) } },
+    classes: { Guard: { guid: "5a7e0000-0000-4000-8000-0000000000e0", graph: guard() } },
     actors: [
       createActor("navmesh", "NavMesh", { components: [{ id: "navmesh-c", classId: "NavMeshComponent", properties: { type: "dynamic" }, parentId: null, transform }] }),
       floor("floor"),
