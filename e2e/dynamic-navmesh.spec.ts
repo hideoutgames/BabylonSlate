@@ -3,7 +3,9 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { encodeGlbJsonBin } from "../packages/assets/src/importers/glb-parse";
 import { normalizeModelPayload } from "../packages/assets/src/model-payload";
 import { createActor, createDefaultScene, createSceneStreamingActor, identitySerializedTransform, type SerializedGraph } from "../packages/core/src/index";
-import { expectAlike, inEveryHost, onEvent } from "./four-hosts";
+import { expectAlike, inEveryHost, onEvent, projectFiles } from "./four-hosts";
+import { openMinimalTestProject } from "./minimal-project";
+import { openMainScene } from "./open-test-project";
 
 const MODEL = "5a7e0000-0000-4000-8000-0000000000e1", ROOM = "5a7e0000-0000-4000-8000-0000000000e2";
 
@@ -32,19 +34,28 @@ say("alone", ctx.isPathValid(from, to));
 await ctx.loadSceneBlocking(room);
 await built();
 say("joined", ctx.isPathValid(from, to) + ", corners " + ctx.findPathTo(from, to).length);
+// A frame that took long as the room came is one long step for the walk too: it sets out once frames are even.
+for (let even = 0, waited = 0; even < 20 && waited < 300; waited++) { await ctx.delayOneTick(); even = ctx.getDeltaSeconds() < 0.025 ? even + 1 : 0; }
+ctx.self.setVariable("from", ctx.getGameTimeSeconds());
 ctx.moveTo(ctx.self, to);
-while (Number(ctx.self.getVariable("steps") ?? 0) < 400) await ctx.delayOneTick();
+while (ctx.getGameTimeSeconds() - Number(ctx.self.getVariable("from")) < 7) await ctx.delayOneTick();
 say("walk", ctx.self.getVariable("places"));
 await ctx.unloadSceneBlocking(room);
 await built();
 say("left", ctx.isPathValid(from, to));`;
 
-/** Notes every 20th place from the first step on. Counted here, since several ticks can pass between two awaits when a frame catches up. */
+/** Notes where the guard is at each third of a second of game time since it was sent, between the frames before and after. */
 const NOTE = `
-const at = ctx.getActorWorldLocation(ctx.self), steps = Number(ctx.self.getVariable("steps") ?? 0);
-if (steps > 0 || at.x > -599) {
-  ctx.self.setVariable("steps", steps + 1);
-  if (steps % 20 === 0 && steps < 400) ctx.self.setVariable("places", (steps ? ctx.self.getVariable("places") + ", " : "") + Math.round(at.x) + " " + Math.round(at.z));
+const from = ctx.self.getVariable("from");
+if (typeof from === "number") {
+  const at = ctx.getActorWorldLocation(ctx.self), time = ctx.getGameTimeSeconds() - from, last = ctx.self.getVariable("last") ?? { x: at.x, z: at.z, time: 0 };
+  let places = ctx.self.getVariable("places") ?? "";
+  for (let third = Math.floor(last.time * 3) + 1; third <= time * 3 && third <= 20; third++) {
+    const part = (third / 3 - last.time) / (time - last.time);
+    places += (places ? ", " : "") + Math.round(last.x + (at.x - last.x) * part) + " " + Math.round(last.z + (at.z - last.z) * part);
+  }
+  ctx.self.setVariable("places", places);
+  ctx.self.setVariable("last", { x: at.x, z: at.z, time });
 }`;
 
 function guard(): SerializedGraph {
@@ -84,11 +95,57 @@ test("an agent walks over floors that no one baked, its Scene's and a streamed r
     await expect(said("left")).toBeVisible({ timeout: 90_000 });
     return Promise.all(["alone", "joined", "walk", "left"].map((key) => said(key).innerText()));
   });
-  const [alone, joined, walk, left] = found.Play;
-  expect([alone, left]).toEqual(["alone: false", "left: false"]);
-  expect(joined).toMatch(/^joined: true, corners [2-9]/);
+  const places = (walk: string) => walk.replace("walk: ", "").split(", ").map((place) => place.split(" ").map(Number) as [number, number]);
+  const play = places(found.Play[2]!);
+  expect([found.Play[0], found.Play[3]]).toEqual(["alone: false", "left: false"]);
+  expect(found.Play[1]).toMatch(/^joined: true, corners [2-9]/);
   // Over the seam at 1,000 and on to where it was sent.
-  const [x, z] = walk!.split(", ").at(-1)!.split(" ").map(Number);
-  expect(Math.hypot(x! - 1500, z! + 200)).toBeLessThan(80);
+  expect(play).toHaveLength(20);
+  expect(Math.hypot(play.at(-1)![0] - 1500, play.at(-1)![1] + 200)).toBeLessThan(80);
+  for (const [name, answers] of Object.entries(found)) {
+    // A frame's length decides how the walk speeds up, so the places agree to a tenth of a second's walk.
+    const apart = places(answers[2]!).map(([x, z], index) => Math.hypot(x - play[index]![0], z - play[index]![1]));
+    expect(Math.max(...apart), `${name} ${answers[2]}, Play ${found.Play[2]}`).toBeLessThan(40);
+    answers[2] = "the same walk";
+  }
   expectAlike(found);
+});
+
+test("the Inspector offers Dynamic, which has nothing to bake and is drawn by Show Navmesh at once", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  const transform = identitySerializedTransform();
+  await openMinimalTestProject(page, await projectFiles({ classes: {}, actors: [
+    createActor("floor", "Floor", { transform: { ...transform, scale: [2, 1, 2] }, components: [{ id: "floor-mesh", classId: "MeshComponent", properties: { meshKind: "ground" }, parentId: null, transform }] }),
+    createActor("navmesh", "Level NavMesh", { components: [{ id: "navmesh-c", classId: "NavMeshComponent", properties: {}, parentId: null, transform }] }),
+  ] }, false));
+  await openMainScene(page);
+  await page.getByTestId("outliner-tree").getByText("Level NavMesh", { exact: true }).click();
+  const bake = page.getByRole("button", { name: "Bake NavMesh" }), type = page.locator('button[data-testid^="property-"][data-testid$="-type"]');
+  await expect(bake).toBeVisible();
+  await type.click();
+  await page.getByRole("option", { name: "Dynamic", exact: true }).click();
+  await expect(type).toHaveText(/^Dynamic(?! )/);
+  await expect(bake).toHaveCount(0);
+  const canvas = page.getByTestId("viewport-canvas");
+  /** How much of the Viewport is the green of the navmesh. */
+  const green = async () => {
+    const shot = (await canvas.screenshot()).toString("base64");
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const context = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const { data: pixels } = context.getImageData(0, 0, image.width, image.height);
+      let count = 0;
+      for (let at = 0; at < pixels.length; at += 4) if (pixels[at + 1]! > pixels[at]! + 15 && pixels[at + 1]! > pixels[at + 2]! + 15) count += 1;
+      return count / (pixels.length / 4);
+    }, shot);
+  };
+  expect(await green()).toBeLessThan(0.02);
+  await page.getByTestId("viewport-view").click();
+  await page.getByTestId("viewport-show-navmesh-toggle").click();
+  await page.keyboard.press("Escape");
+  await expect.poll(green, { timeout: 30_000 }).toBeGreaterThan(0.05).catch(async (error: unknown) => {
+    await canvas.screenshot({ path: testInfo.outputPath("viewport.png") });
+    throw error;
+  });
 });
