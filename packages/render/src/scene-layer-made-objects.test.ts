@@ -12,6 +12,7 @@ import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
+import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 
@@ -24,10 +25,11 @@ vi.mock("./layer-drawable-meshes", async (load) => {
 });
 
 const FRAMES = 32;
+const FADED = { opacity: 0.4, tint: [1, 1, 1, 1] }, TINTED = { opacity: 0.9, tint: [0.2, 0.6, 1, 0.8] };
 
 /** What a frame of a HUD like the Feature Test's makes that the language makes for it: see `countMade`. */
 describe("what a Scene Layer's frame makes anew", () => {
-  let engine: NullEngine, compositor: SceneLayerCompositor, scene: Scene, meshes: readonly AbstractMesh[], step = 0;
+  let engine: NullEngine, compositor: SceneLayerCompositor, scene: Scene, meshes: readonly AbstractMesh[], widgets: AbstractMesh[], step = 0;
 
   beforeAll(async () => {
     engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1 }));
@@ -42,6 +44,7 @@ describe("what a Scene Layer's frame makes anew", () => {
       },
     });
     meshes = scene.meshes;
+    widgets = meshes.filter((mesh) => /^actor-\d+$/.test(mesh.name)).slice(4, 12);
     await compositor.prepare("hud", () => {});
   });
   afterAll(() => { compositor.dispose(); engine.dispose(); });
@@ -71,13 +74,26 @@ describe("what a Scene Layer's frame makes anew", () => {
     }
   };
 
-  const WHEN: Array<[string, () => void]> = [["at rest", () => {}], ["while a bar fills", fill], ["while widgets move", move]];
+  /** Widgets fade and are tinted anew, each in every frame. */
+  const restyle = () => {
+    for (let index = 0; index < meshes.length; index += 1) {
+      const mesh = meshes[index]!;
+      if (mesh.name.endsWith("|background")) applyOverlayVisualStyle(mesh, step % 2 ? FADED : TINTED);
+    }
+  };
+  /** A widget shows, and another goes: the drawable meshes are others in every frame. */
+  const joinAndLeave = () => {
+    const even = step % 2 === 0;
+    for (let index = 0; index < widgets.length; index += 1) widgets[index]!.setEnabled((index % 2 === 0) === even);
+  };
+  const WHEN: Array<[string, () => void]> = [["at rest", () => {}], ["while a bar fills", fill], ["while widgets move", move], ["while widgets fade and change their tint", restyle]];
 
   it.each(WHEN)("walks the batches without an iterator %s", (_when, change) => {
     expect(made(["overlay-draw-batcher.ts"], change)).toEqual([]);
   });
 
-  it.each(WHEN)("hears what changed and keeps its draw lists without an iterator %s", (_when, change) => {
+  // The batches are grouped anew then, which makes their own.
+  it.each<[string, () => void]>([...WHEN, ["while widgets show and go", joinAndLeave]])("hears what changed and keeps its draw lists without an iterator %s", (_when, change) => {
     expect(made(["render-change-journal.ts", "layer-draw-list.ts", "layer-drawable-meshes.ts", "ortho-depth-fit.ts", "framegraph-forward-scene.ts"], change)).toEqual([]);
   });
 

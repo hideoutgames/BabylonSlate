@@ -3,6 +3,8 @@ import type { ISmartArrayLike } from "@babylonjs/core/Misc/smartArray";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import { FrameSet } from "@haptic/core";
+import { NodeTable } from "./node-table";
 import { rewriteRenderList } from "./observed-render-list";
 import { journalFollows, openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
 
@@ -66,7 +68,7 @@ class DrawableMeshes {
     listed: 0, meshes: 0, rebuilds: 0, checks: 0, mismatches: 0, missingMembers: 0, extraMembers: 0, misordered: 0,
   };
   private readonly scene: Scene;
-  private readonly members = new Set<AbstractMesh>();
+  private readonly members = new FrameSet<AbstractMesh>(new NodeTable<number>());
   private readonly reader: RenderChangeReader;
   private readonly added: Observer<AbstractMesh>;
   private readonly removed: Observer<AbstractMesh>;
@@ -123,7 +125,7 @@ class DrawableMeshes {
     const meshes = this.scene.meshes;
     rewriteRenderList(this.list, meshes, listed);
     this.members.clear();
-    for (const mesh of this.list) this.members.add(mesh);
+    for (let index = 0; index < this.list.length; index += 1) this.members.add(this.list[index]!);
     this.meshCount = meshes.length;
     this.newest = meshes[meshes.length - 1];
     this.dirty = false;

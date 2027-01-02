@@ -395,7 +395,7 @@ function noteMesh(journal: Journal, mesh: AbstractMesh, kind: number): void {
   journal.note(mesh, kind);
   // An instance reads its source's Material, visibility and geometry through getters.
   const instances = internals(mesh).instances;
-  if (instances) for (const instance of instances) journal.note(instance, kind);
+  if (instances) for (let index = 0; index < instances.length; index += 1) journal.note(instances[index]!, kind);
 }
 
 /** Descendants whose `isVisible` reads `node`'s: those that inherit visibility all the way up to it. */

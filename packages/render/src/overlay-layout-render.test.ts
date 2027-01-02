@@ -84,6 +84,30 @@ describe("SceneLayer layout rendering", () => {
     expect({ moved: many.moved, synced: many.synced }, many.names.join("\n")).toEqual({ moved: few.moved, synced: few.synced });
   });
 
+  it("keeps nothing of a layer's actors that have gone, however many came and went while it is up", () => {
+    const { engine, scene } = createTestEngine(), layout = new OverlayLayoutRenderer(() => scene);
+    cleanup.push(() => { layout.dispose(); scene.dispose(); engine.dispose(); });
+    // The largest Map that took a key of an actor that had gone when it did.
+    let largest = 0;
+    const set = Map.prototype.set;
+    vi.spyOn(Map.prototype, "set").mockImplementation(function (this: Map<unknown, unknown>, key, value) {
+      const result = set.call(this, key, value);
+      if (typeof key === "string" && key.startsWith("toast-")) largest = Math.max(largest, this.size);
+      return result;
+    });
+    let removed: string[] = [];
+    for (let round = 0; round < 120; round += 1) {
+      const actors = Array.from({ length: 10 }, (_, index) => `toast-${round}-${index}`);
+      const meshes = actors.map((_, index) => MeshBuilder.CreatePlane(`actor-${index}`, { size: 1 }, scene));
+      layout.apply({ type: "sceneLayerLayout", layerId: "hud", removed, entries: actors.map((actorId, slotId) => ({ slotId, actorId, rect: { x: 0, y: 0, width: 1, height: 1 }, clip: null, scrollAncestors: [] })) });
+      removed = actors;
+      for (const mesh of meshes) mesh.dispose();
+    }
+    // 1,200 came and went. A table of names lets go of old ones from 256 on.
+    expect(largest).toBeGreaterThan(9);
+    expect(largest).toBeLessThan(400);
+  });
+
   it("lays top-level elements out for a Preview Size's view by their Canvas slots, and back on the canvas", () => {
     const { engine, scene } = createTestEngine();
     const sync = new EditorSceneSync(scene);

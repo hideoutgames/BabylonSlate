@@ -440,6 +440,8 @@ export class OverlayLayoutRenderer {
   }
   private releaseAll(meshes: FrameMap<string, AbstractMesh>): void {
     meshes.forEach((_mesh, key) => { this.release(meshes, key); });
+    // Also of where the keys of actors that have gone were: only emptying lets those go.
+    meshes.clear();
   }
   private place(binding: LayoutBinding, meshes: FrameMap<string, AbstractMesh>, key: string, entry: LayoutEntry): void {
     const mesh = meshOf(binding, key, entry);

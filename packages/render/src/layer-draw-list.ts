@@ -206,6 +206,8 @@ interface List {
   group: number;
   kind: number;
   parts: Part[];
+  /** How many parts the relist under way has given it. */
+  filled: number;
   subMeshes: SubMesh[];
   dirty: boolean;
 }
@@ -677,8 +679,10 @@ export class LayerDrawList {
     }
     const camera = this.camera()!;
     const subMeshes = mesh.subMeshes;
-    entry.subMeshes.length = 0;
-    if (subMeshes) for (const subMesh of subMeshes) entry.subMeshes.push(subMesh);
+    const pieces = subMeshes?.length ?? 0;
+    // Written over and then cut, as the lists below: emptied first, one would give up its room.
+    for (let index = 0; index < pieces; index += 1) entry.subMeshes[index] = subMeshes[index]!;
+    entry.subMeshes.length = pieces;
     // The cull's test (the objects pass repeats its layer mask, enabled and visible tests), then the hidden-mesh filter.
     entry.posed = entry.ready && !mesh.isBlocked && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 &&
       (mesh.layerMask & camera.layerMask) !== 0 && !isRevealPending(mesh) && !!subMeshes;
@@ -690,8 +694,8 @@ export class LayerDrawList {
     entry.blocker = entry.own = meshBlocker(mesh);
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
     const ordered = drawsInOverlayPaintOrder(mesh);
-    for (const subMesh of subMeshes) {
-      const material = subMesh.getMaterial();
+    for (let index = 0; index < pieces; index += 1) {
+      const subMesh = subMeshes[index]!, material = subMesh.getMaterial();
       if (!material) continue;
       const group = manager.getRenderingGroup(mesh.renderingGroupId) as unknown as GroupInternals;
       const fixed = ordered && blendsWholePaintOrder(material);
@@ -759,7 +763,7 @@ export class LayerDrawList {
   private mark(key: number): void {
     let list = this.lists.get(key);
     if (!list) {
-      this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], subMeshes: [], dirty: true }));
+      this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], filled: 0, subMeshes: [], dirty: true }));
       this.made.push(list);
     }
     list.dirty = true;
@@ -794,7 +798,7 @@ export class LayerDrawList {
       const list = this.made[index]!;
       if (!list.dirty) continue;
       dirty = true;
-      list.parts.length = 0;
+      list.filled = 0;
     }
     if (!dirty) {
       if (kept) this.work.keptOrders += 1;
@@ -808,13 +812,15 @@ export class LayerDrawList {
         const part = entry.parts[index]!;
         const list = this.lists.get(part.key)!;
         if (!list.dirty) continue;
-        part.seq = list.parts.length;
-        list.parts.push(part);
+        part.seq = list.filled;
+        list.parts[list.filled++] = part;
       }
     }
-    for (const [key, list] of this.lists) {
+    for (let step = 0; step < this.made.length; step += 1) {
+      const list = this.made[step]!;
       if (!list.dirty) continue;
       list.dirty = false;
+      list.parts.length = list.filled;
       this.work.relists += 1;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const compare = list.kind === OPAQUE ? group._opaqueSortCompareFn : list.kind === ALPHA_TEST ? group._alphaTestSortCompareFn
@@ -822,7 +828,7 @@ export class LayerDrawList {
       // As `TransparentDepthPrePass` keys a blended list before it sorts it.
       if (list.kind === BLENDED) {
         const activeCamera = this.camera();
-        for (const part of list.parts) setTransparentBlendKeys(part.subMesh, activeCamera, this.eye);
+        for (let index = 0; index < list.parts.length; index += 1) setTransparentBlendKeys(list.parts[index]!.subMesh, activeCamera, this.eye);
       }
       // Babylon's sort, on its input (dispatch order): the same comparisons give the same order.
       if (compare && list.parts.length > 1) list.parts.sort((a, b) => compare(a.subMesh, b.subMesh));
@@ -832,8 +838,8 @@ export class LayerDrawList {
         list.subMeshes[index] = list.parts[index]!.subMesh;
       }
       if (list.parts.length === 0) {
-        this.lists.delete(key);
-        this.made.splice(this.made.indexOf(list), 1);
+        this.lists.delete(list.group * 4 + list.kind);
+        this.made.splice(step--, 1);
       }
     }
   }
