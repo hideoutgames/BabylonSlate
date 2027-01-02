@@ -45,6 +45,10 @@ import type {
 
 const EMPTY_AUDIO_BYTES = new Uint8Array(0);
 /** Where a spatial voice's panner sits until a pose lands on it. */
+/** In a 2D Scene a sound points somewhere on X and Y from a twentieth of a degree off Z: less is what rounding leaves of a turn. */
+const LEAST_AIM = 1e-3;
+/** And is beside the listener from a hundredth of a millimetre. */
+const LEAST_DISTANCE = 1e-5 * UNITS_PER_METRE;
 const ORIGIN_POSE: Readonly<AudioPose> = { x: 0, y: 0, z: 0 };
 
 export type AudioDiagnostic = {
@@ -930,8 +934,9 @@ export class AudioService {
     const { qx = 0, qy = 0, qz = 0, qw = 1 } = panner;
     const facing = { x: 2 * (qx * qz + qw * qy), y: 2 * (qy * qz - qw * qx) };
     const to = { x: this.listener.x - panner.x, y: this.listener.y - panner.y, z: -panner.z };
-    const lengths = Math.hypot(facing.x, facing.y) * Math.hypot(to.x, to.y);
-    const angle = lengths < 1e-6 ? 0 : Math.acos(Math.min(1, Math.max(-1, (facing.x * to.x + facing.y * to.y) / lengths)));
+    const aimed = Math.hypot(facing.x, facing.y), away = Math.hypot(to.x, to.y);
+    const angle = aimed < LEAST_AIM || away < LEAST_DISTANCE ? 0
+      : Math.acos(Math.min(1, Math.max(-1, (facing.x * to.x + facing.y * to.y) / (aimed * away))));
     // Any direction at that angle from the listener does: the one in the plane of the listener's direction and up.
     const distance = Math.hypot(to.x, to.y, to.z), flat = Math.hypot(to.x, to.z);
     const ahead = { x: to.x / distance, y: to.y / distance, z: to.z / distance };

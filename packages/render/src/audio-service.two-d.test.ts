@@ -103,7 +103,7 @@ describe("a spatial sound in a 2D Scene", () => {
       const { x, y, z, qx = 0, qy = 0, qz = 0, qw = 1 } = backend.poses.get("horn")!;
       const facing = [2 * (qx * qz + qw * qy), 2 * (qy * qz - qw * qx), 1 - 2 * (qx * qx + qy * qy)], listener = twoD ? 0 : CAMERA.z;
       const toward = [-x, -y, listener - z], length = Math.hypot(...toward);
-      return Math.round(Math.acos(Math.min(1, facing.reduce((sum, value, at) => sum + value * toward[at]!, 0) / length)) * 180 / Math.PI);
+      return Math.round(Math.acos(Math.min(1, Math.max(-1, facing.reduce((sum, value, at) => sum + value * toward[at]!, 0) / length))) * 180 / Math.PI);
     };
     // Turned about Y by -90 degrees it points at the listener, on its left.
     expect(await angle(turn(-90, "y"))).toBe(0);
@@ -112,5 +112,9 @@ describe("a spatial sound in a 2D Scene", () => {
     // A Sprite as it stands points into the picture: nothing on X and Y to aim by.
     expect(await angle({})).toBe(0);
     expect(await angle({ x: 0, ...turn(90, "y") })).toBe(0);
+    // Nor by what rounding leaves of its turn there, however far it is.
+    for (const rounding of [1e-9, -1e-9, 1e-5]) expect(await angle({ x: 900, qx: 0, qy: rounding, qz: 0, qw: 1 })).toBe(0);
+    // A tilt that is one counts, near and far.
+    for (const x of [1, 900]) expect(await angle({ x, ...turn(1, "y") })).toBe(180);
   });
 });
