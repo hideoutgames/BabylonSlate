@@ -29,20 +29,42 @@ export function neverOptimize(): () => void {
 /**
  * Every object that `run` makes, also one that it drops at once: V8's heap sampler with an interval of one byte, which
  * notes each allocation with its size and its function. After `neverOptimize` the answer is the same at every run, on
- * every version of Node and with coverage: a whole number of objects a call. Of two readings each function's lower one,
- * which leaves out what V8 itself notes once about the code.
+ * every version of Node and with coverage: a whole number of objects a call. V8 makes a few objects of its own beside
+ * them, now and then, when it notes something about the code again after a collection: readings go on until two are the
+ * same, and of each function the lowest counts.
  */
 export function tracedAllocations(run: () => void, calls = 20): TracedAllocations {
   const tracedRun = () => { for (let call = 0; call < calls; call += 1) run(); };
   // A list that grows to its size does so before.
   tracedRun();
-  const first = readOnce(tracedRun), second = readOnce(tracedRun);
-  const lower = (a: Map<string, number>, b: Map<string, number>) => {
-    const both = new Map<string, number>();
-    for (const [maker, count] of a) if (b.has(maker)) both.set(maker, Math.min(count, b.get(maker)!) / calls);
-    return both;
-  };
-  return { objects: lower(first.objects, second.objects), numbers: lower(first.numbers, second.numbers) };
+  let last = readOnce(tracedRun), { objects, numbers } = last;
+  for (let reading = 1; reading < MOST_READINGS; reading += 1) {
+    const next = readOnce(tracedRun), agrees = sameCounts(last.objects, next.objects);
+    objects = lowerCounts(objects, next.objects);
+    numbers = lowerCounts(numbers, next.numbers);
+    last = next;
+    if (agrees) break;
+  }
+  return { objects: perCall(objects, calls), numbers: perCall(numbers, calls) };
+}
+
+/** Readings at most: a run that makes another number each time, such as a part of a longer round, never has two alike. */
+const MOST_READINGS = 5;
+
+function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [maker, count] of a) if (b.get(maker) !== count) return false;
+  return true;
+}
+
+function lowerCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): Map<string, number> {
+  const both = new Map<string, number>();
+  for (const [maker, count] of a) if (b.has(maker)) both.set(maker, Math.min(count, b.get(maker)!));
+  return both;
+}
+
+function perCall(counts: ReadonlyMap<string, number>, calls: number): Map<string, number> {
+  return new Map([...counts].map(([maker, count]) => [maker, count / calls]));
 }
 
 function readOnce(tracedRun: () => void): TracedAllocations {
