@@ -142,3 +142,36 @@ export function structureMapsForGame(slot: TypedValueSlot, value: unknown, struc
     value: structureForGame(slot.typeId, slot.typeClassId, entry.value, structs),
   } : entry);
 }
+
+/**
+ * A loaded variable value of `slot`, its Structures keyed by field name, with each reference as null that is not of the
+ * Class its place names: in an array, in the values of a Map and in the fields of Structures, at any depth. `is` tells
+ * whether a saved reference is of a Class. The same object when none is. (A Map's keys are text or numbers in a save.)
+ */
+export function withoutOtherClasses<T>(slot: TypedValueSlot, value: T, structs: StructSchemas, is: (reference: Record<string, unknown>, classId: string) => boolean): T {
+  const one = (type: Pick<TypedValueSlot, "typeId" | "typeClassId">, entry: unknown): unknown => {
+    if (!isRecord(entry) || !type.typeClassId) return entry;
+    if (type.typeId === "object") return !("$saveReference" in entry) || is(entry, type.typeClassId) ? entry : null;
+    if (type.typeId !== "struct") return entry;
+    let next: Record<string, unknown> | null = null;
+    for (const field of structs[type.typeClassId]?.fields ?? []) {
+      if (!Object.hasOwn(entry, field.name)) continue;
+      const kept = withoutOtherClasses(field, entry[field.name], structs, is);
+      if (kept !== entry[field.name]) (next ??= { ...entry })[field.name] = kept;
+    }
+    return next ?? entry;
+  };
+  const many = (entries: readonly unknown[], of: (entry: unknown) => unknown): readonly unknown[] => {
+    const next = entries.map(of);
+    return next.some((entry, index) => entry !== entries[index]) ? next : entries;
+  };
+  if (slot.container === "array") return (Array.isArray(value) ? many(value, (entry) => one(slot, entry)) : value) as T;
+  if (slot.container !== "map") return one(slot, value) as T;
+  if (!isRecord(value) || !Array.isArray(value.entries)) return value;
+  const entries = many(value.entries, (pair) => {
+    if (!Array.isArray(pair)) return pair;
+    const kept = one(slot, pair[1]);
+    return kept === pair[1] ? pair : [pair[0], kept];
+  });
+  return entries === value.entries ? value : { ...value, entries };
+}

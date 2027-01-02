@@ -384,15 +384,15 @@ export function resolveRenderEffectsSettings(project: unknown, overrides?: unkno
 }
 
 /**
- * The LUT a Scene document's own Color Grading settings mean, and whether it shows that one: only while its Color Grading
- * is on, by its own switch or else the project's. A LUT that is shown must ship and load with the Scene; one that is not
- * is no part of the game. Null for a Scene that leaves Color Grading to the project, whose LUT `renderEffectsAssetGuids` has.
+ * The LUT a Scene document shows: its own or else the project's, while its Color Grading is on by its own switch or else
+ * the project's. It must ship and load with the Scene. One that the Scene names and does not show (`shown` false) is no
+ * part of the game. Null for a Scene that does neither.
  */
 export function sceneLut(scene: unknown, project: RenderEffectsSettings["colorGrading"] | undefined): { guid: string; shown: boolean } | null {
   const own = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides).colorGrading;
-  if (!own) return null;
-  const guid = own.lutTextureGuid === undefined ? project?.lutTextureGuid : own.lutTextureGuid;
-  return guid ? { guid, shown: own.enabled ?? project?.enabled ?? false } : null;
+  const shown = own?.enabled ?? project?.enabled ?? false;
+  const guid = own?.lutTextureGuid !== undefined ? own.lutTextureGuid : shown ? project?.lutTextureGuid : null;
+  return guid ? { guid, shown } : null;
 }
 
 /** `scene` without the LUT its own Color Grading settings name: what the document uses beside it. */
@@ -402,7 +402,7 @@ export function withoutSceneLut<T>(scene: T): T {
   return { ...scene, settings: { ...settings, effectsOverrides: { ...effectsOverrides, colorGrading: { ...object(effectsOverrides.colorGrading), lutTextureGuid: undefined } } } };
 }
 
-/** Project assets the effects block references; exports and Play must load them. `sceneLut` adds a Scene's. */
+/** The LUT that the project itself shows, for the editor's views. A game takes each Scene's (`sceneLut`). */
 export function renderEffectsAssetGuids(effects: RenderEffectsSettings | undefined): string[] {
   const guid = effects?.colorGrading.enabled ? effects.colorGrading.lutTextureGuid : null;
   return guid ? [guid] : [];

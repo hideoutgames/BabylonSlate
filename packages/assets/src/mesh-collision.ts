@@ -210,7 +210,9 @@ export function meshCollisionFingerprint(
   const assetGuid =
     typeof properties.assetGuid === "string" ? properties.assetGuid.trim() : "";
   if (mode === "complex") {
-    return `complex:${assetGuid || (typeof properties.meshKind === "string" ? properties.meshKind : "box")}`;
+    return assetGuid
+      ? `complex:${assetGuid}:${normalizeModelImportScale(modelPayload?.importScale)}`
+      : `complex:${typeof properties.meshKind === "string" ? properties.meshKind : "box"}`;
   }
   if (assetGuid) {
     return `simple:${assetGuid}:${JSON.stringify(modelPayload?.simpleColliders ?? [])}`;
@@ -269,17 +271,40 @@ export function cookComplexCollisionMeshes(
  */
 export function complexCollisionModelGuids(documents: Iterable<unknown>): Set<string> {
   const guids = new Set<string>();
+  eachComponent(documents, (classId, values) => {
+    // Scene normalization treats a missing classId as a MeshComponent.
+    if ((classId !== undefined && classId !== "MeshComponent") || parseMeshCollisionMode(values.collisionMode) !== "complex") return;
+    const guid = typeof values.assetGuid === "string" ? values.assetGuid.trim() : "";
+    if (guid) guids.add(guid);
+  });
+  return guids;
+}
+
+/**
+ * Model GUIDs whose triangles a Dynamic NavMesh may ask for while the game runs: every Model of a Mesh component that does
+ * not leave navigation out, in any document, once one of them has such a NavMesh. A streamed Scene's Models are ground of
+ * the Scene that streams it, so they count wherever the NavMesh is.
+ */
+export function dynamicNavMeshModelGuids(documents: Iterable<unknown>): Set<string> {
+  const guids = new Set<string>();
+  let dynamic = false;
+  eachComponent(documents, (classId, values) => {
+    if (classId === "NavMeshComponent") dynamic ||= values.type === "dynamic";
+    if ((classId !== undefined && classId !== "MeshComponent") || values.affectsNavigation === "never") return;
+    const guid = typeof values.assetGuid === "string" ? values.assetGuid.trim() : "";
+    if (guid) guids.add(guid);
+  });
+  return dynamic ? guids : new Set();
+}
+
+/** Visits the components of Scene, Scene Layer and Class documents and of compiled scripts. */
+function eachComponent(documents: Iterable<unknown>, visitComponent: (classId: unknown, properties: Record<string, unknown>) => void): void {
   const visit = (components: unknown) => {
     if (!Array.isArray(components)) return;
     for (const component of components) {
       if (!component || typeof component !== "object") continue;
       const { classId, properties } = component as { classId?: unknown; properties?: unknown };
-      // Scene normalization treats a missing classId as a MeshComponent.
-      if ((classId !== undefined && classId !== "MeshComponent") || !properties || typeof properties !== "object") continue;
-      const values = properties as Record<string, unknown>;
-      if (parseMeshCollisionMode(values.collisionMode) !== "complex") continue;
-      const guid = typeof values.assetGuid === "string" ? values.assetGuid.trim() : "";
-      if (guid) guids.add(guid);
+      if (properties && typeof properties === "object") visitComponent(classId, properties as Record<string, unknown>);
     }
   };
   for (const document of documents) {
@@ -290,7 +315,6 @@ export function complexCollisionModelGuids(documents: Iterable<unknown>): Set<st
       for (const actor of record.actors)
         if (actor && typeof actor === "object") visit((actor as { components?: unknown }).components);
   }
-  return guids;
 }
 
 export function resolveMeshCollisions(

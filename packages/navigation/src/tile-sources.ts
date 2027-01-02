@@ -1,4 +1,9 @@
-import type { NavTileInput, NavTileSource } from "./tile-input";
+import { blockerPrisms } from "./blocker-volumes";
+import type { NavMeshRecastConfig } from "./recast-config";
+import { SURFACE_ROUNDING } from "./settings";
+import type { NavTileInput, NavTileMark, NavTileSource } from "./tile-input";
+import { mirrors, placedBox, sameValues } from "./tile-model";
+import { NAV_UNITS_PER_METRE } from "./types";
 
 /** A source of few triangles (a Collider, a built-in shape), which each of its tiles takes whole. */
 export class NavTriangleSource implements NavTileSource {
@@ -27,6 +32,10 @@ export class NavTriangleSource implements NavTileSource {
     }
     this.minX = minX; this.minY = minY; this.minZ = minZ;
     this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
+  }
+
+  same(other: NavTileSource): boolean {
+    return other instanceof NavTriangleSource && sameValues(other.positions, this.positions) && sameValues(other.indices, this.indices);
   }
 
   write(input: NavTileInput): void {
@@ -72,25 +81,23 @@ export class NavHeightSource implements NavTileSource {
 
   constructor(grid: NavHeightGrid) {
     this.grid = grid;
-    const { heights, world: m } = grid;
+    const { heights } = grid;
     let low = Infinity, high = -Infinity;
     for (let i = 0; i < heights.length; i++) {
       const height = heights[i]!;
       if (height < low) low = height;
       if (height > high) high = height;
     }
-    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-    for (let corner = 0; corner < 8; corner++) {
-      const x = (corner & 1 ? 0.5 : -0.5) * grid.width, y = corner & 2 ? high : low, z = (corner & 4 ? 0.5 : -0.5) * grid.depth;
-      const wx = x * m[0]! + y * m[3]! + z * m[6]! + m[9]!, wy = x * m[1]! + y * m[4]! + z * m[7]! + m[10]!,
-        wz = x * m[2]! + y * m[5]! + z * m[8]! + m[11]!;
-      minX = Math.min(minX, wx); maxX = Math.max(maxX, wx);
-      minY = Math.min(minY, wy); maxY = Math.max(maxY, wy);
-      minZ = Math.min(minZ, wz); maxZ = Math.max(maxZ, wz);
-    }
-    this.minX = minX; this.minY = minY; this.minZ = minZ;
-    this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
-    this.mirrored = m[0]! * (m[4]! * m[8]! - m[5]! * m[7]!) - m[1]! * (m[3]! * m[8]! - m[5]! * m[6]!) + m[2]! * (m[3]! * m[7]! - m[4]! * m[6]!) < 0;
+    const box = placedBox({ minX: -grid.width / 2, minY: low, minZ: -grid.depth / 2, maxX: grid.width / 2, maxY: high, maxZ: grid.depth / 2 }, grid.world);
+    this.minX = box[0]!; this.minY = box[1]!; this.minZ = box[2]!;
+    this.maxX = box[3]!; this.maxY = box[4]!; this.maxZ = box[5]!;
+    this.mirrored = mirrors(grid.world);
+  }
+
+  same(other: NavTileSource): boolean {
+    if (!(other instanceof NavHeightSource)) return false;
+    const a = this.grid, b = other.grid;
+    return a.heights === b.heights && a.width === b.width && a.depth === b.depth && sameValues(a.world, b.world);
   }
 
   write(input: NavTileInput, minX: number, minZ: number, maxX: number, maxZ: number): void {
@@ -132,5 +139,51 @@ export class NavHeightSource implements NavTileSource {
     }
     input.vertexCount += columns * rows;
     input.triangleCount += (columns - 1) * (rows - 1) * 2;
+  }
+}
+
+/** How far over and under its own volume a Cost blocker prices ground, as a bake does (`COST_VOLUME_SURFACE_MARGIN`). */
+const COST_MARGIN = 0.5 * NAV_UNITS_PER_METRE;
+
+/** A convex volume that closes the ground in and too low under it, or prices it, as a bake's blockers do (`withBlockers`). */
+export class NavVolumeSource implements NavTileSource {
+  readonly volume = true;
+  readonly minX: number;
+  readonly minY: number;
+  readonly minZ: number;
+  readonly maxX: number;
+  readonly maxY: number;
+  readonly maxZ: number;
+  private readonly points: Float32Array;
+  private readonly area: number;
+  private readonly marks: readonly NavTileMark[];
+
+  /** `area` is 0 to close the ground, else the area of its price, and `cost` that price. */
+  constructor(points: ArrayLike<number>, config: NavMeshRecastConfig, area: number, cost: number) {
+    this.points = Float32Array.from(points);
+    this.area = area;
+    const { cs, ch, walkableHeight } = config;
+    this.marks = blockerPrisms(points, cs, ch).map(({ outline, bottom, top }) => area === 0
+      ? { outline: Float32Array.from(outline), bottom: bottom - (walkableHeight - 1) * ch, top: top + SURFACE_ROUNDING * ch, area, rank: Infinity }
+      : { outline: Float32Array.from(outline), bottom: bottom - COST_MARGIN, top: top + COST_MARGIN, area, rank: cost });
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const { outline, bottom, top } of this.marks) {
+      minY = Math.min(minY, bottom);
+      maxY = Math.max(maxY, top);
+      for (let i = 0; i < outline.length; i += 3) {
+        minX = Math.min(minX, outline[i]!); maxX = Math.max(maxX, outline[i]!);
+        minZ = Math.min(minZ, outline[i + 2]!); maxZ = Math.max(maxZ, outline[i + 2]!);
+      }
+    }
+    this.minX = minX; this.minY = minY; this.minZ = minZ;
+    this.maxX = maxX; this.maxY = maxY; this.maxZ = maxZ;
+  }
+
+  same(other: NavTileSource): boolean {
+    return other instanceof NavVolumeSource && other.area === this.area && sameValues(other.points, this.points);
+  }
+
+  write(input: NavTileInput): void {
+    for (const mark of this.marks) input.marks.push(mark);
   }
 }
