@@ -8,6 +8,7 @@ import {
   assetRowIdentity,
   type PropertyRow,
 } from "@haptic/editor-kit";
+import { UNITS_PER_METRE } from "@haptic/core";
 import { isGltfModelBytes } from "@haptic/render";
 import {
   animationClipModelGuid,
@@ -307,12 +308,13 @@ export function AnimationPreview({
   );
 }
 
-/** What the root motion moves its actor by over one pass, for the row's status. */
-function rootMotionStatus(motion: AnimationRootMotion | undefined): string | undefined {
+/** What the root motion moves the Animation's own Model by over one pass, for the row's status. */
+function rootMotionStatus(motion: AnimationRootMotion | undefined, modelPayload: unknown): string | undefined {
   if (!motion) return undefined;
+  const metres = modelPayload === undefined ? 1 : normalizeModelPayload(modelPayload).importScale / UNITS_PER_METRE;
   const { x, z, yaw } = motion.track;
   const last = x.length - 1;
-  return `Moves ${Math.hypot(x[last]!, z[last]!).toFixed(2)} m and turns ${Math.round(yaw[last]!)}° each pass`;
+  return `Moves ${(Math.hypot(x[last]!, z[last]!) * metres).toFixed(2)} m and turns ${Math.round(yaw[last]!)}° each pass`;
 }
 
 /** What an Animation's Additive row offers: not additive, or a change relative to one of its base poses. */
@@ -550,7 +552,7 @@ export function AnimationEditor({
       options: (skeletonBones.includes(bone) ? skeletonBones : [bone, ...skeletonBones]).map((name) => ({ value: name, label: name })),
       verbatim: true,
       disabled: !setRootMotion,
-      ...((status) => (status ? { status } : {}))(rootMotionStatus(animation.rootMotion)),
+      ...((status) => (status ? { status } : {}))(rootMotionStatus(animation.rootMotion, model?.header.payload)),
       onChange: (next) => void setRootMotion?.(true, next),
     });
   }

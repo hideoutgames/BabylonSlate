@@ -1139,6 +1139,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     },
     findPathTo: (from, to) => services.findPathTo?.(from, to) ?? [],
     isPathValid: (from, to) => services.isPathValid?.(from, to) ?? false,
+    isNavigationBeingBuilt: () => services.isNavigationBeingBuilt?.() ?? false,
     getClosestNavigablePoint: (point) =>
       services.getClosestNavigablePoint?.(point) ?? null,
     getRandomPointInRadius: (center, radius) =>

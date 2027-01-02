@@ -167,7 +167,9 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
   });
 }
 
-export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
+export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDriverOptions, "assetCatalog">): SessionBoundaries {
+  // A session without a catalog holds whatever its Classes name.
+  const packaged = options.assetCatalog?.length ? new Set(options.assetCatalog.map((entry) => entry.guid)) : null;
   return new SessionBoundaries(rt.admission, {
     world: () => rt.world,
     sessionGeneration: () => rt.sessionGeneration,
@@ -176,6 +178,21 @@ export function createBoundaries(rt: RuntimeComposition): SessionBoundaries {
     playSceneGuid: () => rt.playSceneGuid,
     sceneLibrary: () => rt.sceneLibrary,
     classAssetGuids: () => rt.scriptRuntime.classAssetGuids,
+    hasClassAsset: (guid) => !packaged || packaged.has(guid),
+    loadClasses: async (guids, ownerId) => {
+      const errors = new Map<string, string>();
+      if (!rt.demandAssetCatalog) return errors;
+      await Promise.all(guids.map(async (guid) => {
+        const result = await rt.assetPreloads.acquire([guid], ownerId, { priority: "High" });
+        if (!result.success) errors.set(guid, result.errorMessage ?? "the host gave no reason.");
+      }));
+      return errors;
+    },
+    holdClass: (actor) => {
+      const guid = rt.demandAssetCatalog ? rt.scriptRuntime.classAssetGuids.get(actor.classId) : undefined;
+      if (guid) void rt.assetPreloads.acquire([guid], actor.guid, { priority: "High" });
+    },
+    releaseClasses: (ownerId) => rt.assetPreloads.releaseOwner(ownerId),
     savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,

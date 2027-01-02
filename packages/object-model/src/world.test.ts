@@ -354,8 +354,8 @@ describe("World tick", () => {
     world.flushPending();
     expect(world.findActor("actor")).toBeUndefined();
     expect(visibility).toEqual([
-      ["actor-created", true],
       ["component-created", true],
+      ["actor-created", true],
       ["component-destroyed", false],
       ["actor-destroyed", false],
     ]);

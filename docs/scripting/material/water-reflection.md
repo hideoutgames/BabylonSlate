@@ -25,7 +25,7 @@ Returns what the water mirrors at this point, and how strongly it reflects.
 
 ## Notes
 
-- Reflects the scene's environment or skybox, or a sky made from the scene's background and sun when it has neither.
+- Reflects the scene's environment or skybox, or a sky made from the scene's background and sun when it has neither. Water whose centre is inside a [Reflection Probe](../../components/reflection-probe.md)'s box reflects what the probe captured.
 - Also reflects scene objects when the asset's **Object Reflections** is on. They sway with the larger waves; the smallest ripples barely move them, so they stay recognizable:
   - At **Planar** [Water Reflections](../../graphics/water.md) quality, a flat body (not a River or a tilted volume) mirrors them as built-in water does. Each view mirrors one body, the one that covers most of it.
   - Otherwise, at Screen Space or Planar quality, it reflects the objects it can see on screen. This needs a Translucent Material.

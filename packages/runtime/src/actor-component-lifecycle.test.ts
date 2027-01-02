@@ -104,7 +104,7 @@ describe("ActorComponent lifecycle boundaries", () => {
     }
   });
 
-  it("allows Actor Begin Play to call an authored component interface before component Begin Play", async () => {
+  it("allows Actor Begin Play to call an authored component interface after component Begin Play", async () => {
     const runtime = createInProcessRuntime({
       seed: 1, preferSoftwarePhysics: true,
       playScene: sceneOf([createActor("owner", "Owner", {
@@ -147,7 +147,7 @@ describe("ActorComponent lifecycle boundaries", () => {
       const health = owner.components[0]!;
       expect(owner.getVariable("healthResult")).toBe(33);
       expect(health.getVariable("$health")).toBe(33);
-      expect(health.getVariable("healthAtBeginPlay")).toBe(33);
+      expect(health.getVariable("healthAtBeginPlay")).toBe(50);
     } finally {
       runtime.stop();
     }

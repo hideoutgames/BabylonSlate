@@ -206,13 +206,19 @@ describe("animClipCatalogFromAssets", () => {
         // Outside the closure: a slot loads it, with its track, before playing it.
         { header: { guid: "dodge", type: "Animation", name: "Dodge", payload: { clipName: "Dodge", rootMotionBone: "hips" } } },
         { header: { guid: "throw", type: "Animation", name: "Throw", payload: { clipName: "Throw" } } },
+        { header: { guid: "hero", type: "Model", name: "Hero", payload: {} } },
       ],
-      [{ guid: "fall", type: "Animation", name: "Death_A", clipName: "Death_A", dependencyGuids: [], rootMotion: { bone: "hips", track } }],
+      [
+        { guid: "fall", type: "Animation", name: "Death_A", clipName: "Death_A", dependencyGuids: [], rootMotion: { bone: "hips", track } },
+        { guid: "hero", type: "Model", name: "Hero", importScale: 50 },
+      ],
     );
-    expect(catalog.map((entry) => [entry.guid, entry.rootMotion])).toEqual([
-      ["fall", { bone: "hips", track }],
-      ["dodge", undefined],
-      ["throw", undefined],
+    expect(catalog.map((entry) => [entry.guid, entry.rootMotion, entry.importScale])).toEqual([
+      ["fall", { bone: "hips", track }, undefined],
+      ["dodge", undefined, undefined],
+      ["throw", undefined, undefined],
+      // By which it travels: the scale it is drawn at.
+      ["hero", undefined, 50],
     ]);
   });
 
