@@ -72,8 +72,8 @@ A setting's page gives its range. A number that a script, a Timeline track or th
 | --- | --- |
 | [Animation Graph](animation-graph.md) | Plays an Animation Graph that drives Model animations and Sprite Animations. |
 | [Behaviour Tree](behaviour-tree.md) | Runs a Behaviour Tree on an actor to drive its AI. |
-| [Nav Agent](nav-agent.md) | Lets an actor find and follow paths across the baked NavMesh. |
-| [NavMesh](nav-mesh.md) | Settings for baking the walkable surface that Nav Agents use. |
+| [Nav Agent](nav-agent.md) | Lets an actor find and follow paths across the NavMesh. |
+| [NavMesh](nav-mesh.md) | Settings for the walkable surface that Nav Agents use. |
 | [NavMesh Blocker](nav-mesh-blocker.md) | A box or cylinder that blocks navigation or makes it more costly. |
 
 ## Scripting

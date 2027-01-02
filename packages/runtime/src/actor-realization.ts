@@ -1,6 +1,6 @@
 import type { ViewportMode } from "@haptic/core";
 import type { LayerComponents } from "./layer-components";
-import type { CommandMessage } from "@haptic/bridge";
+import type { CommandMessage, VoiceOffset } from "@haptic/bridge";
 import {
   CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, CODE_COMPONENT_CODE_PROPERTY,
   createDefaultRenderTargetCaptureProperties, LAYER_COMPONENT_CLASS_ID, resolveActorDefaults, type SerializedComponent, type Transform,
@@ -55,6 +55,8 @@ interface ActorRealizationHost {
   renderSlots(): RenderSlots;
   /** `SnapshotPublisher.serial`. */
   snapshotSerial(): number;
+  /** Where the actor leaves the sounds attached to it that go on (`RuntimeAttachedSounds.placeLeft`). */
+  soundPlaceLeft(actor: Actor): VoiceOffset | undefined;
   renderEmitter(): Pick<RenderCommandEmitter, "emitMeshAssignment">;
   audioParticles(): Pick<AudioParticleEmitter, "emitAudio" | "emitParticles" | "stopAudio" | "stopParticles">;
   overlay(): Pick<SceneLayerOverlay, "retireActor" | "initializeSpawned">;
@@ -450,7 +452,10 @@ export class ActorRealization {
     try {
       if (ownsSlot()) this.host.audioParticles().stopAudio(actor);
       if (ownsSlot()) this.host.audioParticles().stopParticles(actor);
-      if (ownsSlot()) this.host.emit({ type: "despawn", slotId: slotId!, actorGuid: actor.guid, serial: this.host.snapshotSerial() });
+      if (ownsSlot()) {
+        const place = this.host.soundPlaceLeft(actor);
+        this.host.emit({ type: "despawn", slotId: slotId!, actorGuid: actor.guid, serial: this.host.snapshotSerial(), ...(place ? { place } : {}) });
+      }
     } finally {
       if (ownsSlot()) slots.release(slotId!);
       this.host.world().destroyActorInstance(actor);

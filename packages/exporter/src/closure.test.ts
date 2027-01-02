@@ -689,7 +689,7 @@ describe("collectExportReachability", () => {
       nodes: [
         {
           id: "n1",
-          type: "audio.play",
+          type: "audio.playAttached",
           position: { x: 0, y: 0 },
           data: { properties: { assetGuid: "sfx-1" } },
         },

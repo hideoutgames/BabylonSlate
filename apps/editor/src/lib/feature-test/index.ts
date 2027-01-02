@@ -41,6 +41,7 @@ import { buildFeatureTestTwoD } from "./two-d";
 import { buildFeatureTestWorld, placeFeatureTestWorld } from "./world";
 import { buildFeatureTestOcclusion } from "./occlusion";
 import { buildFeatureTestPortals } from "./portals";
+import { buildFeatureTestNavigation } from "./navigation";
 
 export type { FeatureTestHost } from "./context";
 
@@ -90,6 +91,7 @@ export async function applyFeatureTestScaffold(options: {
   await buildFeatureTestWorld(ctx);
   await buildFeatureTestOcclusion(ctx);
   await buildFeatureTestPortals(ctx);
+  await buildFeatureTestNavigation(ctx);
   await buildFeatureTestAnimation(ctx);
   await buildFeatureTestParticles(ctx);
   await buildFeatureTestAi(ctx);

@@ -40,6 +40,9 @@ export const FEATURE_TEST_MATERIAL_NAMES = {
   /** Class on the chained instance's sphere that reads and sets its parameters in Play. */
   parameterProbe: "FT_MatParameterProbe",
   emissive: "FT_MatEmissive",
+  /** Emit Light: its Glow parameter is what it shows and what it lights with; the Instance sets another. */
+  lamp: "FT_MatLamp",
+  lampInstance: "FT_MatLampInstance",
   perInstanceTint: "FT_MatPerInstanceTint",
   translucent: "FT_MatGlass",
   masked: "FT_MatNoiseMasked",
@@ -91,7 +94,7 @@ const ROW = 170;
 
 type Graph = { nodes: MaterialGraphNode[]; edges: MaterialGraphEdge[] };
 type MaterialSettings = Partial<
-  Pick<MaterialDocument, "shadingModel" | "blendMode" | "twoSided" | "alphaCutoff" | "boundsPadding" | "preview">
+  Pick<MaterialDocument, "shadingModel" | "blendMode" | "twoSided" | "alphaCutoff" | "boundsPadding" | "emitLight" | "preview">
 >;
 
 /** Guid of a Material, Material Function or Material Instance this module created. */
@@ -116,6 +119,7 @@ export function featureTestMaterialAssetGuid(
  * - surface: `Albedo` (texture), `Tint` (color), `Brightness`, `Roughness`, `Metallic`, `Emissive Color` (color)
  * - emissive: `Base Color` (color), `Roughness`, `Scroll Speed`, `Emissive Strength`
  * - layered: `Shade` (0..1, how bright its colors stay)
+ * - lamp: `Glow` (color), `Strength`
  * - translucent: `Base Color` (color), `Opacity`, `Roughness`, `Rim Color` (color)
  * - foamPool / foamPoolOpaque: `Water Color` (color), `Foam Width` (centimetres)
  * - particle / particleAdditive: `Intensity` (+ `Falloff` on the additive glow)
@@ -157,6 +161,8 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
   });
   parameterProbeByContext.set(ctx, await saveParameterProbe(ctx, surfaceInstanceMetal));
   const emissive = await saveMaterial(ctx, NAMES.emissive, emissiveMaterial(NAMES.emissive));
+  const lamp = await saveMaterial(ctx, NAMES.lamp, lampMaterial(NAMES.lamp));
+  const lampInstance = await saveInstance(ctx, NAMES.lampInstance, lamp, "surface", { Glow: color(0.25, 0.6, 1) });
   await saveMaterial(ctx, NAMES.perInstanceTint, perInstanceTintMaterial(NAMES.perInstanceTint));
   const translucent = await saveMaterial(ctx, NAMES.translucent, glassMaterial(NAMES.translucent));
   await saveMaterial(ctx, NAMES.masked, noiseMaskedMaterial(NAMES.masked));
@@ -208,6 +214,8 @@ export async function buildFeatureTestMaterials(ctx: FeatureTestContext): Promis
     surface,
     surfaceInstance,
     emissive,
+    lamp,
+    lampInstance,
     translucent,
     particle,
     particleAdditive,
@@ -720,6 +728,24 @@ function perInstanceTintMaterial(name: string): MaterialDocument {
   node(doc, "output", "output.surface", 1, 0);
   wire(doc, "tint", "rgb", "output", "baseColor");
   wire(doc, "roughness", "out", "output", "roughness");
+  return doc;
+}
+
+/**
+ * A dark body whose Emissive is Glow times Strength, with Emit Light on and its Light Color from that Emissive: an Instance
+ * or a script that sets Glow changes what it shows and what it lights alike.
+ */
+function lampMaterial(name: string): MaterialDocument {
+  const doc = blankMaterial(name, "surface", { emitLight: { enabled: true, source: "emissive", color: [1, 1, 1], intensity: 2, range: m(6) } });
+  node(doc, "base", "const.color", 0, 0, { value: [0.05, 0.05, 0.05] });
+  node(doc, "glow", "param.color", 0, 1, { name: "Glow", value: [1, 0.55, 0.2, 1] });
+  node(doc, "strength", "param.float", 0, 2, { name: "Strength", value: [3] });
+  node(doc, "lit", "math.multiply", 1, 1);
+  node(doc, "output", "output.surface", 2, 0);
+  wire(doc, "base", "out", "output", "baseColor");
+  wire(doc, "glow", "rgb", "lit", "a");
+  wire(doc, "strength", "out", "lit", "b");
+  wire(doc, "lit", "out", "output", "emissive");
   return doc;
 }
 

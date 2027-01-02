@@ -71,7 +71,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
       rt.reportLog(unpackagedAssetQueryMessage(folder, reason), "warning", "Assets");
     },
   } : {});
-  const audio = createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices,
+  const audio = createAudioHostBindings({ frameId, scriptVoiceId: () => rt.voices.scriptVoiceId(), emit, voices: rt.voices, attachedSounds: rt.attachedSounds,
     heldByGamePause: (voiceId) => rt.gamePauseVoices.holds(voiceId) });
   return new ScriptHost({
     data: rt.dataCatalog,

@@ -689,6 +689,17 @@ export function RenderQualityFields({
             />
           </SettingsField>
         ) : null}
+        <SettingsField name="Allow Emissive Light" reset={fieldReset("lighting", "emissiveLight")}>
+          <LabelHint hint="Draws the light of Materials with Emit Light on.">
+            <FieldLabel htmlFor="quality-lighting-emissive">Allow Emissive Light</FieldLabel>
+          </LabelHint>
+          <Switch
+            id="quality-lighting-emissive"
+            data-testid="quality-lighting-emissive"
+            checked={effective.lighting.emissiveLight}
+            onCheckedChange={(emissiveLight) => edit("lighting", { emissiveLight })}
+          />
+        </SettingsField>
       </FieldGroup>
     </FieldSet>
   );

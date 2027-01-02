@@ -31,6 +31,7 @@ const cases: { [Name in keyof Callbacks]: [args: Parameters<Callbacks[Name]>, me
   onRagdollPoseCaptured: [[ragdoll], ragdoll, "applyRagdollPoseCaptured", [ragdoll]],
   onAnimVisibility: [[visible, 40], { type: "animVisibility", visible, maxSlotId: 40 }, "setAnimVisibility", [visible, 40]],
   onInsideFrustum: [[inside, 12, 8], { type: "insideFrustum", inside, maxWatchId: 12, serial: 8 }, "applyInsideFrustum", [inside, 8]],
+  onPortalsInView: [[[["door/portal", 1024]]], { type: "portalsInView", portals: [["door/portal", 1024]] }, "applyPortalsInView", [[["door/portal", 1024]]]],
   painted: [[scene], { type: "sceneLoadingPainted", ...scene }, "notifySceneLoadingPainted", ["level", 3]],
   progress: [[scene, 0.25], { type: "sceneLoadProgress", ...scene, progress: 0.25 }, "notifySceneLoadProgress", ["level", 3, 0.25]],
   ready: [[scene], { type: "sceneModelsReady", ...scene }, "notifySceneModelsReady", ["level", 3]],

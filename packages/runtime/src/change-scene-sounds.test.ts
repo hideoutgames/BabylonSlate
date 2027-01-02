@@ -12,7 +12,7 @@ const scene = (name: string, actors: SerializedActor[] = [], sceneLayers: string
 /** A class that plays the sound of its own name as it begins. */
 const plays = (classId: string, parentClassId: string, event = "onBeginPlay", extra = ""): CompiledScript => ({
   assetGuid: classId, classId, parentClassId, anchors: [], entryPoints: [{ name: event, event, isAsync: false }],
-  source: `export function ${event}(ctx) { ctx.$setVariable("handle", ctx.playSound("${classId}", 1)); ${extra} }`,
+  source: `export function ${event}(ctx) { ctx.$setVariable("handle", ctx.playSound2D("${classId}", 1)); ${extra} }`,
 });
 const speaker = (id: string): SerializedComponent => ({ id: `${id}-speaker`, classId: "AudioComponent", properties: { audioAssetGuid: `${id}-component`, playOnStart: true } });
 

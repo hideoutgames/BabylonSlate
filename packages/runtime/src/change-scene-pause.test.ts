@@ -111,7 +111,7 @@ describe("Change Scene while the game is paused", () => {
 
   it("runs a Scene Layer that stays over the change, and lets go of its sound and the Game Instance's that the pause held", async () => {
     const hud = { ...createDefaultSceneLayer(), actors: [createActor("clock", "Clock", { classId: "Clock" })] };
-    const sings = (asset: string) => `ctx.playSound("${asset}");`;
+    const sings = (asset: string) => `ctx.playSound2D("${asset}");`;
     const { runtime, commands, tick, said } = await play([...CAST.slice(0, 4), teller("Game", { parent: "GameInstance", begin: sings("song") }), teller("Clock", { parent: "SceneLayerActor", begin: sings("chime") })], { sceneLayerLibrary: { hud } });
     try {
       runtime.createSceneLayer("hud");

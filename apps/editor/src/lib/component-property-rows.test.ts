@@ -96,12 +96,12 @@ it("stores no Bone Radius a Ragdoll cannot be read with again", () => {
 describe("NavMesh Type", () => {
   const navMesh = (properties: Record<string, unknown>) => rowsFor({ id: "nav", classId: "NavMeshComponent", properties });
 
-  it("comes first, offers Static and Dynamic Obstacles, and stores the pick", () => {
+  it("comes first, offers three types, and stores the pick", () => {
     const nav = navMesh({});
     const type = nav.rows[0]!;
     expect(type).toMatchObject({
       kind: "enum", label: "Type", value: "static",
-      options: [{ value: "static", label: "Static" }, { value: "dynamicObstacles", label: "Dynamic Obstacles" }],
+      options: [{ value: "static", label: "Static" }, { value: "dynamicObstacles", label: "Dynamic Obstacles" }, { value: "dynamic", label: "Dynamic" }],
     });
     if (type.kind !== "enum") throw new Error("Type is not an enum row");
     type.onChange("dynamicObstacles");
@@ -113,6 +113,26 @@ describe("NavMesh Type", () => {
     const labels = (type: string) => navMesh({ type, tiled: true }).rows.map((row) => row.label);
     expect(labels("static")).toContain("Generate");
     expect(labels("dynamicObstacles")).toEqual(labels("static").filter((label) => label !== "Generate"));
+  });
+
+  it("shows nothing of a bake for Dynamic, whose Bounds limit what the game builds", () => {
+    const labels = (type: string) => navMesh({ type }).rows.map((row) => row.label);
+    expect(labels("dynamic")).toEqual(labels("static").filter((label) => label !== "Generate" && label !== "Auto Bake on Save").map((label) => label.replace("Bake Bounds", "Bounds")));
+  });
+
+  it("says that a baked type takes effect at the next bake, and that Dynamic needs none", () => {
+    const description = (type: string) => navMesh({ type }).rows[0]!.description;
+    expect([description("static"), description("dynamicObstacles")].every((text) => text?.startsWith("Takes effect at the next bake"))).toBe(true);
+    expect(description("dynamic")).toBe("Built while the game runs, and follows changes to the level.");
+  });
+
+  it("says that a baked mesh does not reach streamed Scenes, where the Scene has some", () => {
+    const status = (type: string, sceneStreams: boolean) => {
+      const row = rowsFor({ id: "nav", classId: "NavMeshComponent", properties: { type } }, { sceneStreams }).rows[0]!;
+      return "status" in row ? row.status : undefined;
+    };
+    const said = "Agents do not walk in streamed Scenes. Dynamic covers them.";
+    expect([status("static", true), status("dynamicObstacles", true), status("dynamic", true), status("static", false)]).toEqual([said, said, undefined, undefined]);
   });
 });
 

@@ -14,12 +14,24 @@ Every sound that uses this Audio asset is now spatial. One Sound Attenuation ass
 
 - The **listener** is the camera in view: the possessed camera actor, otherwise the scene's [Layer Camera](../graphics/cameras.md#layer-camera), which hears from the centre of its view on the X/Y plane.
 - A sound from an **Audio** component plays at its actor and follows it as it moves.
-- [Play Sound](../scripting/class/play-sound.md) plays at the actor running the graph.
+- [Play Sound Attached](../scripting/class/play-sound-attached.md) plays at a component or a bone, by default at the actor running the graph, and follows it as it moves.
 - [Play Sound at Location](../scripting/class/play-sound-at-location.md) plays at a fixed point and stays there.
+- [Play Sound 2D](../scripting/class/play-sound-2d.md) is never spatial, whatever Sound Attenuation the Audio asset uses.
 - Select an actor with an Audio component to see its range in the viewport: a green sphere for **Inner Radius** and a yellow sphere for **Max Radius**.
 - Until Play has a camera to hear from, spatial sounds are silent. A sound that starts before then begins silent and takes its volume from the first camera position, never from the middle of the world.
 
 Previewing in the Audio asset editor is never spatial.
+
+## In a 2D scene
+
+In a 2D scene, sounds and the listener are heard on X and Y alone. [Z-Order](../2d/index.md#draw-order) says only what is drawn in front, so it changes nothing about a sound, and neither does the depth of the camera:
+
+- **Distance** and **Doppler** count X and Y.
+- The **side** a sound is heard from follows X. Within **Inner Radius** a sound is near the middle, and further away it moves to the side.
+- A **Cone** is judged by where the sound points on X and Y. A sound that points along Z, as a Sprite does unless you turn it about X or Y, is heard whole.
+- A wall between a sound and the listener [muffles](mixing.md) it whatever depth the wall has, and a room closed in on X and Y has a room's reverb.
+
+In a 3D scene all three axes count.
 
 ## Settings
 
@@ -29,7 +41,7 @@ Previewing in the Audio asset editor is never spatial.
 | Max Radius | Beyond this distance the sound is silent. Default 25,000 (250 m). |
 | Falloff | How volume falls between the two radii: **Natural** (default), **Linear**, **Inverse**, **Exponential**, or **Custom** to follow a [Float Curve](../assets/curve.md) you pick as **Falloff Curve**. See [Falloff](../assets/sound-attenuation.md#falloff). |
 | Spatialisation | **Equal Power** (default) pans between left and right. **HRTF** models how sound reaches each ear, which works best on headphones. |
-| Cone | Makes the sound directional, aimed along the actor's forward (+Z) axis. Rotate the actor to aim it. |
+| Cone | Makes the sound directional, aimed along the forward (+Z) axis of the actor, or of the component the sound is attached to. Rotate that to aim it. |
 | Inner Angle, Outer Angle | Cone only. Full volume inside the inner angle, fading to **Outer Gain** at the outer angle, in degrees. Defaults 90 and 120. |
 | Outer Gain | Cone only. Volume outside the outer angle, from 0 to 1. Default 0. |
 | Doppler | Raises the pitch of sounds moving towards the listener and lowers it as they move away. |

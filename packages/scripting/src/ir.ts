@@ -32,7 +32,8 @@ export type GraphPin = {
   /**
    * What the node cannot do without this input (`spawn anything`): an empty, unwired one makes
    * `pin.missing_input` an error that says so (`missingInputReport`). Set it where the input decides what the
-   * node makes, or where the node throws without it.
+   * node makes, or where the node throws without it. On a number, vector or text pin, whose type has a default, it makes
+   * the pin one that has to be wired or typed into.
    */
   requiredToRun?: string;
   /**
@@ -46,6 +47,8 @@ export type GraphPin = {
    * keeps the parameter required, so an argument left out in Code never clears anything by accident.
    */
   emptyIsValue?: boolean;
+  /** Types an argument may have in Code besides `type`, where the call takes more than the graph's pin offers. */
+  codeAccepts?: PinType[];
   /** Display unit of a number or vector literal (`VALUE_UNITS`); values are never converted. */
   unit?: string;
   /**

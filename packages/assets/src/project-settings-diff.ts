@@ -313,7 +313,7 @@ const SCALABILITY_FIELDS: { readonly [G in QualityGroup]: Readonly<Record<Exclud
     ambientOcclusion: ["Allow Ambient Occlusion"], reflections: ["Allow Reflections"], volumetricLighting: ["Allow Volumetric Lighting"],
     ambientOcclusionDetail: ["Ambient Occlusion Detail"], volumetricDetail: ["Volumetric Detail"],
   },
-  lighting: { localLightMode: ["Local Light Budget Mode"], maxLocalLights: ["Local Light Budget"] },
+  lighting: { localLightMode: ["Local Light Budget Mode"], maxLocalLights: ["Local Light Budget"], emissiveLight: ["Allow Emissive Light"] },
 };
 
 /** What a field of a group holds; a light budget in Auto is its level's, which the stored count does not say. */

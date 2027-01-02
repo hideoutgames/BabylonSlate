@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { StreamedPortals } from "./streamed-portals";
 import { LoadingDeadlines } from "./loading-deadlines";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
 import type { SimulationSession } from "./simulation-session";
@@ -117,6 +118,7 @@ import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
+import { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices, ticksWhilePaused } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
@@ -128,7 +130,8 @@ import { SpriteClipTrace, type SpriteClipState } from "./sprite-clip-trace";
 import { WaterClock } from "./water-world";
 import { componentOwners } from "./world-component-index";
 import { indexSceneLibrary, registerSceneAssetClasses } from "./scene-library";
-import { dynamicNavMeshOf, type RuntimeNavigation } from "./runtime-navigation";
+import type { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf } from "./runtime-navigation-scene";
 import type { SceneAutoStreams } from "./scene-auto-streams";
 import type { SceneStreamStates } from "./scene-stream-state";
 import type { SceneStreams } from "./scene-streams";
@@ -161,6 +164,7 @@ import {
   createSimulation,
   createAutoStreams,
   createStreamStates,
+  createStreamedPortals,
   createStreams,
   createWaits,
 } from "./runtime-composition-scene";
@@ -319,6 +323,11 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   // Leaf services, built by field initializers: they take no other subsystem.
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
+  readonly attachedSounds = new RuntimeAttachedSounds({
+    isLive: (voiceId) => this.voices.isLive(voiceId),
+    findActor: (guid) => this.world.findActor(guid),
+    emit: (command) => this.emit(command),
+  });
   readonly particles = new RuntimeParticles((actorGuid) => Boolean(this.world.findActor(actorGuid)?.sceneLayerId));
   /** Get Frames per Second over the last second of real frames. */
   readonly frameRate = new FrameRateMeter();
@@ -427,6 +436,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
   readonly layerComponents: LayerComponents;
+  readonly streamedPortals: StreamedPortals;
   readonly dataCatalog: RuntimeDataCatalog;
   /** Curve assets of the current sources, by guid; absent means not loaded. */
   readonly curveCatalog = new Map<string, CurveAssetCatalogEntry>();
@@ -500,6 +510,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.streamStates = createStreamStates(this);
     this.streams = createStreams(this, options);
     this.autoStreams = createAutoStreams(this);
+    this.streamedPortals = createStreamedPortals(this);
     this.sceneRealizer = createSceneRealizer(this);
     this.boundaries = createBoundaries(this, options);
     this.animGraphs = createAnimGraphs(this);
@@ -598,6 +609,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     // 5. The World and the subsystems that take it directly.
     this.world = createWorld(this, options, registry);
     this.physicsInterpolation.observe(this.world);
+    this.attachedSounds.observe(this.world);
     this.snapshots = createSnapshots(this, options);
     this.ticks = createTickPipeline(this, options);
     this.dynamicMeshes = createDynamicMeshes(this);
@@ -1517,6 +1529,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   setAnimVisibility(visible: Uint32Array, maxSlotId: number): void {
     this.animGraphs.setVisibility(visible, maxSlotId);
+  }
+
+  applyPortalsInView(portals: readonly (readonly [key: string, size: number])[]): void {
+    this.autoStreams.seePortals(portals);
   }
 
   /** The renderer's Inside Frustum report (`insideFrustum`); the runtime owns `inside` from now on. */

@@ -59,8 +59,8 @@ interface SceneStream {
   settled: boolean;
 }
 
-/** The streamed Scene instance an actor belongs to: its streaming actor and load id. */
-export type SceneStreamInstance = Readonly<Pick<SceneStream, "actor" | "loadId">>;
+/** A streamed Scene instance: its streaming actor, load id, Scene asset and Scene. */
+export type SceneStreamInstance = Readonly<Pick<SceneStream, "actor" | "loadId" | "assetGuid" | "scene">>;
 
 interface SceneStreamsHost {
   world(): World;
@@ -88,6 +88,8 @@ interface SceneStreamsHost {
   heldByUser(): boolean;
   slot(actor: Actor): number | undefined;
   syncPhysics(): void;
+  /** The Scene of this streaming actor is there; its Begin Plays follow. */
+  arrived(streaming: Actor): void;
   navigation(): Pick<RuntimeNavigation, "registerAgents" | "registerObstacles" | "removeActor">;
   /** Remove an actor instance the way the driver removes any owned actor. */
   removeActor(actor: Actor): void;
@@ -229,6 +231,16 @@ export class SceneStreams implements RuntimeSubsystem {
   /** The streamed Scene instance this actor belongs to. */
   actorInstance(actor: Actor): SceneStreamInstance | undefined {
     return this.actorStream.get(actor);
+  }
+
+  /** The streamed Scene instance this streaming actor holds, loaded or on its way. */
+  copyOf(streaming: Actor): SceneStreamInstance | undefined {
+    return this.streams.get(streaming.guid);
+  }
+
+  /** The Scene asset this streaming actor would load now. */
+  targetGuid(streaming: Actor): string {
+    return this.host.sceneGuid(String(this.streamingComponent(streaming)?.getVariable("sceneGuid") ?? ""));
   }
 
   /** The actor is not streamed, or every stream containing it is Loaded. */
@@ -425,6 +437,7 @@ export class SceneStreams implements RuntimeSubsystem {
       this.host.navigation().registerObstacles();
       stream.progress = 1;
       this.beginning.set(stream, false);
+      this.host.arrived(stream.actor);
       for (const pending of [...this.streams.values()]) this.publishRealized(pending);
       stream.restore?.enter();
       this.admission.flush();

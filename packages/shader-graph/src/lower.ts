@@ -15,6 +15,7 @@ import {
 } from "./catalog";
 import type {
   MaterialDocument,
+  MaterialEmitLight,
   MaterialFunctionDocument,
   MaterialGraphEdge,
   MaterialGraphNode,
@@ -148,6 +149,36 @@ function resolveTextureReads(operations: readonly MaterialOperation[]): void {
   }
 }
 
+/** The most textures a lit Material's graph can read and still take the light of Materials with Emit Light: WebGL2 promises sixteen, and the lighting takes seven with that light. One fewer under Contact Hardening, which reads the shadows once more. */
+export const EMIT_LIGHT_MATERIAL_TEXTURES = 9;
+
+/** The textures the water nodes read beyond the water's own displacement: each once, however many nodes share it. */
+const WATER_NODE_TEXTURES: Readonly<Record<string, readonly string[]>> = {
+  "input.waterWaves": ["host", "surface"],
+  "input.waterFoam": ["field", "contact", "pattern"],
+  "input.waterDepthFade": ["field", "contact", "scene"],
+  "input.waterSceneColor": ["field", "contact", "scene", "pattern"],
+  "input.waterReflection": ["field", "contact", "scene", "pattern", "environment", "planar"],
+};
+
+/**
+ * How many textures the fragment program of `plan` can read beside the lighting's: each source once for each way it is
+ * read, each scene buffer, what its nodes bring, and a decal's own scene depth. `material-texture-units.test.ts` holds it
+ * to what every node's program declares.
+ */
+export function materialTextureUnits({ domain, operations, bufferRequirements: { sceneColor, sceneDepth, sceneNormal } }: Pick<MaterialBuildPlan, "domain" | "operations" | "bufferRequirements">): number {
+  let units = Number(sceneColor) + Number(sceneDepth) + Number(sceneNormal) + Number(domain === "decal");
+  const water = new Set<string>();
+  for (const operation of operations) {
+    for (const texture of WATER_NODE_TEXTURES[operation.nodeType] ?? []) water.add(texture);
+    // The reflection, and the environment where it holds no sky.
+    if (operation.nodeType === "input.mirrorReflection") units += 2;
+    else if (operation.nodeType === "input.environmentSample") units++;
+    else if (materialNodeTakesTextureAsset(operation.nodeType) && !operation.inputs.texture) units += materialTextureReads(operation).length;
+  }
+  return units + water.size;
+}
+
 export interface MaterialCostFeatures {
   operations: number;
   textureSamples: number;
@@ -166,6 +197,8 @@ export interface MaterialBuildPlan {
   defaultNormals: MaterialDocument["defaultNormals"];
   alphaCutoff: number;
   boundsPadding?: number;
+  /** Set only while Emit Light is on. */
+  emitLight?: Omit<MaterialEmitLight, "enabled">;
   /** Topologically ordered: every operand refers to an earlier operation. */
   operations: MaterialOperation[];
   /** Terminal channel operands, keyed by output pin id. */
@@ -201,7 +234,7 @@ export interface MaterialBuildPlan {
   programHash: string;
   /**
    * What a plan binds rather than compiles: its parameters' names and default values, its hoisted literals, its
-   * texture guids and filters, its Global Parameter selections and its bounds padding. Two plans that differ only here
+   * texture guids and filters, its Global Parameter selections, its bounds padding and its light. Two plans that differ only here
    * share one program.
    */
   valueHash: string;
@@ -457,6 +490,7 @@ function compileFingerprint(document: MaterialDocument): string {
     defaultNormals: document.defaultNormals,
     alphaCutoff: document.alphaCutoff,
     boundsPadding: document.boundsPadding ?? 0,
+    ...(document.emitLight ? { emitLight: document.emitLight } : {}),
     nodes: document.nodes.map((node) => ({
       id: node.id,
       type: node.type,
@@ -970,6 +1004,10 @@ function lowerWithinBudget(
     ...(RECORD_DOMAINS.has(doc.domain) ? [JSON.stringify(outputFlags)] : []),
   ].join("|");
   const hoistedConstants = hoistMaterialLiterals(doc.domain, operations, outputs, cost.customBlocks, outputFlags);
+  const { enabled: emitsLight = false, ...light } = doc.domain === "surface" && doc.emitLight || {};
+  const emitLight = emitsLight ? light as Omit<MaterialEmitLight, "enabled"> : undefined;
+  /** What the plan holds beside its graph and none of its code reads. */
+  const bound = `${doc.boundsPadding ?? 0}${emitLight ? `|light:${JSON.stringify([emitLight.source, emitLight.color, emitLight.intensity, emitLight.range])}` : ""}`;
   const header = [
     doc.domain,
     doc.shadingModel,
@@ -977,7 +1015,7 @@ function lowerWithinBudget(
     doc.twoSided ? "two-sided" : "one-sided",
     doc.defaultNormals,
     String(doc.alphaCutoff),
-    String(doc.boundsPadding ?? 0),
+    bound,
   ].join("|");
 
   return {
@@ -991,6 +1029,7 @@ function lowerWithinBudget(
       defaultNormals: doc.defaultNormals,
       alphaCutoff: doc.alphaCutoff,
       boundsPadding: doc.boundsPadding ?? 0,
+      ...(emitLight ? { emitLight } : {}),
       operations,
       outputs,
       textures,
@@ -1004,7 +1043,7 @@ function lowerWithinBudget(
       hash: hashPlan(operations, outputs, header),
       hoistedConstants,
       outputFlags,
-      ...hashPlanParts(operations, outputs, textures, hoistedConstants, shapeHeader, String(doc.boundsPadding ?? 0)),
+      ...hashPlanParts(operations, outputs, textures, hoistedConstants, shapeHeader, bound),
     },
   };
 }

@@ -363,7 +363,8 @@ export async function exportProjectGameArtifact(
     return !navmesh || isBakedNavMesh(navmesh) ? [] : [unreadableNavMeshMessage(assetByGuid.get(guid)?.header.name ?? guid, loaded.sceneByGuid(guid)?.actors)];
   });
   const materialWarnings = materialPackageWarnings(
-    [...reachableGuids].flatMap((guid) => assetByGuid.get(guid)?.header ?? []), loaded.payloadByGuid);
+    [...reachableGuids].flatMap((guid) => assetByGuid.get(guid)?.header ?? []), loaded.payloadByGuid,
+    exportDocument?.settings.render.shadows?.filter === "pcss" || [...reachableGuids].some((guid) => loaded.sceneByGuid(guid)?.settings.shadowOverrides?.filter === "pcss"));
   const packed = await collectAndExportGame({
     startupSceneGuid,
     project: exportDocument

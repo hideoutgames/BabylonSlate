@@ -44,6 +44,7 @@ import {
   type NavTileSource,
   type NavTriangles,
 } from "@haptic/navigation/dynamic";
+import { STEP_EPSILON } from "./ground-walks";
 import { actorChainWorldTransform, actorParentGuid } from "./actor-world-transform";
 import { meshKindOf } from "./component-assets";
 import { componentActorTransform } from "./component-actor-transform";
@@ -58,7 +59,8 @@ export interface NavigationGroundHost {
   ready(actor: Actor): boolean;
   /** The streamed Scene instance an actor belongs to; null for the main Scene. */
   streamOf(actor: Actor): object | null;
-  tickIndex(): number;
+  /** Game time that has passed, this tick's included. */
+  gameTimeSeconds(): number;
   /** A Session Report warning for the Scene, said once. */
   warn(code: GroundFailure, message: string): void;
   /** Whether `actor`'s blocker sits on a Nav Agent, which it would drive away; says so once. */
@@ -334,9 +336,9 @@ const NO_ANCESTORS: readonly Actor[] = [];
  * triangles they give the tiles. Only a Scene with such a NavMesh loads this file, with the code that builds tiles.
  *
  * It follows the World as it changes. An actor that goes changes the ground at once, one that comes once it has stood
- * still for a moment (`arriveTicks`). One that moves, or whose settings a script writes, counts anew once it has rested
- * (`restTicks`), since each step would build its tiles again; one that goes on moving is taken out once and is no ground
- * until it rests. A change costs by what changed, and however much comes at once, `actorsPerTick` are looked at in a tick.
+ * still for a moment (`arriveSteps`). One that moves, or whose settings a script writes, counts anew once it has rested
+ * (`restSteps`), since each step would build its tiles again; one that goes on moving is taken out once and is no ground
+ * until it rests. A change costs by what changed, and however much comes at once, `actorsPerStep` are looked at in a step.
  */
 export class NavigationGround {
   readonly mesh: DynamicNavMesh;
@@ -350,7 +352,9 @@ export class NavigationGround {
   /** Spawned actors that have not stood still long enough yet. */
   private settling = 0;
   private readonly restless: WatchedActor[] = [];
-  /** The first tick in which something restless may have rested. */
+  /** Actors that may be looked at in this tick; what is under a whole one is kept for the next. */
+  private looks = 0;
+  /** The first game time at which something restless may have rested. */
   private nextRest = Infinity;
   private readonly floors = new Map<Actor, StreamFloor>();
   private readonly obstacles = new Map<string, NavVolumeSource>();
@@ -393,6 +397,9 @@ export class NavigationGround {
     };
     this.stopObserving = host.world().addChangeObserver(observer);
   }
+
+  /** Game time in steps (`DYNAMIC_NAVMESH.stepsPerSecond`). */
+  private get now(): number { return this.host.gameTimeSeconds() * DYNAMIC_NAVMESH.stepsPerSecond; }
 
   private get flat(): boolean { return this.mesh.settings.plane === "xy"; }
 
@@ -454,7 +461,7 @@ export class NavigationGround {
   /** What changed is where it will stay (a save was loaded): it counts without resting first. */
   settle(): void {
     for (const watch of this.restless) watch.changed = -Infinity;
-    if (this.restless.length > 0) this.nextRest = this.host.tickIndex();
+    if (this.restless.length > 0) this.nextRest = this.now;
   }
 
   /** How far the nearest of some actors is from an agent or the player, squared: of the first few, which is near enough. */
@@ -470,28 +477,32 @@ export class NavigationGround {
     return least;
   };
 
-  /** Follows what changed since the last tick. */
-  update(): void {
-    if (this.models.working) this.models.step(DYNAMIC_NAVMESH.modelItemsPerTick, this.distanceOf);
+  /** Follows what changed since the last tick, as far as `steps` of game time allow. */
+  update(steps: number): void {
+    if (this.models.working) this.models.step(Math.ceil(DYNAMIC_NAVMESH.modelItemsPerStep * steps), this.distanceOf);
+    // A frame that is no whole number of steps leaves the rest of an actor to the next one.
+    const looks = (this.looks % 1) + DYNAMIC_NAVMESH.actorsPerStep * steps;
+    this.looks = looks;
     let looked = 0;
     for (const list of [this.arrivals, this.leavers]) for (const actor of list) {
-      if (looked++ >= DYNAMIC_NAVMESH.actorsPerTick) break;
+      if (looked + 1 > looks + STEP_EPSILON) break;
+      looked++;
       list.delete(actor);
       if (list === this.arrivals) this.refresh(actor);
       else this.takeOut(actor);
     }
-    const tick = this.host.tickIndex();
-    if (tick < this.nextRest) return;
+    const now = this.now;
+    if (now + STEP_EPSILON < this.nextRest) return;
     let kept = 0;
     this.nextRest = Infinity;
     for (const watch of this.restless) {
-      const { actor } = watch, rests = watch.changed + (watch.fresh ? DYNAMIC_NAVMESH.arriveTicks : DYNAMIC_NAVMESH.restTicks);
-      if (rests > tick) {
+      const { actor } = watch, rests = watch.changed + (watch.fresh ? DYNAMIC_NAVMESH.arriveSteps : DYNAMIC_NAVMESH.restSteps);
+      if (rests > now + STEP_EPSILON) {
         this.restless[kept++] = watch;
         this.nextRest = Math.min(this.nextRest, rests);
-        if (watch.out || watch.fresh || tick - watch.since < DYNAMIC_NAVMESH.restTicks) continue;
+        if (watch.out || watch.fresh || now - watch.since < DYNAMIC_NAVMESH.restSteps - STEP_EPSILON) continue;
         // It has been on the move for as long as it would have had to rest.
-        watch.since = tick;
+        watch.since = now;
         this.queue(actor, true);
         continue;
       }
@@ -541,16 +552,16 @@ export class NavigationGround {
   }
 
   private note(watch: WatchedActor): void {
-    const tick = this.host.tickIndex();
+    const now = this.now;
     // What moves on after it was spawned has to rest like all others.
-    if (watch.fresh && watch.restless && watch.changed !== tick) this.arrived(watch);
-    watch.changed = tick;
+    if (watch.fresh && watch.restless && watch.changed !== now) this.arrived(watch);
+    watch.changed = now;
     if (!watch.restless) {
       watch.restless = true;
-      watch.since = tick;
+      watch.since = now;
       this.restless.push(watch);
     }
-    const rests = tick + (watch.fresh ? DYNAMIC_NAVMESH.arriveTicks : DYNAMIC_NAVMESH.restTicks);
+    const rests = now + (watch.fresh ? DYNAMIC_NAVMESH.arriveSteps : DYNAMIC_NAVMESH.restSteps);
     if (rests < this.nextRest) this.nextRest = rests;
   }
 

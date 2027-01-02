@@ -410,7 +410,7 @@ export const SceneComponentCard = memo(function SceneComponentCard(props: SceneC
               data-testid={`${component.classId === "ColliderComponent" ? "collider" : "component"}-transform-grid-${component.id}`}
             />
           ) : null}
-          {showExtras && component.classId === "NavMeshComponent" ? (
+          {showExtras && component.classId === "NavMeshComponent" && component.properties.type !== "dynamic" ? (
             <div className="p-2">
               <Button
                 type="button"
