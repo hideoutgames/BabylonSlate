@@ -103,7 +103,10 @@ Then the actor spawns it in the ordinary course of the game, and not in the Begi
 
 If the spawned actor has a [Save Game](../components/save-game.md) component, a load never leaves two of them, with **Is Loading** or without: the save holds that actor, so one that a Begin Play spawned, before the load or during it, is removed without its [Event On Actor Destroyed](class/event-on-actor-destroyed.md). Save the variable that names it too, and it names the one of the save.
 
-Without the component, the save does not know the spawned actor. An actor that the load makes spawns it again, which is what you want for a weapon that is the same each time: connect it to **True** as well, or leave **Is Loading** out.
+Without the component, the save does not know the spawned actor. An actor that the load makes spawns it again, which is what you want for a weapon that is the same each time: connect it to **True** as well, or leave **Is Loading** out. Two things to watch:
+
+- **Leave the variable that names it out of the save.** A save cannot name such an actor, so it stores the variable as empty. After a load that empty value replaces what **Event Begin Play** set: the weapon is there, but its owner no longer knows it. Untick the variable in the owner's Save Game component, and it keeps the new one.
+- **Spawn it at once.** What is spawned after a [Delay](class/delay.md), or only once its class has loaded, comes after the saved values are back. An actor with a Save Game component spawned that late stays beside the one of the save. Keep **Preload Class** on in **Spawn Actor**, and use **Is Loading** in front of a Delay.
 
 [New Game](class/new-game.md) removes the spawned actors with the component and runs no **Event Begin Play**, so spawn them again after it if your game needs them.
 
