@@ -169,6 +169,8 @@ export class EmissiveLightVolume {
   private readonly upload: (x: number, y: number, z: number, w: number, h: number, d: number) => void;
   /** Work done so far, in the units of `EMISSIVE_FRAME_WORK`. */
   work = 0;
+  /** What a frame may spend. */
+  share = EMISSIVE_FRAME_WORK;
   /** Goes up with every change of what it lights: texels sent, or its strength. */
   revision = 0;
 
@@ -231,7 +233,7 @@ export class EmissiveLightVolume {
       this.revision++;
       return;
     }
-    const start = this.work - used, share = this.covered ? Infinity : EMISSIVE_FRAME_WORK;
+    const start = this.work - used, share = this.covered ? Infinity : this.share;
     this.follow(start + share);
     if (this.covered) this.risen = RISE_FRAMES;
     for (const emitter of this.pending) emitter.waited++;
@@ -349,11 +351,11 @@ export class EmissiveLightVolume {
     };
     join(first);
     // Whatever touches a light of the pass joins it, until none does or the pass is long enough.
-    for (let index = 0; index < changed.length && pending.size && cost < PASS_SHARES * EMISSIVE_FRAME_WORK; index++) {
+    for (let index = 0; index < changed.length && pending.size && cost < PASS_SHARES * this.share; index++) {
       const other = changed[index]!;
       this.work += pending.size * LOOKED;
       for (const emitter of pending) {
-        if (cost >= PASS_SHARES * EMISSIVE_FRAME_WORK) break;
+        if (cost >= PASS_SHARES * this.share) break;
         if (touches((emitter.next ?? emitter.now)!, other)) join(emitter);
       }
     }
@@ -595,7 +597,7 @@ export class EmissiveLight {
     }
     if (touched.size) {
       // Each in its turn: one that moves every frame goes to the end of the list.
-      const until = volume.hidden ? Infinity : before + EMISSIVE_FRAME_WORK * READ_SHARE;
+      const until = volume.hidden ? Infinity : before + volume.share * READ_SHARE;
       for (const mesh of touched) {
         if (volume.work >= until) break;
         touched.delete(mesh);
