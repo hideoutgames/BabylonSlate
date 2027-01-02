@@ -65,6 +65,7 @@ import {
   type MirrorPlane, type PlanarMirrorTargetState,
 } from "./planar-mirror";
 import { onContextRestored } from "./context-restore";
+import { drawKeepingOpenAlpha } from "./open-alpha";
 import { hasMeshLatticeDeformer } from "./lattice-deformer-binding";
 import { ReflectedContent } from "./reflected-content";
 import { reflectionShadowsEnabled } from "./reflection-sun-shadows";
@@ -215,9 +216,6 @@ type Surface = MirrorCandidate & {
 
 /** What a Moving Actors reflection is cleared to: no colour, and alpha 1, which a drawn fragment turns to 0. */
 const OPEN = new Color4(0, 0, 0, 1);
-/** Blend factors as the Engine's alpha state takes them: the GL values. */
-const BLEND_ZERO = 0;
-const BLEND_ONE = 1;
 
 const owners = new WeakMap<Scene, SceneMirrors>();
 
@@ -330,22 +328,15 @@ class SceneMirrors {
     if (!surface.ready) complete = surface.ready = target.texture.isReadyForRendering();
     if (!surface.ready) return;
     const engine = this.scene.getEngine();
-    // A Moving Actors reflection keeps each fragment's colour and writes alpha 0 over the cleared 1, whatever alpha its
-    // Material outputs: the surface reads the alpha as where nothing drew, and filtered edges as partly so.
-    const alpha = this.mode(surface) === "movingActors" ? engine._alphaState : null;
-    if (alpha) {
-      alpha.setAlphaBlendFunctionParameters(BLEND_ONE, BLEND_ZERO, BLEND_ZERO, BLEND_ZERO);
-      alpha.setAlphaEquationParameters(Constants.GL_ALPHA_EQUATION_ADD, Constants.GL_ALPHA_EQUATION_ADD);
-      alpha.alphaBlend = true;
-    }
     // A Mirror's reflection samples nearest textures as without Pixel Art.
     setPixelArtTextureFilter(engine, false);
     enterDrawPass(engine, "mirrors", true);
     try {
-      target.texture.renderArea();
+      // The surface reads the alpha of a Moving Actors reflection as where nothing drew, and filtered edges as partly so.
+      if (this.mode(surface) === "movingActors") drawKeepingOpenAlpha(engine, () => target.texture.renderArea());
+      else target.texture.renderArea();
     } finally {
       leaveDrawPass(engine);
-      if (alpha) alpha.alphaBlend = false;
     }
     this.drew = true;
     surface.dirty = !reflectionDrewWhole(target.texture, revision, complete);
@@ -730,7 +721,9 @@ class SceneMirrors {
     // Cleared like the scene view: a linear pass with the linear colour, which the view encodes with what it reflects.
     const clear = this.scene.clearColor ?? new Color4(0, 0, 0, 1);
     if (linear) clear.toLinearSpaceToRef(this.linearClear, engine.useExactSrgbConversions);
-    target.texture.clearColor = this.mode(surface) === "movingActors" ? OPEN : linear ? this.linearClear : clear;
+    const open = this.mode(surface) === "movingActors";
+    target.texture.openAlpha = open ? 1 : null;
+    target.texture.clearColor = open ? OPEN : linear ? this.linearClear : clear;
     // From here render hooks run (its sun maps, its pass): no list culled before stands for a later surface.
     this.listEpoch++;
     // Its own sun maps first: the shadow passes the content follows from on are then those after them.

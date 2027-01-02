@@ -29,7 +29,7 @@ import {
   type EmitAlong,
 } from "./compile-codegen-state";
 import { withChains } from "./compile-exec-chains";
-import { waitsAlong } from "./compile-exec-merges";
+import { mayLoseItsWait, waitsAlong } from "./compile-exec-merges";
 import { makeCtx, wiredDataSource } from "./compile-expressions";
 import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
@@ -192,8 +192,11 @@ export function emitStructuredFlow(
     const epochCondition = `(__stmt++, ${conditionExpr})`;
     const opening = emitBody(s, `  while (${epochFragment(s, epochCondition, conditionExpr)}) {`, anchor);
     trackEpochFragment(s, opening, epochCondition, conditionExpr);
-    if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
+    const guard = emitBody(s, "", anchor), body = execSuccessorEdges(s.index, node.id, meta.loopBodyPin);
+    if (s.instrumentLoops) guard.text = `    ${loopCheck(s, anchor.nodeId)}`;
+    loopBody(s, opening, body, visited, along);
+    // Which Calls in the body wait is known now.
+    if (!s.instrumentLoops && mayLoseItsWait(s, body)) guard.text = `    ${loopCheck(s, anchor.nodeId)}`;
     emitBody(s, `  }`, anchor);
     along(s, execSuccessorEdges(s.index, node.id, meta.completedPin), visited);
     return true;

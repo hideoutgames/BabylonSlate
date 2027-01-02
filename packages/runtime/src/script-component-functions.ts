@@ -7,6 +7,7 @@ import { isLivePortal } from "./portal-links";
 import { asActor, asActorComponent, vec3Arg } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 import { splineComponentFunction } from "./spline-script";
+import { componentTargetFunction } from "./component-targets";
 import { isText2DAppearOperation } from "./text2d-appear-runtime";
 import { componentVoiceId } from "./runtime-voices";
 
@@ -189,6 +190,8 @@ export function callNativeComponentFunction(
     host.writeComponentVariable(component, "text", String(args.text ?? ""));
     return {};
   }
+  const targeted = componentTargetFunction(host, component, name, args);
+  if (targeted) return targeted;
   if (name === "setConstraintTarget" && component.classId === "PhysicsConstraintComponent") {
     const actor = asActor(args.actor);
     if (args.actor != null && (!actor || actor.destroyed)) {

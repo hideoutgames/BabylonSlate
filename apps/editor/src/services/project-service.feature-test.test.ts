@@ -1404,6 +1404,8 @@ describe("FeatureTest starter", () => {
       "FT_PortalWalker went through a Portal",
       // Disable and Enable Portal and Teleport and Link Portal, their asserts passed.
       "FT_PortalSwitch closed, linked and opened its Portal",
+      // The Scene Streaming actor with Auto Load in the room the character came into.
+      "FT_PortalColumn arrived by Auto Load",
     ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [

@@ -254,14 +254,17 @@ export const animationNodes: NodeDefinition[] = [
     id: "anim.actor.playSlotAnimation",
     title: "Play Slot Animation",
     category: "animation",
-    latent: true,
+    // Without its Target nothing plays: On Interrupted runs in the next tick.
+    latent: true, runsWithoutSubject: true,
     searchAliases: ["montage", "one shot", "play animation"],
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
-      pin("onBlendOut", "On Blend Out", "out", EXEC),
-      pin("onCompleted", "On Completed", "out", EXEC),
+      // Skipped, it goes on as if it had played through.
+      { ...pin("onBlendOut", "On Blend Out", "out", EXEC), runsWhenSkipped: true as const },
+      { ...pin("onCompleted", "On Completed", "out", EXEC), runsWhenSkipped: true as const },
+      pin("onInterrupted", "On Interrupted", "out", EXEC),
       subject(pin("target", "Target", "in", objectRef("AnimationGraphComponent"))),
-      { ...pin("animation", "Animation", "in", assetRef("Animation")), whenEmpty: "plays nothing and runs neither output" },
+      { ...pin("animation", "Animation", "in", assetRef("Animation")), whenEmpty: "plays nothing and runs On Interrupted" },
       pin("slotName", "Slot Name", "in", STRING, "data", true, "DefaultSlot"),
       pin("blendInTime", "Blend In Time", "in", FLOAT, "data", true, 0.25),
       pin("blendOutTime", "Blend Out Time", "in", FLOAT, "data", true, 0.25),
@@ -273,21 +276,29 @@ export const animationNodes: NodeDefinition[] = [
       const handle = `__slotPlay_${ctx.node.id.replace(/[^A-Za-z0-9_$]/g, "_")}`;
       const args = ["target", "animation", "slotName", "blendInTime", "blendOutTime", "playRate", "loopCount", "startTime"]
         .map((name) => ctx.input(name)).join(", ");
-      const both = ctx.hasOutputConsumer?.("onBlendOut") && ctx.hasOutputConsumer("onCompleted");
+      const completed = ctx.hasOutputConsumer?.("onCompleted") === true, interrupted = ctx.hasOutputConsumer?.("onInterrupted") === true;
+      // The play's end: it played through, or something stopped or replaced it, or it never started.
+      const end = () => {
+        const through = `(yield ctx.waitSlotAnimation(${handle}, "completed"))`;
+        if (!interrupted) ctx.runOutputIf?.(through, "onCompleted");
+        else if (!completed) ctx.runOutputIf?.(`!${through}`, "onInterrupted");
+        else ctx.runOneOutput?.(through, "onCompleted", "onInterrupted");
+      };
+      const both = ctx.hasOutputConsumer?.("onBlendOut") && (completed || interrupted);
       const started = both && ctx.forkOutputIf && ctx.joinOutput ? ctx.allocTemp?.() : undefined;
       if (started !== undefined) {
-        // On Blend Out starts the play and waits on its own, so whatever it waits for does not hold On Completed back.
+        // On Blend Out starts the play and waits on its own, so whatever it waits for does not hold the end back.
         const blendOut = ctx.forkOutputIf!(`(yield ctx.waitSlotAnimation(${started} = ctx.playSlotAnimation(${args}), "blendOut"))`, "onBlendOut");
-        // Taken at once: the node can run again before On Completed, and without a Target it starts nothing.
+        // Taken at once: the node can run again before its end.
         ctx.emit(`const ${handle} = ${started} || 0; ${started} = 0;`);
-        ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "completed"))`, "onCompleted");
+        end();
         ctx.joinOutput!(blendOut);
         return;
       }
       ctx.emit(`const ${handle} = ctx.playSlotAnimation(${args});`);
-      // An output runs as the play reaches it: its blend out, or its end (only when it played through).
+      // An output runs as the play reaches it: its blend out, then its end.
       ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "blendOut"))`, "onBlendOut");
-      ctx.runOutputIf?.(`(yield ctx.waitSlotAnimation(${handle}, "completed"))`, "onCompleted");
+      end();
     },
   },
   {

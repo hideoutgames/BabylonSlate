@@ -59,6 +59,8 @@ A saved variable that names an actor or component destroyed since is saved as em
 
 A save does not hold the bone an actor is attached to ([Attach to Bone](class/attach-to-bone.md)). An actor on a bone of an actor the save does not hold is saved at the place of that actor. One whose holder is saved keeps its parent, but after a load in a new session it stands at the holder's origin until you attach it again.
 
+A save does not hold what a script changed on one of the engine's own components either, such as a Light's **Intensity**, what a [Cable](../components/cable.md)'s **Set Attach End to** attached it to or the mesh from a [Deformer](../components/deformer.md)'s **Set Target Mesh**. On an actor that is still there, a load leaves these as they are at that moment. In a new session, and on a spawned actor that the load creates again, they start as you set them in the editor. Set them again from [Event On Game Loaded](class/event-on-game-loaded.md). A saved variable of the actor's Class can keep what you need for it, such as the actor the Cable was attached to.
+
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
 - A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the **Preview Session Report**.

@@ -95,7 +95,7 @@ test("the main paths work with the keyboard alone, and focus is never dropped", 
     await page.keyboard.press("Enter");
     const loops = settings.getByRole("switch", { name: "Infinite Loop Detection" });
     await tabTo(page, loops);
-    await expect(loops).toHaveAccessibleDescription(/runaway scripts/);
+    await expect(loops).toHaveAccessibleDescription(/runaway script loop/);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("settings-menu")).toBeFocused();
   });

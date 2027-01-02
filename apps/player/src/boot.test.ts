@@ -342,6 +342,9 @@ describe("player startup and Stop ownership", () => {
     const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
     expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
     expect(errors).toEqual(["broken"]);
+    // Stop ends every wait, which the browser tells of once the session's own listener is gone.
+    sessions.at(-1)!.stop();
+    expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
   });
 
   it("logs frames the game answered late once in ten seconds, as a warning, and reports no session problem for it", async () => {
@@ -781,6 +784,14 @@ describe("player startup and Stop ownership", () => {
     expect(load?.assetCatalog).toEqual([
       { guid: "world", name: "World", type: "Scene", path: "assets/Levels/World.scene.hasset", dependencies: [], requiredDependencies: ["water"] },
     ]);
+  });
+
+  it.each([true, false])("gives the worker the project's infinite loop settings in every build, with Bundle Debugger %s", async (bundleDebugger) => {
+    const { game, canvas } = await fixture();
+    Object.assign(game.manifest, { bundleDebugger, infiniteLoopDetection: false, loopCount: 1234 });
+    sessions.push(startPlayer({ game, canvas }));
+    const load = TestWorker.instances[0]!.messages.flatMap((message) => message.channel === "control" && message.payload.type === "load" ? [message.payload] : [])[0];
+    expect(load).toMatchObject({ includeDebugCommands: bundleDebugger, infiniteLoopDetection: false, loopCount: 1234 });
   });
 
   it("starts the game with every catalog a later source refresh sends, Timeline Clips to create included", async () => {

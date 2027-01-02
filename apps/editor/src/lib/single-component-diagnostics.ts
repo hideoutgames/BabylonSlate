@@ -8,6 +8,9 @@ const SINGLE_COMPONENTS: ReadonlyMap<string, string> = new Map([
   ["SceneStreamingComponent", "Scene Streaming"],
 ]);
 
+/** What to do where a child actor is no place for it: a streamed Scene loads on a Scene Streaming actor. */
+const INSTEAD: Readonly<Record<string, string>> = { SceneStreamingComponent: "Remove this one, or place another Scene Streaming actor for it." };
+
 /** A warning on every second component of a kind an actor uses one of, naming the one that is used. */
 export function singleComponentDiagnostics(actors: readonly PhysicsActorLike[], { assetGuid, graphId }: { assetGuid: string; graphId: string }): Diagnostic[] {
   return actors.flatMap((actor) => {
@@ -22,7 +25,7 @@ export function singleComponentDiagnostics(actors: readonly PhysicsActorLike[], 
       return [diagnostic({
         severity: "warning",
         code: "component.only_first_used",
-        message: `${names.get(component.id)} does nothing: an actor uses one ${label}, here ${names.get(used)}. Remove this one, or put it on a child actor.`,
+        message: `${names.get(component.id)} does nothing: an actor uses one ${label}, here ${names.get(used)}. ${INSTEAD[component.classId] ?? "Remove this one, or put it on a child actor."}`,
         assetGuid, graphId, actorId: actor.id, componentId: component.id,
       })];
     });
