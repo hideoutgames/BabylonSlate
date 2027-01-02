@@ -551,7 +551,8 @@ describe("loadGameFromFiles", () => {
 });
 
 describe("demand-driven exported sources", () => {
-  it("brings an Animation loaded on demand in with its root motion track, scaled by its Model's import scale", async () => {
+  // `boot.test.ts` holds how far a character then travels by it.
+  it("brings an Animation loaded on demand in with its root motion track as it is in the file, and the scale of each Model that can play it", async () => {
     const { encodePackedModelAsset } = await import("@haptic/assets");
     const rootMotion = { bone: "hips", track: { durationMs: 50, stepMs: 50, x: [0, 0.5], z: [0, -1], yaw: [0, 10] } };
     const exported = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "scene", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [], assets: [
@@ -567,9 +568,10 @@ describe("demand-driven exported sources", () => {
     try {
       expect(packedContentFromGame(game).animClipCatalog.some((entry) => entry.guid === "throw")).toBe(false);
       const source = await game.acquireAssets!(["throw"], { consumer: "Play Slot Animation", signal: new AbortController().signal });
-      // What the player publishes once the load settles: the clip, its track in the Model's units.
-      expect(packedContentFromGame(game).animClipCatalog.find((entry) => entry.guid === "throw")?.rootMotion).toEqual(
-        { bone: "hips", track: { durationMs: 50, stepMs: 50, x: [0, 1], z: [0, -2], yaw: [0, 10] } });
+      // What the player publishes once the load settles: the track is the file's, and the Model that plays it scales it.
+      const catalog = packedContentFromGame(game).animClipCatalog;
+      expect(catalog.find((entry) => entry.guid === "throw")?.rootMotion).toEqual(rootMotion);
+      expect(catalog.find((entry) => entry.guid === "model")?.importScale).toBe(2);
       source.release();
     } finally { game.dispose?.(); }
   });

@@ -5,8 +5,9 @@ import { createActor, createText2DComponent, createDefaultWaterDefinition, creat
   SaveGameService, createSaveStorageClient, type SaveGameConfiguration, type SaveGameStorage, type Text2DFontMetricsTable, type Text2DLayoutFonts,
   mergeText2DLayoutFonts, normalizeRenderSettings,
 } from "@haptic/core";
-import { encodePackedAudioAsset } from "@haptic/assets";
-import { defaultPlayerIndexHtml, exportGame, packedSourceControls } from "@haptic/exporter";
+import { encodePackedAudioAsset, encodePackedModelAsset } from "@haptic/assets";
+import { ANIM_POSE_OUTPUT_NODE_ID, createDefaultAnimGraph } from "@haptic/anim-graph";
+import { defaultPlayerIndexHtml, exportGame, packedContentFromGame, packedSourceControls } from "@haptic/exporter";
 import * as debugMemory from "./debug-memory-loader";
 import * as rendering from "@haptic/render";
 import * as runtimes from "@haptic/runtime";
@@ -508,6 +509,52 @@ describe("player startup and Stop ownership", () => {
       root.remove();
     }
     expect([...files.keys()].every((key) => key.startsWith("save-games/exported-progress/game/player-two/checkpoint/"))).toBe(true);
+  });
+
+  it("moves each character by a clip its script loads on demand as far as its own Model is large, whichever Model's file the clip is from", async () => {
+    const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+    const model = (importScale: number) => encodePackedModelAsset({ importScale, materialSlots: [], skeletonGuid: "rig" }, new Uint8Array([0x67, 0x6c, 0x54, 0x46]));
+    const graph = { ...createDefaultAnimGraph(), skeletonGuid: "rig" }, { nodes, edges } = graph.stateMachine.states[0]!.stateGraph;
+    const toOutput = edges.find(({ target }) => target === ANIM_POSE_OUTPUT_NODE_ID)!;
+    nodes.push({ id: "slot", type: "anim.pose.slot", position: { x: 0, y: 0 }, data: {} });
+    edges.push({ ...toOutput, id: "slot-in", target: "slot", targetHandle: "source" });
+    Object.assign(toOutput, { source: "slot", sourceHandle: "pose" });
+    const hero = (id: string, assetGuid: string) => createActor(id, id, { classId: "Hero", components: [
+      { id: `${id}-anim`, classId: "AnimationGraphComponent", properties: { graphGuid: "graph" } }, { id: `${id}-mesh`, classId: "MeshComponent", properties: { assetGuid } },
+    ] });
+    const packed = await exportGame({ platform: "web", bundleDebugger: false, startupSceneGuid: "world", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      scripts: [{ assetGuid: "hero-class", classId: "Hero", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
+        source: 'export function onBeginPlay(ctx) { ctx.playSlotAnimation(ctx.self.components[0], "throw", "", 0, 0, 1, 1, 0); }' }],
+      assets: [
+        { guid: "world", type: "Scene", sceneGuid: "world", bytes: encode({ ...createDefaultScene(), actors: [hero("grown", "adult"), hero("small", "child")] }), requiredDependencies: ["adult", "child", "graph", "hero-class"], dependencies: ["throw"] },
+        { guid: "hero-class", type: "Class", sceneGuid: "world", name: "Hero", bytes: encode({ nodes: [], edges: [] }), requiredDependencies: [] },
+        { guid: "graph", type: "AnimationGraph3D", sceneGuid: "world", bytes: encode(graph), requiredDependencies: [] },
+        { guid: "adult", type: "Model", sceneGuid: "world", bytes: model(100), requiredDependencies: [] },
+        { guid: "child", type: "Model", sceneGuid: "world", bytes: model(50), requiredDependencies: [] },
+        // A file that holds animations alone. Nothing loads it, or the clip in it, before the script asks.
+        { guid: "clips", type: "Model", sceneGuid: "world", bytes: model(7), requiredDependencies: [] },
+        { guid: "throw", type: "Animation", sceneGuid: "world", name: "Throw", requiredDependencies: ["clips"], bytes: encode({ clipName: "Throw", modelGuid: "clips", skeletonGuid: "rig", durationMs: 400,
+          // It has arrived well before it ends.
+          rootMotion: { bone: "hips", track: { durationMs: 400, stepMs: 100, x: [0, 0.5, 0.5, 0.5, 0.5], z: [0, -1, -1, -1, -1], yaw: [0, 0, 0, 0, 0] } } }) },
+      ] });
+    if (!packed.ok) throw new Error(packed.error);
+    const game = await loadGameFromFiles(packed.value.files), { canvas, fireEndFrame } = await fixture();
+    expect(packedContentFromGame(game).animClipCatalog.map(({ guid }) => guid).sort()).toEqual(["adult", "child"]);
+    TestWorker.failPost = true;
+    const createRuntime = runtimes.createRuntimeFromLoad;
+    const create = vi.spyOn(runtimes, "createRuntimeFromLoad").mockImplementation((...args) => {
+      const runtime = createRuntime(...args);
+      vi.spyOn(runtime, "loadPhysics").mockResolvedValue(undefined);
+      return runtime;
+    });
+    sessions.push(startPlayer({ game, canvas }));
+    const runtime = create.mock.results.at(-1)!.value as runtimes.RuntimeDriver;
+    const travelled = () => ["grown", "small"].map((id) => { const { x, z } = runtime.getWorld().findActor(id)!.transform.position; return [x, z].map((value) => Math.round(value * 1000) / 1000); });
+    await vi.waitFor(() => {
+      flushFrames(2);
+      fireEndFrame();
+      expect(travelled()).toEqual([[50, -100], [25, -50]]);
+    }, { interval: 10 });
   });
 
   it("routes exported worker saves through the player's storage host with the same namespace", async () => {

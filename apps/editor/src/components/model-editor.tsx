@@ -40,6 +40,7 @@ import {
 import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useModelColliderSession } from "../context/model-collider-session";
+import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useModelSourceBytes } from "../lib/use-model-source-bytes";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { scaleLinkKey, useLinkedScale, type ScaleLink } from "../lib/linked-scale";
@@ -95,6 +96,7 @@ export function ModelCollidersPanel(_props: IDockviewPanelProps) {
   const doc = useOpenDocument(documentId);
   const path = doc?.ref.path;
   const { bytes: sourceBytes } = useModelSourceBytes(path);
+  const { appendLog } = usePlayDiagnosticsActions();
   return (
     <PanelFrame data-testid="model-colliders-panel">
       <ModelColliders
@@ -102,6 +104,7 @@ export function ModelCollidersPanel(_props: IDockviewPanelProps) {
         sourceBytes={sourceBytes}
         // Read as it is asked for: a Model that follows its file may hold a newer one by then.
         readChunk={async (id) => path ? readAssetChunk(path, id) : null}
+        onNotice={(message) => appendLog(`${doc?.ref.label}: ${message}`)}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -398,12 +401,15 @@ export function ModelColliders({
   payload,
   sourceBytes = null,
   readChunk,
+  onNotice,
   onChange,
 }: {
   payload: Record<string, unknown>;
   sourceBytes?: Uint8Array | null;
   /** Reads a chunk of the Model's file; without it nothing can be regenerated. */
   readChunk?: (id: string) => Promise<Uint8Array | null>;
+  /** Told what Regenerate could not bring back. */
+  onNotice?: (message: string) => void;
   /** `mergeKey` groups one scrub's edits into one undo entry. */
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
@@ -455,9 +461,11 @@ export function ModelColliders({
       const [source, chunk] = await Promise.all([readChunk!("source"), readChunk!(IMPORTED_COLLISION_CHUNK_ID)]);
       if (!source) throw new Error("The Model source could not be read.");
       if (!latest.current.mounted) return;
-      const { fileCollision: _before, ...current } = latest.current.model;
-      void _before;
+      const { fileCollision, ...current } = latest.current.model;
       commit({ ...current, ...importedModelCollision(current, source, chunk) });
+      if (fileCollision && !chunk) {
+        onNotice?.(`The Model was imported without a copy of its file's collision meshes, so Regenerate ${current.skeletonGuid ? "removed its colliders" : "made its collision from the mesh"}. Import the file again to have them.`);
+      }
       setSelectedColliderId(null);
       setShowCollision(true);
     } catch (error) {
