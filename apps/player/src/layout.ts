@@ -20,7 +20,7 @@ export function applyPlayerLayout(options: {
   render: RenderProjectSettings;
 }): { width: number; height: number } | null {
   // The canvas is see-through where a frame leaves it so, as the smoothed edges of a Masked Material do: on black that adds
-  // nothing, as in Play, and the page behind, whatever its color, does not show through the game.
+  // nothing, here and in Play (`PlayOverlay`), and the page behind, whatever its color, does not show through the game.
   options.canvas.style.background = "#000";
   const container = playerContainer(options.root);
   const framebuffer = playFramebufferSize(options.render, null, container);

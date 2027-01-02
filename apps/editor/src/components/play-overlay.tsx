@@ -1835,7 +1835,8 @@ function PlayOverlayView({
       <canvas
         ref={canvasRef}
         className={cn(
-          "touch-none",
+          // On black, as an exported game's (`applyPlayerLayout`): the editor does not show through where a frame is a little see-through.
+          "touch-none bg-black",
           playPreview.followSystem && "h-full w-full",
         )}
         data-testid="play-canvas"
