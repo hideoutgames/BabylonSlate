@@ -3,7 +3,7 @@ import {
   type DeviceMotionState, type InputKey, type InputMode, type InputTypeValue, type InputValueState, type TouchInput,
 } from "@haptic/core";
 import { InputResolver, InputSideGate, type HeldControls, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
-import { Actor, ActorComponent, SceneLayer, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, type EngineObject, GameInstance, GameSubsystem, SceneLayer } from "@haptic/object-model";
 
 /** Which side of the input mode an object is on: a Scene Layer's (the layer, its actors and their components) or the Scene's (everything else). */
 export type InputSide = "scene" | "layers";
@@ -14,6 +14,9 @@ export function inputSideOf(owner: EngineObject | null | undefined): InputSide {
   if (owner instanceof ActorComponent) return owner.owner?.sceneLayerId ? "layers" : "scene";
   return "scene";
 }
+
+/** Whether `owner` ticks while the Scene loads, though it is on the Scene's side: the Game Instance and its Game Subsystems. */
+const outlivesScenes = (owner: EngineObject | null | undefined): boolean => owner instanceof GameInstance || owner instanceof GameSubsystem;
 
 const NO_TOUCHES: readonly TouchInput[] = Object.freeze([]);
 const NO_KEYS: readonly InputKey[] = Object.freeze([]);
@@ -305,7 +308,10 @@ export class RuntimeInputMode {
 
   /** The pads that came or went this tick for `owner`, given the device's: the Scene's side hears none without input, or while it loads. */
   gamepadConnections(owner: EngineObject | null | undefined, connections: GamepadConnections): GamepadConnections {
-    return this.pausedInput(owner)?.tick.gamepadConnections ?? (inputSideOf(owner) === "layers" ? connections : this.sceneConnections);
+    const paused = this.pausedInput(owner);
+    if (paused) return paused.tick.gamepadConnections;
+    if (inputSideOf(owner) === "layers") return connections;
+    return outlivesScenes(owner) ? this.sceneTick.gamepadConnections : this.sceneConnections;
   }
 
   /** The cursor and touches the Scene's side projects into the Scene from (Project Cursor / Touch to Scene). */
