@@ -95,6 +95,9 @@ A save holds every [streamed scene](../scenes/streaming.md) whose Scene Streamin
 A scene that was loaded neither when you saved nor when you load stays away, and is as it was saved once the game loads it. A scene that fails to load in step 3 is reported once as a warning, and the rest of the load goes on.
 
 - A save made in another main scene restores no streamed scenes.
+- A streamed scene inside another one is saved only when both have **Persistent State** on. If only the outer one has it on, a load removes the inner one with it, and loads it again fresh if it was loaded. If only the inner one has it on, a load leaves both as they are.
+- If a script turned **Persistent State** on or chose the **Target Scene**, a load sets that again for the scenes it brings back.
+- The Portals of such a scene lead where they led when you saved.
 - A Scene Streaming actor that you spawned needs a **Save Game** component, or its scenes are not saved.
 - A saved variable of an actor in the main scene that names an actor in such a streamed scene is empty after a load. Find the actor again in **Event On Game Loaded**. A variable of an actor in the streamed scene that names one in the main scene comes back, if the save holds that one or the scene has it from the start.
 - Run **Load Game** from the main scene or the Game Instance. An actor in a streamed scene that the load replaces never gets to **Completed**.

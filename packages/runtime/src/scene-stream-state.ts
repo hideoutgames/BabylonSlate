@@ -451,7 +451,7 @@ export class SceneRestore {
   private readonly host: SceneStreamStatesHost;
   private readonly head: KeptHead;
   private readonly rows: readonly string[];
-  private readonly actors: KeptActor[] = [];
+  private actors: KeptActor[] = [];
   private readonly saved: boolean;
   /** What of a save the game has no place for any more. */
   private readonly problems: string[] = [];
@@ -511,7 +511,7 @@ export class SceneRestore {
     const targets = this.targets = new SceneTargets(this.host.world()), state = this.states.state(live);
     targets.set(STREAM, live.actor);
     for (const actor of live.actors) targets.set(this.states.identify(live, actor), actor);
-    const streamWorld = this.states.worldTransform(live.actor), rows = new Map(this.actors.map((saved) => [saved.id, saved])), { problems } = this;
+    const streamWorld = this.states.worldTransform(live.actor), rows = new Map(this.actors.map((saved) => [saved.id, saved])), { problems } = this, ignored = new Set<KeptActor>();
     const stage = (classId: string, label: string, values: Record<string, SaveGameValue>) => {
       for (const [entry, value] of Object.entries(values)) if (entry.startsWith(ENGINE_ENTRY)) values[entry] = remapSceneStreamingReferences(value, live.idMap) as SaveGameValue;
       return state.stageValues(classId, label, values, Object.keys(values), problems);
@@ -524,6 +524,7 @@ export class SceneRestore {
       }
       if (this.saved && !saved.spawned && this.host.resolveClass(saved.classId, saved.classAssetGuid) !== actor.classId) {
         problems.push(`${reportName(actor)} is of another Class than in the save (${saved.classId}); its saved state is ignored.`);
+        ignored.add(saved);
         continue;
       }
       for (const id of saved.removed ?? []) this.removeComponent(actor, id);
@@ -554,6 +555,7 @@ export class SceneRestore {
       }
       yield;
     }
+    if (ignored.size) this.actors = this.actors.filter((saved) => !ignored.has(saved));
     this.script = stage(live.scene.classId, "The Scene Script", this.head.script);
     this.unkept.set(live.scene, this.head.unkept);
     if (this.saved && problems.length)

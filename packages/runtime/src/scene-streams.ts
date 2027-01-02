@@ -104,6 +104,8 @@ interface SceneStreamsHost {
   syncPhysics(): void;
   /** The Scene of this streaming actor is there; its Begin Plays follow. */
   arrived(streaming: Actor): void;
+  /** What scripts linked the Portals of these actors' Scenes to is not remembered any more. */
+  forgetLinks(streamings: Iterable<Actor>): void;
   navigation(): Pick<RuntimeNavigation, "registerAgents" | "registerObstacles" | "removeActor">;
   /** Remove an actor instance the way the driver removes any owned actor. */
   removeActor(actor: Actor): void;
@@ -205,6 +207,8 @@ export class SceneStreams implements RuntimeSubsystem {
   private toKeep(stream: SceneStream, outer: string | null = null): KeptStream[] {
     const states = this.host.states();
     if (!this.persistent(stream.actor)) { states.drop(stream.actor.guid); return []; }
+    // Its own unload noted it, with the Scenes inside it. What of that is not stored yet, this one stores as well.
+    if (stream.state === "Unloading") return stream.writing ?? [];
     const nested: KeptStream[] = [];
     for (const actor of stream.actors) {
       this.leaving.add(actor);
@@ -235,9 +239,18 @@ export class SceneStreams implements RuntimeSubsystem {
     return { actor: stream.actor, scene: stream.scene, sceneGuid: stream.assetGuid, document: stream.document!, origin: stream.origin!, idMap: stream.idMap, documentIds: stream.documentIds, actors: stream.actors };
   }
 
-  /** The actor belongs to a Scene with Persistent State, which a load of a save makes again. */
-  replacedByLoad(actor: Actor): boolean {
-    for (let stream = this.actorStream.get(actor); stream; stream = this.actorStream.get(stream.actor)) if (this.persistent(stream.actor)) return true;
+  /**
+   * Whether saves hold this Scene: Persistent State is on for it and for each Scene around it, and a load finds the
+   * outermost Scene Streaming actor again (`nameable`).
+   */
+  private inSaves(stream: SceneStream, nameable: (actor: Actor) => boolean): boolean {
+    const around = this.actorStream.get(stream.actor);
+    return this.persistent(stream.actor) && (around ? this.inSaves(around, nameable) : !stream.actor.destroyed && nameable(stream.actor));
+  }
+
+  /** The actor belongs to a Scene that saves hold, or to one inside it: a load of a save makes that again. */
+  replacedByLoad(actor: Actor, nameable: (actor: Actor) => boolean): boolean {
+    for (let stream = this.actorStream.get(actor); stream; stream = this.actorStream.get(stream.actor)) if (this.inSaves(stream, nameable)) return true;
     return false;
   }
 
@@ -249,7 +262,7 @@ export class SceneStreams implements RuntimeSubsystem {
   savedScenes(nameable: (actor: Actor) => boolean): SavedStreamedScene[] {
     const states = this.host.states(), world = this.host.world(), found = new Map<string, SavedStreamedScene>(), containers = new Map<string, string | null>();
     for (const scene of states.all()) {
-      found.set(`${scene.actor}\0${scene.scene}`, { ...scene, rows: [...scene.rows], loaded: false, chosen: false });
+      found.set(`${scene.actor}\0${scene.scene}`, { ...scene, rows: [...scene.rows], loaded: false, ...this.scripted(scene.actor, scene.scene) });
       containers.set(scene.actor, scene.outer);
     }
     for (const stream of this.streams.values()) {
@@ -264,7 +277,7 @@ export class SceneStreams implements RuntimeSubsystem {
       // One that is going is kept as it was when its unload began.
       const text = writing ? writing.writer.finish() : stream.settled && !going ? states.textOf(this.live(stream)) : found.get(key) ?? { head: null, rows: [] };
       if (going && text.head === null) continue;
-      found.set(key, { actor: guid, scene: stream.assetGuid, outer, loaded: !going, chosen: !going && this.chosen(stream), head: text.head, rows: [...text.rows] });
+      found.set(key, { actor: guid, scene: stream.assetGuid, outer, loaded: !going, ...this.scripted(guid, stream.assetGuid), head: text.head, rows: [...text.rows] });
       containers.set(guid, outer);
     }
     const reachable = (guid: string): boolean => {
@@ -276,30 +289,50 @@ export class SceneStreams implements RuntimeSubsystem {
     return [...found.values()].filter(({ actor }) => reachable(actor));
   }
 
-  /** A script chose the Scene of this actor: it is not the one that the actor was placed with. */
-  private chosen({ actor, assetGuid }: SceneStream): boolean {
+  /** What a script set on a Scene Streaming actor that is there, so that this Scene is kept for it: a save holds no other setting of it. */
+  private scripted(guid: string, scene: string): Pick<SavedStreamedScene, "chosen" | "turnedOn"> {
+    const actor = this.host.world().findActor(guid), component = actor && !actor.destroyed ? this.streamingComponent(actor) : undefined;
+    if (!actor || !component) return { chosen: false, turnedOn: false };
     const around = this.actorStream.get(actor), document = around ? around.document : this.host.mainScene(), id = around ? around.documentIds.get(actor) : actor.guid;
-    const placed = document?.actors.find((row) => row.id === id)?.components.find(({ classId }) => classId === "SceneStreamingComponent")?.properties.sceneGuid;
-    return typeof placed !== "string" || this.host.sceneGuid(placed) !== assetGuid;
+    const placed = document?.actors.find((row) => row.id === id)?.components.find(({ classId }) => classId === "SceneStreamingComponent")?.properties;
+    const target = (key: unknown) => typeof key === "string" ? this.host.sceneGuid(key) : undefined;
+    return { chosen: target(component.getVariable("sceneGuid")) === scene && target(placed?.sceneGuid) !== scene, turnedOn: placed?.persistentState !== true && this.persistent(actor) };
+  }
+
+  /** The loaded Scenes that a load of a save takes away: those that saves hold, and those inside them. */
+  private replacedScenes(nameable: (actor: Actor) => boolean): SceneStream[] {
+    return [...this.streams.values()].filter((stream) => this.inSaves(stream, nameable) || this.replacedByLoad(stream.actor, nameable));
   }
 
   /** The Scenes that `replaceWithSaved` loads, by their guids: those that were loaded as the save was made, and those loaded now. */
-  scenesToRestore(saved: readonly SavedStreamedScene[]): string[] {
-    return [...new Set([...saved.flatMap(({ loaded, scene }) => loaded ? [scene] : []), ...[...this.streams.values()].flatMap((stream) => this.persistent(stream.actor) ? [stream.assetGuid] : [])])];
+  scenesToRestore(saved: readonly SavedStreamedScene[], nameable: (actor: Actor) => boolean): string[] {
+    return [...new Set([...saved.flatMap(({ loaded, scene }) => loaded ? [scene] : []), ...this.replacedScenes(nameable).map(({ assetGuid }) => assetGuid)])];
   }
 
   /**
-   * A save was applied to the main Scene: what it holds takes the place of all that is kept, and each loaded Scene with
-   * Persistent State goes, without Destroyed. Answers which Scenes to load now (`loadSaved`).
+   * A save was applied to the main Scene: what it holds takes the place of all that is kept, and each loaded Scene that
+   * saves hold goes, without Destroyed, with those inside it. Answers which Scenes to load now (`loadSaved`): one inside
+   * with Persistent State off goes only because the one around it does, so it loads again as well.
    */
-  replaceWithSaved(saved: readonly SavedStreamedScene[]): SavedStreamedScene[] {
+  replaceWithSaved(saved: readonly SavedStreamedScene[], nameable: (actor: Actor) => boolean): SavedStreamedScene[] {
+    const states = this.host.states(), world = this.host.world();
+    // What scripts had set comes first: it decides which of the Scenes that are loaded now go.
+    for (const scene of saved) this.setScripted(scene);
     const wanted = new Map(saved.flatMap((scene) => scene.loaded ? [[scene.actor, scene] as const] : []));
-    const loaded = [...this.streams.values()].filter((stream) => this.persistent(stream.actor));
+    const loaded = this.replacedScenes(nameable);
     for (const { actor, assetGuid, state } of loaded)
-      if (state !== "Unloading" && !wanted.has(actor.guid)) wanted.set(actor.guid, { actor: actor.guid, scene: assetGuid, outer: null, loaded: false, chosen: false, head: null, rows: [] });
+      if (state !== "Unloading" && !wanted.has(actor.guid)) wanted.set(actor.guid, { actor: actor.guid, scene: assetGuid, outer: null, loaded: false, chosen: false, turnedOn: false, head: null, rows: [] });
+    this.host.forgetLinks([...saved.map(({ actor }) => actor), ...states.owners()].flatMap((guid) => world.findActor(guid) ?? []));
+    this.host.forgetLinks(loaded.map(({ actor }) => actor));
     this.admission.quietly(() => { for (const stream of loaded) this.retire(stream); });
-    this.host.states().replace(saved);
+    states.replace(saved);
     return [...wanted.values()];
+  }
+
+  private setScripted({ actor: guid, scene, chosen, turnedOn }: SavedStreamedScene): void {
+    const actor = this.streamingActor(this.host.world().findActor(guid)), component = actor && this.streamingComponent(actor);
+    if (turnedOn) component?.setVariable("persistentState", true);
+    if (chosen) component?.setVariable("sceneGuid", scene);
   }
 
   /**
@@ -312,12 +345,12 @@ export class SceneStreams implements RuntimeSubsystem {
     for (;;) {
       const index = left.findIndex(({ actor }) => this.streamingActor(world.findActor(actor)));
       if (index < 0 || over()) break;
-      const scene = left.splice(index, 1)[0]!, actor = world.findActor(scene.actor)!, component = this.streamingComponent(actor);
+      const scene = left.splice(index, 1)[0]!, actor = world.findActor(scene.actor)!;
+      this.setScripted(scene);
       if (scene.loaded && !this.persistent(actor)) {
         warn(`${actorDisplayName(actor)} no longer has Persistent State on, so its Scene was not loaded.`);
         continue;
       }
-      if (scene.chosen) component?.setVariable("sceneGuid", scene.scene);
       try {
         await this.load(actor);
         const stream = this.streams.get(scene.actor);

@@ -17,7 +17,8 @@ const room = (when) => tell([when, ctx.isSceneLoaded(door("Hall")) ? "hall" : "n
   ctx.getAllActorsOfClass("Rat").length + " rats at " + ctx.getAllActorsOfClass("Rat").map((rat) => Math.round(rat.transform.position.x)).join("/")].join(" | "));
 const change = (y) => { const gate = ctx.getAllActorsOfClass("Gate")[0]; gate.setVariable("$Open", true); gate.transform.position = { x: 0, y, z: 0 }; ctx.getAllActorsOfClass("Rat")[0].transform.position = { x: y + 7, y: 0, z: 0 }; };
 const tour = async () => { room("loaded"); await ctx.unloadSceneBlocking(door("Hall")); await ctx.loadSceneBlocking(door("Cellar")); await ctx.delayOneTick(); room("below"); };
-if ((await ctx.loadGame()).ok) await tour();
+// The save goes at the end, so that the next host begins without one: Play and a Preview Build share theirs.
+if ((await ctx.loadGame()).ok) { await tour(); await ctx.deleteSave(); }
 else {
   await ctx.loadSceneBlocking(door("Cellar")); await ctx.delayOneTick(); change(100); await ctx.delayOneTick();
   await ctx.unloadSceneBlocking(door("Cellar"));
@@ -53,27 +54,22 @@ test("Load Game brings streamed Scenes with Persistent State back as they were s
     actors: [createActor("director", "Director", { classId: "Director" }), ...doors],
     settings: (settings) => {
       settings.gameInstanceClass = "Game";
-      settings.saveGame = { definitionGuid: SAVE.id, defaultSlot: "one", defaultProfile: "default", wipeOnPlay: true };
+      settings.saveGame = { definitionGuid: SAVE.id, defaultSlot: "one", defaultProfile: "default", wipeOnPlay: false };
     },
     files: async (versions) => Object.fromEntries([
       ["assets/Progress.savegame.hasset", await encodeAssetDocument({ guid: SAVE.id, name: "Progress", type: "SaveGame", version: 1, payload: { ...SAVE } })],
       ...await Promise.all(Object.entries(ROOMS).map(async ([name, id]) => [`assets/${name}.scene.hasset`, await encodeAssetDocument({ guid: id, type: "Scene", name, version: versions.currentVersion("Scene"),
         payload: { ...createDefaultScene(), actors: [createActor("gate", "Gate", { classId: "Gate", components: [createMeshComponent("gate-mesh", "box")] })] } as unknown as Record<string, unknown> }, { dependencies: [guid(2)] })] as const)),
     ]),
-  }, async ({ name, said, restart }) => {
+  }, async ({ said, restart }) => {
     await expect(said("done")).toBeVisible({ timeout: 60_000 });
     const first = await said("told").innerText();
-    // Play and a Preview Build forget their saves at each start here, so only a package has one for a new session.
-    if (!name.startsWith("package")) return [first];
     await restart();
     await expect(said("done")).toBeVisible({ timeout: 60_000 });
     return [first, await said("told").innerText()];
   });
   const loaded = "gate open again, Game loaded with 1 gates, loaded | hall | no cellar | open 300 | 1 rats at 307, gate open again, below | no hall | cellar | open 100 | 1 rats at 107";
-  // The Cellar is loaded as the game loads the save, which has it as not loaded: it comes back as well, as it was saved.
-  expect(found.Play).toEqual(["told: gate open again, gate open again, Game loaded with 2 gates, loaded | hall | cellar | open 300 | open 100 | 2 rats at 307/107, below | no hall | cellar | open 100 | 1 rats at 107"]);
-  expect(found.package[1]).toBe(`told: ${loaded}`);
-  expect(found["Preview Build"]).toEqual(found.Play);
-  expect(found.package[0]).toBe(found.Play[0]);
-  expectAlike({ ...found, Play: found.package, "Preview Build": found.package });
+  // In the first session the Cellar is loaded as the game loads the save, which has it as not loaded: it comes back as well, as it was saved.
+  expect(found.Play).toEqual(["told: gate open again, gate open again, Game loaded with 2 gates, loaded | hall | cellar | open 300 | open 100 | 2 rats at 307/107, below | no hall | cellar | open 100 | 1 rats at 107", `told: ${loaded}`]);
+  expectAlike(found);
 });

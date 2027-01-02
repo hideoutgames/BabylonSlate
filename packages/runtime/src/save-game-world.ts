@@ -50,7 +50,7 @@ export interface SaveGameWorldHost {
   sceneId(): string;
   eligible(actor: Actor): boolean;
   /** The actor belongs to a streamed Scene that the load makes again, so nothing of the save may hold on to it. */
-  replaced(actor: Actor): boolean;
+  replaced(actor: Actor, nameable: (actor: Actor) => boolean): boolean;
   /** The streamed Scenes with Persistent State as they are, by Scene Streaming actors that a save can name (`nameable`). */
   streamedScenes(nameable: (actor: Actor) => boolean): SavedStreamedScene[];
   isSpawned(actor: Actor): boolean;
@@ -167,6 +167,9 @@ export class SaveGameWorld {
     const id = this.identity.get(actor);
     return id !== undefined && this.tracked.get(id)?.actor === actor && hasSaveGameComponent(actor);
   }
+
+  /** `nameable`, for those who ask by a function. */
+  readonly finds = (actor: Actor): boolean => this.nameable(actor);
 
   get hasFinalState(): boolean { return this.final !== null; }
 
@@ -416,7 +419,7 @@ export class SaveGameWorld {
       .map((entry) => this.captureActor(entry));
     // Validate references before persisting.
     const names = new Map([...this.tracked.values()].flatMap(({ actor, id }) => id === actor.guid || !this.nameable(actor) ? [] : [[actor.guid, id] as const]));
-    const snapshot = { version: 1, sceneId: this.scene, actors, ...renameActors(this.host.streamedScenes((actor) => this.nameable(actor)), names) } satisfies WorldSave;
+    const snapshot = { version: 1, sceneId: this.scene, actors, ...renameActors(this.host.streamedScenes(this.finds), names) } satisfies WorldSave;
     this.state.validateReferences(snapshot.actors, this.liveTargets());
     for (const entry of this.tracked.values()) entry.captured = true;
     return snapshot as unknown as SaveGameValue;
@@ -450,7 +453,7 @@ export class SaveGameWorld {
     const prepared = new Map<string, Actor>();
     if (snapshot.sceneId !== this.scene) return { snapshot, restores: false, prepared, targets: new Map(), plans: new Map(), problems: [], skipped: new Set() };
     const targets = this.liveTargets();
-    for (const [id, actor] of targets) if (this.host.replaced(actor)) targets.delete(id);
+    for (const [id, actor] of targets) if (this.host.replaced(actor, this.finds)) targets.delete(id);
     const plans = new Map<string, StagedActor>();
     const problems: string[] = [];
     const ids = new Set<string>(), skipped = new Set<string>();

@@ -214,7 +214,7 @@ export class SessionBoundaries {
       eligible: (actor) => !actor.sceneLayerId && !this.host.streams().isStreamActor(actor),
       isSpawned: (actor) => this.savedActors.has(actor),
       classAssetGuid: (classId) => this.host.scripts().scriptsFor(classId)[0]?.assetGuid ?? this.host.classAssetGuids().get(classId),
-      replaced: (actor) => this.host.streams().replacedByLoad(actor),
+      replaced: (actor, nameable) => this.host.streams().replacedByLoad(actor, nameable),
       streamedScenes: (nameable) => this.host.streams().savedScenes(nameable),
       resolveClass: (classId, assetGuid) => this.resolveClass(classId, assetGuid),
       classProblem: (_classId, assetGuid) => {
@@ -331,7 +331,7 @@ export class SessionBoundaries {
         settleMembership();
         const needed = state.classesToMake(saved);
         classErrors = needed.length ? await this.host.loadClasses(needed, SAVED_CLASSES) : new Map();
-        const scenes = await this.acquireSceneFiles(state.streamedScenes(saved));
+        const scenes = await this.acquireSceneFiles(state.streamedScenes(saved), state.finds);
         assertRunning();
         settleMembership();
         const staged = state.stage(saved);
@@ -347,7 +347,7 @@ export class SessionBoundaries {
           const report = this.host.gameLoading().restore(() => state.apply(staged));
           this.waitingSettle = null;
           if (report.actorsRestored) {
-            this.pendingScenes = this.host.streams().replaceWithSaved(state.appliedStreamedScenes(staged));
+            this.pendingScenes = this.host.streams().replaceWithSaved(state.appliedStreamedScenes(staged), state.finds);
             if (this.pendingScenes.length) state.settleLater(staged);
           }
           return report;
@@ -411,8 +411,8 @@ export class SessionBoundaries {
    * Gets the files of every streamed Scene that the load is going to load, while nothing has changed yet. A Scene whose
    * files do not come fails the load; one that the game no longer has is left out of it, and named in the answer.
    */
-  private async acquireSceneFiles(saved: readonly SavedStreamedScene[]): Promise<string[]> {
-    const guids = this.host.streams().scenesToRestore(saved), gone = guids.filter((guid) => !this.host.hasScene(guid));
+  private async acquireSceneFiles(saved: readonly SavedStreamedScene[], nameable: (actor: Actor) => boolean): Promise<string[]> {
+    const guids = this.host.streams().scenesToRestore(saved, nameable), gone = guids.filter((guid) => !this.host.hasScene(guid));
     const files = await Promise.allSettled(guids.flatMap((guid) => gone.includes(guid) ? [] : this.host.acquireScene(guid, "a saved game") ?? []));
     for (const result of files) if (result.status === "fulfilled") this.sceneFiles.push(result.value);
     const failed = files.find((result) => result.status === "rejected");

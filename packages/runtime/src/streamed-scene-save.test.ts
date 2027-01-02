@@ -249,6 +249,92 @@ describe("streamed Scenes in a save", () => {
     } finally { game.runtime.stop(); }
   });
 
+  it.each([true, false])("brings a room back whose Persistent State and Target Scene a script had set (loaded at the save: %s)", async (loaded) => {
+    const scenes = { room: ROOM(), attic: { ...room(at("trunk", 3)), name: "Attic" } }, actors = [door("door", "room", false), player()];
+    const first = await play({ scenes, actors });
+    const part = (game: Game) => game.target().components[0]!;
+    part(first).setVariable("persistentState", true);
+    part(first).setVariable("sceneGuid", "attic");
+    await first.enter();
+    first.find("trunk").transform.position.x = 44;
+    if (!loaded) await first.leave();
+    await first.save();
+    first.runtime.stop();
+    const game = await play({ scenes, actors, storage: first.storage });
+    try {
+      await game.load();
+      await game.tick();
+      expect(game.runtime.getSceneState(game.target())).toBe(loaded ? "Loaded" : "Unloaded");
+      if (!loaded) await game.enter();
+      expect(x(game.find("trunk"))).toBe(44);
+      // Turned off since, in the same session: the save has it on.
+      part(game).setVariable("persistentState", false);
+      game.find("trunk").transform.position.x = 1;
+      await game.tick();
+      await game.load();
+      if (!loaded) { await game.leave(); await game.enter(); }
+      expect([x(game.find("trunk")), part(game).getVariable("persistentState"), game.warnings()]).toEqual([44, true, []]);
+    } finally { game.runtime.stop(); }
+  });
+
+  describe("with a room inside a room, of which one has Persistent State", () => {
+    const house = (outer: boolean, inner: boolean) => ({ actors: [door("door", "room", outer), player()], scenes: { room: room(at("crate", 2), door("hatch", "cellar", inner)), cellar: { ...room(at("barrel", 3)), name: "Cellar" } } });
+    async function inside(game: Game) {
+      await game.enter();
+      const hatch = () => game.inside().find(({ classId }) => classId === "SceneStreamingActor")!.guid;
+      await game.enter(hatch());
+      game.find("crate").transform.position.x = 20;
+      game.find("barrel", hatch()).transform.position.x = 30;
+      return hatch;
+    }
+
+    it("leaves both alone when the outer one has it off, as the save holds neither", async () => {
+      const game = await play(house(false, true));
+      try {
+        const hatch = await inside(game), crate = game.find("crate"), barrel = game.find("barrel", hatch());
+        await game.save();
+        crate.transform.position.x = 21;
+        barrel.transform.position.x = 31;
+        await game.load();
+        expect([crate.destroyed, barrel.destroyed, x(crate), x(barrel)]).toEqual([false, false, 21, 31]);
+      } finally { game.runtime.stop(); }
+    });
+
+    it("loads the inner one again, fresh, when it goes with the outer one and has it off itself", async () => {
+      const game = await play(house(true, false));
+      try {
+        const hatch = await inside(game), barrel = game.find("barrel", hatch());
+        await game.save();
+        await game.load();
+        expect(barrel.destroyed).toBe(true);
+        expect([x(game.find("crate")), game.runtime.getSceneState(game.target(hatch())), x(game.find("barrel", hatch()))]).toEqual([20, "Loaded", 3]);
+      } finally { game.runtime.stop(); }
+    });
+  });
+
+  it.each(["loaded", "away"])("leads a room's Portal where it led at the save, and not where a script linked it since (the room %s)", async (where) => {
+    const portal = (id: string, px: number) => ({ ...createActor(id, id, { components: [{ id: `${id}-portal`, classId: "PortalComponent", properties: {}, parentId: null }] as never }), transform: { position: [px, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] } as SerializedActor["transform"] });
+    const game = await play({ actors: [door("door"), portal("one", 100), portal("two", 200), player()], scenes: { room: room(portal("gate", 1)) } });
+    try {
+      const exit = (id: string) => game.target(id).components[0]!, gate = () => game.find("gate").components[0]!;
+      const link = (to: string) => { (game.runtime as unknown as { scriptHost: { createContext(self: Actor, dt: number, tick: number): { callComponentFunction(component: unknown, name: string, args: object): void } } }).scriptHost.createContext(game.find("gate"), 1 / 60, 0).callComponentFunction(gate(), "linkPortal", { linkTo: exit(to) }); };
+      await game.enter();
+      link("one");
+      if (where === "away") await game.leave();
+      await game.save();
+      if (where === "away") await game.enter();
+      link("two");
+      if (where === "away") await game.leave();
+      await game.load();
+      if (where === "away") await game.enter();
+      await game.tick();
+      expect(gate().getVariable("linkTo")).toBe(exit("one"));
+      await game.leave();
+      await game.enter();
+      expect(gate().getVariable("linkTo")).toBe(exit("one"));
+    } finally { game.runtime.stop(); }
+  });
+
   it("restores no room from a save that was made in another main Scene", async () => {
     const first = await play();
     await first.enter();
@@ -372,6 +458,7 @@ describe("streamed Scenes in a save", () => {
     await change(first);
     first.find("shelf").transform.position.x = 50;
     first.find("vase").setVariable("$age", 9);
+    first.find("vase").tickEnabled = false;
     await first.save();
     first.runtime.stop();
     // The Chest lost its gold, the shelf is gone, and no Class Rat is left: the vase is of another one.
@@ -379,7 +466,7 @@ describe("streamed Scenes in a save", () => {
     const game = await play({ storage: first.storage, scenes: { room: room(at("chest", 1, { classId: "Chest" }), at("crate", 2), at("lamp", 4), at("vase", 6)) }, scripts: [chest, ALLY, PLAYER, GAME] });
     try {
       await game.load();
-      expect([x(game.find("crate")), Boolean(game.find("lamp")), x(game.find("vase")), game.inside().length]).toEqual([70, false, 6, 3]);
+      expect([x(game.find("crate")), Boolean(game.find("lamp")), x(game.find("vase")), game.find("vase").tickEnabled, game.inside().length]).toEqual([70, false, 6, true, 3]);
       const warnings = game.warnings();
       expect(warnings).toHaveLength(1);
       for (const part of ["the Scene Room", "m-gold", "no longer has the actor shelf", "no actors of Class Rat", "is of another Class than in the save (Rat)"]) expect(warnings[0]).toContain(part);
@@ -403,7 +490,7 @@ describe("streamed Scenes in a save", () => {
   });
 
   it("marks spawned actors, which have another id in the next session, and only whole ids", () => {
-    const scene = { actor: "door", scene: "room", outer: null, loaded: true, chosen: false, head: "{}", rows: ['{"id":"spawned:rt-7","a":"world:rt-1","b":"world:rt-12","c":"start-1","d":"rt-7:mesh"}'] };
+    const scene = { actor: "door", scene: "room", outer: null, loaded: true, chosen: false, turnedOn: false, head: "{}", rows: ['{"id":"spawned:rt-7","a":"world:rt-1","b":"world:rt-12","c":"start-1","d":"rt-7:mesh"}'] };
     const { streamedScenes, names } = renameActors([scene], new Map([["rt-1", "spawn:x"]]));
     const [spawned, ...others] = names;
     expect([streamedScenes[0]!.rows, others]).toEqual([['{"id":"spawned:saved-actor:0;","a":"world:saved-actor:1;","b":"world:gone","c":"start-1","d":"saved-actor:0;:mesh"}'], ["spawn:x"]]);
@@ -430,7 +517,7 @@ describe("streamed Scenes in a save", () => {
   });
 
   it("takes no damaged Scene", () => {
-    const scene = { actor: "door", scene: "room", outer: null, loaded: true, chosen: false, head: '{"destroyed":[],"script":{},"classes":[]}', rows: ['{"id":"placed:a","classId":"Actor","spawned":false,"destroyed":false,"variables":{},"components":{}}'] };
+    const scene = { actor: "door", scene: "room", outer: null, loaded: true, chosen: false, turnedOn: false, head: '{"destroyed":[],"script":{},"classes":[]}', rows: ['{"id":"placed:a","classId":"Actor","spawned":false,"destroyed":false,"variables":{},"components":{}}'] };
     expect(validStreamedScenes([scene])).toBe(true);
     for (const damage of [{ rows: ["{"] }, { rows: ['{"id":1}'] }, { head: "[]" }, { head: null }, { loaded: 1 }, { outer: 3 }]) expect(validStreamedScenes([{ ...scene, ...damage }])).toBe(false);
   });

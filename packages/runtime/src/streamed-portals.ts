@@ -72,6 +72,11 @@ export class StreamedPortals {
     }
   }
 
+  /** A load of a save brings the Scenes of these actors back as they were then: what scripts linked their Portals to since is over. */
+  forget(streamings: Iterable<Actor>): void {
+    for (const streaming of streamings) this.outward.delete(streaming);
+  }
+
   /** The Scene of `streaming` is there, before its Begin Play: its Portals lead where they led, and those into it again. */
   arrived(streaming: Actor): void {
     const streams = this.host.streams();

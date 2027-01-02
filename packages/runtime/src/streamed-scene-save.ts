@@ -12,6 +12,8 @@ export interface SavedStreamedScene {
   loaded: boolean;
   /** A script had chosen this Scene for the actor, which has another one in its own Scene. */
   chosen: boolean;
+  /** A script had turned Persistent State on, which the actor has off in its own Scene. */
+  turnedOn: boolean;
   /** What is kept of it (`KeptScene`), as text; null when it is as its document says. */
   head: string | null;
   rows: string[];
@@ -25,7 +27,7 @@ const strings = (value: unknown): value is string[] => Array.isArray(value) && v
 export function validStreamedScenes(value: unknown): value is SavedStreamedScene[] {
   return Array.isArray(value) && value.every((scene: unknown) => {
     if (!record(scene) || typeof scene.actor !== "string" || typeof scene.scene !== "string" || (scene.outer !== null && typeof scene.outer !== "string") ||
-      typeof scene.loaded !== "boolean" || typeof scene.chosen !== "boolean" || !strings(scene.rows)) return false;
+      typeof scene.loaded !== "boolean" || typeof scene.chosen !== "boolean" || typeof scene.turnedOn !== "boolean" || !strings(scene.rows)) return false;
     if (scene.head === null) return scene.rows.length === 0;
     const head = typeof scene.head === "string" ? parsed(scene.head) : undefined;
     return record(head) && strings(head.destroyed) && strings(head.classes) && record(head.script) && scene.rows.every((row) => validSavedActor(parsed(row)));

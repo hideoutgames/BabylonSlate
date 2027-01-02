@@ -71,6 +71,7 @@ export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDrive
     slot: (actor) => rt.actorSlot(actor),
     syncPhysics: () => rt.physics.main.syncFromWorld(rt.world),
     arrived: (streaming) => rt.streamedPortals.arrived(streaming),
+    forgetLinks: (streamings) => rt.streamedPortals.forget(streamings),
     navigation: () => rt.navigation,
     removeActor: (actor) => rt.actors.remove(actor),
     cancelInvalidTweens: () => rt.tweens.cancelInvalid(),
