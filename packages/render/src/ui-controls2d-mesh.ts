@@ -17,7 +17,7 @@ import { sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { copyMaterialOf } from "./unlit-material";
 import { updateUnlitBinding } from "./unlit-material-blocks";
-import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
+import { createText2DMesh, text2DMeshLayout, text2DRedraw } from "./text2d-mesh";
 import { VisualBundle } from "./visual-bundle";
 
 type Surface = { mesh: Mesh; role: "background" | "track" | "fill" | "thumb" | "indicator"; fallback: OverlayUnlitFallback };
@@ -51,6 +51,10 @@ export interface UIControl2DMesh {
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
+
+/** A text of a control, and what it was last drawn with. */
+type LabelFit = "wrap" | "shrink" | "ellipsis";
+interface Label { mesh: Mesh; text: string; width: number; height: number; fontSize: number; textColor: string; fit: LabelFit }
 
 /** A control's background, at rest and with focus. */
 const BACKGROUND_HEX = "#272b35";
@@ -119,7 +123,7 @@ function setVector(vector: Vector3, x: number, y: number, z: number): void {
 export function createUIControl2DMesh(scene: Scene, name: string, source: UIControl2DSource, assets?: MeshAssetContext, componentId?: string): Mesh {
   const bundle = new VisualBundle();
   const surfaces: Surface[] = [];
-  const labels = new Map<string, { mesh: Mesh; key: string }>();
+  const labels = new Map<string, Label>();
   const surface = (role: Surface["role"], suffix: string, color: string, alpha = 1): Mesh => {
     const mesh = bundle.ownRenderUser(createEnginePlane(suffix, { size: 1 }, scene));
     const fallback = applyUserInterfaceFallback(mesh, Color3.FromHexString(color).asArray() as [number, number, number], alpha);
@@ -189,26 +193,37 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
      * asked again).
      */
     const shown = new FrameSet<Mesh>();
-    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap", z = lift(-0.02)) => {
-      const p = visual.properties;
-      const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
-      let entry = labels.get(id);
-      if (entry?.key !== key) {
-        entry?.mesh.dispose();
-        // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
-        const next = createText2DMesh(scene, `${name}:${id}`, {
-          text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
-          alignment: "center", verticalAlignment: "center", wrapWidth: fit === "shrink" ? 0 : width, wrapHeight: height, hitTest: "ignore",
-          ...(fit === "ellipsis" ? { overflowPolicy: "ellipsis", [TEXT2D_LINE_WRAP_KEY]: 0 } : {}),
-        }, assets, { parent: mesh });
-        for (const child of [next, ...next.getChildMeshes()]) {
-          child.isPickable = false;
-          child.metadata = { ...child.metadata, uiControl2DDecoration: true };
-          child.alphaIndex = 20;
-        }
-        entry = { mesh: next, key };
-        labels.set(id, entry);
+    const writeLabel = (id: string, held: Label | undefined, text: string, width: number, height: number, fit: LabelFit): Label => {
+      const { fontSize, textColor } = visual.properties;
+      // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
+      const properties = {
+        text, renderer: "bitmap", size: fontSize, color: Color3.FromHexString(textColor).asArray(),
+        alignment: "center", verticalAlignment: "center", wrapWidth: fit === "shrink" ? 0 : width, wrapHeight: height, hitTest: "ignore",
+        ...(fit === "ellipsis" ? { overflowPolicy: "ellipsis", [TEXT2D_LINE_WRAP_KEY]: 0 } : {}),
+      };
+      // With the meshes it has where it can, as a 2D Text that a game rewrites: one made anew has the layer ask each
+      // visual in it for its readiness again.
+      const redraw = held && text2DRedraw(held.mesh, properties, assets);
+      if (held && redraw) {
+        redraw.apply();
+        return Object.assign(held, { text, width, height, fontSize, textColor, fit });
       }
+      held?.mesh.dispose();
+      const next = createText2DMesh(scene, `${name}:${id}`, properties, assets, { parent: mesh });
+      for (const child of [next, ...next.getChildMeshes()]) {
+        child.isPickable = false;
+        child.metadata = { ...child.metadata, uiControl2DDecoration: true };
+        child.alphaIndex = 20;
+      }
+      const entry: Label = { mesh: next, text, width, height, fontSize, textColor, fit };
+      labels.set(id, entry);
+      return entry;
+    };
+    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: LabelFit = "wrap", z = lift(-0.02)) => {
+      const p = visual.properties;
+      let entry = labels.get(id);
+      if (!entry || entry.text !== text || entry.width !== width || entry.height !== height || entry.fontSize !== p.fontSize || entry.textColor !== p.textColor || entry.fit !== fit)
+        entry = writeLabel(id, entry, text, width, height, fit);
       setVector(entry.mesh.position, x, y, z);
       const measured = text2DMeshLayout(entry.mesh);
       const scale = fit === "shrink" && measured && measured.width > width ? width / measured.width : 1;
