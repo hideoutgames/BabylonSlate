@@ -96,12 +96,13 @@ describe("what a Scene Layer's frame makes", () => {
   }, 120_000);
 
   it("would show one small object made in each frame and dropped", () => {
-    const before = objects(() => {}, 4).count;
     let seen = 0;
     const observer = scene.onBeforeRenderObservable.add(function dropped() { const size = { width: step, height: 2 }; seen += size.height; });
-    expect(objects(() => {}, 4).count - before).toBeCloseTo(1, 1);
+    // By its maker: how much of a round of the layer's comparison four frames hold differs from one reading to the next.
+    expect(objects(() => {}, 4).makers.split("\n")).toContain("1 dropped (scene-layer-traced-objects.test.ts)");
     expect(seen).toBeGreaterThan(0);
     scene.onBeforeRenderObservable.remove(observer);
+    expect(objects(() => {}, 4).makers).not.toContain("dropped");
   }, 60_000);
 });
 
