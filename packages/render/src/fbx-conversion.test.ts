@@ -112,6 +112,21 @@ describe("FBX canonical conversion", () => {
     ]);
   });
 
+  it("turns Flip Green Channel on for a normal map that the FBX names as a DirectX one, and says so", async () => {
+    const source = fixture("maxPbrMaterial_metalRough.fbx"), texture = new Uint8Array(readFileSync(new URL("../../../e2e/fixtures/albedo.png", import.meta.url)));
+    const named = (name: string) => ({ name: source.name, bytes: new TextEncoder().encode(new TextDecoder().decode(source.bytes).replaceAll("normal.png", name)) });
+    const sidecars = ["albedo.png", "occlusion.png", "opacity.png", "emission.png", "roughness.png"];
+    for (const [name, down] of [["bricks_nor_dx_2k.png", true], ["bricks_nor_gl_2k.png", false]] as const) {
+      const bytes = await convertFbxToGlb(named(name), [...sidecars, name].map((file) => ({ name: file, bytes: texture })));
+      const imported = await importModel(bytes, { fileName: "metalRough.glb", existingGuids: new Set() });
+      const normals = imported.filter(({ type, payload }) => type === "Texture" && payload.usage === "normal");
+      expect(normals.map(({ payload }) => payload.flipGreenChannel)).toEqual([down ? true : undefined]);
+      expect(imported.filter(({ payload }) => payload.flipGreenChannel)).toHaveLength(down ? 1 : 0);
+      const notes = imported.flatMap((result) => result.notices ?? []).map(({ message }) => message).filter((message) => message.includes("DirectX"));
+      expect(notes).toEqual(down ? [expect.stringContaining(`${normals[0]!.name} is a DirectX normal map (dx)`)] : []);
+    }
+  });
+
   it("converts a static FBX into a loadable GLB in Y-up meters", async () => {
     const bytes = await convertFbxToGlb(fixture("box.fbx"));
     expect(parseGlbForBrowse(bytes)!.animations).toHaveLength(0);

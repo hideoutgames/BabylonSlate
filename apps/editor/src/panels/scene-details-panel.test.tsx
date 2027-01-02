@@ -1546,7 +1546,7 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(screen.getByTestId("search-item-scene-cave"));
     expect(harness.applySceneChange).toHaveBeenCalledTimes(1);
     const selected = harness.applySceneChange.mock.calls[0]![1];
-    expect(selected.actors[0]?.components[0]?.properties).toEqual({ sceneGuid: "scene-cave", sceneName: "Cave" });
+    expect(selected.actors[0]?.components[0]?.properties).toMatchObject({ sceneGuid: "scene-cave", sceneName: "Cave" });
     expect(selected.actors[0]?.components[1]?.properties.text).toBe("Cave");
     harness.scene = selected;
     view.rerender(<SceneDetailsPanel {...({} as IDockviewPanelProps)} />);
@@ -1554,7 +1554,7 @@ describe("SceneDetailsPanel authoring", () => {
     fireEvent.click(await screen.findByTestId("search-item-__none__"));
     expect(harness.applySceneChange).toHaveBeenCalledTimes(2);
     const cleared = harness.applySceneChange.mock.calls[1]![1];
-    expect(cleared.actors[0]?.components[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
+    expect(cleared.actors[0]?.components[0]?.properties).toMatchObject({ sceneGuid: "", sceneName: "" });
     expect(cleared.actors[0]?.components[1]?.properties.text).toBe("Unassigned Scene");
   });
 

@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Scene } from "@babylonjs/core/scene";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
-import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Material } from "@babylonjs/core/Materials/material";
 import {
   createDefaultMaterialDocument,
@@ -18,7 +19,7 @@ import {
   type MaterialFunctionDocument,
 } from "@haptic/shader-graph";
 import { isMaterialFallback } from "./material-fallback";
-import { MaterialLibrary } from "./material-library";
+import { MaterialLibrary, ownedMaterialPreparation } from "./material-library";
 import { acquireAuthoredMaterialVariant, MaterialCompileStalled, waterVariantBase } from "./material-compiler";
 import { createWaterMesh } from "./water-mesh";
 import { createDefaultWaterDefinition, normalizeWaterBody } from "@haptic/core";
@@ -32,8 +33,10 @@ import { applyUserInterfaceFallback } from "./overlay-texture-quad";
 import { isUnlitMaterial } from "./unlit-material";
 import { QualityTextureBlock } from "./texture-quality";
 import { nodeBlockName } from "./test-support/material-node-blocks";
+import { RENDER_QUALITY_PROFILES, type MaterialParameterValue, type QualityLevel } from "@haptic/core";
 import { takeColorUploads } from "./texture-test-fixtures";
 import { worldDebugFingerprint } from "./world-debug";
+import { updateSceneRenderingSettings } from "./render-settings";
 
 const disposers: Array<() => void> = [];
 
@@ -587,7 +590,7 @@ describe("material library", () => {
     scene.getEngine().onEffectErrorObservable.notifyObservers({ effect, errors: log });
     await Promise.resolve();
     expect(isMaterialFallback(rootMesh.material)).toBe(true);
-    expect(instanceMesh.material).toBe(rootMesh.material);
+    expect(isMaterialFallback(instanceMesh.material)).toBe(true);
     // One Material, one report, however many copies of it failed.
     expect(onTextureError).toHaveBeenCalledTimes(1);
     expect(library.materialFor(scene, "material", { instanceKey: "actor" })).toBeNull();
@@ -606,6 +609,23 @@ describe("material library", () => {
     const compile = vi.spyOn(first.material, "forceCompilationAsync").mockRejectedValue(log);
     expect(await first.ready).toEqual([{ code: "material.compile.failed", message: log, severity: "error" }]);
     expect(compile).toHaveBeenCalledWith(mesh);
+  });
+
+  it("compiles a replacement for the instances of its meshes too, before they draw it", async () => {
+    const scene = host(), library = new MaterialLibrary();
+    disposers.push(() => library.dispose());
+    const first = library.acquire(scene, "mat-1", tinted(1)), mesh = MeshBuilder.CreateBox("box", {}, scene);
+    if (!first.ok) throw new Error("Expected a compiled material");
+    await first.ready;
+    mesh.material = first.material;
+    mesh.createInstance("copy");
+    const compile = vi.spyOn(NodeMaterial.prototype, "forceCompilationAsync");
+    disposers.push(() => compile.mockRestore());
+    const second = library.acquire(scene, "mat-1", tinted(0.5));
+    if (!second.ok) throw new Error("Expected a compiled material");
+    await second.ready;
+    expect(mesh.material).toBe(second.material);
+    expect(compile.mock.calls.map(([target, options]) => [target, options?.useInstances === true])).toEqual([[mesh, false], [mesh, true]]);
   });
 
   it("compiles a replacement for its meshes while the published generation stays bound", async () => {
@@ -699,13 +719,17 @@ describe("material library", () => {
     broken.nodes = [...broken.nodes, { id: "bogus", type: "math.doesNotExist", position: { x: 0, y: 0 }, properties: {} }];
     const drawn = library.resolve(scene, "broken", broken);
     expect(isMaterialFallback(drawn)).toBe(true);
-    // Every object that asks draws the same one, and the Material is reported once.
-    expect(library.resolve(scene, "broken", broken, { instanceKey: "actor" })).toBe(drawn);
+    // Every object that asks draws the same one, a private copy one of its own of that build, and the Material is reported once.
+    expect(library.resolve(scene, "broken", broken)).toBe(drawn);
+    const own = library.resolve(scene, "broken", broken, { instanceKey: "actor" })!;
+    expect([isMaterialFallback(own), library.resolve(scene, "broken", broken, { instanceKey: "actor" }) === own, own === drawn]).toEqual([true, true, domain === "particle"]);
+    expect([own.metadata.materialDomain, own.attachedBlocks[0]]).toEqual([drawn!.metadata.materialDomain, drawn!.attachedBlocks[0]]);
     expect(onMaterialFailure).toHaveBeenCalledTimes(1);
     expect(onMaterialFailure).toHaveBeenCalledWith("broken", [expect.objectContaining({ nodeId: "bogus" })]);
     // It takes the place of a Material of its Domain: a 2D component, a 2D Text or a decal accepts it.
     expect(drawn!.metadata.materialDomain).toBe(domain === "landscape" ? "surface" : domain);
     await vi.waitFor(() => expect(drawn!.buildIsInProgress).toBe(false));
+    expect(own.buildId).toBe(drawn!.buildId);
   });
 
   it("skips a Post-Process Material that does not compile rather than covering the game", () => {
@@ -941,7 +965,7 @@ describe("material library", () => {
       ...doc.edges.filter((edge) => !(edge.targetNodeId === "output" && edge.targetPinId === "baseColor")),
       { id: "e-tint-out", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
     ] };
-    const plan = library.planFor(edited);
+    const plan = library.planFor(scene, edited);
     expect(plan.ok && first.ok && plan.plan.hash !== first.plan.hash).toBe(true);
     expect(library.isCompiled(scene, "mat-1", edited)).toBe(false);
     const second = library.acquire(scene, "mat-1", edited);
@@ -1438,21 +1462,21 @@ describe("shared material plans", () => {
   it("shares one lowering of equal content across libraries, documents and functions records", () => {
     const editor = libraryWith(() => ({ tint: createDefaultMaterialFunctionDocument("Tint") }));
     const play = libraryWith(() => ({ tint: createDefaultMaterialFunctionDocument("Tint") }));
-    const first = editor.planFor(callingDocument("shared-equal"));
+    const first = editor.planFor(host(), callingDocument("shared-equal"));
     expect(first.ok).toBe(true);
-    expect(play.planFor(callingDocument("shared-equal"))).toBe(first);
+    expect(play.planFor(host(), callingDocument("shared-equal"))).toBe(first);
   });
 
   it("looks up an unchanged document without serializing it, though its host builds a new functions record each time", () => {
     const tint = boostedTint();
     const library = libraryWith(() => ({ tint }));
-    const doc = callingDocument("shared-steady");
-    const first = library.planFor(doc);
+    const doc = callingDocument("shared-steady"), scene = host();
+    const first = library.planFor(scene, doc);
     const stringify = vi.spyOn(JSON, "stringify");
     const parse = vi.spyOn(JSON, "parse");
     try {
-      expect(library.planFor(doc)).toBe(first);
-      expect(library.planFor(doc)).toBe(first);
+      expect(library.planFor(scene, doc)).toBe(first);
+      expect(library.planFor(scene, doc)).toBe(first);
       expect(stringify).not.toHaveBeenCalled();
       expect(parse).not.toHaveBeenCalled();
     } finally {
@@ -1480,5 +1504,250 @@ describe("shared material plans", () => {
     expect(play.plan).toBe(editor.plan);
     await Promise.all([editor.ready, play.ready]);
     expect(editor.plan).toEqual(pristine.ok && pristine.plan);
+  });
+});
+
+describe("a Material with a Quality Switch", () => {
+  /** Roughness from a parameter of each level's own, and a Base Color every level reads. */
+  function switched(name = "Switched"): MaterialDocument {
+    const doc = createDefaultMaterialDocument(name);
+    doc.nodes.push(
+      { id: "tint", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Tint", value: [1, 1, 1, 1] } },
+      { id: "switch", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: {} },
+      ...["default", "low"].map((pin) => ({ id: pin, type: "param.float", position: { x: 0, y: 0 }, properties: { name: pin, value: [0.5] } })),
+    );
+    doc.edges = doc.edges.filter((edge) => edge.targetNodeId !== "output");
+    doc.edges.push(
+      { id: "e-tint", sourceNodeId: "tint", sourcePinId: "out", targetNodeId: "output", targetPinId: "baseColor" },
+      { id: "e-switch", sourceNodeId: "switch", sourcePinId: "out", targetNodeId: "output", targetPinId: "roughness" },
+      ...["default", "low"].map((pin) => ({ id: `e-${pin}`, sourceNodeId: pin, sourcePinId: "out", targetNodeId: "switch", targetPinId: pin })),
+    );
+    return doc;
+  }
+  function world(options?: ConstructorParameters<typeof MaterialLibrary>[0]) {
+    const scene = host(), library = new MaterialLibrary(options);
+    disposers.push(() => library.dispose());
+    const level = (materials: QualityLevel) => updateSceneRenderingSettings(scene, { quality: { ...RENDER_QUALITY_PROFILES.medium, materials: RENDER_QUALITY_PROFILES[materials].materials } });
+    level("high");
+    const box = async (guid: string, doc: MaterialDocument) => {
+      const mesh = MeshBuilder.CreateBox(guid, {}, scene), acquired = library.acquire(scene, guid, doc);
+      if (!acquired.ok) throw new Error("Expected a compiled material");
+      mesh.material = acquired.material;
+      await acquired.ready;
+      return mesh;
+    };
+    return { scene, library, level, box };
+  }
+
+  it("keeps drawing the level it has until the next one is ready, then moves every mesh to it, one Material a call", async () => {
+    const { scene, library, level, box } = world();
+    const [first, second, plain] = [await box("a", switched("A")), await box("b", switched("B")), await box("c", createDefaultMaterialDocument())];
+    const before = [first.material, second.material, plain.material];
+    expect(library.refreshQuality()).toBe(false);
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    for (const [index, mesh] of [first, second].entries()) expect(mesh.material).toBe(before[index]);
+    await vi.waitFor(() => expect(first.material).not.toBe(before[0]));
+    expect(second.material).toBe(before[1]);
+    expect(first.isEnabled() && first.isVisible).toBe(true);
+    expect(library.refreshQuality()).toBe(true);
+    expect(library.refreshQuality()).toBe(false);
+    await vi.waitFor(() => expect(second.material).not.toBe(before[1]));
+    expect(plain.material).toBe(before[2]);
+    // The level before went: nothing keeps it.
+    expect(scene.materials).not.toContain(before[0]);
+    expect(library.isCompiled(scene, "a", switched("A"))).toBe(true);
+    // A level that builds the same as the one drawn builds nothing.
+    level("medium");
+    while (library.refreshQuality());
+    const medium = library.materialFor(scene, "a");
+    await vi.waitFor(() => expect(first.material).toBe(medium));
+    level("ultra");
+    expect(library.refreshQuality()).toBe(false);
+  });
+
+  const tinted = { kind: "color", value: [0.25, 0.5, 0.75, 1] } satisfies MaterialParameterValue;
+  /** The Engine cannot link what `mesh` draws, as a driver tells it once a draw asks for the program. */
+  async function cannotLink(mesh: Mesh): Promise<void> {
+    const log = "FRAGMENT SHADER ERROR: 0:2: syntax error";
+    mesh.material!.onError?.({ getCompilationError: () => log } as Effect, log);
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(true));
+  }
+
+  it("shows a Material again when the level goes back from one whose program cannot link, with what was set meanwhile", async () => {
+    const { scene, library, level, box } = world({ onTextureError: vi.fn() });
+    const mesh = await box("a", switched()), works = mesh.material;
+    const go = async (to: QualityLevel, changed: () => void) => { level(to); while (library.refreshQuality()); await vi.waitFor(changed); };
+    await go("low", () => expect(mesh.material).not.toBe(works));
+    await cannotLink(mesh);
+    // It is not tried again at its own level.
+    expect(library.refreshQuality()).toBe(false);
+    expect(library.setParameter(scene, "a", "Tint", tinted)).toBe(true);
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(tinted);
+    await go("high", () => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect(mesh.material).toBe(library.materialFor(scene, "a"));
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(tinted);
+    // There and back once more: what failed is known, and what worked works.
+    await go("low", () => expect(isMaterialFallback(mesh.material)).toBe(true));
+    await go("high", () => expect(isMaterialFallback(mesh.material)).toBe(false));
+    // Its one holder lets go of it, and nothing of it stays.
+    library.release(scene, "a");
+    expect(library.materialFor(scene, "a")).toBeNull();
+    level("low");
+    expect(library.refreshQuality()).toBe(false);
+  });
+
+  it("gives each of several that draw one Material its own back, with its own values, once the level is one that compiles", async () => {
+    const { scene, library, level, box } = world({ onTextureError: vi.fn() });
+    const doc = switched(), shared = await box("a", doc), before = scene.materials.length;
+    const colors = { first: [1, 0, 0, 1], second: [0, 0, 1, 1] } as const;
+    const own = ([["first", colors.first], ["second", colors.second]] as const).map(([instanceKey, value]) => {
+      const mesh = MeshBuilder.CreateBox(instanceKey, {}, scene);
+      mesh.material = library.resolve(scene, "a", doc, { instanceKey, parameters: new Map([["Tint", { kind: "color", value: [...value] }]]) });
+      return mesh;
+    });
+    const meshes = [shared, ...own], keys = [undefined, "first", "second"];
+    const settled = (fallback: boolean) => vi.waitFor(() => expect(meshes.map(({ material }) => isMaterialFallback(material))).toEqual(meshes.map(() => fallback)));
+    await settled(false);
+    await Promise.all(keys.map((instanceKey) => library.acquire(scene, "a", doc, { instanceKey })).map((acquired) => acquired.ok && acquired.ready));
+    for (const instanceKey of keys) library.release(scene, "a", { instanceKey });
+    for (let round = 0; round < 2; round++) {
+      const works = meshes.map(({ material }) => material);
+      level("low");
+      while (library.refreshQuality());
+      if (!round) {
+        await vi.waitFor(() => expect(meshes.filter(({ material }, index) => material === works[index])).toEqual([]));
+        for (const mesh of meshes) if (!isMaterialFallback(mesh.material)) await cannotLink(mesh);
+      }
+      await settled(true);
+      level("high");
+      while (library.refreshQuality());
+      await settled(false);
+      for (const [index, instanceKey] of keys.entries()) expect(meshes[index]!.material, String(instanceKey)).toBe(library.materialFor(scene, "a", { instanceKey }));
+      for (const key of ["first", "second"] as const) expect(library.getParameter(scene, "a", "Tint", { instanceKey: key })).toEqual({ kind: "color", value: [...colors[key]] });
+    }
+    // One goes, and what the other draws stays.
+    own[0]!.dispose();
+    library.releaseInstance("first");
+    expect(scene.materials).toContain(own[1]!.material);
+    own[1]!.dispose();
+    library.releaseInstance("second");
+    // The Material, and the one checkerboard an asset keeps.
+    await vi.waitFor(() => expect(scene.materials).toHaveLength(before + 1));
+  });
+
+  it("gives an object back a Material that was edited live and failed afterwards, once the level is one that compiles", async () => {
+    const { scene, library, level } = world({ onTextureError: vi.fn() });
+    const mesh = MeshBuilder.CreateBox("edited", {}, scene), component = { instanceKey: "slot|component" };
+    const before = [scene.defaultMaterial, ...scene.materials.filter((material) => material !== scene.defaultMaterial)].length;
+    const staged = library.resolve(scene, "a", switched(), { instanceKey: "runtime-edit:1", parameters: new Map([["Tint", tinted]]) })!;
+    await ownedMaterialPreparation(staged);
+    mesh.material = staged;
+    library.adoptPreparedInstance(scene, "a", "runtime-edit:1", component.instanceKey, staged).commit();
+    await cannotLink(mesh);
+    level("low");
+    while (library.refreshQuality());
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect(mesh.material).toBe(library.materialFor(scene, "a", component));
+    expect(library.getParameter(scene, "a", "Tint", component)).toEqual(tinted);
+    mesh.dispose();
+    library.releaseInstance(component.instanceKey);
+    // The one checkerboard an asset keeps.
+    await vi.waitFor(() => expect(scene.materials).toHaveLength(before + 1));
+  });
+
+  it("shows a Material that did not build at the level it was first asked for, once the level is one where it does", async () => {
+    const { scene, library, level } = world({ onTextureError: vi.fn() });
+    const doc = switched();
+    // Low reads the surroundings, which takes cube mip sampling, and this device has none.
+    scene.getEngine().getCaps().textureLOD = false;
+    doc.nodes.push({ id: "sky", type: "input.environmentSample", position: { x: 0, y: 0 }, properties: {} }, { id: "glow", type: "logic.qualitySwitch", position: { x: 0, y: 0 }, properties: {} });
+    doc.edges.push({ id: "e-sky", sourceNodeId: "sky", sourcePinId: "color", targetNodeId: "glow", targetPinId: "low" }, { id: "e-glow", sourceNodeId: "glow", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
+    level("low");
+    const mesh = MeshBuilder.CreateBox("a", {}, scene);
+    mesh.material = library.resolve(scene, "a", doc, { parameters: new Map([["default", { kind: "float", value: 0.25 }]]) });
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+    expect(library.refreshQuality()).toBe(false);
+    expect(library.setParameter(scene, "a", "Tint", tinted)).toBe(true);
+    level("high");
+    expect(library.refreshQuality()).toBe(true);
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(false));
+    expect([library.getParameter(scene, "a", "default"), library.getParameter(scene, "a", "Tint")]).toEqual([{ kind: "float", value: 0.25 }, tinted]);
+    expect(library.refreshQuality()).toBe(false);
+    library.release(scene, "a");
+    expect(library.materialFor(scene, "a")).toBeNull();
+  });
+
+  it("does not bring an older graph back where an edit of it does not build", async () => {
+    const { scene, library, level, box } = world({ onTextureError: vi.fn() });
+    const mesh = await box("a", switched()), edited = createDefaultMaterialDocument();
+    failsToBuild(edited);
+    mesh.material = library.resolve(scene, "a", edited);
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+    level("low");
+    expect(library.refreshQuality()).toBe(false);
+    expect(isMaterialFallback(mesh.material)).toBe(true);
+  });
+
+  it("follows a level for a load only once what a frame had started for it is done too, and the level that holds by then", async () => {
+    const { library, level, box } = world();
+    const mesh = await box("a", switched()), high = mesh.material;
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    expect(mesh.material).toBe(high);
+    await library.followQuality();
+    const low = mesh.material;
+    expect(low).not.toBe(high);
+    // It changes once more while the load waits for the one before.
+    level("high");
+    library.refreshQuality();
+    const followed = library.followQuality();
+    level("low");
+    await followed;
+    expect(library.refreshQuality()).toBe(false);
+    expect(mesh.material).toBe(library.materialFor(mesh.getScene(), "a"));
+  });
+
+  it("waits for what draws a Material without a mesh to compile the next level too", async () => {
+    let warmed!: () => void;
+    const warming: NodeMaterial[] = [];
+    const { library, level, box } = world({ warmReplacement: (_, next) => { warming.push(next); return new Promise<void>((resolve) => { warmed = resolve; }); } });
+    const mesh = await box("a", switched()), drawn = mesh.material;
+    // A first build takes no one's place.
+    expect(warming).toEqual([]);
+    level("low");
+    library.refreshQuality();
+    await vi.waitFor(() => expect(warming).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mesh.material).toBe(drawn);
+    warmed();
+    await vi.waitFor(() => expect(mesh.material).toBe(warming[0]));
+  });
+
+  it("carries what was set to the next level, also of a parameter only that one reads", async () => {
+    const { scene, library, level, box } = world();
+    const doc = switched(), mesh = await box("a", doc), drawn = mesh.material;
+    const color = { kind: "color", value: [0.25, 0.5, 0.75, 1] } as const, low = { kind: "float", value: 0.125 } as const;
+    expect(library.setParameter(scene, "a", "Tint", { ...color, value: [...color.value] })).toBe(true);
+    expect(library.setParameter(scene, "a", "low", low)).toBe(true);
+    expect(library.setParameter(scene, "a", "absent", low)).toBe(false);
+    expect(library.getParameter(scene, "a", "low")).toEqual(low);
+    level("low");
+    expect(library.refreshQuality()).toBe(true);
+    await vi.waitFor(() => expect(mesh.material).not.toBe(drawn));
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(color);
+    expect(library.getParameter(scene, "a", "low")).toEqual(low);
+    // As it does where a spawn asks for the Material first.
+    level("high");
+    await vi.waitFor(() => expect(library.resolve(scene, "a", doc)).toBe(mesh.material));
+    expect([library.refreshQuality(), library.getParameter(scene, "a", "Tint"), library.getParameter(scene, "a", "low")]).toEqual([false, color, low]);
+    level("low");
+    library.refreshQuality();
+    // One taken back is not carried any further.
+    library.resetParameter(scene, "a", "low");
+    level("high");
+    expect(library.refreshQuality()).toBe(true);
+    expect(library.getParameter(scene, "a", "low")).toBeNull();
+    expect(library.getParameter(scene, "a", "Tint")).toEqual(color);
   });
 });

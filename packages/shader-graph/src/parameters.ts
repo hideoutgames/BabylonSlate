@@ -1,15 +1,29 @@
 import type { MaterialGraphNode } from "./document";
+import { STATIC_SWITCH_PARAMETER_TYPE } from "./static-switch";
 import type { MaterialDiagnostic } from "./validate";
 
+/** The nodes with a parameter name: those a script or an Instance sets while the game runs, and Static Switch Parameter, which only an Instance does. */
 export function isMaterialParameterNode(type: string): boolean {
   return (
+    type === STATIC_SWITCH_PARAMETER_TYPE ||
     type === "param.float" ||
     type === "param.vec2" ||
     type === "param.vec3" ||
     type === "param.vec4" ||
     type === "param.color" ||
-    type === "param.texture"
+    isMaterialTextureParameter(type)
   );
+}
+
+/** A Texture Parameter or a Cube Texture Parameter. */
+export function isMaterialTextureParameter(type: string): boolean {
+  return type === "param.texture" || type === "param.textureCube";
+}
+
+/** The kind of value a parameter node holds, as an Instance and a script give it: a Texture for both texture parameters. */
+export function materialParameterKind(type: string): string | null {
+  if (!isMaterialParameterNode(type)) return null;
+  return isMaterialTextureParameter(type) ? "texture" : type.slice("param.".length);
 }
 
 /**

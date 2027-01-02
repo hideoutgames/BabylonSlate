@@ -18,7 +18,7 @@ import type { RuntimeComposition } from "./runtime-composition";
  *    World tick (actors, then the frame's fixed physics steps through `onPhysics`), deferred owner
  *    work and streamed Scenes. The tick ends here when it stopped the session.
  * 3. Scene systems (timed): tween cleanup, Delays, animation graphs, tile
- *    animation time, behaviour trees and the crowd. The tick also ends here
+ *    animation time, behaviour trees, the crowd and Auto Load of streamed Scenes. The tick also ends here
  *    when one of them stopped the session.
  * 4. Garbage collection (timed): `RuntimeObjectLifetime.afterTick`, when a pass is due.
  * 5. Component commands changed during the tick: painters, text reveal, deformers, component transforms, tiles.
@@ -176,6 +176,8 @@ function tickSceneSystems(rt: RuntimeComposition, simDt: number): void {
     }
     // Move to's On Finished, with or without a navmesh (a move that could not start fails too).
     if (rt.admission.canTickScene()) rt.navigation.settleMoves();
+    // With every actor where this tick leaves it, Portals included.
+    if (rt.admission.canTickScene()) rt.autoStreams.step(simDt);
   }
 }
 

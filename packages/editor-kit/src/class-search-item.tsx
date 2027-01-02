@@ -22,6 +22,7 @@ export function classSearchItems(entries: readonly ClassPickerEntry[]): SearchDi
     return {
       id: entry.id,
       label,
+      ...(label === entry.name ? {} : { name: entry.name }),
       ...(classId ? { keywords: classId, tooltip: classTooltip(entry.name, classId, label) } : {}),
       ...(entry.classId && entry.idLine ? { description: entry.classId } : {}),
       leading: (

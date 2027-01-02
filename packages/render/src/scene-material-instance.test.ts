@@ -3,7 +3,9 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { Effect } from "@babylonjs/core/Materials/effect";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
 import {
@@ -17,7 +19,7 @@ import { setSceneInstancing } from "./instance-pool";
 import { isMaterialFallback } from "./material-fallback";
 import { MaterialLibrary } from "./material-library";
 import { applySceneToBabylonScene, editorComponentMeshName, editorMeshName } from "./scene-loader";
-import { authoredMaterialInstancePreparation } from "./authored-material-instance";
+import { applyAuthoredMaterialInstance, authoredMaterialInstancePreparation } from "./authored-material-instance";
 import type { MeshAssetContext } from "./mesh-assets";
 import { isUnlitMaterial } from "./unlit-material";
 import { visualMeshes } from "./visual-meshes";
@@ -99,6 +101,24 @@ describe("saved component material instances", () => {
     const mesh = f.sync.meshForActor("actor")!;
     expect(isMaterialFallback(mesh.material)).toBe(true);
     await expect(authoredMaterialInstancePreparation(mesh) ?? Promise.resolve()).resolves.toBeUndefined();
+  });
+
+  it("gives a mesh back what it drew before its own values, also after its own Material failed meanwhile", async () => {
+    const f = fixture(undefined, { onTextureError: vi.fn() });
+    const mesh = MeshBuilder.CreateBox("body", {}, f.scene), shared = mesh.material = f.assets.resolveMaterial!("material", { scene: f.scene });
+    const values = async (roughness?: number) => {
+      applyAuthoredMaterialInstance(mesh, sceneDocument(roughness === undefined ? undefined : { Roughness: { kind: "float", value: roughness } }).actors[0]!.components[0]!, f.assets);
+      await authoredMaterialInstancePreparation(mesh);
+      return mesh.material as NodeMaterial;
+    };
+    const own = await values(0.2), log = "FRAGMENT SHADER ERROR: 0:2: syntax error";
+    expect(own).not.toBe(shared);
+    own.onError?.({ getCompilationError: () => log } as Effect, log);
+    await vi.waitFor(() => expect(isMaterialFallback(mesh.material)).toBe(true));
+    // Another value, which fails as well, and then none.
+    expect(isMaterialFallback(await values(0.4))).toBe(true);
+    expect(await values()).toBe(shared);
+    expect(f.scene.materials).toContain(shared);
   });
 
   it("leaves a decal's guide its own material when the decal has values of its own, which the decal pass draws", () => {

@@ -2,10 +2,9 @@ import { MaterialObject, PostProcessMaterialObject, type EngineObject, type Mate
 import type { MaterialParameterValue } from "@haptic/bridge";
 import type { ScriptHostServices } from "./script-host-services";
 import { assetLoadError } from "./asset-preloads";
-import { scriptRuns, type ScriptRun } from "./simulation-waits";
 
-/** One set of a scope's material or texture; `by` is the run whose later set replaced it, undefined while none has. */
-export type MaterialReplacement = { by?: ScriptRun | null };
+/** One set of a scope's material or texture: the later one that replaced it, whether it is over, and who waits for either. */
+export type MaterialReplacement = { next?: MaterialReplacement; settled?: true; heard?: Array<() => void> };
 
 /** What `ScriptMaterialOwnership` reads from its `ScriptHost`. */
 export interface MaterialOwnershipHost {
@@ -15,7 +14,7 @@ export interface MaterialOwnershipHost {
 
 /**
  * Script material and texture replacements for one `ScriptHost`: the latest replacement per owner
- * and scope (`material`, `texture:<name>`), so a superseded asynchronous set cancels, and the preload
+ * and scope (`material`, `texture:<name>`), so an asynchronous set that is replaced applies nothing, and the preload
  * each scope holds for the asset it applied.
  */
 export class ScriptMaterialOwnership {
@@ -33,9 +32,52 @@ export class ScriptMaterialOwnership {
     let latest = this.materialReplacements.get(owner);
     if (!latest) { latest = new Map(); this.materialReplacements.set(owner, latest); }
     const previous = latest.get(key), replacement: MaterialReplacement = {};
-    if (previous) previous.by = scriptRuns.current;
     latest.set(key, replacement);
+    if (previous) { previous.next = replacement; this.tell(previous); }
     return replacement;
+  }
+
+  /** The set is over: applied, or come to nothing. */
+  settleReplacement(replacement: MaterialReplacement): void {
+    replacement.settled = true;
+    this.tell(replacement);
+  }
+
+  private tell(replacement: MaterialReplacement): void {
+    for (const hear of replacement.heard?.splice(0) ?? []) hear();
+  }
+
+  /** Waits until the latest of the sets that replaced `replacement`, one after another, is over. */
+  async latestSettled(replacement: MaterialReplacement): Promise<void> {
+    for (let latest = replacement; ;) {
+      while (latest.next) latest = latest.next;
+      if (latest.settled) return;
+      const waited = latest;
+      await new Promise<void>((resolve) => { (waited.heard ??= []).push(resolve); });
+    }
+  }
+
+  /**
+   * Loads `guid` for `owner` and returns the preload that holds it. Null for a set that came to nothing: as soon as a
+   * later one replaces it, or once its target is no longer `current`. What loads for nothing releases itself, and the
+   * target hears of its failure all the same (`failed`).
+   */
+  async prepareReplacement(
+    replacement: MaterialReplacement, guid: string, owner: EngineObject | null, current: () => boolean, failed: (error: unknown) => void,
+  ): Promise<string | null> {
+    const loading = this.prepareMaterialAsset(guid, owner);
+    const replaced = new Promise<null>((resolve) => { (replacement.heard ??= []).push(() => resolve(null)); });
+    let forNothing = false;
+    try {
+      const preload = await Promise.race([loading, replaced]);
+      forNothing = replacement.next !== undefined || !current();
+      return forNothing ? null : preload;
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    } finally {
+      if (forNothing) void loading.then((id) => { if (id) this.host.services.releaseAcquiredAssets?.(id); }, (error: unknown) => { if (current()) failed(error); });
+    }
   }
 
   async prepareMaterialAsset(guid: string, owner: EngineObject | null): Promise<string> {
@@ -99,6 +141,12 @@ export class ScriptMaterialOwnership {
   materialAvailable(material: unknown): material is MaterialInstanceObject {
     if (!(material instanceof MaterialObject || material instanceof PostProcessMaterialObject) || !this.host.canInvokeOwner(material)) return false;
     return material instanceof PostProcessMaterialObject ? material.isCurrent() : material.component.getVariable("materialObject") === material;
+  }
+
+  /** Ends the script's call where the parameter does not take a Texture of that kind, before anything of the one it has is given up. */
+  refuseWrongTextureKind(material: unknown, name: string, guid: string): void {
+    const refused = this.materialAvailable(material) && typeof name === "string" ? this.host.services.refusedMaterialTexture?.(material, name.trim(), guid) : null;
+    if (refused) throw new Error(refused);
   }
 
   getMaterialParameter(material: unknown, name: string, kind: MaterialParameterValue["kind"]): MaterialParameterValue | null {

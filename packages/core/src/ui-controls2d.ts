@@ -169,14 +169,21 @@ export function authoredUIControl2DRange(classId: string, source: { readonly min
   return { min: finite(source.min, 0), max: finite(source.max, classId === "2DNumericInputComponent" ? 100 : 1) };
 }
 
+const PART_ASSET_KEYS = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.map((part) => [part, { material: `${part}MaterialGuid`, texture: `${part}TextureGuid` }])) as {
+  readonly [Part in UIControl2DVisualPart]: { readonly material: `${Part}MaterialGuid`; readonly texture: `${Part}TextureGuid` };
+};
+
 /**
  * What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled
  * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`).
  */
 export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled): { materialGuid: string | null; textureGuid: string | null } {
   if (part === "background" && !enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
-  return { materialGuid: properties[`${part}MaterialGuid`], textureGuid: properties[`${part}TextureGuid`] };
+  const keys = PART_ASSET_KEYS[part];
+  return { materialGuid: properties[keys.material], textureGuid: properties[keys.texture] };
 }
+
+const assetGuid = (value: unknown): string | null => (typeof value === "string" && value.trim()) || null;
 
 export function parseUIControl2DProperties(classId: string, source: Partial<UIControl2DProperties> | Record<string, unknown> = {}): UIControl2DProperties {
   const authored = authoredUIControl2DRange(classId, source);
@@ -190,18 +197,21 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   const maxLength = numberInRange(source.maxLength, 0, UI_CONTROL_2D_RANGES.maxLength);
   const inputType = parseUITextInputType(source.inputType);
   const compact = classId === "2DCheckboxComponent" || classId === "2DRadioButtonComponent";
-  const guid = (key: keyof VisualAssets | typeof UI_CONTROL_2D_DISABLED_MATERIAL_KEY) => {
-    const value = source[key];
-    return typeof value === "string" && value.trim() ? value.trim() : null;
-  };
-  const assets = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.flatMap((part) => (["Material", "Texture"] as const).map((kind) => [`${part}${kind}Guid`, guid(`${part}${kind}Guid`)]))) as VisualAssets;
+  const { opacity, tint } = parseOverlayVisualStyle(source);
+  // Each by name and none spread in: a control is read anew at every value a game gives it, and names put together and an
+  // object that grows would be made each time.
   return {
-    ...parseOverlayVisualStyle(source), ...assets,
+    opacity, tint,
+    backgroundMaterialGuid: assetGuid(source.backgroundMaterialGuid), backgroundTextureGuid: assetGuid(source.backgroundTextureGuid),
+    trackMaterialGuid: assetGuid(source.trackMaterialGuid), trackTextureGuid: assetGuid(source.trackTextureGuid),
+    fillMaterialGuid: assetGuid(source.fillMaterialGuid), fillTextureGuid: assetGuid(source.fillTextureGuid),
+    thumbMaterialGuid: assetGuid(source.thumbMaterialGuid), thumbTextureGuid: assetGuid(source.thumbTextureGuid),
+    indicatorMaterialGuid: assetGuid(source.indicatorMaterialGuid), indicatorTextureGuid: assetGuid(source.indicatorTextureGuid),
     enabled: source.enabled !== false,
-    disabledMaterialGuid: guid(UI_CONTROL_2D_DISABLED_MATERIAL_KEY),
+    disabledMaterialGuid: assetGuid(source.disabledMaterialGuid),
     width: positive(source.width, compact ? 60 : classId === "2DToggleComponent" ? 120 : 400),
     height: positive(source.height, 60),
-    ...range,
+    min, max, step,
     value: clampUIControl2DValue(finite(source.value, min), range),
     lowerValue: Math.min(lower, upper), upperValue: Math.max(lower, upper),
     orientation: source.orientation === "vertical" ? "vertical" : "horizontal",

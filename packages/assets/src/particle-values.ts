@@ -74,7 +74,12 @@ export type ParticleScalarPropertyId =
   | "initialize.rotation.speed"
   | "overLife.velocity.multiplier"
   | "overLife.speedLimit.limit"
-  | "overLife.drag.amount";
+  | "overLife.drag.amount"
+  | `overLife.dynamicParameters.${ParticleDynamicParameterId}`;
+
+/** The four numbers a Material's Dynamic Parameter node reads of each particle. */
+export const PARTICLE_DYNAMIC_PARAMETER_IDS = ["param1", "param2", "param3", "param4"] as const;
+export type ParticleDynamicParameterId = (typeof PARTICLE_DYNAMIC_PARAMETER_IDS)[number];
 
 const flat = (value: number): ParticleScalarKey[] => [
   { t: 0, value },
@@ -92,6 +97,10 @@ function scalarSpec(
 ): ParticleScalarSpec {
   return { modes, min, max, unit, curveDomain, fallback, curveFallback };
 }
+
+/** What a Dynamic Parameter means is the Material's to say; 1 is also what the Material reads where no emitter sets any. */
+const dynamicParameterSpec = (): ParticleScalarSpec =>
+  scalarSpec(["constant", "range", "curve"], -10_000, 10_000, "multiplier", "particleAge", { mode: "constant", value: 1 }, flat(1));
 
 /** Angles are stored in radians; the editor may display degrees. */
 export const PARTICLE_VALUE_SPECS: Readonly<
@@ -199,6 +208,10 @@ export const PARTICLE_VALUE_SPECS: Readonly<
     { mode: "constant", value: 0.1 },
     flat(0.1),
   ),
+  "overLife.dynamicParameters.param1": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param2": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param3": dynamicParameterSpec(),
+  "overLife.dynamicParameters.param4": dynamicParameterSpec(),
 };
 
 // Additive (the default blend) ignores alpha, so the fade ends at transparent black.
@@ -354,29 +367,19 @@ export function normalizeColorValue(
   };
 }
 
-/** Index of the segment containing x and the ratio inside it (Babylon `GradientHelper`). */
-function curveSegment(
-  keys: readonly { t: number }[],
-  x: number,
-): { from: number; to: number; ratio: number } {
-  const last = keys.length - 1;
-  if (x <= keys[0]!.t) return { from: 0, to: 0, ratio: 0 };
-  if (x >= keys[last]!.t) return { from: last, to: last, ratio: 0 };
-  let i = 0;
-  while (i < last - 1 && x > keys[i + 1]!.t) i += 1;
-  const span = keys[i + 1]!.t - keys[i]!.t;
-  return { from: i, to: i + 1, ratio: span > 0 ? (x - keys[i]!.t) / span : 0 };
-}
-
-/** Piecewise linear, clamped to the end keys outside [0, 1]. Empty curves read 0. */
+/** Piecewise linear, clamped to the end keys outside [0, 1]. Empty curves read 0. Runs for each particle and allocates nothing. */
 export function sampleScalarCurve(
   keys: readonly ParticleScalarKey[],
   x: number,
 ): number {
-  if (keys.length === 0) return 0;
-  const { from, to, ratio } = curveSegment(keys, x);
-  const a = keys[from]!.value;
-  return a + (keys[to]!.value - a) * ratio;
+  const last = keys.length - 1;
+  if (last < 0) return 0;
+  if (x <= keys[0]!.t) return keys[0]!.value;
+  if (x >= keys[last]!.t) return keys[last]!.value;
+  let i = 0;
+  while (i < last - 1 && x > keys[i + 1]!.t) i += 1;
+  const from = keys[i]!, to = keys[i + 1]!, span = to.t - from.t;
+  return span > 0 ? from.value + (to.value - from.value) * ((x - from.t) / span) : from.value;
 }
 
 /** Smallest and largest value the property can produce (a curve spans its keys). */

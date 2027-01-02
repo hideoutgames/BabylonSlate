@@ -188,7 +188,7 @@ export class RuntimeInspector {
     if (target instanceof ActorComponent) {
       const material = target.getVariable("materialObject");
       if (material instanceof MaterialObject) for (const [name, value] of Object.entries(this.host.materials.describe(material) ?? {})) {
-        values.set(`material:${name}`, { key: `material:${name}`, name, typeId: `material:${value.kind}`, capability: "live" });
+        values.set(`material:${name}`, { key: `material:${name}`, name, typeId: `material:${value.kind}${this.host.materials.takesCube(material, name) ? "Cube" : ""}`, capability: "live" });
       }
       if (target.classId === "ParticleComponent") for (const entry of this.host.particleParameters.declared(target)) {
         values.set(`particle:${entry.name}`, { key: `particle:${entry.name}`, name: entry.name, typeId: `particle:${entry.type}`, capability: "live" });

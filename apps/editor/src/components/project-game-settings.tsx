@@ -6,7 +6,7 @@ import {
   NamedListEditor,
   NumberField,
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
 } from "@haptic/editor-kit";
 import { Button } from "@haptic/ui/components/button";
@@ -112,16 +112,7 @@ export function ProjectGameSettings({
             id="settings-game-instance"
           >
             {selectedPickerIdentity(
-              classRowIdentity(
-                gameInstanceClassEntries(
-                  assetRegistry?.list() ?? [],
-                ).find(
-                  (entry) =>
-                    entry.id ===
-                    projectDocument.settings.gameInstanceClass,
-                ),
-                projectDocument.settings.gameInstanceClass,
-              ),
+              pickedClassIdentity(gameInstanceClassEntries(assetRegistry?.list() ?? []), projectDocument.settings.gameInstanceClass),
             )}
           </Button>
           </AssetPickerControl>

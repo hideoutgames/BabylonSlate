@@ -87,17 +87,21 @@ it("refuses a Rename to a name another asset of the same type in the folder show
   expect(isRenameNameTaken(assets, assets[0]!, "Hero/Villain")).toBe(false);
 });
 
-it("admits material sampler textures without admitting environment cubes", () => {
+it("admits material sampler textures without admitting environment cubes, and the cubes alone where a cube is read", () => {
   expect(isMaterialSamplerTextureAsset({ type: "RenderTargetTexture" })).toBe(true);
   expect(isMaterialSamplerTextureAsset({ type: "Texture", payload: { dimension: "cube", container: "env" } })).toBe(false);
   expect(isMaterialSamplerTextureAsset({ type: "Texture", payload: {} })).toBe(true);
+  expect(isMaterialSamplerTextureAsset({ type: "RenderTargetTexture" }, true)).toBe(false);
+  expect(isMaterialSamplerTextureAsset({ type: "Texture", payload: { dimension: "cube", container: "env" } }, true)).toBe(true);
+  expect(isMaterialSamplerTextureAsset({ type: "Texture", payload: {} }, true)).toBe(false);
+  expect(isMaterialSamplerTextureAsset({ type: "Material", payload: { dimension: "cube", container: "env" } }, true)).toBe(false);
 });
 
 it("creates a Scene Streaming subclass with an authorable target and attached name marker", () => {
   const result = buildNewAssetResult({ type: "Class", name: "Room", guid: "room-class", parentClass: "SceneStreamingActor" });
   expect(result.parentClass).toBe("SceneStreamingActor");
   expect(result.payload?.components).toEqual([
-    expect.objectContaining({ id: "prefab-scene-streaming", classId: "SceneStreamingComponent", properties: { sceneGuid: "", sceneName: "" } }),
+    expect.objectContaining({ id: "prefab-scene-streaming", classId: "SceneStreamingComponent", properties: expect.objectContaining({ sceneGuid: "", sceneName: "" }) }),
     expect.objectContaining({ classId: "Text3DComponent", parentId: "prefab-scene-streaming", properties: expect.objectContaining({ text: "Unassigned Scene", editorOnly: true }) }),
   ]);
 });

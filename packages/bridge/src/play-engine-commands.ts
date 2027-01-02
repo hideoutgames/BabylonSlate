@@ -113,6 +113,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "sceneLoading",
   "activeScene",
   "sceneLoadFailed",
+  "sceneBeginHeld",
   "sceneBegan",
   "sceneStreamBegan",
   "sceneStreamLoading",

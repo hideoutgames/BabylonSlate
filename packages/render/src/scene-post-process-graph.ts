@@ -97,7 +97,7 @@ export function createScenePostProcessGraph(
     if (!entry.id || ids.has(entry.id))
       return { ok: false, reason: "Post-process entry IDs must be unique." };
     ids.add(entry.id);
-    const current = library.planFor(document);
+    const current = library.planFor(scene, document);
     if (!current.ok || current.plan.hash !== plan.hash)
       return {
         ok: false,
@@ -365,6 +365,17 @@ export class ScenePostProcessGraph {
       this.handles.push({ handle: sourceTexture, category: "postprocess" });
     }
     this.outputTexture = sourceTexture;
+  }
+
+  /** The entries it was made for and the scene buffers it gives them: a plan that differs in these takes another graph. */
+  fits({ entries, buffers }: ScenePostProcessPlan): boolean {
+    return buffers.sceneDepth === this.recipe.sceneDepth && buffers.sceneNormal === this.recipe.sceneNormal &&
+      entries.length === this.recipe.entries.length && entries.every(({ entry }) => this.entries.has(entry.id!));
+  }
+
+  /** Has each pass follow the quality level of the Scene, drawing its Material of the level before until the next is ready. */
+  refreshMaterials(): void {
+    if (!this.tasksDisposed) for (const task of this.postProcessTasks) task.refreshMaterial();
   }
 
   /** The last entry draws at a reduced scale, so the stack's output is smaller than the view. */

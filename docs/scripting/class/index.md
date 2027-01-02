@@ -1017,6 +1017,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Set Frame Cap](set-frame-cap.md) | Limits how many frames per second the game presents. |
 | [Set Geometry Quality](set-geometry-quality.md) | Turns automatic Model level of detail on or off and scales when simpler levels take over. |
 | [Set Lighting Quality](set-lighting-quality.md) | Chooses automatic or manual limits on how many local lights are drawn. |
+| [Set Material Quality](set-material-quality.md) | Sets which input every Quality Switch node in a Material takes. |
 | [Set Occlusion Culling](set-occlusion-culling.md) | Overrides the project's Occlusion Culling for the current session. |
 | [Set Pixel Art](set-pixel-art.md) | Changes whether the world draws as Pixel Art, its pixel style, the picture's height and its outlines. |
 | [Set Pixel Art Enabled](set-pixel-art-enabled.md) | Turns drawing the world as Pixel Art on or off for the current session. |

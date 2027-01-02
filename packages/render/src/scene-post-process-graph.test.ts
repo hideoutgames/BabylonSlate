@@ -9,8 +9,11 @@ import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/R
 import type { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/clearTextureTask";
 import { FrameGraphCopyToBackbufferColorTask } from "@babylonjs/core/FrameGraph/Tasks/Texture/copyToBackbufferColorTask";
-import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { RENDER_QUALITY_PROFILES } from "@haptic/core";
+import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { MaterialLibrary } from "./material-library";
+import { updateSceneRenderingSettings } from "./render-settings";
+import { ScenePostProcessOwner } from "./scene-post-process-owner";
 import { prepareScenePostProcessPlan } from "./scene-post-process-plan";
 import { AREA_LIGHT_LOOKUP_BYTES } from "./area-light-resources";
 import { syncSceneLighting } from "./scene-lighting";
@@ -258,6 +261,7 @@ function successful(
 it("creates no auxiliary resources or Material instances for a disabled stack", () => {
   const h = host(0);
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [{ id: "disabled", materialGuid: "unused", order: 0, enabled: false }],
     () => {
@@ -275,6 +279,7 @@ it("creates no auxiliary resources or Material instances for a disabled stack", 
 it("rejects unsupported depth and a constrained replacement before declaring targets", () => {
   const h = host(1024);
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [{ id: "depth", materialGuid: "depth", order: 0, enabled: true }],
     () => document("sceneDepth"),
@@ -301,6 +306,7 @@ it("uses half-float scene depth where 32-bit float targets cannot blend", async 
   // transparent draw into a 32-bit float geometry target is INVALID_OPERATION.
   h.engine.getCaps().blendFloat = false;
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [{ id: "depth", materialGuid: "depth", order: 0, enabled: true }],
     () => document("sceneDepth"),
@@ -318,6 +324,7 @@ it("uses half-float scene depth where 32-bit float targets cannot blend", async 
 it("shares one demanded geometry set and isolated Z, reconciles every output, and scales only opted-in passes", async () => {
   const h = host();
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [
       {
@@ -380,6 +387,7 @@ it("keeps duplicate entry parameters independent and resets the saved value with
   const source = document();
   const before = structuredClone(source);
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [
       {
@@ -429,6 +437,7 @@ it("keeps duplicate entry parameters independent and resets the saved value with
 it("retains a failed actual allocation's reservation until the caller disposes the partial graph", async () => {
   const h = host(2048);
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [{ id: "one", materialGuid: "one", enabled: true, order: 0 }],
     () => document(),
@@ -455,6 +464,7 @@ it("retains a partial construction owner and refuses a stale plan without alloca
   const h = host();
   const source = document();
   const plan = prepareScenePostProcessPlan(
+    h.scene,
     h.library,
     [{ id: "one", materialGuid: "one", enabled: true, order: 0 }],
     () => source,
@@ -505,6 +515,7 @@ it.each(["released", "uncertain"] as const)(
   async (outcome) => {
     const h = host(2048);
     const plan = prepareScenePostProcessPlan(
+      h.scene,
       h.library,
       [{ id: "one", materialGuid: "one", enabled: true, order: 0 }],
       () => document(),
@@ -574,3 +585,29 @@ it.each(["released", "uncertain"] as const)(
     }
   },
 );
+
+it.each([["halved", true], ["gain-mul", false]] as const)("follows a quality level in the graph it has, unless that level reads other scene buffers (Low gives %s)", async (low, inPlace) => {
+  const h = host();
+  /** Low gives `low` in place of the color that reads the Scene Depth. */
+  const switched = (): MaterialDocument => {
+    const doc = document("sceneDepth"), output = doc.edges.find((edge) => edge.targetNodeId === "output")!;
+    doc.nodes.push({ id: "switch", type: "logic.qualitySwitch", properties: {}, position: { x: 0, y: 0 } },
+      { id: "halved", type: "math.saturate", properties: {}, position: { x: 0, y: 0 } });
+    doc.edges = [...doc.edges.filter((edge) => edge !== output),
+      { ...output, id: "full", targetNodeId: "switch", targetPinId: "default" }, { ...output, id: "full-halved", targetNodeId: "halved", targetPinId: "value" },
+      { id: "low", sourceNodeId: low, sourcePinId: "out", targetNodeId: "switch", targetPinId: "low" },
+      { ...output, id: "switched", sourceNodeId: "switch", sourcePinId: "out" }];
+    return doc;
+  };
+  updateSceneRenderingSettings(h.scene, { quality: RENDER_QUALITY_PROFILES.high });
+  const stack = new ScenePostProcessOwner({ scene: h.scene, camera: h.scene.activeCamera!, library: h.library, documentFor: () => switched(),
+    stack: [{ id: "grade", materialGuid: low, order: 0, enabled: true }] });
+  expect(stack.refreshMaterials()).toBe(true);
+  const graph = successful(h.create(stack.plan()));
+  stack.useGraph(graph);
+  const refresh = vi.spyOn(graph, "refreshMaterials");
+  updateSceneRenderingSettings(h.scene, { quality: RENDER_QUALITY_PROFILES.low });
+  expect(stack.refreshMaterials(), low).toBe(inPlace);
+  expect(refresh).toHaveBeenCalledTimes(inPlace ? 1 : 0);
+  await h.retire();
+});

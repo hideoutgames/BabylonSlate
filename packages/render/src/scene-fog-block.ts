@@ -14,6 +14,7 @@ import { RegisterClass } from "@babylonjs/core/Misc/typeStore";
 import "@babylonjs/core/Shaders/ShadersInclude/fogFragmentDeclaration";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { MaterialBlendMode } from "@haptic/shader-graph";
 import { isTwoDViewCamera } from "./ortho-depth-fit";
 import { FOG_GLOW_SHARE, fogGlowSource, skyFogGlow } from "./sky-fog";
 import { bindUniformValues, uniformValues } from "./uniform-values";
@@ -91,6 +92,15 @@ ${fogGlowSource(`dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(vi
 }
 
 /**
+ * What the fog takes a surface's colour toward: the fog colour, or for a colour the blend adds (black) or multiplies the
+ * scene by (white), the value that leaves the scene as it is, so the fog hides the blended surface as it hides the
+ * scene behind it.
+ */
+export function fogTarget(blendMode: MaterialBlendMode): "fog" | "black" | "white" {
+  return blendMode === "additive" ? "black" : blendMode === "multiply" ? "white" : "fog";
+}
+
+/**
  * Scene Fog: the scene's fog over a surface's linear colour, by the one rule every surface fogs by (`sceneFogKeep`,
  * Babylon PBR's linear-space fog factor) toward the scene's linear fog colour (`sceneFogTint`). The compiler adds it to every Surface
  * Material; the water nodes that undo or read the fog use the same factor.
@@ -98,12 +108,8 @@ ${fogGlowSource(`dot(viewPosition, ${SCENE_FOG_SUN_UNIFORM}.xyz) / max(length(vi
 export class SceneFogBlock extends NodeMaterialBlock {
   /** The input and output are display-space (the legacy CEL surface's): fogged in linear by the same rule between. */
   displaySpace = false;
-  /**
-   * What the fog takes the colour toward: the fog colour, or for a colour the blend adds (black) or multiplies the
-   * scene by (white), the value that leaves the scene as it is, so the fog hides the blended surface as it hides the
-   * scene behind it. Set before the build.
-   */
-  toward: "fog" | "black" | "white" = "fog";
+  /** See `fogTarget`. Set before the build. */
+  toward: ReturnType<typeof fogTarget> = "fog";
   constructor(name: string) {
     super(name, NodeMaterialBlockTargets.Fragment);
     this.registerInput("input", Types.Color3);

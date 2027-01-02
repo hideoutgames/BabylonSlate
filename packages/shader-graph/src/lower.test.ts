@@ -522,19 +522,20 @@ describe("material lowering", () => {
       if (!lowered.ok) throw new Error(lowered.diagnostics.map((row) => row.code).join(", "));
       return lowered.plan;
     };
-    const base = plan({ emissive: [0, 0, 0], environmentInfluence: [1], specular: [0.5], worldPositionOffset: [0, 0, 0] });
+    const base = plan({ emissive: [0, 0, 0], environmentInfluence: [1], ambientOcclusion: [1], specular: [0.5], worldPositionOffset: [0, 0, 0] });
     expect(base.outputFlags).toEqual({
-      emissiveZero: true, environmentInfluenceOne: true, environmentInfluenceZero: false, specularDefault: true, identityWorldPositionOffset: true,
+      emissiveZero: true, environmentInfluenceOne: true, environmentInfluenceZero: false, ambientOcclusionOne: true, specularDefault: true, identityWorldPositionOffset: true,
     });
     // A literal each flag leaves out of the code is not hoisted (nothing reads it).
-    expect(["emissive", "environmentInfluence", "specular", "worldPositionOffset"].map((pin) => base.outputs[pin])).toEqual([
-      { kind: "constant", type: "vec3", value: [0, 0, 0] }, { kind: "constant", type: "float", value: [1] },
+    expect(["emissive", "environmentInfluence", "ambientOcclusion", "specular", "worldPositionOffset"].map((pin) => base.outputs[pin])).toEqual([
+      { kind: "constant", type: "vec3", value: [0, 0, 0] }, { kind: "constant", type: "float", value: [1] }, { kind: "constant", type: "float", value: [1] },
       { kind: "constant", type: "float", value: [0.5] }, { kind: "constant", type: "vec3", value: [0, 0, 0] },
     ]);
     // Each choice flips the program; values past it are bound and share it.
     const cases: Array<[Record<string, number[]>, Record<string, number[]>, keyof typeof base.outputFlags]> = [
       [{ emissive: [0.2, 0, 0] }, { emissive: [0, 0.9, 0.4] }, "emissiveZero"],
       [{ environmentInfluence: [0.7] }, { environmentInfluence: [0.3] }, "environmentInfluenceOne"],
+      [{ ambientOcclusion: [0.7] }, { ambientOcclusion: [0] }, "ambientOcclusionOne"],
       [{ specular: [0.3] }, { specular: [0.8] }, "specularDefault"],
       [{ worldPositionOffset: [0, 0.1, 0] }, { worldPositionOffset: [0.5, 0, 0] }, "identityWorldPositionOffset"],
     ];

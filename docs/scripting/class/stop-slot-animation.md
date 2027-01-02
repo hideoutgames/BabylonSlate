@@ -4,7 +4,7 @@ node: anim.actor.stopSlotAnimation
 
 # Stop Slot Animation
 
-Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed.
+Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out and On Interrupted, not On Completed.
 
 ## Inputs
 
@@ -24,4 +24,4 @@ Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs 
 ## Notes
 
 - Does nothing when nothing plays on the slot.
-- A Play Slot Animation on the slot still waiting for its Animation to load is cancelled: it never starts, and neither of its outputs runs.
+- A Play Slot Animation on the slot still waiting for its Animation to load is cancelled: it never starts, and its On Interrupted runs alone.

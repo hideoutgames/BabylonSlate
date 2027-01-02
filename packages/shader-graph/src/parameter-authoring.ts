@@ -1,6 +1,6 @@
 import type { MaterialGraphEdge, MaterialGraphNode } from "./document";
 import { fitVectorComponents } from "@haptic/core";
-import { isMaterialParameterNode, materialParameterName } from "./parameters";
+import { isMaterialParameterNode, isMaterialTextureParameter, materialParameterName } from "./parameters";
 
 /** Longest parameter or Named Reroute name the editor gives; longer authored names stay as they are. */
 const NAME_MAX = 64;
@@ -15,6 +15,7 @@ const MATERIAL_PARAMETER_TYPES = {
   vec4: "param.vec4",
   color: "param.color",
   texture: "param.texture",
+  textureCube: "param.textureCube",
 } as const;
 export type MaterialParameterValueType = keyof typeof MATERIAL_PARAMETER_TYPES;
 
@@ -29,7 +30,7 @@ const PARAMETER_FOR_CONSTANT: Readonly<Record<string, string>> = Object.fromEntr
   Object.entries(CONSTANT_FOR_PARAMETER).map(([parameter, constant]) => [constant, parameter]),
 );
 
-/** The value type of a parameter node type, or null for other nodes. */
+/** The value type of a parameter node type, or null for other nodes and for a Static Switch Parameter. */
 export function materialParameterValueType(type: string): MaterialParameterValueType | null {
   for (const [valueType, nodeType] of Object.entries(MATERIAL_PARAMETER_TYPES)) if (nodeType === type) return valueType as MaterialParameterValueType;
   return null;
@@ -40,7 +41,7 @@ export function canConvertMaterialConstantToParameter(type: string): boolean {
   return Object.hasOwn(PARAMETER_FOR_CONSTANT, type);
 }
 
-/** Whether **Convert to Constant** applies: any parameter but a Texture. */
+/** Whether **Convert to Constant** applies: any parameter but a Texture or Cube Texture. */
 export function canConvertMaterialParameterToConstant(type: string): boolean {
   return Object.hasOwn(CONSTANT_FOR_PARAMETER, type);
 }
@@ -173,13 +174,14 @@ export function convertMaterialParameterToConstant<T extends GraphDocument>(doc:
 export function retypeMaterialParameter<T extends GraphDocument>(doc: T, nodeId: string, valueType: MaterialParameterValueType): T {
   const node = doc.nodes.find((entry) => entry.id === nodeId);
   const type = MATERIAL_PARAMETER_TYPES[valueType];
-  if (!node || !isMaterialParameterNode(node.type) || node.type === type) return doc;
+  // A Static Switch Parameter holds no value of any of these types.
+  if (!node || !materialParameterValueType(node.type) || node.type === type) return doc;
   const name = materialParameterName(node);
-  const properties: Record<string, unknown> = type === "param.texture"
+  const properties: Record<string, unknown> = isMaterialTextureParameter(type)
     ? { name, textureGuid: null }
     : { name, value: fit(node.properties.value, WIDTHS[type]!) };
   // Only the shared `out` survives a change of type; a Color's `rgb` and `a` exist on Colors alone.
   const pins: Record<string, string | null> = { rgb: type === "param.color" ? "rgb" : null, a: type === "param.color" ? "a" : null };
-  if (node.type === "param.texture" || type === "param.texture") pins.out = null;
+  if (isMaterialTextureParameter(node.type) || isMaterialTextureParameter(type)) pins.out = null;
   return replaceNode(doc, nodeId, type, properties, pins);
 }

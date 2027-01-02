@@ -11,6 +11,7 @@ const FEATURE_NAMES = {
   ambientOcclusion: "Ambient Occlusion",
   outlines: "Outlines",
   waterSceneCopy: "Water Refraction and Screen-Space Water Reflections",
+  sceneColor: "Scene Color in Surface Materials",
   sceneDepth: "Scene Depth and Depth Fade in Surface Materials",
   pixelArt: "Pixel Art",
 } as const;
@@ -34,9 +35,10 @@ export function sceneRenderTargetShortfalls(scene: Scene): readonly RenderTarget
 
 const MIB = 1024 ** 2;
 
-export function describeShortfalls(list: readonly RenderTargetShortfall[]): string {
+/** `where`: the one picture that leaves them out, where it is not the view. */
+export function describeShortfalls(list: readonly RenderTargetShortfall[], where?: string): string {
   return `Left out for lack of render memory: ${list.map(({ features, bytes, free }) =>
-    `${features.map((feature) => FEATURE_NAMES[feature]).join(", ")} (needs ${Math.ceil(bytes / MIB)} MiB, ${Math.floor(free / MIB)} MiB free)`).join("; ")}.`;
+    `${features.map((feature) => FEATURE_NAMES[feature]).join(", ")}${where ? ` in "${where}"` : ""} (needs ${Math.ceil(bytes / MIB)} MiB, ${Math.floor(free / MIB)} MiB free)`).join("; ")}.`;
 }
 
 /** Records what the graph just built leaves out, for the Scene's readers. */

@@ -570,9 +570,10 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     toolsAsset("lever", "Class", "Lever", "Lever.class.hasset", "Actor"),
     toolsAsset("mixer", "AudioMixer", "Main Mix", "Main_Mix.hasset"),
     toolsAsset("wood", "Texture", "Wood", "Wood.hasset"),
+    toolsAsset("workshop", "Scene", "Workshop", "Workshop.scene.hasset"),
   ];
   /** Exports the startup Scene Arena, whose header names what `scene` says, beside `others`, and the new assets `unsaved` that no save has written yet. Every document but a Class reads as `document`. */
-  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d")) {
+  async function arenaArtifact(scene: Partial<IndexedAsset["header"]>, edit: (settings: ProjectSettings) => void = () => {}, others: IndexedAsset[] = [], unsaved: IndexedAsset[] = [], document = createDefaultScene("3d"), options: Partial<Parameters<typeof exportProjectGameArtifact>[2]> = {}) {
     const project = createEmptyProject("Left Out");
     project.settings.startupSceneGuid = "scene";
     project.settings.exportPresets = [{ ...defaultExportPreset(), pluginOverrides: { tools: { enabled: false } } }];
@@ -592,6 +593,7 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
     return exportProjectGameArtifact(projectService, project, {
       platform: "web", scalability: defaultScalabilitySettings(),
       playerFiles: new Map([["index.html", new TextEncoder().encode("<html><title>Game</title></html>")], ["player.js", new TextEncoder().encode("")]]),
+      ...options,
     });
   }
   async function exportArena(...args: Parameters<typeof arenaArtifact>) {
@@ -608,6 +610,9 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
   it.each<[string, Partial<IndexedAsset["header"]>, (settings: ProjectSettings) => void, string]>([
     ["the Game Instance", {}, (settings) => { settings.gameInstanceClass = "ToolsGame"; },
       'Project Settings > Game Instance names Class "Tools Game" (plugins/tools/assets/ToolsGame.class.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["the Startup Scene", {}, (settings) => { settings.startupSceneGuid = "workshop"; },
+      'Project Settings > Startup Scene names Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["a Startup Scene that is gone", {}, (settings) => { settings.startupSceneGuid = "deleted"; }, MISSING_STARTUP_SCENE_MESSAGE],
     ["the Audio Mixer", {}, (settings) => { settings.audio.audioMixerGuid = "mixer"; },
       'Project Settings > Audio Mixer names Audio Mixer "Main Mix" (plugins/tools/assets/Main_Mix.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
     ["an Audio Mixer that is gone", {}, (settings) => { settings.audio.audioMixerGuid = "deleted"; },
@@ -622,6 +627,35 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
   ])("fails, naming %s", async (_case, scene, edit, message) => {
     expect(await exportArena(scene, edit)).toBe(message);
+  });
+
+  it("names the open Scene, not the Startup Scene setting, when a Preview Build of it finds its plugin disabled or the Scene unsaved", async () => {
+    const message = 'The open Scene "Workshop" (plugins/tools/assets/Workshop.scene.hasset) is left out: its plugin "Tools" is disabled.';
+    expect(await exportArena({}, undefined, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    expect(await exportArena({}, (settings) => { settings.startupSceneGuid = null; }, [], [], undefined, { previewBuild: true, startupSceneGuid: "workshop" })).toBe(message);
+    const cave = indexedAsset("new", "Scene", "Cave", "assets/Cave.scene.hasset");
+    expect(await exportArena({}, undefined, [], [cave], undefined, { previewBuild: true, startupSceneGuid: "new" })).toBe(
+      'The open Scene "Cave" (assets/Cave.scene.hasset) is left out: it is not saved yet. Save All to include it.');
+  });
+
+  it.each([
+    ["nothing names it", undefined, []],
+    ["the Scene names it and keeps Color Grading off", { enabled: false, lutTextureGuid: "wood" }, []],
+    ["the Scene names it and leaves the switch to the project", { lutTextureGuid: "wood" }, []],
+    ["the Scene turns Color Grading on over it", { enabled: true },
+      'Project Settings > LUT Texture names Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+  ])("is not stopped by a project LUT it cannot pack unless a Scene shows it: %s", async (_what, colorGrading, expected) => {
+    const scene = createDefaultScene("3d");
+    if (colorGrading) scene.settings.effectsOverrides = { colorGrading };
+    const named = collectAssetDependencyMetadata("Scene", scene as never);
+    expect(await exportArena({ dependencies: named.dependencies, requiredDependencies: named.requiredDependencies },
+      (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual(expected);
+  });
+
+  it("warns of a project LUT nothing shows when something else uses its Texture and the game would miss it", async () => {
+    const scene = createDefaultScene("3d");
+    expect(await exportArena({ dependencies: ["wood"] }, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual([
+      'Scene "Arena" uses Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export left out: its plugin "Tools" is disabled.']);
   });
 
   it("warns about a Soft reference, and says nothing of an asset the game does not ship", async () => {

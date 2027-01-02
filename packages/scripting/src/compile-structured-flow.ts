@@ -17,6 +17,7 @@ import {
   emitBody,
   emitJump,
   epochFragment,
+  inChain,
   isLoopBodyReadOnlyFor,
   loopCheck,
   ownRegion,
@@ -28,6 +29,7 @@ import {
   type EmitAlong,
 } from "./compile-codegen-state";
 import { withChains } from "./compile-exec-chains";
+import { mayLoseItsWait, waitsAlong } from "./compile-exec-merges";
 import { makeCtx, wiredDataSource } from "./compile-expressions";
 import { mayBeCowContainer } from "./cow-helpers";
 import { declareDataOuts, emitOutputProbe } from "./compile-statements";
@@ -46,8 +48,10 @@ function elementRead(s: CodegenState, node: GraphNode, pinId: string): (expressi
  * Break compiles to an unlabelled native loop.
  */
 function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], visited: ExecPath, along: EmitAlong): void {
-  s.loopStack.push({ opening, fork: s.forks.length });
-  ownRegion(s, () => withChains(s, visited, along, () => along(s, targets, visited)));
+  s.loopStack.push({ opening, fork: s.forks.length, chains: s.chains! });
+  // A Break before the first output that waits has to know of it: the pass may reach both.
+  const mayWait = s.hasOutputsInOrder && targets.some((edge) => waitsAlong(s, edge, visited));
+  ownRegion(s, () => withChains(s, visited, along, mayWait, () => along(s, targets, visited)));
   s.loopStack.pop();
 }
 
@@ -57,7 +61,7 @@ function loopBody(s: CodegenState, opening: BodyLine, targets: ExecTarget[], vis
  */
 function holdSnapshot(s: CodegenState, line: BodyLine, name: string): void {
   if (!s.isAsync) return;
-  if (s.forks.length > 0) {
+  if (inChain(s)) {
     // Chains that run at once can each be in this loop, with a copy of their own.
     line.text += ` const ${name}_hold = ctx.holdFrame?.(() => [${name}]); try {`;
     emitBody(s, `    } finally { ${name}_hold?.(); }`);
@@ -166,7 +170,7 @@ export function emitStructuredFlow(
   };
 
   if (meta.kind === "break") {
-    // Leaves the nearest enclosing loop of any kind; its Completed runs next.
+    // Leaves the nearest enclosing loop of any kind once its pass is over; its Completed runs next.
     // Outside one the validator reports flow.break_outside_loop; a bare
     // `break;` would stop the module from parsing.
     const loop = s.loopStack.at(-1);
@@ -178,7 +182,7 @@ export function emitStructuredFlow(
       loop.label = `__loop_${s.nextLabel++}`;
       loop.opening.text = `  ${loop.label}: ${loop.opening.text.trimStart()}`;
     }
-    emitJump(s, { keyword: "break", label: loop.label, fork: loop.fork }, anchor);
+    emitJump(s, { keyword: "break", label: loop.label, fork: loop.fork, chains: loop.chains }, anchor);
     return true;
   }
 
@@ -188,8 +192,11 @@ export function emitStructuredFlow(
     const epochCondition = `(__stmt++, ${conditionExpr})`;
     const opening = emitBody(s, `  while (${epochFragment(s, epochCondition, conditionExpr)}) {`, anchor);
     trackEpochFragment(s, opening, epochCondition, conditionExpr);
-    if (s.instrumentLoops) emitBody(s, `    ${loopCheck(s, anchor.nodeId)}`, anchor);
-    loopBody(s, opening, execSuccessorEdges(s.index, node.id, meta.loopBodyPin), visited, along);
+    const guard = emitBody(s, "", anchor), body = execSuccessorEdges(s.index, node.id, meta.loopBodyPin);
+    if (s.instrumentLoops) guard.text = `    ${loopCheck(s, anchor.nodeId)}`;
+    loopBody(s, opening, body, visited, along);
+    // Which Calls in the body wait is known now.
+    if (!s.instrumentLoops && mayLoseItsWait(s, body)) guard.text = `    ${loopCheck(s, anchor.nodeId)}`;
     emitBody(s, `  }`, anchor);
     along(s, execSuccessorEdges(s.index, node.id, meta.completedPin), visited);
     return true;

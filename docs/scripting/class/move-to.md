@@ -29,7 +29,7 @@ Sends an actor toward a destination along the navigation mesh.
 | **None** | The move has not finished yet. **Out** always sees this. |
 | **Success** | The actor is within 75 units (0.75 m) of the destination, seen from above. Its height does not count ([Notes](#notes)). |
 | **Failed** | The move could not happen (see below), or no route leads to the destination and the actor stopped as close as it could get. |
-| **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move. |
+| **Aborted** | Another Move to (from a graph or a Behaviour Tree) or [Stop Movement](stop-movement.md) replaced or stopped the move, or the walking actor left the game. |
 
 ## Notes
 
@@ -48,7 +48,8 @@ Sends an actor toward a destination along the navigation mesh.
 - When a blocker covers the ground under the actor and there is no other ground near, the actor stands still and Play warns. The move goes on once the ground is free again.
 - Wire **On Finished** back to an earlier node to walk again, for example to patrol between two points. Such a wire is followed once the nodes after **Out** have run, with what they wait for. Outputs of a [Sequence](sequence.md) there that wait beside each other do not hold it back.
 - In a loop, the next pass starts once **On Finished** has run, and a [Break](break.md) after **On Finished** leaves the loop.
-- If the actor is destroyed while it walks, **On Finished** does not run. A loop in another actor's graph goes on with its next pass.
+- If the walking actor is destroyed, or its scene or navigation mesh is replaced, **On Finished** runs with **Aborted** in the graph of any other object that sent it. The destroyed actor's own graphs end with it.
 - A Pure Function cannot use Move to. In a Function, a connected **On Finished** makes the Function wait until it has run.
-- If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, but **On Finished** does not.
+- If **Target** is connected to a reference that is empty or destroyed when the node runs, no actor moves and an error is logged. **Out** still runs, and **On Finished** runs with **Failed** in the next frame.
+- When the node is [disabled](../index.md), or Development Only and left out of an exported game, no actor moves: **Out** runs and then **On Finished**, both at once, with **None** as the **Result**.
 - In [Code](../code.md), `moveTo` starts the move only, as **Out** does.

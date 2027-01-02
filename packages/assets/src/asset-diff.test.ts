@@ -473,6 +473,7 @@ describe("asset diffs", () => {
       ["Wrap V", "Repeat", "Repeat", false],
       ["Mipmaps", "Automatic", "Off", true],
       ["Smooth Filtering", "Off", "On", true],
+      ["Flip Green Channel", "Off", "Off", false],
     ]);
     expect(view.base?.bytes).toEqual(raster);
     expect(view.compare).toBe(view.base);

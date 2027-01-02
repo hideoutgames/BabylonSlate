@@ -80,20 +80,21 @@ export function createRenderTargetHostBindings(deps: RenderTargetHostDeps): Pick
 
 interface MaterialHostDeps {
   canRun(owner: EngineObject): boolean;
-  materialParameters: Pick<RuntimeMaterialParameters, "hasPostProcessDefinition" | "get" | "resetValue">;
+  materialParameters: Pick<RuntimeMaterialParameters, "hasPostProcessDefinition" | "get" | "resetValue" | "refusedTextureKind">;
   /** Apply a parameter value; false when it was rejected. */
   setMaterialParameter(material: MaterialInstanceObject, name: string, parameter: MaterialParameterValue): boolean;
 }
 
 /** Script material calls: parameter reads, writes and resets, and post-process entries. */
 export function createMaterialHostBindings(deps: MaterialHostDeps): Pick<ScriptHostServices,
-  "getPostProcessEntry" | "getMaterialParameter" | "resetMaterialParameter" | "setMaterialParameter"> {
+  "getPostProcessEntry" | "refusedMaterialTexture" | "getMaterialParameter" | "resetMaterialParameter" | "setMaterialParameter"> {
   return {
     getPostProcessEntry: (owner, entryId) => {
       if (!deps.canRun(owner)) return null;
       const material = getPostProcessMaterialObject(owner, entryId);
       return material && deps.materialParameters.hasPostProcessDefinition(material) ? material : null;
     },
+    refusedMaterialTexture: (material, name, guid) => deps.canRun(material) ? deps.materialParameters.refusedTextureKind(material, name, guid) : null,
     getMaterialParameter: (material, name, kind) => deps.canRun(material)
       ? deps.materialParameters.get(material, name, kind) : null,
     resetMaterialParameter: (material, name, kind) => {

@@ -30,6 +30,8 @@ Emitters have no texture field: an emitter's look is its particle Material. An e
 | **Blend Mode** | **Additive** (default), **Normal**, **Alpha Additive**, **Multiply**, **Subtract** |
 | **Billboard** | **Camera Facing** (default), **Y Axis**, **Stretched** (stretches along velocity; Scale Y sets the length) |
 
+A particle Material can also follow each particle: [Particle Relative Time](../scripting/material/particle-relative-time.md), [Particle Speed](../scripting/material/particle-speed.md), [Particle Direction](../scripting/material/particle-direction.md), [Particle Position](../scripting/material/particle-position.md) and [Particle Size](../scripting/material/particle-size.md) say what it is doing, and [Dynamic Parameter](../scripting/material/dynamic-parameter.md) reads four numbers the emitter gives it.
+
 The emitter sets blending, so particle Materials have no Blend Mode of their own.
 
 ## Basic Particle Emitter
@@ -42,7 +44,7 @@ The **Inspector** shows the modules in stages. Modules with a switch keep their 
 | Spawn | **Spawn Rate**, **Bursts** (up to 8 entries with Time, Count, Cycles and Interval) |
 | Shape | **Shape**: Point, Box, Sphere, Hemisphere, Cylinder or Cone, and the [direction](#shape-and-direction) particles launch in |
 | Initialize | **Initialize Particle** (Lifetime, Speed, Size, Color), **Scale**, **Rotation** |
-| Over Life | **Speed Over Life**, **Speed Limit**, **Drag** |
+| Over Life | **Speed Over Life**, **Speed Limit**, **Drag**, **Dynamic Parameters** (Param 1 to Param 4) |
 | Forces | **Gravity** (Acceleration, default 0, −981, 0 cm/s², and **Local Gravity**) |
 | Render | **Render**: Blend Mode and Billboard |
 
@@ -73,11 +75,14 @@ Many values can be a **Constant**, a **Random Range** or a **Curve** (a **Gradie
 | Start Rotation | Random Range, Constant | No Curve |
 | Rotation Speed | Constant, Random Range, Curve | Particle life |
 | Speed Over Life, Speed Limit, Drag | Constant, Curve | Particle life |
+| Param 1 to Param 4 | Constant, Random Range, Curve | Particle life |
 
+- A **Random Range** gives every new particle a number of its own, however long the emitter runs, so an effect does not repeat its pattern. Each start of an emitter looks different. An emitter has no seed that would make two starts alike. Each value has a number of its own, on the GPU as on the CPU: an effect made earlier that gives several values a Random Range looks different on the GPU now, because those values no longer rise and fall together.
 - **Gravity** pulls along the world's axes, so particles fall down however the actor stands, in World and in Local Space. Turn on **Local Gravity** to make it turn with the actor in a Local Space Particle System, for example for an effect that belongs to a ship's own floor. It changes nothing in World Space.
 - A **Speed** curve is the particle's speed in centimetres per second at each point of its life. It behaves like a Constant Speed of its first key (its highest key when it starts at 0) with a **Speed Over Life** curve: Gravity, Speed Limit and Drag act the same way, and when Speed Over Life is on as well, the two curves multiply.
 - **Speed Limit** slows particles that move faster than **Limit**. While a particle is above it, every frame multiplies its speed by **Damping** (0 to 1, default 0.4): 0 stops it at once, values just under 1 slow it gently, and 1 never slows it. Low values can leave it slower than Limit, and because the slowing goes by frames, it takes longer at a lower frame rate.
 - **Drag** takes off a share of the speed for as long as it applies: a constant 0.5 moves particles at half their speed all along. To slow them down over time, use a Drag curve or **Speed Over Life**.
+- **Dynamic Parameters** are four numbers for the emitter's Material, which reads them with a [Dynamic Parameter](../scripting/material/dynamic-parameter.md) node: each can be anything from -10,000 to 10,000, and a Random Range gives each particle one number it keeps. While the module is off, the Material uses its own **Default Value**. In a Particle Graph, [Update Dynamic Parameters](../scripting/particle/update-dynamic-parameters.md) sets them.
 - **Scale X**, **Scale Y** and **Start Rotation** are set when a particle is born and keep that value, so they have no Curve. Use a Size curve to grow or shrink particles, and a Rotation Speed curve to change how fast they turn.
 
 - Units are seconds, centimetres (world units), centimetres per second and degrees.

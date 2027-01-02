@@ -131,6 +131,33 @@ describe("ClassPicker names", () => {
   });
 });
 
+describe("Classes of one name", () => {
+  const classes = [
+    { id: "EnemyBase", name: "EnemyBase", path: "Content/EnemyBase.hasset", group: "Project" },
+    { id: "Enemy", name: "Enemy", path: "Content/Enemy.hasset", group: "Project" },
+    { id: "Enemy_2", name: "Enemy", classId: "Enemy_2", path: "Content/Boss/Enemy_2.hasset", group: "Project" },
+  ];
+  const query = (typed: string) => {
+    const field = screen.getByTestId("class-picker-query");
+    fireEvent.change(field, { target: { value: typed } });
+    return field;
+  };
+
+  it("are found and taken by their name: Enter takes the one typed, not one whose name only starts so", () => {
+    const onPick = vi.fn();
+    render(<ClassPicker open onOpenChange={() => {}} classes={classes} allowNone={false} onPick={onPick} />);
+    fireEvent.keyDown(query("Enemy"), { key: "Enter" });
+    expect(onPick).toHaveBeenLastCalledWith("Enemy");
+  });
+
+  it("show their folder, which the search leaves alone", () => {
+    render(<ClassPicker open onOpenChange={() => {}} classes={classes} allowNone={false} onPick={() => {}} />);
+    expect(screen.getByTestId("search-item-Enemy_2").textContent).toContain("Enemy (Content/Boss)");
+    query("boss");
+    expect(screen.queryAllByTestId(/^search-item-/)).toEqual([]);
+  });
+});
+
 describe("ClassPicker Create New Class", () => {
   const classes = [
     { id: "GameInstance", name: "Game Instance", group: "Engine" },

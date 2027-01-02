@@ -53,16 +53,18 @@ export const navigationNodes: NodeDefinition[] = [
     id: "navigation.moveTo",
     title: "Move to",
     category: "navigation",
-    // Latent only while On Finished is wired: unwired, it compiles to the plain call and never waits.
+    // Latent only while On Finished is wired: unwired, it compiles to the plain call and never waits. Without its Target
+    // the move is over at once, and On Finished runs in the next tick with Failed.
     latent: true,
     latentOutput: "onFinished",
+    runsWithoutSubject: true,
     // Code calls it for the move alone, as the first output does.
     nodeApiOmits: ["onFinished", "result"],
-    emptySubjectOutputs: { result: "None" },
     pins: () => [
       pin("execIn", "exec", "in", EXEC),
       pin("execOut", "then", "out", EXEC),
-      pin("onFinished", "On Finished", "out", EXEC),
+      // Skipped, no move takes place: Result then reads None, its type's default.
+      { ...pin("onFinished", "On Finished", "out", EXEC), runsWhenSkipped: true as const },
       selfActorPin("target"),
       pin("destination", "destination", "in", VEC3),
       pin("result", "Result", "out", enumRef(ENGINE_MOVE_TO_RESULT_ENUM_ID)),
@@ -79,8 +81,8 @@ export const navigationNodes: NodeDefinition[] = [
       }
       ctx.requestAsync();
       // On Finished starts the move and waits on its own for its end (never in this tick), while the first output runs
-      // now, without a Target too, and whatever it waits for does not hold On Finished back. The entry ends once both
-      // have. None: the actor left.
+      // now, and whatever it waits for does not hold On Finished back. The entry ends once both have. None: the actor
+      // whose graph this is left.
       const finished = ctx.forkOutputIf(`(${result} = (yield ctx.waitMoveTo(ctx.moveTo(${target}, ${destination}, true)))) !== "None"`, "onFinished");
       ctx.runOutputIf("true", "execOut");
       ctx.joinOutput(finished);

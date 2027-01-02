@@ -41,7 +41,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setAnimGraphVariable`](class/set-anim-graph-variable.md)`(target: AnimationGraphComponent, name: String, value: any)` | `void` | Sets a variable on an Animation Graph component. |
 | [`getCurrentState`](class/get-current-state.md)`(target: AnimationGraphComponent)` | `{ name: String, id: String }` | Returns the name and ID of the state an Animation Graph is in. |
 | [`jumpToState`](class/jump-to-state.md)`(target: AnimationGraphComponent, state: String)` | `void` | Switches an Animation Graph to a named state, skipping its transitions. |
-| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out but not On Completed. |
+| [`stopSlotAnimation`](class/stop-slot-animation.md)`(target: AnimationGraphComponent, slotName?: String, blendOutTime?: Float)` | `void` | Blends a slot's Animation out over Blend Out Time; its Play Slot Animation runs On Blend Out and On Interrupted, not On Completed. |
 | [`isSlotActive`](class/is-slot-active.md)`(target: AnimationGraphComponent, slotName?: String)` | `Bool` | Whether a slot is playing an Animation, blending out included. |
 | [`getAnimationTickMode`](class/get-animation-tick-mode.md)`(target: AnimationGraphComponent)` | `AnimationTickMode` | Returns when an Animation Graph runs: Always, When Visible or Never. |
 | [`setAnimationTickMode`](class/set-animation-tick-mode.md)`(target: AnimationGraphComponent, tickMode?: AnimationTickMode)` | `void` | Changes when an Animation Graph runs, for example to stop animating characters nobody can see. |
@@ -709,6 +709,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | [`setShadowAppearance`](class/set-shadow-appearance.md)`(settings: ShadowAppearance)` | `ScalabilityResult` | Overrides the project's shadow filter, contact hardening, bias and distance fade for the current session. |
 | [`setLightingQuality`](class/set-lighting-quality.md)`(settings: LightingQuality)` | `ScalabilityResult` | Chooses automatic or manual limits on how many local lights are drawn. |
 | [`setTextureQuality`](class/set-texture-quality.md)`(settings: TextureQuality)` | `ScalabilityResult` | Sets texture detail bias, anisotropic filtering and the texture memory budget. |
+| [`setMaterialQuality`](class/set-material-quality.md)`(settings: MaterialQuality)` | `ScalabilityResult` | Sets which input every Quality Switch node in a Material takes. |
 | [`setGeometryQuality`](class/set-geometry-quality.md)`(settings: GeometryQuality)` | `ScalabilityResult` | Turns automatic Model level of detail on or off, scales when simpler levels take over, and caps what Mirrors draw live. |
 | [`setWaterQuality`](class/set-water-quality.md)`(settings: WaterQuality)` | `ScalabilityResult` | Caps the rendering cost of water, including shading, mesh density, reflections and wave detail. |
 | [`setWaterStyle`](class/set-water-style.md)`(style?: WaterStyle)` | `ScalabilityResult` | Changes the look of all water for the current session. |

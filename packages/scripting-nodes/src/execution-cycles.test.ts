@@ -90,8 +90,9 @@ describe("execution cycles", () => {
       durations.push(duration);
       resumes.push(resolve);
     });
-    // The function variant calls on Self, so the graph needs an owner.
-    const ctx = { ...flowContext(), self: {}, values: [] as number[], delay, invokeFunction: () => delay(0.25) };
+    // The function variant calls on Self, so the graph needs an owner; and its loop has the guard in every build, as the
+    // function may have lost its wait.
+    const ctx = { ...flowContext(), self: {}, checkInfiniteLoop: () => undefined, values: [] as number[], delay, invokeFunction: () => delay(0.25) };
     const pending = compiled.run(ctx);
     expect(compiled.isAsync).toBe(true);
     expect(ctx.values).toEqual([]);

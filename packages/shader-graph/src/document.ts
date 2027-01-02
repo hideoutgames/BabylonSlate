@@ -3,10 +3,13 @@ import type { MaterialDomain } from "./catalog";
 import {
   materialNodeDefinition,
   materialNodeTakesTextureAsset,
+  materialNodeNeedsSeeThrough,
   nodeIsLegalInDomain,
   parseMaterialDomain,
   terminalNodeTypeFor,
 } from "./catalog";
+import { OUTPUT_ATTRIBUTES_PIN, takesMaterialAttributes } from "./material-attributes";
+import { setUseMaterialAttributes } from "./use-material-attributes";
 import type { MaterialValueType } from "./types";
 import { materialPinTypePropertyKey, storedMaterialPinType } from "./pin-type";
 
@@ -126,7 +129,9 @@ function asValueType(value: unknown): MaterialValueType {
   return value === "vec2" ||
     value === "vec3" ||
     value === "vec4" ||
-    value === "texture"
+    value === "texture" ||
+    value === "textureCube" ||
+    value === "attributes"
     ? value
     : "float";
 }
@@ -396,27 +401,37 @@ export function createDefaultMaterialDocument(
 
 /**
  * Change a material's domain, dropping any node the new domain does not allow.
- * Switching would otherwise leave, say, a Scene Color node in a surface
- * material, which only surfaces later as a validation error. Surface and
+ * Switching would otherwise leave, say, a Scene Normal node in a surface
+ * material, or a Scene Color node in one that nothing shows through, which
+ * only surfaces later as a validation error. Surface and
  * Landscape draw through the same Material Output, so it stays with its
  * position, pin defaults and wires. Between Material Output and Decal Output
  * the node changes type and keeps the wires and defaults of the pins both have;
  * any other switch replaces the terminal with an unwired one. Switching to
  * Particle also wires Particle Color into the new Particle Output; switching
  * to User Interface keeps the wires into the old terminal's color and Opacity.
+ * Use Material Attributes is turned off first where the new output does not
+ * take them, so those wires are there to keep; `functions` are for that.
  */
 export function setMaterialDomain(
   doc: MaterialDocument,
   domain: MaterialDomain,
+  functions: Record<string, MaterialFunctionDocument> = {},
 ): MaterialDocument {
   if (doc.domain === domain) return doc;
   const terminalType = terminalNodeTypeFor(domain);
+  if (!takesMaterialAttributes(terminalType)) doc = setUseMaterialAttributes(doc, false, functions);
   const previousTerminal = terminalNodeTypeFor(doc.domain);
   const keepsTerminal = previousTerminal === terminalType;
   // Material Output and Decal Output share their pin ids: a switch between them retypes the output node, keeping the
   // wires and pin defaults of the pins the new one has.
   const retypesTerminal = !keepsTerminal && RETYPED_TERMINALS.has(previousTerminal) && RETYPED_TERMINALS.has(terminalType);
   const terminalPins = new Set(materialNodeDefinition(terminalType)?.inputs.map((pin) => pin.id) ?? []);
+  // Text and User Interface force unlit, translucent and two-sided, and Portal unlit, one-sided and cut out or
+  // translucent, so those values were never authored. Leaving any, or entering User Interface or Portal, takes the new
+  // domain's defaults instead.
+  const target = isOverlayDomain(doc.domain) || doc.domain === "portal" || domain === "ui" || domain === "portal" ? createDefaultMaterialDocument(doc.name, domain) : null;
+  const nothingBehind = domain === "surface" && ["opaque", "masked"].includes(target?.blendMode ?? doc.blendMode);
   const kept = doc.nodes.flatMap((node) => {
     const definition = materialNodeDefinition(node.type);
     if (!definition) return [node];
@@ -427,7 +442,7 @@ export function setMaterialDomain(
         .filter(([key]) => !key.startsWith("default:") || terminalPins.has(key.slice("default:".length))));
       return [{ ...node, type: terminalType, properties }];
     }
-    return nodeIsLegalInDomain(node.type, domain) ? [node] : [];
+    return nodeIsLegalInDomain(node.type, domain) && !(nothingBehind && materialNodeNeedsSeeThrough(node.type)) ? [node] : [];
   });
   // A replaced terminal's successor takes its place (and id), so it never lands on the nodes around it.
   const replaced = keepsTerminal || retypesTerminal ? undefined : doc.nodes.find((node) => node.type === previousTerminal);
@@ -436,10 +451,6 @@ export function setMaterialDomain(
   }
   const keptIds = new Set(kept.map((node) => node.id));
   const retyped = new Set(retypesTerminal ? kept.filter((node) => node.type === terminalType).map((node) => node.id) : []);
-  // Text and User Interface force unlit, translucent and two-sided, and Portal unlit, one-sided and cut out or
-  // translucent, so those values were never authored. Leaving any, or entering User Interface or Portal, takes the new
-  // domain's defaults instead.
-  const target = isOverlayDomain(doc.domain) || doc.domain === "portal" || domain === "ui" || domain === "portal" ? createDefaultMaterialDocument(doc.name, domain) : null;
   const forcedSettings = target
     ? { shadingModel: target.shadingModel, blendMode: target.blendMode, twoSided: target.twoSided }
     : {};
@@ -456,7 +467,7 @@ export function setMaterialDomain(
         const targetPinId = edge.targetPinId === "baseColor" ? "color" : edge.targetPinId;
         return terminalPins.has(targetPinId) ? [{ ...edge, targetPinId }] : [];
       }
-      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) ? [edge] : [];
+      return !retyped.has(edge.targetNodeId) || terminalPins.has(edge.targetPinId) || edge.targetPinId === OUTPUT_ATTRIBUTES_PIN ? [edge] : [];
     }),
   });
   return domain === "particle" ? withParticleColorWired(switched) : switched;
