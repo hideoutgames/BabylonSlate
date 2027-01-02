@@ -36,8 +36,8 @@ const MOVED = EMISSIVE_CELL_SIZE / 20, CHANGED = 0.01;
 /**
  * What a frame may spend on following the camera and on lights that moved or changed: one unit is a cell written. A cell
  * one light reaches counts `WORKED_OUT` more where its falloff is worked out there, and `KEPT` where it is still held from
- * the last time. Work, not time: WebKit's clock has steps of a millisecond. A unit took 8 to 12 ns in Node on a fast
- * desktop, so a full share about 0.15 ms there; a tablet is some times slower.
+ * the last time. Work, not time: WebKit's clock has steps of a millisecond. A full share took about 0.3 ms in a
+ * browser on a fast desktop, its upload with it; a tablet is some times slower.
  */
 export const EMISSIVE_FRAME_WORK = 15_000;
 const WORKED_OUT = 1, KEPT = 0.3;
