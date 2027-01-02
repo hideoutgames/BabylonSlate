@@ -621,7 +621,8 @@ async function acquirePlayAssetSourcesAttempt(
   const game: EditorPlayGameSource = {
     manifest: {
       assetCatalogVersion: 1, startupSceneGuid: roots.find((id) => host.registry.getByGuid(id)?.header.type === "Scene") ?? "",
-      bundleDebugger: true, render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
+      bundleDebugger: true, infiniteLoopDetection: project.settings.infiniteLoopDetection, loopCount: project.settings.loopCount,
+      render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
       garbageCollectionIntervalSeconds: project.settings.garbageCollectionIntervalSeconds,
       physicsRate: project.settings.physics.physicsRate, maxPhysicsStepsPerFrame: project.settings.physics.maxPhysicsStepsPerFrame,
       pixelsPerUnit: project.settings.twoD.pixelsPerUnit, sortingLayers: project.settings.twoD.sortingLayers,

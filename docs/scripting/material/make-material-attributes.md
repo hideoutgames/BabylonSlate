@@ -40,4 +40,4 @@ With one wire for a surface, a [Material Function](../../assets/material-functio
 - The inputs are those of Material Output and mean the same. One that you leave alone keeps the material's own default.
 - The wire costs nothing by itself. The shader is the one you would get with every input wired to Material Output, and nothing that is not used in the end is in it.
 - **Static Switch**, **Static Switch Parameter** and **Quality Switch** can choose between two surfaces on such wires. A [Named Reroute](../../assets/material.md#named-reroutes) can carry one.
-- It works in Surface, Landscape and Decal materials. A decal reads the channels that [**Decal Output**](decal-output.md) has.
+- It works in Surface, Landscape, Decal and User Interface materials. A decal reads the channels that [**Decal Output**](decal-output.md) has. [**User Interface Output**](user-interface-output.md) takes no such wire: put a [**Break Material Attributes**](break-material-attributes.md) before it.

@@ -128,6 +128,7 @@ import { WaterClock } from "./water-world";
 import { componentOwners } from "./world-component-index";
 import { indexSceneLibrary, registerSceneAssetClasses } from "./scene-library";
 import { dynamicNavMeshOf, type RuntimeNavigation } from "./runtime-navigation";
+import type { SceneAutoStreams } from "./scene-auto-streams";
 import type { SceneStreams } from "./scene-streams";
 import type { SceneLayers } from "./scene-layers";
 import { registerScenePostProcess, unregisterScenePostProcess, type RegisteredPostProcess, type ScenePostProcessHost } from "./scene-post-process";
@@ -156,6 +157,7 @@ import {
   createOverlay,
   createSceneRealizer,
   createSimulation,
+  createAutoStreams,
   createStreams,
   createWaits,
 } from "./runtime-composition-scene";
@@ -390,6 +392,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly cameraShakes: CameraShakes;
   readonly navigation: RuntimeNavigation;
   readonly streams: SceneStreams;
+  readonly autoStreams: SceneAutoStreams;
   readonly sceneRealizer: SceneRealizer;
   readonly boundaries: SessionBoundaries;
   readonly animGraphs: AnimGraphRuntime;
@@ -490,6 +493,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.cameraShakes = createCameraShakes(this);
     this.navigation = createNavigation(this);
     this.streams = createStreams(this, options);
+    this.autoStreams = createAutoStreams(this);
     this.sceneRealizer = createSceneRealizer(this);
     this.boundaries = createBoundaries(this);
     this.animGraphs = createAnimGraphs(this);
@@ -547,10 +551,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       this.bindUserCommand({ ...command, name: command.name || command.classId.toLowerCase() });
     }
     this.pauseOnErrors = options.pauseOnErrors === true;
+    // In a release too, where only a loop that lost its wait with a node left out counts on it (`mayLoseItsWait`).
     this.loopGuard = createInfiniteLoopGuard({
-      enabled:
-        (options.includeDebugCommands ?? true) &&
-        options.infiniteLoopDetection !== false,
+      enabled: options.infiniteLoopDetection !== false,
       loopCount: options.loopCount ?? DEFAULT_INFINITE_LOOP_COUNT,
     });
     for (const [guid, document] of Object.entries(options.animGraphs ?? {})) this.animGraphs.register(guid, document);
@@ -667,7 +670,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   loadSceneStream(target: unknown, blocking = false): Promise<void> {
-    return this.streams.load(target, blocking);
+    return this.autoStreams.load(target, blocking);
   }
 
   notifySceneStreamProgress(actorGuid: string, streamLoadId: number, progress: number): void {
@@ -683,7 +686,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   }
 
   unloadSceneStream(target: unknown, blocking = false): Promise<void> {
-    return this.streams.unload(target, blocking);
+    return this.autoStreams.unload(target, blocking);
   }
 
   preloadPhysics(): void {

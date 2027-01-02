@@ -442,8 +442,10 @@ export const HAPTIC_LIGHTING_FUNCTIONS_GLSL = `
 // the fill and the environment, whose light has no one direction, and never from a light that has one.
 float hapticOpenness = 1.0;
 // What is left of that light on a surface of \`color\`, with what the walls of the crease pass on to each other: more on a
-// bright one (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion").
+// bright one (Jimenez and others 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"). The fit is for
+// colors up to white: past that it would add light.
 vec3 hapticOccluded(vec3 color, float open) {
+  color = min(color, vec3(1.0));
   vec3 a = 2.0404 * color - 0.3324;
   vec3 b = -4.7951 * color + 0.6417;
   vec3 c = 2.7552 * color + 0.6903;
@@ -696,11 +698,11 @@ void hapticDirectLights(hapticSurface surface, vec3 P, vec3 N, vec3 V, inout vec
   // where the surface faces between it and the camera, under the camera on a floor, and follow it.
   if (hapticFillDirection.w > 0.0) {
     float NdotL = hapticSaturateEps(dot(N, normalize(hapticFillDirection.xyz)) * 0.5 + 0.5);
-    vec3 fill = mix(hapticFillGround.rgb, hapticFillSky.rgb, NdotL);
 #ifdef HAPTIC_MATERIAL_OCCLUSION
-    fill *= hapticOccluded(surface.diffuse, hapticOpenness);
+    diffuse += mix(hapticFillGround.rgb, hapticFillSky.rgb, NdotL) * hapticOccluded(surface.diffuse, hapticOpenness);
+#else
+    diffuse += mix(hapticFillGround.rgb, hapticFillSky.rgb, NdotL);
 #endif
-    diffuse += fill;
   }
   // The sun's two cascade lookups, then the lights of P's cluster (\`light-clusters.ts\`), points before spots, in one
   // loop, so the shadow lookup has one call site: the Direct3D compiler inlines every call, and each copy of the

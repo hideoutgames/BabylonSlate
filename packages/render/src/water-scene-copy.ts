@@ -67,21 +67,51 @@ export interface WaterSceneCopy {
   readonly revision: number;
 }
 
+/**
+ * What a pass that draws the scene into a target of its own gives Materials that read its color: a plain copy of that
+ * target (`target-scene-color.ts`).
+ */
+export interface TargetSceneColorEntry {
+  /** In the target's own encoding, clamped and bilinear. Its alpha is the target's. */
+  readonly texture: ThinTexture;
+  /** 1 / the target's size in pixels. */
+  readonly invSize: [number, number];
+  readonly own: {
+    /** The pass's programs write display color. */
+    encoded: boolean;
+    /** Its alpha where nothing drew: no picture of the scene, which something else stands in for. Null where it marks nothing. */
+    openAlpha: 0 | 1 | null;
+    /** The part of it that the pass draws, in uv from the middle of its first pixel to that of its last. */
+    readonly within: [number, number, number, number];
+  };
+}
+
 /** `water`: whether the water of the view's quality level reads it, and not only Materials. */
 type RegistryEntry = { texture: ThinTexture; invSize: [number, number]; scale: number; revision: number; water: boolean };
 const registries = new WeakMap<Scene, Map<number, RegistryEntry>>();
+const targetEntries = new WeakMap<Scene, Map<number, TargetSceneColorEntry>>();
 let revisions = 0;
 
 /**
- * The scene copy for a render pass, or null. Only a ForwardSceneFrameGraph's
- * "Forward transparent" pass has one; captures and other passes use other
- * pass ids and keep today's blended water.
+ * The scene's color for a render pass, or null. A ForwardSceneFrameGraph's "Forward transparent" pass has the view's
+ * scene copy, and a pass that draws into a target of its own the copy of that target, which water does not read.
  */
-export function sceneColorForPass(scene: Scene, renderPassId: number): WaterSceneCopy | null {
-  return registries.get(scene)?.get(renderPassId) ?? null;
+export function sceneColorForPass(scene: Scene, renderPassId: number): WaterSceneCopy | TargetSceneColorEntry | null {
+  return registries.get(scene)?.get(renderPassId) ?? targetEntries.get(scene)?.get(renderPassId) ?? null;
 }
 
-/** The same for water, which has none at a quality level without Refraction and Screen-Space Reflections. */
+/** Gives the passes of `renderPassId` the color of their own target, until the function returned is called. */
+export function registerTargetSceneColor(scene: Scene, renderPassId: number, entry: TargetSceneColorEntry): () => void {
+  let entries = targetEntries.get(scene);
+  if (!entries) targetEntries.set(scene, entries = new Map());
+  entries.set(renderPassId, entry);
+  return () => { if (entries.get(renderPassId) === entry) entries.delete(renderPassId); };
+}
+
+/**
+ * The view's scene copy for water: null at a quality level without Refraction and Screen-Space Reflections, and in every
+ * pass outside a view's frame graph, which keeps blended water.
+ */
 export function waterSceneCopyForPass(scene: Scene, renderPassId: number): WaterSceneCopy | null {
   const entry = registries.get(scene)?.get(renderPassId);
   return entry?.water ? entry : null;
