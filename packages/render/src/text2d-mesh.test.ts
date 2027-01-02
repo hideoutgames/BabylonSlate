@@ -554,6 +554,18 @@ describe("text2DRedraw", () => {
     expect(createText2DMesh(text.getScene(), "label", { text: "AB", size: 32, fontAssetGuid: "b" }, fonts).metadata).toMatchObject({ text2dFontStack: "FontB" });
   });
 
+  it("keeps its letters' size in a box resized before and after it got more of them", () => {
+    const host = scene(), text = createText2DMesh(host, "label", { text: "AB", size: 32 });
+    const glyphs = text.getChildMeshes()[0] as Mesh, counterScale = (by: number) => (glyphs.metadata as { text2dCounterScale: (x: number, y: number) => void }).text2dCounterScale(by, by);
+    counterScale(0.5);
+    text2DRedraw(text, { text: "ABCD", size: 32 })!.apply();
+    counterScale(0.5);
+    const whole = (createText2DMesh(scene(), "label", { text: "ABCD", size: 32 }).getChildMeshes()[0] as Mesh).getVerticesData("position")!, half = glyphs.getVerticesData("position")!;
+    expect(half).toHaveLength(4 * 12);
+    const width = (of: ArrayLike<number>, letter: number) => of[letter * 12 + 3]! - of[letter * 12]!;
+    for (let letter = 0; letter < 4; letter += 1) expect(width(half, letter)).toBeCloseTo(width(whole, letter) / 2, 4);
+  });
+
   it("reports the bytes of the glyphs it holds", () => {
     const bytes = (root: Mesh) => (root.metadata as { text2dBitmapBytes?: number }).text2dBitmapBytes;
     // At size 32 a glyph of the bundled face is 27 x 37 texels, held on the CPU and the GPU.

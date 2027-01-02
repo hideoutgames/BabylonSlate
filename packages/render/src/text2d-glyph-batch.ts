@@ -74,7 +74,7 @@ export function glyphPlanePositions(width: number, height: number, shear: number
 const WHOLE_TEXTURE = { u0: 0, v0: 0, u1: 1, v1: 1 } as const;
 
 /** Writes each quad's atlas rectangle into `uvs`, a corner after the other. */
-function writeGlyphBatchUvs(quads: readonly GlyphBatchQuad[], uvs: Float32Array): void {
+export function writeGlyphBatchUvs(quads: readonly GlyphBatchQuad[], uvs: Float32Array): void {
   for (let index = 0, at = 0; index < quads.length; index += 1) {
     const rect = quads[index]!.uvs ?? WHOLE_TEXTURE;
     uvs[at++] = rect.u0; uvs[at++] = rect.v0;
@@ -85,7 +85,7 @@ function writeGlyphBatchUvs(quads: readonly GlyphBatchQuad[], uvs: Float32Array)
 }
 
 /** Four vertices and two triangles per quad, in quad order, like that many plane meshes concatenated. */
-export function glyphBatchVertexData(quads: readonly GlyphBatchQuad[]): VertexData {
+export function glyphBatchVertexData(quads: readonly GlyphBatchQuad[]): VertexData & { positions: Float32Array; uvs: Float32Array } {
   const vertices = quads.length * 4;
   const positions = new Float32Array(vertices * 3);
   const normals = new Float32Array(vertices * 3);
@@ -99,10 +99,5 @@ export function glyphBatchVertexData(quads: readonly GlyphBatchQuad[]): VertexDa
     indices[at++] = base; indices[at++] = base + 1; indices[at++] = base + 2;
     indices[at++] = base; indices[at++] = base + 2; indices[at++] = base + 3;
   }
-  const data = new VertexData();
-  data.positions = positions;
-  data.normals = normals;
-  data.uvs = uvs;
-  data.indices = indices;
-  return data;
+  return Object.assign(new VertexData(), { positions, normals, uvs, indices });
 }

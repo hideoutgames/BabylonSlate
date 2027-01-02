@@ -1,10 +1,9 @@
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
-import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreatePlane, CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { Observer } from "@babylonjs/core/Misc/observable";
 import { Scene } from "@babylonjs/core/scene";
 import type { Nullable } from "@babylonjs/core/types";
@@ -49,7 +48,7 @@ import {
 import { VisualBundle } from "./visual-bundle";
 import { materialRestore, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { bindTextMaterialGlyph } from "./text-material-block";
-import { glyphBatchPenBox, glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, type GlyphBatchQuad } from "./text2d-glyph-batch";
+import { glyphBatchPenBox, glyphBatchVertexData, glyphPlanePositions, writeGlyphBatchPositions, writeGlyphBatchUvs, type GlyphBatchQuad } from "./text2d-glyph-batch";
 import { parsedText2DMsdfAtlas, text2DMsdfPairJson } from "./text2d-layout-fonts";
 import { sceneGlyphAtlas, type AtlasGlyph, type GlyphAtlasPage } from "./text2d-glyph-atlas";
 import { overlayHardCutouts } from "./overlay-paint-order";
@@ -90,8 +89,13 @@ const letterPoseVisuals = new WeakMap<Mesh, (poses: ArrayLike<number>) => void>(
 const effectSeconds = new WeakMap<Mesh, number>();
 const textLayouts = new ObjectTable<Mesh, Text2DLayout>();
 
-/** One batch mesh of a text: the glyphs that share `key` (`glyphBatchKey`), as the quads it last drew. */
-type GlyphBatch = { key: string; mesh: Mesh; quads: GlyphBatchQuad[] };
+/**
+ * One batch mesh of a text: the glyphs that share `key` (`glyphBatchKey`), as the quads it last drew, and the vertices
+ * its buffers were last given, written over while it has as many glyphs.
+ */
+type GlyphBatch = { key: string; mesh: Mesh; quads: GlyphBatchQuad[]; positions: Float32Array; uvs: Float32Array };
+
+const NO_VERTICES = new Float32Array(0);
 
 /**
  * What a built text owns and was built for, by its root: what `updateText2DMesh` must find unchanged to redraw the
@@ -826,9 +830,31 @@ const glyphBatchName = (name: string, index: number): string => `${name}:glyphs:
  * Replaces the vertices of a mesh that already draws. Babylon does not recompute a frozen world matrix, which is
  * what moves new bounds to the mesh's place in the world, so those are refreshed here.
  */
-function replaceVertexData(mesh: Mesh, data: VertexData): void {
-  data.applyToMesh(mesh);
+function replaceVertexData(mesh: Mesh, data: VertexData, updatable: boolean): void {
+  data.applyToMesh(mesh, updatable);
   if (mesh.isWorldMatrixFrozen) mesh.refreshBoundingInfo();
+}
+
+/**
+ * Has `batch`'s mesh draw its quads. As many as it drew before go into the buffers it has: the mesh keeps its geometry and
+ * submesh then, so what draws it (a layer's lists and batches) keeps it in its place and reads its vertices alone.
+ */
+function drawGlyphs(batch: GlyphBatch): void {
+  const { mesh, quads } = batch;
+  if (batch.positions.length === quads.length * 12 && mesh.isVertexBufferUpdatable(VertexBuffer.PositionKind) && mesh.isVertexBufferUpdatable(VertexBuffer.UVKind)) {
+    writeGlyphBatchPositions(quads, batch.positions);
+    writeGlyphBatchUvs(quads, batch.uvs);
+    mesh.updateVerticesData(VertexBuffer.UVKind, batch.uvs);
+    mesh.updateVerticesData(VertexBuffer.PositionKind, batch.positions, true);
+    // Babylon leaves the new bounds at the world's origin until the mesh's world matrix is computed again.
+    if (mesh.isWorldMatrixFrozen) mesh.refreshBoundingInfo();
+    else mesh.computeWorldMatrix(true);
+    return;
+  }
+  const data = glyphBatchVertexData(quads);
+  batch.positions = data.positions;
+  batch.uvs = data.uvs;
+  replaceVertexData(mesh, data, true);
 }
 
 /**
@@ -915,7 +941,7 @@ export function createText2DMesh(
           if (style) setUnlitMaterial(mesh, style.key, style.binding);
           else setUnlitMaterial(mesh, TEXT_GLYPH, bitmapBindingFor(bitmapGlyphOf(plan, item)!.page));
           mesh.metadata = { text2dGlyph: true, text2dSource: item.source, text2dBatch: true };
-          batch = { key: batchKey, mesh, quads: [] };
+          batch = { key: batchKey, mesh, quads: [], positions: NO_VERTICES, uvs: NO_VERTICES };
           batches.set(batchKey, batch);
         }
         batch.quads.push(glyphBatchQuad(plan, item));
@@ -982,19 +1008,15 @@ export function createText2DMesh(
 
     for (const batch of batches.values()) {
       const { mesh } = batch;
-      glyphBatchVertexData(batch.quads).applyToMesh(mesh);
+      drawGlyphs(batch);
       // An overlay-box resize counter-scales plane glyphs so letters keep their
-      // size while the box scales; a batch re-poses the quads it draws to match, into one array it keeps for that
-      // (every write covers all of it, and the mesh's buffer takes the same array each time).
-      let positions: Float32Array | undefined;
+      // size while the box scales; a batch re-poses the quads it draws to match.
       mesh.metadata = {
         ...mesh.metadata,
         text2dPenBox: glyphBatchPenBox(batch.quads),
         text2dCounterScale: (counterX: number, counterY: number) => {
-          positions ??= new Float32Array(batch.quads.length * 12);
-          writeGlyphBatchPositions(batch.quads, positions, counterX, counterY);
-          if (mesh.isVertexBufferUpdatable(VertexBuffer.PositionKind)) mesh.updateVerticesData(VertexBuffer.PositionKind, positions, true);
-          else mesh.setVerticesData(VertexBuffer.PositionKind, positions, true);
+          writeGlyphBatchPositions(batch.quads, batch.positions, counterX, counterY);
+          mesh.updateVerticesData(VertexBuffer.PositionKind, batch.positions, true);
         },
       };
     }
@@ -1093,12 +1115,13 @@ export function text2DRedraw(
         if (batch.key !== key && page) setUnlitMaterial(batch.mesh, TEXT_GLYPH, bitmapGlyphBinding(page.texture, false));
         batch.key = key;
         batch.quads = quads;
+        drawGlyphs(batch);
         batch.mesh.name = batch.mesh.id = glyphBatchName(built.name, index);
-        replaceVertexData(batch.mesh, glyphBatchVertexData(quads));
         batch.mesh.metadata = { ...batch.mesh.metadata, text2dPenBox: glyphBatchPenBox(quads) };
       });
       if (wrapW !== built.wrapW || wrapH !== built.wrapH) {
-        replaceVertexData(root, CreatePlaneVertexData({ width: wrapW, height: wrapH }));
+        // Not written over: a rewritable buffer keeps 32 bits of each corner, and pointers find the text by its whole size.
+        replaceVertexData(root, CreatePlaneVertexData({ width: wrapW, height: wrapH }), false);
         built.wrapW = wrapW;
         built.wrapH = wrapH;
       }

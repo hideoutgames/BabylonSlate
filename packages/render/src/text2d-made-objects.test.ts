@@ -25,7 +25,7 @@ describe("what a changing 2D Text makes", () => {
   it("finds and lays out ten letters it has drawn before with few objects", () => {
     const of = (step: number) => ({ text: step % 2 ? "Score 1234" : "Score 4321", size: 32, renderer: "bitmap" });
     const { count, makers } = rewritten(createText2DMesh(scene, "score", of(0)), of);
-    expect(count, makers).toBeLessThanOrEqual(410);
+    expect(count, makers).toBeLessThanOrEqual(282);
   });
 
   it("makes as many for each more letter, whatever it looks like", () => {

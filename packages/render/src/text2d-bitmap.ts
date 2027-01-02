@@ -77,7 +77,15 @@ export function planBitmapGlyphAtlas(
   cells: readonly GlyphSize[],
   limits: BitmapAllocationLimits = defaultLimits,
 ): BitmapAtlasPlan | null {
-  if (!cells.length) return null;
+  return fitGlyphCells(cells, limits) ? { ...fitted } : null;
+}
+
+/** What `fitGlyphCells` found last: the smallest atlas that holds the cells. */
+const fitted: BitmapAtlasPlan = { width: 0, height: 0, workingBytes: 0 };
+
+/** Holds `cells` against `limits`, which throws for what they refuse; false for no cells. */
+function fitGlyphCells(cells: readonly GlyphSize[], limits: BitmapAllocationLimits): boolean {
+  if (!cells.length) return false;
   const retained = limits.retainedBytes ?? 0;
   if (!Number.isSafeInteger(limits.maxTextureSize) || limits.maxTextureSize < 8 ||
     !Number.isSafeInteger(limits.maxWorkingBytes) || limits.maxWorkingBytes <= 0 ||
@@ -113,7 +121,10 @@ export function planBitmapGlyphAtlas(
     }
   }
   if (bestWidth === 0) throw new BitmapAllocationLimitError("single atlas cannot fit the texture dimensions and working-set budget.");
-  return { width: bestWidth, height: bestHeight, workingBytes: bestBytes };
+  fitted.width = bestWidth;
+  fitted.height = bestHeight;
+  fitted.workingBytes = bestBytes;
+  return true;
 }
 
 const DEFAULT_TEXT2D_FONT_STACK = "sans-serif";
@@ -837,7 +848,7 @@ export function rasterizeBitmapGlyph(
   const measured = measurement ?? measureBitmapGlyph(ch, style, stack, scratch, scale);
   // The limits are the caller's, so a cached glyph passes them again.
   oneCell[0] = measured;
-  planBitmapGlyphAtlas(oneCell, limits);
+  fitGlyphCells(oneCell, limits);
   const drawing = glyphLook(style.size, style.outline, style, stack).key(weight, ch, scale);
   const cell = keptGlyph<BitmapGlyphCell>(drawing) ?? drawBitmapGlyph(ch, style, stack, limits, measured, scratch, scale, weight, drawing);
   if (cell.width > measured.width || cell.height > measured.height) {
