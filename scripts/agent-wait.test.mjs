@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { requiredVerifyJobs } from "./verification-policy.mjs";
 
 async function fixture(t, action = "success", realManager = false) {
   const cwd = await mkdtemp(join(tmpdir(), "agent wait fixture "));
@@ -295,14 +296,11 @@ const goodRun = {
   createdAt: "2026-09-07T00:00:00Z",
   attempt: 1,
 };
-const jobs = [
-  "static",
-  "unit-packages",
-  "unit-editor-logic",
-  "unit-editor-dom",
-  "unit",
-  ...Array.from({ length: 6 }, (_, i) => `e2e (${i + 1})`),
-].map((name) => ({ name, status: "completed", conclusion: "success" }));
+const jobs = requiredVerifyJobs.map((name) => ({
+  name,
+  status: "completed",
+  conclusion: "success",
+}));
 /** The run's jobs with one of them replaced, or left out when `patch` is null. */
 const jobsWith = (name, patch) =>
   jobs.flatMap((job) =>
