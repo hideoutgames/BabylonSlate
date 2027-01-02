@@ -626,7 +626,7 @@ export class ScriptRuntime {
         if (this.sceneSubsystemNotificationsMuted()) return;
         // The World announces at spawn commit; the actor enters play when its
         // own queue runs, so Spawned waits there, right before its Begin Play.
-        this.admission.run(actor, () => {
+        this.admission.runBeforeCreation(actor, () => {
           if (self.ended) return;
           let entered = this.sceneSubsystemActors.get(self);
           if (!entered) this.sceneSubsystemActors.set(self, entered = new WeakSet());

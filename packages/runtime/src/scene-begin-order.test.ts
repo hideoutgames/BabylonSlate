@@ -11,7 +11,7 @@ const logs = (classId: string, parentClassId: string, tick = ""): CompiledScript
 });
 
 describe("Begin Play of a Scene", () => {
-  it("runs on each actor and then its components before the next actor's, at the start as after a script's Change Scene", async () => {
+  it("runs on each actor's components and then the actor before the next actor's, at the start as after a script's Change Scene", async () => {
     const parts = (...ids: string[]) => ids.map((id) => ({ id, classId: "Part", properties: {} })) as SerializedComponent[];
     const scene = { ...createDefaultScene(), name: "Level", actors: [
       createActor("house", "House", { classId: "Thing", components: parts("door", "roof") }),
@@ -29,7 +29,7 @@ describe("Begin Play of a Scene", () => {
       await runtime.realizePlayWorld();
       runtime.start();
       runtime.tick();
-      const order = ["house", "door", "roof", "lamp", "bulb", "tree"];
+      const order = ["door", "roof", "house", "bulb", "lamp", "tree"];
       expect(begun).toEqual(order);
       begun = [];
       (globalThis as { __changeScene?: boolean }).__changeScene = true;

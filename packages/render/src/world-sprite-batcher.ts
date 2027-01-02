@@ -4,6 +4,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -268,6 +269,20 @@ const scratchRows: Record<number, Float32Array> = { 16: new Float32Array(16), 4:
 const NO_SPLITTERS: AbstractMesh[] = [];
 /** The change of a batch's `binding`; null between changes. */
 const boundTexture: { texture: BaseTexture | null } = { texture: null };
+
+/**
+ * `BoundingInfo.reConstruct`, which has a function give its sphere the distance of the corners: an object for the number
+ * and one for its square, wherever V8 does not inline it, and each copy takes other bounds as covers come and go.
+ */
+function writeBoundingInfo({ boundingBox: box, boundingSphere: sphere }: BoundingInfo, min: Vector3, max: Vector3, world: Matrix): void {
+  box.reConstruct(min, max, world);
+  sphere.minimum.copyFrom(min);
+  sphere.maximum.copyFrom(max);
+  sphere.center.copyFrom(box.center);
+  const x = max.x - min.x, y = max.y - min.y, z = max.z - min.z;
+  sphere.radius = Math.sqrt(x * x + y * y + z * z) * 0.5;
+  sphere._update(world);
+}
 
 function keepsUvs(texture: BaseTexture): boolean {
   const matrix = texture.getTextureMatrix();
@@ -1710,7 +1725,7 @@ export class WorldSpriteBatcher {
       scratchLocalMin.set(left, Math.fround(layer.pivotY * layer.height - layer.height), 0);
       scratchLocalMax.set(Math.fround(-layer.pivotX * layer.width + layer.width), top, 0);
       scratchMatrix.copyFrom(layer.owner.worldMatrix);
-      mesh.getBoundingInfo().reConstruct(scratchLocalMin, scratchLocalMax, scratchMatrix);
+      writeBoundingInfo(mesh.getBoundingInfo(), scratchLocalMin, scratchLocalMax, scratchMatrix);
       return;
     }
     const bounds = batch.bounds;
@@ -1718,7 +1733,7 @@ export class WorldSpriteBatcher {
     // In mesh-local space (world minus the anchor) under the mesh's world matrix (the anchor).
     scratchLocalMin.set(bounds[0]! - batch.anchorX, bounds[1]! - batch.anchorY, bounds[2]! - batch.anchorZ);
     scratchLocalMax.set(bounds[3]! - batch.anchorX, bounds[4]! - batch.anchorY, bounds[5]! - batch.anchorZ);
-    mesh.getBoundingInfo().reConstruct(scratchLocalMin, scratchLocalMax, mesh.getWorldMatrix());
+    writeBoundingInfo(mesh.getBoundingInfo(), scratchLocalMin, scratchLocalMax, mesh.getWorldMatrix());
   }
 
   private bindLayerTexture(

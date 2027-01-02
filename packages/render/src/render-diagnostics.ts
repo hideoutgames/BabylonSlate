@@ -6,6 +6,7 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { Scene } from "@babylonjs/core/scene";
 import { liveShadowAtlasEdge } from "./shadow-atlas";
 import { findSceneShadowController, shadowLightDiagnostics } from "./shadow-controller";
+import type { ShadowReadBand } from "./shadow-filter";
 import { effectiveShadowSettings, UNITS_PER_METRE } from "@haptic/core";
 import { resolveSceneRenderingQuality, sceneEffectsQualityLimits, sceneRenderingSettings } from "./render-settings";
 import { sceneViewRenderSize } from "./scene-output-scale";
@@ -60,7 +61,7 @@ export type RenderDiagnostics = {
    * A compact fingerprint of the effective settings the Feature Test Check's Breakdown and Profile steps change
    * (`field: value`): `qualitySettingsFingerprint` (shadows, their filter, Screen-Space Shadows and Reflection Shadows, device-clamped water,
    * post-processing tier values, resolution scale, occlusion culling), plus the scene pass's live MSAA samples, whether
-   * post-processing runs, every-frame captures, the water parts `waterdebug` switched off (`water.debug`), the shadow parts `shadowdebug` switched off (`shadows.debug`), the Engine's
+   * post-processing runs, every-frame captures, the water parts `waterdebug` switched off (`water.debug`), the shadow parts `shadowdebug` switched (`shadows.debug`), the Engine's
    * frames in flight and the live context's preserveDrawingBuffer. A step that changes more than its own fields shows.
    */
   settings?: Record<string, string>;
@@ -461,13 +462,19 @@ export function engineAdapterInfo(engine: AbstractEngine) {
   };
 }
 
+/** A cascade's reads per lit pixel: at a shadow's edge, then off it, and how they change with the distance (`shadowViewFetches`). */
+function readsText([first, ...farther]: readonly ShadowReadBand[]): string {
+  const reads = ({ edge, clear }: ShadowReadBand) => `${edge}/${clear}`;
+  return `reads ${reads(first!)}${farther.length ? ` (${farther.map((band) => `${reads(band)} from ${(band.from / UNITS_PER_METRE).toFixed(1)} m`).join(", ")})` : ""}`;
+}
+
 export function lightsDebugText(diagnostics: RenderDiagnostics): string | null {
   if (!diagnostics.shadowLights.length) return null;
   return diagnostics.shadowLights
     .map(
       (light) =>
         `${light.name}: illumination ${light.illumination}; shadows ${light.status}${light.reason ? ` (${light.reason})` : ""}; ${light.mapSize}px / ${light.passes} passes${light.effectiveFilter ? ` / ${light.effectiveFilter}` : ""}${
-          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${(cascade.end / UNITS_PER_METRE).toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m`).join(", ")}` : ""}`,
+          light.cascades.length ? `; cascades ${light.cascades.map((cascade) => `${(cascade.end / UNITS_PER_METRE).toFixed(1)} m @ ${Math.round(cascade.texelsPerMetre)}/m, ${readsText(cascade.bands)}`).join(", ")}` : ""}`,
     )
     .join("\n");
 }
