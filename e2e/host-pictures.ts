@@ -35,26 +35,33 @@ export async function nextStage(host: GameHost, name: string): Promise<void> {
 /** What one host showed: a picture for each stage, and the lines that the game and the engine printed. */
 export interface Shown { pictures: Record<string, Buffer>; lines: string[] }
 
-/** Takes a picture of each of `stages`, at each of `sizes` of the window, and then the lines under `keys`. */
-export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]] }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[] } = {}): Promise<Shown> {
+/** Takes a picture of each of `stages`, at each of `sizes` of the window (only `resized` of them, where given: the others at the first), and then the lines under `keys`. `made`, where each stage has to make something before it shows what it will, counts what was made so far: a stage waits for more than the one before it had. Those in `unseen` are stopped at without a picture. A heavy game is drawn in a small one: in software each pixel costs. */
+export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]], resized = stages, unseen = [], made }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[]; resized?: readonly string[]; unseen?: readonly string[]; made?: () => Promise<number> } = {}): Promise<Shown> {
   const { page } = host, pictures: Shown["pictures"] = {}, warnings = new Set<string>();
+  let before = 0;
   const hear = (message: { type(): string; text(): string }) => { if (["warning", "error"].includes(message.type())) warnings.add(message.text().split("\n")[0]!.slice(0, 300)); };
   page.on("console", hear);
   try {
     for (const name of stages) {
       await expect(host.said("stage")).toHaveText(`stage: ${name}`, { timeout: 90_000 });
-      for (const [width, height] of sizes) {
+      if (made) {
+        await expect.poll(made, { message: `what "${name}" has to make`, timeout: 60_000 }).toBeGreaterThan(before);
+        before = await made();
+      }
+      for (const [width, height] of unseen.includes(name) ? [] : resized.includes(name) ? sizes : sizes.slice(0, 1)) {
         await page.setViewportSize({ width, height });
         pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host);
       }
-      await page.setViewportSize({ width: 1280, height: 720 });
       await nextStage(host, name);
     }
     await expect(host.said("stage")).toHaveText("stage: done", { timeout: 90_000 });
     const lines: string[] = [];
     for (const key of keys) lines.push(...await host.said(key).allInnerTexts());
     return { pictures, lines: [...lines, ...[...warnings].filter((line) => /\[render\]|\[haptic|shader|GL_INVALID|WebGL/i.test(line)).sort()] };
-  } finally { page.off("console", hear); }
+  } finally {
+    page.off("console", hear);
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
 }
 
 /** Counts the pixels in which two pictures differ, by how much at most, and where. */

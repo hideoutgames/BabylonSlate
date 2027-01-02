@@ -28,9 +28,9 @@ describe("movement settings", () => {
     const authored = Object.freeze({
       enabled: false, inputSpace: " Actor ",
       gravityScale: 0, jumpSpeed: 0, maxSpeed: 0, acceleration: 0,
-      braking: 0, airControl: 0, coyoteTime: 0, jumpBufferTime: 0,
+      braking: 0, airControl: 0, coyoteTime: 0, jumpBufferTime: 0, keepBaseVelocity: false, turnWithBase: false,
     });
     expect(parseMovementProperties(authored)).toMatchObject({ ...authored, inputSpace: "actor" });
-    expect(parseMovementProperties(null).enabled).toBe(true);
+    expect(parseMovementProperties(null)).toMatchObject({ enabled: true, keepBaseVelocity: true, turnWithBase: true });
   });
 });

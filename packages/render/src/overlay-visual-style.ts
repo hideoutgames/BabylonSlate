@@ -6,7 +6,7 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Node } from "@babylonjs/core/node";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Scene } from "@babylonjs/core/scene";
-import { parseOverlayVisualStyle, type OverlayVisualStyle } from "@haptic/core";
+import { readOverlayVisualStyle, type OverlayVisualStyle } from "@haptic/core";
 import { drawsInOverlayPaintOrder } from "./overlay-paint-order";
 import { noteRenderChange, RenderChange } from "./render-change-journal";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -87,11 +87,12 @@ function markBlendChange(scene: Scene, meshes: readonly AbstractMesh[]): void {
 /** Draws `binding` with its current own style and inherited multiplier, telling the journal and readiness of the change. */
 function restyle(binding: VisualStyleBinding, root: AbstractMesh, before: number): void {
   composeStyle(binding);
-  if (binding.tinted) for (const tint of binding.tinted) composeLetterTint(tint);
+  const { tinted, meshes } = binding;
+  if (tinted) for (let index = 0; index < tinted.length; index += 1) composeLetterTint(tinted[index]!);
   // Each of its meshes draws the new style: the render change journal hears of each, as a style change.
-  for (const mesh of binding.meshes) noteRenderChange(mesh, RenderChange.Style);
+  for (let index = 0; index < meshes.length; index += 1) noteRenderChange(meshes[index]!, RenderChange.Style);
   // Only this component's own meshes can blend differently now.
-  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markBlendChange(root.getScene(), binding.meshes);
+  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markBlendChange(root.getScene(), meshes);
 }
 
 /**
@@ -162,50 +163,53 @@ export function shareOverlayVisualStyle(target: AbstractMesh, source: AbstractMe
 
 /** Bind only this component's native children, before other components are parented beneath it. */
 export function applyOverlayVisualStyle(root: AbstractMesh, value: unknown): void {
-  let binding = roots.get(root);
-  let before = binding ? binding.style.opacity * binding.style.tint[3] : 1;
-  if (!binding) {
-    const scene = root.getScene();
-    const store = inheritedStore(scene);
-    const names = ancestryNames(root);
-    const own: VisualStyleBinding = { style: white, own: white, inherited: nearestInherited(store, names), names, meshes: [root, ...root.getChildMeshes()], tinted: null };
-    binding = own;
-    composeStyle(own);
-    for (const name of names) {
-      const set = store.bindings.get(name);
-      if (set) set.add(own);
-      else store.bindings.set(name, new Set([own]));
-    }
-    roots.set(root, binding);
-    for (const mesh of binding.meshes) {
-      bindings.set(mesh, binding);
-      // A letter tint set before its component's style composes with it from now on.
-      const tint = letterTints.get(mesh);
-      if (tint) attachLetterTint(tint, binding);
-      enableOverlayVisualMaterial(mesh);
-      noteRenderChange(mesh);
-    }
-    root.onDisposeObservable.addOnce(() => {
-      roots.delete(root);
-      for (const mesh of binding!.meshes) bindings.delete(mesh);
-      const store = inheritedStores.get(scene);
-      for (const name of binding!.names ?? []) {
-        const set = store?.bindings.get(name);
-        set?.delete(binding!);
-        if (set?.size === 0) store!.bindings.delete(name);
-      }
-    });
-    // A new binding drawn faded by its ancestors blends from the start.
-    if (own.inherited < 1) markBlendChange(scene, own.meshes);
-    before = own.style.opacity * own.style.tint[3];
-  }
-  const style = parseOverlayVisualStyle(value);
-  const held = binding.own;
-  // Asked on every tick of a fade and every redraw of a control: the same values keep the style object they have.
-  if (style.opacity === held.opacity && style.tint[0] === held.tint[0] && style.tint[1] === held.tint[1] && style.tint[2] === held.tint[2] &&
-    style.tint[3] === held.tint[3]) return;
-  binding.own = style;
+  const binding = roots.get(root) ?? bindStyle(root);
+  const before = binding.style.opacity * binding.style.tint[3], held = binding.own;
+  // Asked on every tick of a fade and every redraw of a control: the same values keep the style object they have, and make none.
+  readOverlayVisualStyle(value, asked);
+  const { opacity, tint } = asked;
+  if (opacity === held.opacity && tint[0] === held.tint[0] && tint[1] === held.tint[1] && tint[2] === held.tint[2] && tint[3] === held.tint[3]) return;
+  binding.own = { opacity, tint: [tint[0], tint[1], tint[2], tint[3]] };
   restyle(binding, root, before);
+}
+
+/** What `applyOverlayVisualStyle` was asked for last: read and compared at once. */
+const asked: OverlayVisualStyle = { opacity: 1, tint: [1, 1, 1, 1] };
+
+/** Binds `root` and what hangs on it to a style of their own, white until one is applied. */
+function bindStyle(root: AbstractMesh): VisualStyleBinding {
+  const scene = root.getScene();
+  const store = inheritedStore(scene);
+  const names = ancestryNames(root);
+  const binding: VisualStyleBinding = { style: white, own: white, inherited: nearestInherited(store, names), names, meshes: [root, ...root.getChildMeshes()], tinted: null };
+  composeStyle(binding);
+  for (const name of names) {
+    const set = store.bindings.get(name);
+    if (set) set.add(binding);
+    else store.bindings.set(name, new Set([binding]));
+  }
+  roots.set(root, binding);
+  for (const mesh of binding.meshes) {
+    bindings.set(mesh, binding);
+    // A letter tint set before its component's style composes with it from now on.
+    const tint = letterTints.get(mesh);
+    if (tint) attachLetterTint(tint, binding);
+    enableOverlayVisualMaterial(mesh);
+    noteRenderChange(mesh);
+  }
+  root.onDisposeObservable.addOnce(() => {
+    roots.delete(root);
+    for (const mesh of binding.meshes) bindings.delete(mesh);
+    const store = inheritedStores.get(scene);
+    for (const name of names) {
+      const set = store?.bindings.get(name);
+      set?.delete(binding);
+      if (set?.size === 0) store!.bindings.delete(name);
+    }
+  });
+  // A new binding drawn faded by its ancestors blends from the start.
+  if (binding.inherited < 1) markBlendChange(scene, binding.meshes);
+  return binding;
 }
 
 /**

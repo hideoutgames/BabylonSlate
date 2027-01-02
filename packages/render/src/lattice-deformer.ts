@@ -39,7 +39,8 @@ const activeByScene = new WeakMap<Scene, Set<LatticeOwner>>();
 /** Flush mutable native material slots before the coordinator's strict-ready
  * admission. Scene.render also calls it through each active owner's observer. */
 export function flushSceneLatticeDeformers(scene: Scene): void {
-  for (const owner of activeByScene.get(scene) ?? []) owner.beforeFrame();
+  const active = activeByScene.get(scene);
+  if (active) for (const owner of active) owner.beforeFrame();
 }
 
 function effective(config: LatticeDeformerConfig): boolean {

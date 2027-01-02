@@ -321,6 +321,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return actor.sceneLayerId ? this.layer(actor.sceneLayerId) : this.mainSync;
   }
 
+  /** Some Scene Layer has a physics world of its own. */
+  get hasLayerWorlds(): boolean {
+    return this.layerWorlds.size > 0;
+  }
+
   /** A Scene Layer instance's world, created on first need; null without Enable Physics. */
   layer(layerGuid: string): PhysicsWorldSync | null {
     const entry = this.layerWorlds.get(layerGuid);
@@ -547,6 +552,9 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     this.mainSync.getBackend().setGravity(vec3(next));
     return next;
   }
+
+  /** Game time passes in a frame, with steps or without. */
+  passTime(seconds: number): void { this.mainSync.passTime(seconds); }
 
   /** A frame runs `steps` fixed steps of `stepSeconds` now: what its scripts moved until here shares them (`PhysicsWorldSync.beginSteps`). */
   beginSteps(steps: number, stepSeconds: number): void {

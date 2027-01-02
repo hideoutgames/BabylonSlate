@@ -1134,6 +1134,7 @@ function initializeEngine(
   };
   /** Whether this view's canvas had a layout box at its last admission. */
   let laidOut = true;
+  let onBlack = false;
   const releaseViewAdmission = registeredView ? admitRegisteredViewFrames(engine, registeredView, () =>
     {
       if (disposed || contextLost) return false;
@@ -1201,6 +1202,13 @@ function initializeEngine(
       // So does an idle editor view: a copy after each frame would be a frame of its own to the GPU.
       holdsLazily: () => options.playMode === true || mayRepeat(frameClockMs()),
       copied: (milliseconds) => {
+        if (!onBlack) {
+          // A picture can be see-through, as a Post-Process Material leaves its own alpha: black lies behind it in every
+          // view and every game, as behind the Engine's canvas where that one shows it, never the color of the page or
+          // the editor. Before the first picture that color shows.
+          onBlack = true;
+          canvas.style.backgroundColor = "#000";
+        }
         presentationStats.copyMs = milliseconds;
         acknowledgeFrameCopy(undefined, pendingPerformanceReceipt, milliseconds);
       },

@@ -37,7 +37,7 @@ const game: TestGame = {
 
 test("the default sky, its reflections and its light are the same in Play, a Preview Build and both packages, and again after the quality level was changed and put back", async ({ page }, info) => {
   test.setTimeout(400_000);
-  const found = await inEveryHost(page, game, (host) => showStages(host, ["start", "ultra", "back"], { keys: ["refused"] }));
+  const found = await inEveryHost(page, game, (host) => showStages(host, ["start", "ultra", "back"], { keys: ["refused"], sizes: [[640, 360]] }));
   await expectSameShown(page, info, found);
   const { start, ultra, back } = found.Play.pictures;
   expect(back!.equals(start!)).toBe(true);

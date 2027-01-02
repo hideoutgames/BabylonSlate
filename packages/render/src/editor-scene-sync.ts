@@ -1347,7 +1347,7 @@ export class EditorSceneSync {
         };
       }
       if (actorTransform || boxes.length || wholeActorComponent) {
-        setNodeRenderTransform(root, { actor: actorTransform, wholeActorComponent, boxes, actorRectSources: () => visuals.filter((mesh) => !mesh.isDisposed()) });
+        setNodeRenderTransform(root, { actor: actorTransform, wholeActorComponent, boxes, actorRectSources: () => visuals });
         next.add(root);
       }
       for (const component of origin ? actor.components : []) {

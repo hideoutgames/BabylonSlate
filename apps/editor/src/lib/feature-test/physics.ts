@@ -30,7 +30,7 @@ import { m, metrePoint, stressPoint, zonePoint, type FeatureTestZoneId } from ".
  * gravity), every 3D collider shape, Models with collision from their files, collision layers, a trigger, constraints
  * of every kind, ragdolls, a blocking volume and scripted Movement walkers in
  * the Physics and Constraints and Movement zones, plus the `FT_Stress` body
- * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysStumbler`, `FT_PhysLaunchPad`,
+ * pile. Classes: `FT_PhysWalker`, `FT_PhysBodyWalker`, `FT_PhysFlyer`, `FT_PhysStumbler`, `FT_PhysFerry`, `FT_PhysPassenger`, `FT_PhysJumper`, `FT_PhysLaunchPad`,
  * `FT_PhysSweeper`, `FT_PhysSpring` (Event Physics Tick) and `FT_PhysTickMeter`
  * (a Material parameter driven by Event Tick's Delta Seconds).
  *
@@ -70,6 +70,12 @@ const FLYER_BOB_RATE = 1.2;
 const FLYER_CHECK = { seconds: 1, minRise: 0.3, maxRise: 1.5 } as const;
 /** `FT_PhysStumbler`: walking speed in metres per second, and seconds of walking, of lying limp and of walking back before its check. */
 const STUMBLER = { speed: 1.5, walkSeconds: 1, limpSeconds: 1, checkSeconds: 0.5 } as const;
+/** `FT_PhysFerry`: how far it goes each way and rises (metres), its rate in radians per second and its turn in degrees per radian of that. */
+const FERRY = { way: 1.5, rise: 0.3, rate: 1, turn: 60 } as const;
+/** `FT_PhysPassenger`: how far from the ferry's middle it stands (metres), and after how many seconds it checks that it still does. */
+const PASSENGER = { aside: 0.6, height: 1, checkSeconds: 1.5, slack: 0.05, slackDegrees: 10 } as const;
+/** `FT_PhysJumper`: when it jumps off the ferry and looks at its speed after that, and the speeds (metres per second) that keep what the ferry gave it. */
+const JUMPER = { aside: -0.6, jumpSeconds: 0.4, lookSeconds: 0.2, least: 0.8, most: 2.5 } as const;
 /** Throws a walker (mass 1) about 0.8 m up. */
 const WALKER_LAUNCH_IMPULSE = m(4);
 // The member ids of the Class variables a placed actor gives a value of its own.
@@ -121,6 +127,9 @@ interface PhysicsRefs {
   bodyWalker: PlacedClass;
   flyer: PlacedClass;
   stumbler: PlacedClass;
+  ferry: PlacedClass;
+  passenger: PlacedClass;
+  jumper: PlacedClass;
   launchPad: PlacedClass;
   sweeper: PlacedClass;
   spring: PlacedClass;
@@ -144,12 +153,15 @@ export async function buildFeatureTestPhysics(ctx: FeatureTestContext): Promise<
   const bodyWalker = await saveWalker(ctx, palette, true);
   const flyer = await saveFlyer(ctx, palette);
   const stumbler = await saveStumbler(ctx);
+  const ferry = await saveFerry(ctx, palette);
+  const passenger = await savePassenger(ctx, palette);
+  const jumper = await saveJumper(ctx, palette);
   const launchPad = await saveLaunchPad(ctx, palette);
   const sweeper = await saveSweeper(ctx, palette);
   const spring = await saveSpring(ctx, palette);
   const tickMeter = await saveTickMeter(ctx, palette);
   const queryProbe = await saveQueryProbe(ctx);
-  refsByContext.set(ctx, { walker, bodyWalker, flyer, stumbler, launchPad, sweeper, spring, tickMeter, queryProbe });
+  refsByContext.set(ctx, { walker, bodyWalker, flyer, stumbler, ferry, passenger, jumper, launchPad, sweeper, spring, tickMeter, queryProbe });
 }
 
 /** Project Settings › Physics › Simulation the starter authors. */
@@ -737,6 +749,164 @@ async function saveStumbler(ctx: FeatureTestContext): Promise<PlacedClass> {
     ],
   });
   const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysStumbler", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * A kinematic platform that goes to and fro, rises and sinks, and turns: each Tick puts it at its Origin plus a wave of
+ * Phase, which counts from its Begin Play. It carries `FT_PhysPassenger`.
+ */
+async function saveFerry(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const origin = varMember("ft-phys-var-ferry-origin", "Origin", "vec3", { x: 0, y: 0, z: 0 }, { category: "Ferry" });
+  const phase = varMember("ft-phys-var-ferry-phase", "Phase", "float", 0, { category: "Ferry" });
+  const components: SerializedComponent[] = [
+    visual("prefab-deck", "box", { scale: fit(2.4, 0.2, 2.4), materialGuid: palette.surface }),
+    visual("prefab-mark", "box", { position: [0, 0.11, 0.9], scale: fit(0.3, 0.05, 0.5), materialGuid: palette.emissive }),
+    body("prefab-body", "kinematic"),
+    collider("prefab-deck-collider", { kind: "box", halfExtents: v3(1.2, 0.1, 1.2) }),
+  ];
+  const graph = classGraph({
+    members: [origin, phase],
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("placed", "transform.getLocation", 0, 160),
+      setVar("set-origin", origin, 240, 0),
+      gNode("tick", "flow.event.tick", 0, 400),
+      getVar("get-phase", phase, 0, 560),
+      gNode("wave", "math.expression", 240, 560, {
+        formula: `Next = P + D * ${FERRY.rate}\nOffset = vec3(0, sin(Next) * ${m(FERRY.rise)}, sin(Next) * ${m(FERRY.way)})\nYaw = Next * ${FERRY.turn}`,
+      }),
+      setVar("set-phase", phase, 480, 400),
+      getVar("get-origin", origin, 480, 560),
+      gNode("place", "math.add", 720, 560),
+      gNode("go", "transform.setLocation", 960, 400),
+      gNode("self", "actor.getSelf", 960, 560),
+      gNode("rotator", "struct.makeRotator", 960, 680, { "default:pitch": 0, "default:roll": 0 }),
+      gNode("turn", "transform.setRotation", 1220, 400),
+    ],
+    edges: [
+      gExec("begin", "set-origin"),
+      gWire("placed", "out", "set-origin", "value"),
+      gExec("tick", "set-phase"),
+      gWire("get-phase", "value", "wave", "in_P"),
+      gWire("tick", "deltaSeconds", "wave", "in_D"),
+      gWire("wave", "out_Next", "set-phase", "value"),
+      gExec("set-phase", "go"),
+      gWire("get-origin", "value", "place", "a"),
+      gWire("wave", "out_Offset", "place", "b"),
+      gWire("place", "out", "go", "location"),
+      gExec("go", "turn"),
+      gWire("self", "out", "turn", "target"),
+      gWire("wave", "out_Yaw", "rotator", "yaw"),
+      gWire("rotator", "out", "turn", "rotation"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysFerry", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * A Movement character that only stands: the ferry carries it and turns it. Begin Play asserts after a while that Get
+ * Movement Base names the ferry, that it still stands where it did on it, that it has turned with it (Turn With Base), and
+ * that being carried is no speed of its own.
+ */
+async function savePassenger(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const from = Math.hypot(PASSENGER.aside, PASSENGER.height);
+  const components: SerializedComponent[] = [
+    visual("prefab-body", "cylinder", { position: [0, -0.3, 0], scale: fitCylinder(0.8, 1.2), materialGuid: palette.instance }),
+    visual("prefab-head", "sphere", { position: [0, 0.55, 0], scale: fit(0.6), materialGuid: palette.instance }),
+    visual("prefab-visor", "box", { position: [0, 0.6, 0.28], scale: fit(0.4, 0.12, 0.15), materialGuid: palette.emissive }),
+    comp("prefab-movement", "MovementComponent", {}, undefined, { name: "Movement" }),
+  ];
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("wait", "timers.delay", 240, 0, { "default:duration": PASSENGER.checkSeconds }),
+      gNode("base", "physics.getMovementBase", 480, 200),
+      gNode("has-base", "debug.assertIsValid", 480, 0, { "default:message": "The Ferry Passenger stands on nothing" }),
+      gNode("distance", "actor.getDistanceTo", 740, 200),
+      gNode("near", "range.isFloatInRange", 980, 200, { "default:min": m(from - PASSENGER.slack), "default:max": m(from + PASSENGER.slack) }),
+      gNode("assert-near", "debug.assert", 740, 0, { "default:message": "The ferry did not carry its passenger along" }),
+      gNode("movement", "component.getNamed", 980, 340, { componentClassId: "MovementComponent", implicitSelf: true }),
+      getComponentVar("speed", "MovementComponent", "speed", 1200, 340),
+      gNode("still", "math.less", 1420, 340, { "default:b": 1 }),
+      gNode("facing", "transform.getRotation", 740, 480),
+      gNode("facing-yaw", "struct.breakRotator", 980, 480),
+      gNode("base-facing", "transform.getRotation", 740, 620),
+      gNode("base-yaw", "struct.breakRotator", 980, 620),
+      gNode("yaw-off", "math.sub", 1200, 480),
+      gNode("turned", "range.isFloatInRange", 1420, 480, { "default:min": -PASSENGER.slackDegrees, "default:max": PASSENGER.slackDegrees }),
+      gNode("assert-turned", "debug.assert", 1200, 0, { "default:message": "The ferry did not turn its passenger with it" }),
+      gNode("assert-still", "debug.assert", 1420, 0, { "default:message": "Being carried reads as a speed of the passenger's own" }),
+      printString("heard", 1680, 0, "FT_PhysPassenger stood on FT_PhysFerry and was carried along"),
+    ],
+    edges: [
+      gExec("begin", "wait"),
+      gExec("wait", "has-base"),
+      gWire("base", "component", "has-base", "object"),
+      gExec("has-base", "assert-near"),
+      gWire("base", "actor", "distance", "other"),
+      gWire("distance", "distance", "near", "value"),
+      gWire("near", "result", "assert-near", "condition"),
+      gExec("assert-near", "assert-turned"),
+      gWire("facing", "out", "facing-yaw", "in"),
+      gWire("base", "actor", "base-facing", "target"),
+      gWire("base-facing", "out", "base-yaw", "in"),
+      gWire("facing-yaw", "yaw", "yaw-off", "a"),
+      gWire("base-yaw", "yaw", "yaw-off", "b"),
+      gWire("yaw-off", "out", "turned", "value"),
+      gWire("turned", "result", "assert-turned", "condition"),
+      gExec("assert-turned", "assert-still"),
+      gWire("movement", "out", "speed", "target"),
+      gWire("speed", "value", "still", "a"),
+      gWire("still", "out", "assert-still", "condition"),
+      gExec("assert-still", "heard"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysPassenger", parentClass: "Actor", graph });
+  return { ref, components };
+}
+
+/**
+ * A Movement character that jumps off the ferry without any input and asserts in the air that it kept the ferry's speed
+ * (Keep Base Velocity).
+ */
+async function saveJumper(ctx: FeatureTestContext, palette: Palette): Promise<PlacedClass> {
+  const components: SerializedComponent[] = [
+    visual("prefab-body", "cylinder", { position: [0, -0.3, 0], scale: fitCylinder(0.8, 1.2), materialGuid: palette.surface }),
+    visual("prefab-head", "sphere", { position: [0, 0.55, 0], scale: fit(0.6), materialGuid: palette.emissive }),
+    comp("prefab-movement", "MovementComponent", { jumpSpeed: m(4) }, undefined, { name: "Movement" }),
+  ];
+  const graph = classGraph({
+    actorDefaults: { eventTick: "disabled" },
+    components,
+    nodes: [
+      gNode("begin", "flow.event.beginPlay", 0, 0),
+      gNode("stand", "timers.delay", 240, 0, { "default:duration": JUMPER.jumpSeconds }),
+      gNode("movement", "component.getNamed", 480, 200, { componentClassId: "MovementComponent", implicitSelf: true }),
+      componentCall("jump", 480, 0, "MovementComponent", movementFunction("Jump")),
+      gNode("rise", "timers.delay", 740, 0, { "default:duration": JUMPER.lookSeconds }),
+      getComponentVar("speed", "MovementComponent", "speed", 740, 200),
+      gNode("kept", "range.isFloatInRange", 980, 200, { "default:min": m(JUMPER.least), "default:max": m(JUMPER.most) }),
+      gNode("assert-kept", "debug.assert", 980, 0, { "default:message": "The Ferry Jumper did not keep the ferry's speed in the air" }),
+      printString("heard", 1220, 0, "FT_PhysJumper jumped off FT_PhysFerry with its speed"),
+    ],
+    edges: [
+      gExec("begin", "stand"),
+      gWire("stand", "execOut", "jump", "exec"),
+      gWire("movement", "out", "jump", "target"),
+      gWire("jump", "then", "rise", "execIn"),
+      gExec("rise", "assert-kept"),
+      gWire("movement", "out", "speed", "target"),
+      gWire("speed", "value", "kept", "value"),
+      gWire("kept", "result", "assert-kept", "condition"),
+      gExec("assert-kept", "heard"),
+    ],
+  });
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PhysJumper", parentClass: "Actor", graph });
   return { ref, components };
 }
 
@@ -1438,6 +1608,11 @@ function placeMovementZone(ctx: FeatureTestContext, refs: PhysicsRefs, palette: 
   add(classActor(refs.bodyWalker, "ft-phys-walker-c", "Movement Body Walker", tf(at(round(-4 - loopRadius), 1, 7))));
   // Free movement: a Gravity Scale 0 Rigid Body that Movement steers up and down between the loops.
   add(classActor(refs.flyer, "ft-phys-flyer", "Movement Flyer", tf(at(0, 2.5, 7))));
+  // A moving base: the ferry goes to and fro, up and down and round, one passenger only stands on it and one jumps.
+  label("ferry", 9.5, 7, "Moving Base");
+  add(classActor(refs.ferry, "ft-phys-ferry", "Ferry", tf(at(9.5, 0.6, 7))));
+  add(classActor(refs.passenger, "ft-phys-passenger", "Ferry Passenger", tf(at(9.5 + PASSENGER.aside, 1.62, 7))));
+  add(classActor(refs.jumper, "ft-phys-jumper", "Ferry Jumper", tf(at(9.5 + JUMPER.aside, 1.62, 7))));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-a", "Walker Launch Pad A", tf(at(4, 0, round(7 + loopRadius))),
     { [LAUNCH_IMPULSE_ID]: WALKER_LAUNCH_IMPULSE }));
   add(classActor(refs.launchPad, "ft-phys-walker-pad-c", "Walker Launch Pad C", tf(at(-4, 0, round(7 + loopRadius))),

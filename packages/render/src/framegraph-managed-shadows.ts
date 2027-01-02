@@ -10,6 +10,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import { FrameGraphTask } from "@babylonjs/core/FrameGraph/frameGraphTask";
 import { backbufferColorTextureHandle, type FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
+import type { FrameGraphContext } from "@babylonjs/core/FrameGraph/frameGraphContext";
 import type { FrameGraphRenderContext } from "@babylonjs/core/FrameGraph/frameGraphRenderContext";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
@@ -17,7 +18,7 @@ import type { FrameGraphClearTextureTask } from "@babylonjs/core/FrameGraph/Task
 import type { Nullable } from "@babylonjs/core/types";
 import type { FrameGraphShadowGeneratorTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/shadowGeneratorTask";
 import { findSceneShadowController } from "./shadow-controller";
-import { coalesceShadowDraws, holdShadowAtlasPages } from "./shadow-atlas";
+import { coalesceShadowDraws, holdShadowAtlasPages, holdsShadowAtlasPages } from "./shadow-atlas";
 import { readinessScanMeshes, requestCompilesAhead } from "./driver-compile";
 import { drawBorrowedTarget, type BorrowedDrawPolicy } from "./framegraph-borrowed-draw";
 import { shadowPassesOff } from "./shadow-debug";
@@ -105,13 +106,14 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
     const scene = this._frameGraph.scene;
     configureRendererOverlayPaintOrder(renderer, scene);
     this.depthPrePass = attachObjectRendererDepthPrePass(scene, renderer);
-    renderer.render = (...renderArgs) => {
+    // Its parameters by name: a rest list is made for every pass.
+    renderer.render = (passId, skipOnAfterObservers) => {
       const intermediate = scene._intermediateRendering;
       // Babylon 9.40 marks every graph ObjectRenderer as intermediate, even
       // its main scene pass. Mesh.ignoreCameraMaxZ must retain native main-pass
       // behavior; geometry and shadow passes keep their intermediate context.
       if (this.isMainObjectRenderer || this.mainView) scene._intermediateRendering = false;
-      try { return render.apply(renderer, renderArgs); }
+      try { return render.call(renderer, passId, skipOnAfterObservers); }
       finally { scene._intermediateRendering = intermediate; }
     };
   }
@@ -229,7 +231,9 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
     this._renderer.onAfterRenderObservable.remove(this._onAfterRenderObservable);
     this._onBeforeRenderObservable = this._renderer.onBeforeRenderObservable.add(() => {
       if (changed.size > 0) changed.clear();
-      for (const light of this._scene.lights) {
+      const { lights } = this._scene;
+      for (let index = 0; index < lights.length; index += 1) {
+        const light = lights[index]!;
         // With no map, the material already resolves to an unshadowed variant.
         // Native 9.40 toggles even these lights, dirtying every receiver twice
         // per pass despite identical shader output. Preserve their authored flag.
@@ -251,23 +255,22 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
     generators: readonly ShadowGenerator[],
     camera: Camera,
   ): void {
-    if (
-      this.boundCamera === camera &&
-      this.boundShadows.length === generators.length &&
-      generators.every((generator, index) => {
-        const previous = this.boundShadows[index];
-        const light = generator.getLight();
-        // A pooled local map can move to another light without reallocating;
-        // `admitted` must follow it or the object pass clears its shadows.
-        return (
-          previous.generator === generator &&
-          previous.light === light &&
-          previous.enabled === light.isEnabled() &&
-          previous.shadowEnabled === light.shadowEnabled
-        );
-      })
-    )
-      return;
+    if (this.boundCamera !== camera || !this.bindsAlready(generators)) this.rebindManagedShadows(generators, camera);
+  }
+
+  private bindsAlready(generators: readonly ShadowGenerator[]): boolean {
+    if (this.boundShadows.length !== generators.length) return false;
+    for (let index = 0; index < generators.length; index += 1) {
+      const previous = this.boundShadows[index]!, light = generators[index]!.getLight();
+      // A pooled local map can move to another light without reallocating;
+      // `admitted` must follow it or the object pass clears its shadows.
+      if (previous.generator !== generators[index] || previous.light !== light || previous.enabled !== light.isEnabled() ||
+        previous.shadowEnabled !== light.shadowEnabled) return false;
+    }
+    return true;
+  }
+
+  private rebindManagedShadows(generators: readonly ShadowGenerator[], camera: Camera): void {
     this.boundCamera = camera;
     this.boundShadows = generators.map((generator) => ({
       generator,
@@ -304,6 +307,7 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
  * to their camera, SceneShadowController.attachView).
  */
 export function unsupportedManagedShadows(scene: Scene): string | undefined {
+  if (scene.lights.length === 0) return undefined;
   const controller = findSceneShadowController(scene);
   for (const light of scene.lights) {
     for (const [camera, generator] of light.getShadowGenerators() ?? []) {
@@ -363,7 +367,7 @@ export class ManagedShadowsTask extends FrameGraphTask {
 
   private bindReceivers(generators: readonly ShadowGenerator[]): void {
     this.objects.bindManagedShadows(generators, this.objects.camera);
-    for (const receiver of this.receivers) receiver.bindManagedShadows(generators, this.objects.camera);
+    for (let index = 0; index < this.receivers.length; index += 1) this.receivers[index]!.bindManagedShadows(generators, this.objects.camera);
   }
 
   /**
@@ -371,19 +375,19 @@ export class ManagedShadowsTask extends FrameGraphTask {
    * tasks or render-pass IDs. Scene light order is irrelevant: a moved map keeps its allocation.
    */
   needsPreparation(current = this.generators()): boolean {
-    if (this.changedDuringFrame) return true;
-    return (
-      current.length !== this.borrowed.length ||
-      current.some((generator) => {
-        const map = generator.getShadowMap();
-        return !this.borrowed.some(
-          (previous) =>
-            previous.generator === generator &&
-            previous.map === map &&
-            previous.texture === map?.getInternalTexture(),
-        );
-      })
-    );
+    if (this.changedDuringFrame || current.length !== this.borrowed.length) return true;
+    for (let index = 0; index < current.length; index += 1) if (!this.borrows(current[index]!)) return true;
+    return false;
+  }
+
+  /** Whether `generator`'s map is borrowed as it is now. */
+  private borrows(generator: ShadowGenerator): boolean {
+    const map = generator.getShadowMap(), texture = map?.getInternalTexture();
+    for (let index = 0; index < this.borrowed.length; index += 1) {
+      const held = this.borrowed[index]!;
+      if (held.generator === generator && held.map === map && held.texture === texture) return true;
+    }
+    return false;
   }
 
   /** Reused by every call; consumers copy it (borrowed, bound shadows). */
@@ -392,8 +396,9 @@ export class ManagedShadowsTask extends FrameGraphTask {
     const generators = this.currentGenerators;
     let count = 0;
     // Standby maps stay bound: receivers keep sampling them at neutral darkness.
-    for (const light of this.scene.lights) {
-      const generator = this.boundGenerator(controller, light);
+    const { lights } = this.scene;
+    for (let index = 0; index < lights.length; index += 1) {
+      const generator = this.boundGenerator(controller, lights[index]!);
       if (generator) generators[count++] = generator;
     }
     // Truncate after overwriting; clearing first would drop the backing store.
@@ -410,25 +415,27 @@ export class ManagedShadowsTask extends FrameGraphTask {
     const reason = unsupportedManagedShadows(this.scene);
     if (reason) throw new Error(reason);
     const current = this.generators();
-    if (this.needsPreparation(current)) {
-      const previous = this.borrowed;
-      this.borrowed = current.map((generator) => {
-        const map = generator.getShadowMap()!;
-        const texture = map.getInternalTexture()!;
-        const existing = previous.find(
-          (entry) => entry.generator === generator && entry.texture === texture,
-        );
-        return (
-          existing ?? {
-            generator,
-            map,
-            texture,
-          }
-        );
-      });
-      this.changedDuringFrame ||= this.recorded;
-    }
+    if (this.needsPreparation(current)) this.borrow(current);
     this.bindReceivers(current);
+  }
+
+  private borrow(current: readonly ShadowGenerator[]): void {
+    const previous = this.borrowed;
+    this.borrowed = current.map((generator) => {
+      const map = generator.getShadowMap()!;
+      const texture = map.getInternalTexture()!;
+      const existing = previous.find(
+        (entry) => entry.generator === generator && entry.texture === texture,
+      );
+      return (
+        existing ?? {
+          generator,
+          map,
+          texture,
+        }
+      );
+    });
+    this.changedDuringFrame ||= this.recorded;
   }
 
   override record(): void {
@@ -445,77 +452,84 @@ export class ManagedShadowsTask extends FrameGraphTask {
       this.bind();
       if (!this.scene.shadowsEnabled || !this.scene.renderTargetsEnabled)
         return;
-      // Consecutive maps on one atlas page draw in one render pass: nothing below binds between them.
-      const pages = holdShadowAtlasPages(this.scene);
-      try {
-        // Nothing between the maps samples their views (each draws its casters' depth alone), so the light block takes
-        // them once, after the last map, before anything draws with them (the views this task's observers draw included).
-        coalesceShadowDraws(this.scene, () => {
-          for (const entry of this.borrowed) {
-            // A view draws only its own maps; the scene view drew the shared ones.
-            if (this.view && entry.generator.camera !== this.view) continue;
-            // A preceding caster draw can revoke a later light synchronously. Check
-            // controller ownership before touching that later borrowed resource.
-            if (!this.isCurrent(entry)) {
-              this.changedDuringFrame = true;
-              continue;
-            }
-            const { generator, map } = entry;
-            const light = generator.getLight();
-            if (!light.isEnabled() || !light.shadowEnabled) continue;
-            // A view's own sun map follows the scene view's refresh policy, applied once its camera projects as the map
-            // fits to it: it draws again only when its fit, its light, its settings or a caster it draws changed.
-            const viewMap = this.view !== undefined;
-            const draw = () => drawBorrowedTarget(
-              this.scene,
-              map,
-              () => {
-                context.setDepthStates(true, true);
-                withSceneReadinessState(this.scene, () => {
-                  const output = this.objects.camera.outputRenderTarget?.renderTarget;
-                  if (output) {
-                    // CSM's before-bind hook reads the camera's cached projection,
-                    // whose aspect follows the bound target. Match Scene.render's
-                    // output binding before computing cascades.
-                    this.scene.getEngine().bindFramebuffer(output);
-                    this.scene.updateTransformMatrix(true);
-                  }
-                  if (viewMap) {
-                    findSceneShadowController(this.scene)?.applyViewRefresh(generator);
-                    if (!map._shouldRender()) return;
-                  }
-                  context.renderUnmanaged(map);
-                });
-              },
-              SHADOW_DRAW,
-            );
-            const firstDraw = awaitsFirstDraw(generator);
-            if (firstDraw) {
-              // A map that has not drawn yet first draws with every caster's depth variant ready, before its refresh is
-              // consumed: a render-once map drawn without some casters would keep the gap. Until then it samples neutrally.
-              if (!withSceneReadinessState(this.scene, () => map.isReadyForRendering())) continue;
-            }
-            // `shadowdebug passes off`, or `sunpasses` / `localpasses` off for the sun's or a local light's maps: a map that
-            // has drawn keeps the depth it holds; its refresh stays due.
-            if (!firstDraw && shadowPassesOff(this.scene, light)) continue;
-            if (!viewMap && !map._shouldRender()) continue;
-            draw();
-          }
-        });
-      } finally {
-        pages.release();
-      }
-      // Do not sample an allocation replaced during another shadow's callback.
-      // It has not participated in this pass and needs fresh preparation.
-      if (this.borrowed.some((entry) => !this.isCurrent(entry))) {
-        this.changedDuringFrame = true;
-        this.bindReceivers(
-          this.borrowed
-            .filter((entry) => this.isCurrent(entry))
-            .map((entry) => entry.generator),
-        );
-      }
+      // A Scene without a map (a Scene Layer's) has nothing to draw. A page a pass that threw left held is still let go.
+      if (this.borrowed.length === 0 && !holdsShadowAtlasPages(this.scene)) return;
+      this.drawMaps(context);
     });
+  }
+
+  /** Draws the borrowed maps that are due. Its own function: what its closures capture is made at every call, and a Scene without a map has none. */
+  private drawMaps(context: FrameGraphContext): void {
+    // Consecutive maps on one atlas page draw in one render pass: nothing below binds between them.
+    const pages = holdShadowAtlasPages(this.scene);
+    try {
+      // Nothing between the maps samples their views (each draws its casters' depth alone), so the light block takes
+      // them once, after the last map, before anything draws with them (the views this task's observers draw included).
+      coalesceShadowDraws(this.scene, () => {
+        for (const entry of this.borrowed) {
+          // A view draws only its own maps; the scene view drew the shared ones.
+          if (this.view && entry.generator.camera !== this.view) continue;
+          // A preceding caster draw can revoke a later light synchronously. Check
+          // controller ownership before touching that later borrowed resource.
+          if (!this.isCurrent(entry)) {
+            this.changedDuringFrame = true;
+            continue;
+          }
+          const { generator, map } = entry;
+          const light = generator.getLight();
+          if (!light.isEnabled() || !light.shadowEnabled) continue;
+          // A view's own sun map follows the scene view's refresh policy, applied once its camera projects as the map
+          // fits to it: it draws again only when its fit, its light, its settings or a caster it draws changed.
+          const viewMap = this.view !== undefined;
+          const draw = () => drawBorrowedTarget(
+            this.scene,
+            map,
+            () => {
+              context.setDepthStates(true, true);
+              withSceneReadinessState(this.scene, () => {
+                const output = this.objects.camera.outputRenderTarget?.renderTarget;
+                if (output) {
+                  // CSM's before-bind hook reads the camera's cached projection,
+                  // whose aspect follows the bound target. Match Scene.render's
+                  // output binding before computing cascades.
+                  this.scene.getEngine().bindFramebuffer(output);
+                  this.scene.updateTransformMatrix(true);
+                }
+                if (viewMap) {
+                  findSceneShadowController(this.scene)?.applyViewRefresh(generator);
+                  if (!map._shouldRender()) return;
+                }
+                context.renderUnmanaged(map);
+              });
+            },
+            SHADOW_DRAW,
+          );
+          const firstDraw = awaitsFirstDraw(generator);
+          if (firstDraw) {
+            // A map that has not drawn yet first draws with every caster's depth variant ready, before its refresh is
+            // consumed: a render-once map drawn without some casters would keep the gap. Until then it samples neutrally.
+            if (!withSceneReadinessState(this.scene, () => map.isReadyForRendering())) continue;
+          }
+          // `shadowdebug passes off`, or `sunpasses` / `localpasses` off for the sun's or a local light's maps: a map that
+          // has drawn keeps the depth it holds; its refresh stays due.
+          if (!firstDraw && shadowPassesOff(this.scene, light)) continue;
+          if (!viewMap && !map._shouldRender()) continue;
+          draw();
+        }
+      });
+    } finally {
+      pages.release();
+    }
+    // Do not sample an allocation replaced during another shadow's callback.
+    // It has not participated in this pass and needs fresh preparation.
+    if (this.borrowed.some((entry) => !this.isCurrent(entry))) {
+      this.changedDuringFrame = true;
+      this.bindReceivers(
+        this.borrowed
+          .filter((entry) => this.isCurrent(entry))
+          .map((entry) => entry.generator),
+      );
+    }
   }
 
   private isCurrent(entry: BorrowedMap): boolean {

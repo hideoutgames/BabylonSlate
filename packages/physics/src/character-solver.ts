@@ -17,6 +17,9 @@ export type CharacterSurface = CharacterFace & {
   distance: number;
   /** On a dynamic body, which gives way: it stops a sweep, but never bounds a move from the start. */
   dynamic: boolean;
+  /** The backend's own word for the body, and for the shape of it that was met. */
+  body: unknown;
+  shape: unknown;
 };
 
 /**
@@ -246,6 +249,11 @@ export class CharacterSolver {
   climb = 0;
   lift = 0;
   grounded = false;
+  /** The body the last move ended on and its shape, in the backend's own words; null in the air and between steep walls. */
+  supportBody: unknown = null;
+  supportShape: unknown = null;
+  /** The last `ride` met something in its way. */
+  rideHeld = false;
 
   private queries!: CharacterQueries;
   private limits!: CharacterLimits;
@@ -278,6 +286,37 @@ export class CharacterSolver {
   private gap = 0;
   private readonly carried: Vec3 = { x: 0, y: 0, z: 0 };
 
+  /**
+   * Takes a character along with the body it stands on, before its own move: `start` goes by `way`, or as far as
+   * nothing but that body stands in the way. Nothing turns it aside, as what carries it does not wait.
+   */
+  ride(queries: CharacterQueries, { skin }: CharacterLimits, start: Vec3, way: Vec3, base: unknown): void {
+    const length = Math.hypot(way.x, way.y, way.z);
+    this.rideHeld = false;
+    if (length <= MOVE_EPS) return;
+    const scale = (length + skin * LOOKAHEAD_SKINS) / length;
+    const count = queries.sweep(start.x, start.y, start.z, way.x * scale, way.y * scale, way.z * scale, -1,
+      (where) => (where as CharacterSurface).body === base);
+    let share = 1;
+    for (let i = 0; i < count; i++) {
+      const { nx, ny, nz, distance, body } = queries.surfaces[i]!;
+      const into = -(way.x * nx + way.y * ny + way.z * nz) / length;
+      if (body !== base && into > GRAZING) share = Math.min(share, Math.max(0, distance - skin / into) / length);
+    }
+    this.rideHeld = share < 1;
+    start.x += way.x * share;
+    start.y += way.y * share;
+    start.z += way.z * share;
+  }
+
+  /** After a move that ended on `base`: goes on with it by what the step will take it, which no query sees yet. */
+  goAhead(queries: CharacterQueries, limits: CharacterLimits, way: Vec3, base: unknown): void {
+    if (!this.grounded || this.supportBody !== base) return;
+    const held = this.rideHeld;
+    this.ride(queries, limits, this, way, base);
+    this.rideHeld ||= held;
+  }
+
   move(queries: CharacterQueries, limits: CharacterLimits, footing: CharacterFooting, start: Vec3, translation: Vec3): void {
     const { skin, free, snap } = limits;
     const { planes, floors } = this;
@@ -290,6 +329,7 @@ export class CharacterSolver {
     this.y = start.y;
     this.z = start.z;
     planes.count = floors.count = 0;
+    this.supportBody = this.supportShape = null;
     this.grounded = this.endedOnGround = this.shoved = false;
     this.pushed.x = this.pushed.y = this.pushed.z = this.carried.x = this.carried.z = 0;
     this.dx = Number.isFinite(translation.x) ? translation.x : 0;
@@ -462,11 +502,13 @@ export class CharacterSolver {
   }
 
   /** From here on the move follows this surface. */
-  private stand({ nx, ny, nz, px, py, pz }: CharacterSurface): void {
+  private stand({ nx, ny, nz, px, py, pz, body, shape }: CharacterSurface): void {
     this.ground.x = nx;
     this.ground.y = ny;
     this.ground.z = nz;
     this.ground.offset = nx * px + ny * py + nz * pz;
+    this.supportBody = body;
+    this.supportShape = shape;
     this.following = true;
   }
 
@@ -537,6 +579,7 @@ export class CharacterSolver {
     ground.y = cosine;
     ground.z = z / cosine;
     ground.offset = -Infinity;
+    this.supportBody = this.supportShape = null;
     return this.following = true;
   }
 

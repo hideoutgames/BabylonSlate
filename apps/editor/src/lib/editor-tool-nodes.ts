@@ -78,7 +78,7 @@ type NeedsGame =
   | "btFinish" | "btEvaluate" | "getBlackboard" | "setBlackboard" | "getBlackboardValue" | "hasBlackboardKey" | "setBlackboardValue"
   // Physics, navigation and audio.
   | "sampleWater" | "lineTrace" | "sphereOverlap" | "shapeSweep" | "multiTrace" | "shapeOverlap" | "addImpulse" | "moveCharacter" | "physicsVelocity"
-  | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setAxisLocks" | "getAxisLocks" | "setActorCollisionEnabled"
+  | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "getMovementBase" | "setAxisLocks" | "getAxisLocks" | "setActorCollisionEnabled"
   | "isActorCollisionEnabled" | "setColliderShape" | "findPathTo" | "moveTo" | "waitMoveTo" | "stopMovement" | "isPathValid" | "isNavigationBeingBuilt" | "getClosestNavigablePoint"
   | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
   | "playSoundAttached" | "playSound2D" | "playSoundAtLocation" | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying"

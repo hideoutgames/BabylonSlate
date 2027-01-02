@@ -171,7 +171,7 @@ function jsDoc(fn: NodeApiFunction, docs: EngineFunctionDocs | undefined, indent
 
 /** The types of `Engine.Input`'s hand-written functions (`node-api-input.ts`). */
 const INPUT_DECLARATIONS = [
-  "/** A key, mouse button, gamepad button or gamepad stick direction, as the Key pins name it. */",
+  "/** A key, mouse button, gamepad button, trigger or stick direction, as the Key pins name it. */",
   `type HapticKey = ${INPUT_KEYS.map((entry) => JSON.stringify(entry.key)).join(" | ")};`,
   "/** An Input Action or Input Axis: its Asset Reference (Copy Asset Reference), or the value an Input pin holds. */",
   "type HapticInputReference = string | { Name?: string; Asset: string } | { Input: { Name?: string; Asset: string } };",

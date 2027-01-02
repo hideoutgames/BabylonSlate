@@ -5,6 +5,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
+import { childrenOf } from "./node-children";
 
 /**
  * World Z every fitted view covers from the start: content within ±1000 (Z-Order -1000 … 1000) never moves the planes,
@@ -130,13 +131,11 @@ export class OrthographicDepthFit {
   private placeChildren(node: Node): void {
     const children = childrenOf(node);
     if (!children) return;
-    for (const child of children) if (child instanceof TransformNode && !child.isSynchronized()) child.computeWorldMatrix(true);
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index]!;
+      if (child instanceof TransformNode && !child.isSynchronized()) child.computeWorldMatrix(true);
+    }
   }
-}
-
-/** A node's children as Babylon holds them (Babylon 9.40 internals): `getChildren` would allocate on every visit. */
-function childrenOf(node: Node): readonly Node[] | null | undefined {
-  return (node as unknown as { _children?: Node[] | null })._children;
 }
 
 /** Cameras that are 2D views whatever their Scene is: the editor viewport's camera and Play's Layer Camera. */

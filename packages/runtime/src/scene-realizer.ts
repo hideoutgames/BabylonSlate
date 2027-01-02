@@ -49,6 +49,8 @@ interface SceneRealizerHost {
   playSceneGuid(): string;
   /** Change Scene commits: adopt the next Scene document, its scalability settings and guid, and drop camera possession. */
   enterScene(scene: SerializedScene, guid: string): void;
+  /** The Scene begins: what its loading frames left of a physics step is no time of its own. */
+  startPhysicsClock(): void;
   /** The Play scene library's Scene documents, by key. */
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
   sceneGuid(key: string): string;
@@ -710,6 +712,7 @@ export class SceneRealizer implements RuntimeSubsystem {
 
   private completeSceneLoad(pending: { name: string; sceneLoadId: number }): void {
     const world = this.host.world();
+    this.host.startPhysicsClock();
     // Begin Play may drive and query placed bodies, so every body of the Scene exists before the first one runs,
     // as a streamed Scene's does.
     this.host.physics().main.syncFromWorld(world);

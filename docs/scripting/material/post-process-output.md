@@ -16,4 +16,5 @@ Sets the color of each pixel in a post-process pass.
 
 - Add the material as a pass under **Post-Process Passes** in the scene's **Inspector** to run it.
 - Unconnected, it writes opaque black. Connect [**Scene Color**](scene-color.md) to keep the original image.
+- In a Scene's pass the alpha of **Color** changes nothing on screen: the picture of a Scene is always opaque.
 - Only in Post-Process materials.

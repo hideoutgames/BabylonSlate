@@ -374,6 +374,42 @@ describe("rasterizeBitmapGlyph", () => {
   });
 });
 
+describe("the keys kept with a look", () => {
+  /** A key as it was put together at each asking. */
+  const composed = (ch: string, style: RichTextStyle, stack: string) => [
+    ch, Math.round(style.size), style.bold ? "1" : "0", style.italic ? "1" : "0", Math.round(style.outline * 10) / 10,
+    style.color.map((c) => Math.round(c * 255)).join(","), style.outlineColor.map((c) => Math.round(c * 255)).join(","), stack,
+  ].join("|");
+
+  it("are those of the style and font asked for, whichever were asked for before, and more looks than are kept", () => {
+    // Each differs from the first in one value, some in less than an atlas key tells apart.
+    const styles: RichTextStyle[] = [
+      STYLE, { ...STYLE, size: 32.3 }, { ...STYLE, size: 20 }, { ...STYLE, bold: true }, { ...STYLE, italic: true }, { ...STYLE, outline: 2 }, { ...STYLE, outline: 2.04 },
+      { ...STYLE, color: [1, 0.5, 1] }, { ...STYLE, color: [1, 1, 0.5] }, { ...STYLE, outlineColor: [0.5, 0, 0] }, { ...STYLE, outlineColor: [0, 0, 0.5] },
+    ];
+    const asked = ["sans-serif", "Onest", "'A Font', serif"].flatMap((stack) => styles.map((style) => ({ style, stack })));
+    for (let round = 0; round < 3; round += 1)
+      for (let at = 0; at < asked.length; at += 1) {
+        const { style, stack } = asked[(at * 7 + round) % asked.length]!;
+        for (const ch of ["A", "g", "é", "👍🏽", "|"]) expect(bitmapGlyphKey(ch, { ...style }, stack)).toBe(composed(ch, style, stack));
+      }
+  });
+
+  it("tell a measure and a cell apart by the exact size, the outline and the density of texels", () => {
+    const size = (style: RichTextStyle, scale = 1) => measureBitmapGlyph("A", style, "sans-serif", undefined, scale);
+    const cell = (style: RichTextStyle, scale = 1) => glyphCellIdentity(rasterizeBitmapGlyph("A", style, "sans-serif", undefined, undefined, undefined, scale));
+    expect(size({ ...STYLE })).toBe(size({ ...STYLE }));
+    expect(cell({ ...STYLE })).toBe(cell({ ...STYLE }));
+    for (const other of [{ ...STYLE, size: 32.3 }, { ...STYLE, outline: 0.04 }]) {
+      expect(bitmapGlyphKey("A", other, "sans-serif")).toBe(bitmapGlyphKey("A", STYLE, "sans-serif"));
+      expect(size(other)).not.toBe(size(STYLE));
+      expect(cell(other)).not.toBe(cell(STYLE));
+    }
+    expect(size(STYLE, 2)).not.toBe(size(STYLE));
+    expect(cell(STYLE, 2)).not.toBe(cell(STYLE));
+  });
+});
+
 describe("rasterized glyphs kept between builds", () => {
   const original = (globalThis as { document?: unknown }).document;
   afterEach(() => {

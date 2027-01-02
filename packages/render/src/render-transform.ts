@@ -6,13 +6,13 @@ import type { DeepImmutable } from "@babylonjs/core/types";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Scene } from "@babylonjs/core/scene";
 import {
-  composeRenderTransform,
+  composeRenderTransformToRef,
   isIdentityRenderTransform,
-  type Affine2D,
   type RenderTransform2D,
   type RenderTransformRect,
   OVERLAY_SURFACE_SIZE,
 } from "@haptic/core";
+import { childrenOf } from "./node-children";
 
 /**
  * `matrix` as a pose of `node` with the signs its own scale has. Babylon answers a mirrored node with another pose of the
@@ -118,7 +118,7 @@ export interface NodeRenderTransformSpec {
   boxes?: readonly RenderTransformBoxFollow[];
   /** Flat Play roots: the parent actor root whose actor render transform this node also draws with. */
   inherit?: TransformNode | null;
-  /** The meshes the actor render transform's pivot rectangle bounds (default: the node's own drawn rectangle). */
+  /** The meshes the actor render transform's pivot rectangle bounds, disposed ones passed over (default, and with none left: the node's own drawn rectangle). */
   actorRectSources?: () => readonly AbstractMesh[];
 }
 
@@ -357,22 +357,33 @@ export function renderActorEffectToRef(node: TransformNode, out: Matrix): boolea
 export function syncSceneRenderTransforms(scene: Scene): void {
   const state = scenes.get(scene);
   if (!state || state.nodes.size === 0) return;
-  const stamp = ++state.stamp;
-  for (const node of state.nodes) syncNodeRenderTransform(node, stamp);
+  framesStamp = ++state.stamp;
+  state.nodes.forEach(syncAtStamp);
 }
+
+/** The stamp of the frame's step: its visitor is a kept function, as a closure would be made in every frame. */
+let framesStamp = 0;
+const syncAtStamp = (node: TransformNode): void => { syncNodeRenderTransform(node, framesStamp); };
 
 /** Whether a mesh draws a rectangle of its own (vertices, such as a text's pick plane or a panel's quad). */
 const drawsOwnRect = (node: Node): node is AbstractMesh => node instanceof AbstractMesh && node.getTotalVertices() > 0;
 
 /**
- * Bounds, in `frame`'s unit space, of the sources' local boxes at their laid-out pose. A source without vertices
+ * Bounds, in `frame`'s unit space, of the sources' local boxes at their laid-out pose (`node`'s without any). A source without vertices
  * stands for the meshes under it that draw (each where its own drawing starts: a text's glyphs stay under its plane).
  */
-function rectIn(frameWorld: Matrix, sources: readonly Node[]): Readonly<RenderTransformRect> {
+function rectIn(frameWorld: Matrix, node: Node, sources?: readonly Node[]): Readonly<RenderTransformRect> {
   frameWorld.invertToRef(rectInverse);
   drawnRect.minX = drawnRect.minY = Infinity;
   drawnRect.maxX = drawnRect.maxY = -Infinity;
-  for (const source of sources) addDrawnRect(source);
+  let alone = true;
+  if (sources) for (let index = 0; index < sources.length; index += 1) {
+    const source = sources[index]!;
+    if (source.isDisposed()) continue;
+    alone = false;
+    addDrawnRect(source);
+  }
+  if (alone) addDrawnRect(node);
   return Number.isFinite(drawnRect.minX) && Number.isFinite(drawnRect.minY) ? drawnRect : EMPTY_RECT;
 }
 
@@ -381,12 +392,14 @@ const drawnRect: RenderTransformRect = { minX: 0, maxX: 0, minY: 0, maxY: 0 }, r
 
 function addDrawnRect(node: Node): void {
   if (!drawsOwnRect(node)) {
-    for (const child of node.getChildren()) addDrawnRect(child);
+    const children = childrenOf(node);
+    if (children) for (let index = 0; index < children.length; index += 1) addDrawnRect(children[index]!);
     return;
   }
   renderLayoutWorldMatrix(node, rectWorld);
-  for (const corner of node.getBoundingInfo().boundingBox.vectors) {
-    Vector3.TransformCoordinatesToRef(corner, rectWorld, scratchPoint);
+  const { vectors } = node.getBoundingInfo().boundingBox;
+  for (let corner = 0; corner < vectors.length; corner += 1) {
+    Vector3.TransformCoordinatesToRef(vectors[corner]!, rectWorld, scratchPoint);
     Vector3.TransformCoordinatesToRef(scratchPoint, rectInverse, scratchCorner);
     drawnRect.minX = Math.min(drawnRect.minX, scratchCorner.x); drawnRect.maxX = Math.max(drawnRect.maxX, scratchCorner.x);
     drawnRect.minY = Math.min(drawnRect.minY, scratchCorner.y); drawnRect.maxY = Math.max(drawnRect.maxY, scratchCorner.y);
@@ -405,14 +418,16 @@ function unitPivotToRef(transform: RenderTransform2D, frameWorld: Matrix, unitRe
   // A mirrored frame (negative determinant) takes its mirror on X, so S⁻¹ leaves a proper rotation: the transform then
   // turns counter-clockwise on screen, and its pivot and translation follow the element as drawn, whatever mirrors it.
   const sx = m[0]! * m[5]! - m[1]! * m[4]! < 0 ? -lengthX : lengthX, sy = lengthY;
-  const scaled: RenderTransformRect = {
-    minX: Math.min(unitRect.minX * sx, unitRect.maxX * sx), maxX: Math.max(unitRect.minX * sx, unitRect.maxX * sx),
-    minY: unitRect.minY * sy, maxY: unitRect.maxY * sy,
-  };
-  const a: Affine2D = composeRenderTransform(transform, scaled);
+  scaledRect.minX = Math.min(unitRect.minX * sx, unitRect.maxX * sx); scaledRect.maxX = Math.max(unitRect.minX * sx, unitRect.maxX * sx);
+  scaledRect.minY = unitRect.minY * sy; scaledRect.maxY = unitRect.maxY * sy;
+  const a = scratchAffine;
+  composeRenderTransformToRef(transform, scaledRect, a);
   // Column form S⁻¹ A S with A's linear part [[a, c], [b, d]]: b scales by sx / sy, c by sy / sx, translation by 1 / S.
-  return writeAffine(out, a[0], a[1] * sx / sy, a[2] * sy / sx, a[3], a[4] / sx, a[5] / sy);
+  return writeAffine(out, a[0]!, a[1]! * sx / sy, a[2]! * sy / sx, a[3]!, a[4]! / sx, a[5]! / sy);
 }
+
+/** `unitPivotToRef`'s rectangle and affine, worked with in every frame. */
+const scaledRect: RenderTransformRect = { minX: 0, maxX: 0, minY: 0, maxY: 0 }, scratchAffine = new Float64Array(6);
 
 function writeAffine(out: Matrix, a: number, b: number, c: number, d: number, tx: number, ty: number): Matrix {
   Matrix.FromValuesToRef(
@@ -475,12 +490,12 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   actorPart.copyFrom(Matrix.IdentityReadOnly);
   if (spec.wholeActorComponent && framePartToRef(spec.wholeActorComponent, trsWorld, scratchBoxPart)) actorPart.copyFrom(scratchBoxPart);
   if (spec.actor && !isIdentityRenderTransform(spec.actor)) {
-    const sources = spec.actorRectSources?.() ?? [node];
-    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, sources.length ? sources : [node]), scratchBoxPart);
+    unitPivotToRef(spec.actor, trsWorld, rectIn(trsWorld, node, spec.actorRectSources?.()), scratchBoxPart);
     actorPart.multiplyToRef(scratchBoxPart, actorPart);
   }
-  for (const box of spec.boxes ?? []) {
-    if (framePartToRef(box, trsWorld, scratchBoxPart)) actorPart.multiplyToRef(scratchBoxPart, actorPart);
+  const { boxes } = spec;
+  if (boxes) for (let index = 0; index < boxes.length; index += 1) {
+    if (framePartToRef(boxes[index]!, trsWorld, scratchBoxPart)) actorPart.multiplyToRef(scratchBoxPart, actorPart);
   }
   const inherit = spec.inherit && !spec.inherit.isDisposed() && states.has(spec.inherit) ? spec.inherit : null;
   if (inherit) {
@@ -503,7 +518,7 @@ function syncNodeRenderTransform(node: TransformNode, stamp: number): Matrix {
   scratchPivot.copyFrom(Matrix.IdentityReadOnly);
   if (spec.component && !isIdentityRenderTransform(spec.component)) {
     const visualWorld = state.base.multiplyToRef(trsWorld, scratchVisual);
-    unitPivotToRef(spec.component, visualWorld, spec.componentRect ?? rectIn(visualWorld, [node]), scratchPivot);
+    unitPivotToRef(spec.component, visualWorld, spec.componentRect ?? rectIn(visualWorld, node), scratchPivot);
   }
   scratchPivot.multiplyToRef(state.base, scratchPivot);
   scratchPivot.multiplyToRef(actorPart, scratchPivot);

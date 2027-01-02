@@ -3,6 +3,7 @@ import type { Light } from "@babylonjs/core/Lights/light";
 import type { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import type {
   CommandMessage,
@@ -16,6 +17,7 @@ import type {
   Text3DProperties,
 } from "@haptic/core";
 import type { MeshAssetContext } from "./mesh-assets";
+import { childrenOf } from "./node-children";
 import type { OverlayPanelMeshOptions } from "./overlay-panel-mesh";
 import type {
   AuthoredCameraProperties,
@@ -361,7 +363,20 @@ export function meshForPlayComponent(binding: SnapshotSceneBinding, slotId: numb
     return binding.primaryComponentIds.get(slotId) === componentId ? root : null;
   }
   const name = playComponentMeshName(slotId, componentId);
-  return root.getChildMeshes().find((mesh): mesh is Mesh => mesh instanceof Mesh && mesh.name === name) ?? null;
+  return meshBelow(root, name);
+}
+
+/** The first mesh of this name below `node`, parents before their children as `getChildMeshes` lists them: a Layer Component asks for its node in every frame. */
+function meshBelow(node: Node, name: string): Mesh | null {
+  const children = childrenOf(node);
+  if (!children) return null;
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    if (child.name === name && child instanceof Mesh) return child;
+    const found = meshBelow(child, name);
+    if (found) return found;
+  }
+  return null;
 }
 
 export function partsNeedOrigin(

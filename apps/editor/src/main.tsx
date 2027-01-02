@@ -88,6 +88,10 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
     Object.assign(window, { __pooledLodProof: runPooledLodProof, __primitiveLodProof: runPrimitiveLodProof, __sharedLodProof: runSharedLodProof, __foliageWindingProof: runFoliageWindingProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("sceneLayerBatchingProof")) {
   void import("./testing/scene-layer-batching-proof").then(({ runSceneLayerBatchingProof, runSceneLayerBatchingRandom }) => Object.assign(window, { __sceneLayerBatchingProof: runSceneLayerBatchingProof, __sceneLayerBatchingRandom: runSceneLayerBatchingRandom }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("sceneLayerChangesProof")) {
+  void import("./testing/scene-layer-changes-proof").then(({ runSceneLayerChangesProof }) => Object.assign(window, { __sceneLayerChangesProof: runSceneLayerChangesProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textChangesProof")) {
+  void import("./testing/text-changes-proof").then(({ runTextChangesProof }) => Object.assign(window, { __textChangesProof: runTextChangesProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("textEdgeProof")) {
   void import("./testing/text-edge-proof").then(({ runInkWeightProof, runItalicInkProof, runOutlineGapProof, runPixelGlyphProof, runTextEdgeProof }) =>
     Object.assign(window, {

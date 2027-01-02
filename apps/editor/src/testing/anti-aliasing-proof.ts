@@ -150,9 +150,10 @@ export async function runAntiAliasingProof() {
         ["chain off", "off", true, "panels"], ["chain msaa4", "msaa4", true, "panels"],
         ["cutout off", "off", false, "cutout"], ["cutout msaa4", "msaa4", false, "cutout"], ["off again", "off", false, "panels"],
         ["msaa4 last", "msaa4", false, "panels"], ["sprite off", "off", false, "sprite"], ["sprite msaa4", "msaa4", false, "sprite"],
-        ["tile off", "off", false, "tile"], ["tile msaa4", "msaa4", false, "tile"],
+        ["tile off", "off", false, "tile"], ["tile msaa4", "msaa4", false, "tile"], ["cutout see-through", "msaa4", false, "cutout"],
       ] as const) {
         show(subject);
+        scene.clearColor.a = label === "cutout see-through" ? 0 : 1;
         await apply(mode, chain);
         await frame();
         const first = await frame();

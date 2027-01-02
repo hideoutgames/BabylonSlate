@@ -7,6 +7,7 @@ import {
 import type { NavMeshGenerateInput } from "@haptic/navigation";
 import {
   actor,
+  comp,
   createFeatureTestContext,
   meshComp,
   SCENE_SAVE_ORDER,
@@ -126,7 +127,10 @@ function placeHub(ctx: FeatureTestContext): void {
   if (mannequin) mannequin.folderId = hub.folderId;
 }
 
-/** Heavy workload scene: default camera re-aimed over the regions, sky, sun and one floor (x -64..72). */
+/** The floor of `FT_Stress`, in metres: its middle along X, and its size (x -64..72, z -20..20). */
+const STRESS_FLOOR = { x: 4, width: 136, depth: 40 } as const;
+
+/** Heavy workload scene: default camera re-aimed over the regions, sky, sun and one floor with a rim. */
 function createStressScene(): SerializedScene {
   const scene = createDefaultScene("3d");
   scene.name = "FT_Stress";
@@ -138,10 +142,19 @@ function createStressScene(): SerializedScene {
   }
   // Basic 3D's empty placeholder actor has no role here.
   scene.actors = scene.actors.filter((entry) => entry.components.length > 0 || entry.id === camera?.id);
+  const { x, width, depth } = STRESS_FLOOR;
   scene.actors.push(
-    actor("ft-stress-floor", "Stress Floor", tf(metrePoint([4, -0.15, 0]), { scale: [136 / 1.5, 0.3 / 1.5, 40 / 1.5] }), [
+    actor("ft-stress-floor", "Stress Floor", tf(metrePoint([x, -0.15, 0]), { scale: [width / 1.5, 0.3 / 1.5, depth / 1.5] }), [
       meshComp("ft-stress-floor-mesh", "box", { collision: "simple" }),
     ]),
+    // An invisible rim: what the sweeper pushes over the edge would fall for good, and the load shrink while it is measured.
+    ...([
+      ["west", x - (width + 1) / 2, 0, 1, depth + 2], ["east", x + (width + 1) / 2, 0, 1, depth + 2],
+      ["south", x, -(depth + 1) / 2, width, 1], ["north", x, (depth + 1) / 2, width, 1],
+    ] as const).map(([side, at, z, across, along]) =>
+      actor(`ft-stress-rim-${side}`, `Stress Rim ${side[0]!.toUpperCase()}${side.slice(1)}`, tf(metrePoint([at, 5, z]), { scale: [across, 10, along] }), [
+        comp(`ft-stress-rim-${side}-volume`, "BlockingVolumeComponent"),
+      ])),
   );
   return scene;
 }

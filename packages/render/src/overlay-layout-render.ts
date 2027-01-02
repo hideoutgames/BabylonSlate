@@ -4,11 +4,12 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
-import { overlayClipContains, overlayLayoutKey, overlayRectContains, sameOverlayClip, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
+import { FrameList, FrameMap, namePlaces, overlayClipContains, overlayLayoutKey, overlayRectContains, sameOverlayClip, type OverlayLayoutEntry, type OverlayLayoutRect } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { clipDraw, endDrawClip, type TargetArea } from "./draw-area";
 import { overlaySortKey, quantizeOverlayDepth } from "./overlay-paint-order";
 import { noteRenderChange } from "./render-change-journal";
+import { NodeTable } from "./node-table";
 import { ObjectMarks, ObjectTable } from "./object-table";
 
 type LayoutCommand = Extract<CommandMessage, { type: "sceneLayerLayout" }>;
@@ -51,24 +52,28 @@ function inheritedClip(mesh: AbstractMesh): OverlayLayoutRect | null {
   }
   return null;
 }
+/** What a refresh found for each node on its way (`watchedInheritedClip`), and the nodes of the walk under way: kept between refreshes, empty outside one. */
+const resolvedClips = new FrameMap<Node, OverlayLayoutRect | null>(new NodeTable<number>()), clipPath = new FrameList<Node>();
+
 /**
  * `inheritedClip` for the refresh pass: shares work between meshes with common
- * ancestors and records every parent link the answer depends on, so a later
- * frame can tell whether any of them was reparented.
+ * ancestors and adds to `nodes` and `parents` every parent link the answer
+ * depends on, so a later frame can tell whether any of them was reparented.
  */
-function watchedInheritedClip(
-  mesh: AbstractMesh,
-  resolved: Map<Node, OverlayLayoutRect | null>,
-  watched: Map<Node, Node | null>,
-): OverlayLayoutRect | null {
-  const path: Node[] = [];
+function watchedInheritedClip(mesh: AbstractMesh, nodes: FrameList<Node>, parents: FrameList<Node | null>): OverlayLayoutRect | null {
   let clip: OverlayLayoutRect | null = null;
   for (let current: Node | null = mesh; current; current = current.parent) {
-    if (resolved.has(current)) { clip = resolved.get(current) ?? null; break; }
-    if (clips.has(current)) { clip = clips.get(current) ?? null; resolved.set(current, clip); break; }
-    path.push(current);
+    if (resolvedClips.has(current)) { clip = resolvedClips.get(current) ?? null; break; }
+    if (clips.has(current)) { clip = clips.get(current) ?? null; resolvedClips.set(current, clip); break; }
+    clipPath.push(current);
   }
-  for (const node of path) { resolved.set(node, clip); watched.set(node, node.parent); }
+  for (let index = 0; index < clipPath.length; index += 1) {
+    const node = clipPath.items[index]!;
+    resolvedClips.set(node, clip);
+    nodes.push(node);
+    parents.push(node.parent);
+  }
+  clipPath.clear();
   return clip;
 }
 /** No clip bounds `mesh`, nor what stands under it, whatever holds it: an open list, as Unreal's, is a window over its layer. */
@@ -215,41 +220,42 @@ function setSceneClipOwner(scene: Scene, owner: object, enabled: boolean): void 
   // added/removed flag and those links, and refreshes only when one differs.
   let dirty = true;
   let seenMeshCount = -1;
-  let watchedNodes: Node[] = [];
-  let watchedParents: (Node | null)[] = [];
+  const watchedNodes = new FrameList<Node>(), watchedParents = new FrameList<Node | null>();
+  // What a mesh draws through (`overlayDrawClip`) has no Babylon write point: the render change journal hears of each
+  // mesh that gains or loses its hooks, or whose clip's rectangle changed.
+  const check = (detach: () => void, mesh: Mesh) => {
+    const clip = mesh.isDisposed() ? null : watchedInheritedClip(mesh, watchedNodes, watchedParents);
+    if (clip) {
+      if (!sameOverlayClip(drawnClips.get(mesh), clip)) { drawnClips.set(mesh, clip); noteRenderChange(mesh); }
+      return;
+    }
+    detach();
+    meshes.delete(mesh);
+    drawnClips.delete(mesh);
+    noteRenderChange(mesh);
+  };
   const refresh = () => {
     dirty = false;
     seenMeshCount = scene.meshes.length;
-    const resolved = new Map<Node, OverlayLayoutRect | null>();
-    const watched = new Map<Node, Node | null>();
-    // What a mesh draws through (`overlayDrawClip`) has no Babylon write point: the render change journal hears of each
-    // mesh that gains or loses its hooks, or whose clip's rectangle changed.
-    for (const [mesh, detach] of meshes) {
-      const clip = mesh.isDisposed() ? null : watchedInheritedClip(mesh, resolved, watched);
-      if (clip) {
-        if (!sameOverlayClip(drawnClips.get(mesh), clip)) { drawnClips.set(mesh, clip); noteRenderChange(mesh); }
-        continue;
-      }
-      detach();
-      meshes.delete(mesh);
-      drawnClips.delete(mesh);
-      noteRenderChange(mesh);
-    }
-    for (const mesh of scene.meshes) {
+    resolvedClips.clear();
+    watchedNodes.clear();
+    watchedParents.clear();
+    meshes.forEach(check);
+    for (let index = 0; index < scene.meshes.length; index += 1) {
+      const mesh = scene.meshes[index]!;
       if (!(mesh instanceof Mesh) || meshes.has(mesh)) continue;
-      const clip = watchedInheritedClip(mesh, resolved, watched);
+      const clip = watchedInheritedClip(mesh, watchedNodes, watchedParents);
       if (!clip) continue;
       meshes.set(mesh, installClip(mesh));
       drawnClips.set(mesh, clip);
       noteRenderChange(mesh);
     }
-    watchedNodes = [...watched.keys()];
-    watchedParents = [...watched.values()];
+    resolvedClips.clear();
   };
   const stale = () => {
     if (dirty || seenMeshCount !== scene.meshes.length) return true;
     for (let index = 0; index < watchedNodes.length; index += 1) {
-      if (watchedNodes[index]!.parent !== watchedParents[index]) return true;
+      if (watchedNodes.items[index]!.parent !== watchedParents.items[index]) return true;
     }
     return false;
   };
@@ -267,8 +273,8 @@ function setSceneClipOwner(scene: Scene, owner: object, enabled: boolean): void 
         noteRenderChange(mesh);
       }
       meshes.clear();
-      watchedNodes = [];
-      watchedParents = [];
+      watchedNodes.clear();
+      watchedParents.clear();
       sceneClips.delete(scene);
     },
   };
@@ -305,13 +311,21 @@ interface LayoutBinding {
   dirty: boolean;
   meshCount: number;
   /** The first mesh of each name, as last looked up. */
-  meshesByName: Map<string, AbstractMesh>;
+  readonly meshesByName: FrameMap<string, AbstractMesh>;
+  /** Each entry's mesh name (`meshOf`), by its key while it keeps its slot. */
+  readonly names: Map<string, string>;
   /** Whether the layer clips anything (`setSceneClipOwner`). */
   clips: boolean;
 }
 
-const meshOf = (binding: LayoutBinding, entry: LayoutEntry): AbstractMesh | undefined =>
-  binding.meshesByName.get(`actor-${entry.slotId}${entry.componentId ? `|${entry.componentId}` : ""}`);
+function meshOf(binding: LayoutBinding, key: string, entry: LayoutEntry): AbstractMesh | undefined {
+  let name = binding.names.get(key);
+  if (name === undefined) binding.names.set(key, name = `actor-${entry.slotId}${entry.componentId ? `|${entry.componentId}` : ""}`);
+  return binding.meshesByName.get(name);
+}
+
+/** Nobody writes to it. */
+const NOTHING_REMOVED: string[] = [];
 
 /** Layout order: entries are kept in the order they first came, which is another once a tree gains an element. */
 const compareScrollOrder = ({ scrollOrder: a }: LayoutEntry, { scrollOrder: b }: LayoutEntry): number => a && b ? a[0] - b[0] || a[1] - b[1] : 0;
@@ -329,7 +343,7 @@ const drawsOver = (mesh: AbstractMesh, other: AbstractMesh): boolean => {
 export class OverlayLayoutRenderer {
   private readonly layers = new Map<string, Map<string, LayoutEntry>>();
   /** Per layer, the mesh each entry was last applied to. */
-  private readonly layerMeshes = new Map<string, Map<string, AbstractMesh>>();
+  private readonly layerMeshes = new Map<string, FrameMap<string, AbstractMesh>>();
   /**
    * The entry each mesh was last applied for. A render slot can pass to a new actor before the entry of the one that
    * had it goes: letting go of that one then leaves the mesh to its new holder.
@@ -338,20 +352,22 @@ export class OverlayLayoutRenderer {
   private readonly bindings = new Map<string, LayoutBinding>();
   private readonly sceneForLayer: (id: string) => Scene | undefined;
   constructor(sceneForLayer: (id: string) => Scene | undefined) { this.sceneForLayer = sceneForLayer; }
-  apply({ layerId, entries, removed = [] }: LayoutCommand): void {
+  apply({ layerId, entries, removed = NOTHING_REMOVED }: LayoutCommand): void {
     let kept = this.layers.get(layerId);
+    const names = this.bindings.get(layerId)?.names;
     if (!kept) this.layers.set(layerId, kept = new Map());
     /** Whether a mesh gained, lost or changed a clip. */
     let clipsChanged = false;
     for (const key of removed) {
       if (kept.get(key)?.clip) clipsChanged = true;
       kept.delete(key);
+      names?.delete(key);
     }
     for (const entry of entries) {
       const key = overlayLayoutKey(entry.actorId, entry.componentId), before = kept.get(key);
       if (!before || before.slotId !== entry.slotId || !sameOverlayClip(before.clip, entry.clip)) clipsChanged = true;
       // The latest on a slot comes last, and so holds its mesh wherever two entries still name it (`sync`).
-      if (before && before.slotId !== entry.slotId) kept.delete(key);
+      if (before && before.slotId !== entry.slotId) { kept.delete(key); names?.delete(key); }
       kept.set(key, entry);
     }
     const scene = this.sceneForLayer(layerId);
@@ -363,7 +379,7 @@ export class OverlayLayoutRenderer {
     if (!scene || kept.size === 0) return;
     if (!binding) {
       clipsChanged = true;
-      binding = { scene, beforeRender: null, onDispose: null, addedMesh: null, removedMesh: null, dirty: true, meshCount: -1, meshesByName: new Map(), clips: false };
+      binding = { scene, beforeRender: null, onDispose: null, addedMesh: null, removedMesh: null, dirty: true, meshCount: -1, meshesByName: new FrameMap(namePlaces()), names: new Map(), clips: false };
       this.bindings.set(layerId, binding);
       const current = binding;
       binding.addedMesh = scene.onNewMeshAddedObservable.add(() => { current.dirty = true; });
@@ -382,7 +398,7 @@ export class OverlayLayoutRenderer {
       // Meshes that changed hands are let go before any is taken: two actors may have swapped slots.
       for (const entry of entries) {
         const key = overlayLayoutKey(entry.actorId, entry.componentId);
-        if (meshes.has(key) && meshes.get(key) !== meshOf(binding, entry)) this.release(meshes, key);
+        if (meshes.has(key) && meshes.get(key) !== meshOf(binding, key, entry)) this.release(meshes, key);
       }
       for (const entry of entries) this.place(binding, meshes, overlayLayoutKey(entry.actorId, entry.componentId), entry);
       if (clipsChanged) sceneClips.get(scene)?.refresh();
@@ -401,16 +417,19 @@ export class OverlayLayoutRenderer {
     binding.dirty = false;
     binding.meshCount = scene.meshes.length;
     meshesByName.clear();
-    for (const mesh of scene.meshes) if (!meshesByName.has(mesh.name)) meshesByName.set(mesh.name, mesh);
-    const before = this.layerMeshes.get(layerId);
-    if (before) for (const key of [...before.keys()]) this.release(before, key);
-    const meshes = before ?? new Map<string, AbstractMesh>();
-    this.layerMeshes.set(layerId, meshes);
-    for (const [key, entry] of entries) this.place(binding, meshes, key, entry);
+    for (let index = 0; index < scene.meshes.length; index += 1) {
+      const mesh = scene.meshes[index]!;
+      if (!meshesByName.has(mesh.name)) meshesByName.set(mesh.name, mesh);
+    }
+    let meshes = this.layerMeshes.get(layerId);
+    if (meshes) this.releaseAll(meshes);
+    else this.layerMeshes.set(layerId, meshes = new FrameMap(namePlaces()));
+    const placed = meshes;
+    entries.forEach((entry, key) => { this.place(binding, placed, key, entry); });
     sceneClips.get(scene)?.refresh();
   }
   /** Takes an entry's clip and virtual state off the mesh it was applied to, unless another has taken that over. */
-  private release(meshes: Map<string, AbstractMesh>, key: string): void {
+  private release(meshes: FrameMap<string, AbstractMesh>, key: string): void {
     const mesh = meshes.get(key);
     if (!mesh) return;
     meshes.delete(key);
@@ -419,22 +438,29 @@ export class OverlayLayoutRenderer {
     clips.delete(mesh);
     restoreVirtualMesh(mesh);
   }
-  private place(binding: LayoutBinding, meshes: Map<string, AbstractMesh>, key: string, entry: LayoutEntry): void {
-    const mesh = meshOf(binding, entry);
+  private releaseAll(meshes: FrameMap<string, AbstractMesh>): void {
+    meshes.forEach((_mesh, key) => { this.release(meshes, key); });
+    // Also of where the keys of actors that have gone were: only emptying lets those go.
+    meshes.clear();
+  }
+  private place(binding: LayoutBinding, meshes: FrameMap<string, AbstractMesh>, key: string, entry: LayoutEntry): void {
+    const mesh = meshOf(binding, key, entry);
     if (!mesh) return;
     clips.set(mesh, entry.clip);
     setVirtualRealized(mesh, entry.realized !== false);
     meshes.set(key, mesh);
     this.holders.set(mesh, key);
     if (!entry.componentId || !entry.transform) return;
-    if (mesh.position.equalsToFloats(...entry.transform.position) &&
-      mesh.rotationQuaternion?.equalsToFloats(...entry.transform.rotation) &&
-      mesh.scaling.equalsToFloats(...entry.transform.scale)) return;
+    // Each number by itself: a list spread over the parameters is copied first.
+    const { position, rotation, scale } = entry.transform;
+    if (mesh.position.equalsToFloats(position[0], position[1], position[2]) &&
+      mesh.rotationQuaternion?.equalsToFloats(rotation[0], rotation[1], rotation[2], rotation[3]) &&
+      mesh.scaling.equalsToFloats(scale[0], scale[1], scale[2])) return;
     mesh.unfreezeWorldMatrix();
-    mesh.position.copyFromFloats(...entry.transform.position);
+    mesh.position.copyFromFloats(position[0], position[1], position[2]);
     mesh.rotationQuaternion ??= Quaternion.Identity();
-    mesh.rotationQuaternion.copyFromFloats(...entry.transform.rotation);
-    mesh.scaling.copyFromFloats(...entry.transform.scale);
+    mesh.rotationQuaternion.copyFromFloats(rotation[0], rotation[1], rotation[2], rotation[3]);
+    mesh.scaling.copyFromFloats(scale[0], scale[1], scale[2]);
   }
   /**
    * The scrolling box at a layer point that takes a scroll best (`fit`, the higher the better), the innermost of equals,
@@ -464,7 +490,7 @@ export class OverlayLayoutRenderer {
   }
   private releaseBinding(layerId: string): void {
     const meshes = this.layerMeshes.get(layerId);
-    if (meshes) for (const key of [...meshes.keys()]) this.release(meshes, key);
+    if (meshes) this.releaseAll(meshes);
     this.layerMeshes.delete(layerId);
     const binding = this.bindings.get(layerId);
     if (!binding) return;

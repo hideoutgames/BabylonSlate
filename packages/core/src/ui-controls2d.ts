@@ -112,7 +112,7 @@ export function uiControl2DFraction(value: number, properties: Pick<UIControl2DP
 
 /** A Slider's or Range Slider's thumb: its length along the track, and how far its center travels, inside the track at both ends. */
 export function uiControl2DThumb({ orientation, width, height }: Pick<UIControl2DProperties, "orientation" | "width" | "height">): { size: number; travel: number } {
-  const [length, cross] = orientation === "vertical" ? [height, width] : [width, height];
+  const vertical = orientation === "vertical", length = vertical ? height : width, cross = vertical ? width : height;
   const size = Math.min(cross * 0.8, length * 0.1);
   return { size, travel: length - size };
 }
@@ -175,13 +175,19 @@ const PART_ASSET_KEYS = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.map((part)
 
 /**
  * What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled
- * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`).
+ * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`). Written to `into`, for one
+ * who asks at each new value.
  */
-export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled): { materialGuid: string | null; textureGuid: string | null } {
-  if (part === "background" && !enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
-  const keys = PART_ASSET_KEYS[part];
-  return { materialGuid: properties[keys.material], textureGuid: properties[keys.texture] };
+export function uiControl2DPartAssets(
+  properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled, into: UIControl2DPartAssets = { materialGuid: null, textureGuid: null },
+): UIControl2DPartAssets {
+  const keys = PART_ASSET_KEYS[part], disabled = part === "background" && !enabled && properties.disabledMaterialGuid;
+  into.materialGuid = disabled || properties[keys.material];
+  into.textureGuid = disabled ? null : properties[keys.texture];
+  return into;
 }
+
+export type UIControl2DPartAssets = { materialGuid: string | null; textureGuid: string | null };
 
 const assetGuid = (value: unknown): string | null => (typeof value === "string" && value.trim()) || null;
 
@@ -193,7 +199,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   const range = { min, max, step };
   const lower = clampUIControl2DValue(finite(source.lowerValue, min), range);
   const upper = clampUIControl2DValue(finite(source.upperValue, max), range);
-  const options = Array.isArray(source.options) ? source.options.filter((option): option is string => typeof option === "string") : [];
+  const options = Array.isArray(source.options) && source.options.length > 0 ? source.options.filter((option): option is string => typeof option === "string") : [];
   const maxLength = numberInRange(source.maxLength, 0, UI_CONTROL_2D_RANGES.maxLength);
   const inputType = parseUITextInputType(source.inputType);
   const compact = classId === "2DCheckboxComponent" || classId === "2DRadioButtonComponent";
@@ -217,7 +223,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
     orientation: source.orientation === "vertical" ? "vertical" : "horizontal",
     checked: source.checked === true,
     group: typeof source.group === "string" ? source.group : "",
-    text: normalizeUIControl2DText(typeof source.text === "string" ? source.text : "", { maxLength, inputType }),
+    text: typeof source.text === "string" && source.text ? normalizeUIControl2DText(source.text, { maxLength, inputType }) : "",
     placeholder: typeof source.placeholder === "string" ? source.placeholder : "",
     maxLength,
     inputType,

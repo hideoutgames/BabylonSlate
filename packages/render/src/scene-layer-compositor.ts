@@ -63,7 +63,7 @@ import { createDepthTextureTarget } from "./depth-texture-target";
 import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
-import { captureDrawnCameraView } from "./drawn-camera-view";
+import { emptyDrawnCameraView, readDrawnCameraView } from "./drawn-camera-view";
 import {
   createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, LayerComponentScreenBackground, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
@@ -163,6 +163,11 @@ export interface SceneLayerCompositorOptions {
   enlargedPixels?: (worldHost: boolean) => boolean;
 }
 
+/** Draws a layer with `render`, or shows `fallback` while it cannot present: what `beforeWorld` and `render` hand each layer to. */
+type DrawLayer = (layerId: string, render: () => boolean, fallback: () => void) => void;
+const drawLayerNow: DrawLayer = (_layerId, render) => { render(); };
+const NO_LAYERS: ReadonlySet<string> = new Set();
+
 const scratchTarget = new Vector3();
 const scratchLayoutPick = new Matrix();
 const scratchPickRay = new Ray(Vector3.Zero(), Vector3.Forward());
@@ -212,6 +217,8 @@ type LayerRecord = SceneLayerView & {
   panels: ScenePostProcessPanels | null;
   /** A Layer Component's hosted layer; null for a HUD layer drawn over the world. */
   host: LayerHost | null;
+  /** Draws it straight over the world: kept, since the pass hands it on in every frame. */
+  readonly overWorld: () => boolean;
 };
 
 /**
@@ -292,6 +299,14 @@ export class SceneLayerCompositor {
   /** World Layer Components drawn into their targets in the last `beforeWorld`. */
   private worldHostDraws = 0;
   private readonly byId = new Map<string, LayerRecord>();
+  /** The same layers, and those of Layer Components, to walk in every frame: made anew when one comes or goes. */
+  private all: readonly LayerRecord[] = [];
+  private hosted: readonly LayerRecord[] = [];
+  /** The layers presenting in the phase under way, and how its caller draws one (`draw` of `beforeWorld` and `render`). */
+  private presenting: ReadonlySet<string> = NO_LAYERS;
+  private drawOne: DrawLayer = drawLayerNow;
+  /** How many layers of the pass drew straight over the world ready to present. */
+  private presentable = 0;
   private readonly slotLayer = new Map<number, string>();
   private readonly slotActor = new Map<number, string>();
   /** Per slot, its visual components' inherited Opacity (`setOverlayInheritedOpacity`), applied in its layer's Scene. */
@@ -402,6 +417,7 @@ export class SceneLayerCompositor {
       panels: null,
       retirements: new PostProcessRetirement(),
       probedReady: false,
+      overWorld: () => this.drawOverWorld(layer),
       host: command.host ? {
         props: { ...command.host }, target: null, quad: null, background: null, drawn: false, redraw: true, frames: 0, shown: false, distance: 0,
       } : null,
@@ -415,7 +431,7 @@ export class SceneLayerCompositor {
     this.bindHudCamera(layer);
     this.syncScreenBackground(layer);
     this.byId.set(command.layerId, layer);
-    this.sortedCache = null;
+    this.layersChanged();
     if (isWorldHost(layer)) this.bindWorldHost(layer);
     else if (this.stack) this.bindStackView(layer, this.stack);
     if (layer.host) {
@@ -539,7 +555,7 @@ export class SceneLayerCompositor {
       if (id === layerId) this.slotLayer.delete(slotId);
     }
     this.byId.delete(layerId);
-    this.sortedCache = null;
+    this.layersChanged();
     layer.shake?.dispose();
     layer.shake = null;
     layer.panels?.release();
@@ -594,7 +610,8 @@ export class SceneLayerCompositor {
   /** `engine`'s backbuffer depth tracker. */
   private readonly backbuffer: BackbufferDepthTracker;
   /** The backbuffer's clear counts as this frame's layer work started (`LayerFrameStats.backbuffer`). */
-  private backbufferStart: { clears: number; depthClears: number; elided: number } | null = null;
+  private readonly backbufferStart = { clears: 0, depthClears: 0, elided: 0 };
+  private backbufferCounting = false;
 
   /** Removes every layer; `keepHosted` keeps the Layer Components' (Clear Scene Layers leaves them to their components). */
   clear(keepHosted = false): void {
@@ -877,7 +894,7 @@ export class SceneLayerCompositor {
   private measureContent(layer: LayerRecord, force = false): void {
     const changes = layer.contentChanges;
     if (!changes) return;
-    if (!changes.reader.drain(() => { changes.dirty = true; })) changes.dirty = true;
+    if (!changes.reader.drain(changes.note)) changes.dirty = true;
     if (!changes.dirty && !force) return;
     changes.dirty = false;
     const bounds = sceneLayerContentBounds(layer.scene, force);
@@ -970,19 +987,13 @@ export class SceneLayerCompositor {
    * does not change, since only its own draws sample its pages. Post-Processing Panel views and the shared stack's
    * target stay in the layer pass: they draw the layer Scene's content, which its own frame steps first.
    */
-  beforeWorld(presentingLayers: ReadonlySet<string> = new Set(), draw: (layerId: string, render: () => boolean, fallback: () => void) => void = (_id, render) => render()): void {
+  beforeWorld(presentingLayers: ReadonlySet<string> = NO_LAYERS, draw: DrawLayer = drawLayerNow): void {
     const counts = this.frameStats.beforeWorld;
     const start = performance.now();
     counts.uploads = 0;
     counts.targetSwitches = 0;
-    countLayerPhase(this.engine, counts, () => {
-      for (const record of this.byId.values()) {
-        this.syncCutoutEdges(record);
-        if (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId)) continue;
-        flushSceneImagePages(record.scene);
-        uploadSceneGlyphPages(record.scene);
-      }
-    });
+    this.presenting = presentingLayers;
+    countLayerPhase(this.engine, counts, this.uploadLayers);
     this.drawWorldHosts(presentingLayers, draw);
     counts.ms = performance.now() - start;
     this.startBackbufferCount();
@@ -990,6 +1001,17 @@ export class SceneLayerCompositor {
     // the first layer's own clear finds them cleared (`foldsBackbufferDepthStencil`).
     setBackbufferDepthStencilFold(this.engine, this.skipsClears() && this.byId.size > 0);
   }
+
+  /** The phases are kept functions: a closure made for one would be made in every frame. */
+  private readonly uploadLayers = (): void => {
+    for (let index = 0; index < this.all.length; index += 1) {
+      const record = this.all[index]!;
+      this.syncCutoutEdges(record);
+      if (!this.isLayerReady(record.layerId) && !this.presenting.has(record.layerId)) continue;
+      flushSceneImagePages(record.scene);
+      uploadSceneGlyphPages(record.scene);
+    }
+  };
 
   /**
    * Bitmap 2D Text in the layer keeps hard edges where its pixels are shown enlarged as squares, and where a Masked World
@@ -1006,16 +1028,22 @@ export class SceneLayerCompositor {
    * Redraw or a change asks, and otherwise at their Update Rate while their quad is in view (never with Manual Redraw).
    * A hidden quad (the component's or its owner's visibility, no node yet, past Max Draw Distance) draws nothing.
    */
-  private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+  private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     this.worldHostDraws = 0;
+    if (this.hosted.length > 0) this.drawHostsInWorld(presentingLayers, draw);
+  }
+
+  /** Its own function: what its closures capture is made at every call. */
+  private drawHostsInWorld(presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
     const planes = camera ? scratchHostPlanes : null;
     if (camera) Frustum.GetPlanesToRef(camera.getViewMatrix().multiplyToRef(camera.getProjectionMatrix(), scratchHostView), scratchHostPlanes);
     const view = camera ? worldView(camera) : null;
-    for (const record of this.byId.values()) {
+    for (const record of this.hosted) {
       const host = record.host;
-      if (!host || !isWorldHost(record)) continue;
+      // One that left while an earlier one drew.
+      if (!host || !isWorldHost(record) || this.byId.get(record.layerId) !== record) continue;
       const props = host.props;
       const node = props.ownerSlotId === null ? null : this.hostNode(props.ownerSlotId, props.componentId) ?? null;
       if (host.quad?.mesh.isDisposed()) { host.quad.dispose(); host.quad = null; }
@@ -1067,12 +1095,16 @@ export class SceneLayerCompositor {
    * its shaders are ready when it shows.
    */
   private placeScreenHosts(presentingLayers: ReadonlySet<string>): void {
+    if (this.hosted.length === 0) {
+      if (this.screenBand.length > 0) this.screenBand = [];
+      return;
+    }
     const band: LayerRecord[] = [];
     const parked: LayerRecord[] = [];
     const camera = this.worldCamera();
     const view = camera ? worldView(camera) : null;
     const output = { width: this.outputWidth, height: this.outputHeight };
-    for (const record of this.byId.values()) {
+    for (const record of this.hosted) {
       const host = record.host;
       if (!host || isWorldHost(record)) continue;
       host.shown = false;
@@ -1169,11 +1201,14 @@ export class SceneLayerCompositor {
 
   /** The backbuffer's clear counts as this frame's layer work starts: before the world, else at the layer pass. */
   private startBackbufferCount(): void {
-    const tracker = this.backbuffer;
-    this.backbufferStart = { clears: tracker.clears, depthClears: tracker.depthClears, elided: tracker.elided };
+    const tracker = this.backbuffer, start = this.backbufferStart;
+    start.clears = tracker.clears;
+    start.depthClears = tracker.depthClears;
+    start.elided = tracker.elided;
+    this.backbufferCounting = true;
   }
 
-  render(presentingLayers: ReadonlySet<string> = new Set(), draw: (layerId: string, render: () => boolean, fallback: () => void) => void = (_id, render) => render()): void {
+  render(presentingLayers: ReadonlySet<string> = NO_LAYERS, draw: DrawLayer = drawLayerNow): void {
     const stats = this.frameStats;
     const start = performance.now();
     stats.scenes = 0;
@@ -1182,40 +1217,46 @@ export class SceneLayerCompositor {
     stats.depthClears = 0;
     stats.targetSwitches = 0;
     stats.uploads = 0;
-    if (!this.backbufferStart) this.startBackbufferCount();
+    if (!this.backbufferCounting) this.startBackbufferCount();
     const tracker = this.backbuffer;
     try {
-      countLayerPhase(this.engine, stats, () => {
-        this.resize();
-        this.placeScreenHosts(presentingLayers);
-        this.heldDrawn = false;
-        // With no layer left, an ended stack's last composite has nothing to stand in for.
-        if (this.byId.size === 0) this.releaseHeld();
-        if (this.stack) this.renderThroughStack(this.stack, presentingLayers, draw);
-        else {
-          // Its draws are followed only while it runs and leaves clears out: the world frame's own draws are untouched.
-          if (this.skipsClears()) tracker.beginLayerPass();
-          this.renderDirect(presentingLayers, draw);
-        }
-      });
+      this.presenting = presentingLayers;
+      this.drawOne = draw;
+      countLayerPhase(this.engine, stats, this.drawLayers);
     } finally {
+      this.drawOne = drawLayerNow;
       tracker.endLayerPass();
       setBackbufferDepthStencilFold(this.engine, false);
     }
     const from = this.backbufferStart;
-    this.backbufferStart = null;
-    stats.backbuffer.clears = from ? tracker.clears - from.clears : 0;
-    stats.backbuffer.depthClears = from ? tracker.depthClears - from.depthClears : 0;
-    stats.backbuffer.elided = from ? tracker.elided - from.elided : 0;
+    this.backbufferCounting = false;
+    stats.backbuffer.clears = tracker.clears - from.clears;
+    stats.backbuffer.depthClears = tracker.depthClears - from.depthClears;
+    stats.backbuffer.elided = tracker.elided - from.elided;
     stats.ms = performance.now() - start;
   }
+
+  private readonly drawLayers = (): void => {
+    this.resize();
+    this.placeScreenHosts(this.presenting);
+    this.heldDrawn = false;
+    // With no layer left, an ended stack's last composite has nothing to stand in for.
+    if (this.byId.size === 0) this.releaseHeld();
+    if (this.stack) {
+      this.renderThroughStack(this.stack, this.presenting, this.drawOne);
+      return;
+    }
+    // Its draws are followed only while it runs and leaves clears out: the world frame's own draws are untouched.
+    if (this.skipsClears()) this.backbuffer.beginLayerPass();
+    this.renderDirect();
+  };
 
   /**
    * Draws the layers of a world that does not show (`isLayerHidden`), before the caller clears the frame and `render` draws
    * the others: their loading presentations complete and what they draw is compiled by the frame that shows them. Their
    * passes run over them only in a frame that shows no other layer, whose composite takes the same output.
    */
-  renderHidden(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+  renderHidden(presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     this.resize();
     this.placeScreenHosts(presentingLayers);
     const draws = (record: LayerRecord) => this.isLayerReady(record.layerId) || presentingLayers.has(record.layerId);
@@ -1249,6 +1290,12 @@ export class SceneLayerCompositor {
     stack.presented = false;
   }
 
+  private layersChanged(): void {
+    this.sortedCache = null;
+    this.all = [...this.byId.values()];
+    this.hosted = this.all.filter((layer) => layer.host);
+  }
+
   /** One layer straight over the world, clearing only depth and stencil. */
   private renderOverWorld(record: LayerRecord, validate: boolean): ReturnType<SceneRenderCoordinator["render"]> {
     record.scene.autoClear = false;
@@ -1266,35 +1313,42 @@ export class SceneLayerCompositor {
   }
 
   /** No passes: each layer draws straight over the world, clearing only depth and stencil. */
-  private renderDirect(presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+  private renderDirect(): void {
+    const order = this.drawOrder();
     let drawn = 0;
-    let presentable = 0;
-    for (const record of this.drawOrder()) {
-      if (this.isLayerHidden(record.layerId) || (!this.isLayerReady(record.layerId) && !presentingLayers.has(record.layerId))) continue;
+    this.presentable = 0;
+    for (let index = 0; index < order.length; index += 1) {
+      const record = order[index]!;
+      if (this.isLayerHidden(record.layerId) || (!this.isLayerReady(record.layerId) && !this.presenting.has(record.layerId))) continue;
       this.measureContent(record);
       this.bindHudCamera(record);
       this.fitDepth(record);
       drawn += 1;
-      draw(record.layerId, () => {
-        const result = this.renderOverWorld(record, this.validates(presentingLayers, record.layerId));
-        if (!result.rendered) {
-          this.drawHeld();
-          return false;
-        }
-        if (result.readyForPresentation) presentable += 1;
-        return result.readyForPresentation;
-      }, () => { this.drawHeld(); });
+      this.drawOne(record.layerId, record.overWorld, this.standIn);
     }
     // The ended stack's last composite stands in until every layer presents without it.
-    if (this.held && drawn > 0 && presentable === drawn) this.releaseHeld();
+    if (this.held && drawn > 0 && this.presentable === drawn) this.releaseHeld();
   }
+
+  /** Draws `record` straight over the world (`LayerRecord.overWorld`); whether it is ready to present. */
+  private drawOverWorld(record: LayerRecord): boolean {
+    const result = this.renderOverWorld(record, this.validates(this.presenting, record.layerId));
+    if (!result.rendered) {
+      this.drawHeld();
+      return false;
+    }
+    if (result.readyForPresentation) this.presentable += 1;
+    return result.readyForPresentation;
+  }
+
+  private readonly standIn = (): void => { this.drawHeld(); };
 
   /**
    * Passes: the layers draw into the shared transparent target in draw order (the first one drawn clears it), the
    * passes run over it, and the result is blended over the world. A layer that cannot draw shows the last composite
    * instead, so no layer drops out of a frame; one that is not presenting yet (`fallback`) is left out until it is.
    */
-  private renderThroughStack(stack: LayerStack, presentingLayers: ReadonlySet<string>, draw: (layerId: string, render: () => boolean, fallback: () => void) => void): void {
+  private renderThroughStack(stack: LayerStack, presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     let attempted = false;
     let cleared = false;
     let failed = false;
@@ -1359,10 +1413,7 @@ export class SceneLayerCompositor {
       target && isWorldHost(record) ? target.height : this.outputHeight, this.postProcessingEnabled());
     this.frameStats.scenes += 1;
     const frameCapture = activeRenderFrameCapture(this.engine);
-    return frameCapture
-      ? frameCapture.stage(record.scene, { name: "SceneLayer scene output", kind: "composition", sceneId: record.layerId },
-        () => record.renderer.render(validate))
-      : record.renderer.render(validate);
+    return frameCapture ? renderCaptured(frameCapture, record, validate) : record.renderer.render(validate);
   }
 
   isReady(layerId?: string): boolean {
@@ -2009,6 +2060,11 @@ export class SceneLayerCompositor {
   }
 }
 
+/** Renders `record` as a stage of a frame report. Its own function: a closure's variables are made at every call of the one that holds it. */
+function renderCaptured(capture: NonNullable<ReturnType<typeof activeRenderFrameCapture>>, record: LayerRecord, validate: boolean): ReturnType<SceneRenderCoordinator["render"]> {
+  return capture.stage(record.scene, { name: "SceneLayer scene output", kind: "composition", sceneId: record.layerId }, () => record.renderer.render(validate));
+}
+
 /** An orthographic camera framing a 2 × 2 plane at the origin: a full-screen draw. */
 function fullScreenCamera(name: string, scene: Scene): UniversalCamera {
   const camera = new UniversalCamera(name, new Vector3(0, 0, -1), scene);
@@ -2063,10 +2119,13 @@ function commandCanvas(command: SceneLayerCreateCommand): SceneLayerRect {
   };
 }
 
-/** The view the world draws through `camera`, as Layer Components are placed in it. */
+/** The view the world draws through `camera`, as Layer Components are placed in it: one kept object, written anew each time it is asked. */
 function worldView(camera: Camera): CameraView {
-  return { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) };
+  readDrawnCameraView(camera, -1, scratchWorldView);
+  scratchWorldView.twoD = fitsOrthographicDepth(camera);
+  return scratchWorldView;
 }
+const scratchWorldView = { ...emptyDrawnCameraView(), twoD: false };
 
 /** A World Layer Component's hosted layer: drawn into its own target, never on the output. */
 function isWorldHost(layer: LayerRecord): boolean {
@@ -2080,13 +2139,15 @@ function sameRect(a: SceneLayerRect, b: SceneLayerRect): boolean {
 interface ContentWatch {
   reader: RenderChangeReader;
   dirty: boolean;
+  /** Marks it: what its reader visits each change with. */
+  note(): void;
   release(): void;
 }
 
 /** Hears a layer Scene's content changes: mesh transform, visibility, enabled state and geometry, and added or removed meshes. */
 function watchContent(scene: Scene): ContentWatch {
   const reader = openRenderChangeReader(scene, RenderChange.Transform | RenderChange.Visibility | RenderChange.Enabled | RenderChange.Geometry);
-  const watch: ContentWatch = { reader, dirty: true, release: () => {} };
+  const watch: ContentWatch = { reader, dirty: true, note: () => { watch.dirty = true; }, release: () => {} };
   const added = scene.onNewMeshAddedObservable.add(() => { watch.dirty = true; });
   const removed = scene.onMeshRemovedObservable.add(() => { watch.dirty = true; });
   watch.release = () => {

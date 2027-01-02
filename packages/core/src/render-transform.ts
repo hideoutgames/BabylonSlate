@@ -95,15 +95,24 @@ export function renderTransformPivotPoint(transform: RenderTransform2D, rect: Re
 /** The render transform as one affine matrix about its pivot on `rect` (see {@link RenderTransform2D} for the order). */
 export function composeRenderTransform(transform: RenderTransform2D, rect: RenderTransformRect): Affine2D {
   if (isIdentityRenderTransform(transform)) return IDENTITY_AFFINE_2D;
+  const out: [number, number, number, number, number, number] = [0, 0, 0, 0, 0, 0];
+  composeRenderTransformToRef(transform, rect, out);
+  return out;
+}
+
+/** The same into `out`'s first six numbers, for what every frame composes. */
+export function composeRenderTransformToRef(transform: RenderTransform2D, rect: RenderTransformRect, out: { [index: number]: number }): void {
   const radians = transform.rotation * Math.PI / 180;
   const cos = Math.cos(radians), sin = Math.sin(radians);
   const kx = Math.tan(transform.shear[0] * Math.PI / 180), ky = Math.tan(transform.shear[1] * Math.PI / 180);
-  const [sx, sy] = transform.scale;
+  const sx = transform.scale[0], sy = transform.scale[1];
   // R · Sh with Sh = [[1, -kx], [-ky, 1]], then each column times its scale.
   const a = (cos + sin * ky) * sx, b = (sin - cos * ky) * sx;
   const c = (-cos * kx - sin) * sy, d = (cos - sin * kx) * sy;
-  const [px, py] = renderTransformPivotPoint(transform, rect);
-  return [a, b, c, d, transform.translation[0] + px - (a * px + c * py), transform.translation[1] + py - (b * px + d * py)];
+  // The pivot's point on the rectangle (`renderTransformPivotPoint`).
+  const px = rect.minX + transform.pivot[0] * (rect.maxX - rect.minX), py = rect.maxY - transform.pivot[1] * (rect.maxY - rect.minY);
+  out[0] = a; out[1] = b; out[2] = c; out[3] = d;
+  out[4] = transform.translation[0] + px - (a * px + c * py); out[5] = transform.translation[1] + py - (b * px + d * py);
 }
 
 /** `m ∘ n`: apply `n`, then `m`. */

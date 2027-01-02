@@ -26,6 +26,8 @@ export type GlyphUvs = { u0: number; v0: number; u1: number; v1: number };
 /** One atlas page: texts with glyphs on the same page sample the same texture. */
 export interface GlyphAtlasPage {
   readonly id: number;
+  /** The key of a text's batch of glyphs on this page. */
+  readonly batchKey: string;
   readonly texture: RawTexture;
 }
 
@@ -43,6 +45,7 @@ function nextPowerOfTwo(value: number): number {
 
 class Page implements GlyphAtlasPage {
   readonly id: number;
+  readonly batchKey: string;
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8Array;
@@ -59,6 +62,7 @@ class Page implements GlyphAtlasPage {
 
   constructor(id: number, width: number, height: number, engine: AbstractEngine, nearest: boolean) {
     this.id = id;
+    this.batchKey = `bitmap:${id}`;
     this.width = width;
     this.height = height;
     this.engine = engine;
@@ -266,7 +270,7 @@ export class SceneGlyphAtlas {
 
   /** Uploads the pages written since the last upload: once a frame, however many texts were built in it. */
   upload(engine: AbstractEngine): void {
-    for (const page of this.pages) page.upload(engine);
+    for (let index = 0; index < this.pages.length; index += 1) this.pages[index]!.upload(engine);
   }
 
   dispose(): void {

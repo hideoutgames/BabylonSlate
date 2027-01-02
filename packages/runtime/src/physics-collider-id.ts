@@ -45,3 +45,11 @@ export function componentIdFromColliderPhysicsId(
   const parts = JSON.parse(colliderId.slice(prefix.length)) as unknown[];
   return parts[1] as string;
 }
+
+/** The actor and component a collider's id names (`componentColliderPhysicsId`, hosted or not); null for one that no component owns. */
+export function colliderOwner(colliderId: string): { actorId: string; componentId: string } | null {
+  const at = colliderId.startsWith("collider:[") || colliderId.startsWith("mesh-collider:[") ? colliderId.indexOf("[") : -1;
+  if (at < 0) return null;
+  const [actorId, componentId] = JSON.parse(colliderId.slice(at)) as [string, string];
+  return { actorId, componentId };
+}

@@ -1369,6 +1369,10 @@ describe("FeatureTest starter", () => {
       "FT_PhysFlyer rose by its Movement input in its first second", "FT_UIPitCounter counted 8 boxes in the pit",
       // Movement beside a Ragdoll: it rests while the body is limp, then stands up and walks on.
       "FT_PhysStumbler went limp, stood up and walked on",
+      // Ground that moves and turns carries a Movement character that only stands, and Get Movement Base names it.
+      "FT_PhysPassenger stood on FT_PhysFerry and was carried along",
+      // One that jumps keeps the ferry's speed in the air.
+      "FT_PhysJumper jumped off FT_PhysFerry with its speed",
       // The overlay camera rig sets and reads back its layer's Z-Order.
       "FT_UICameraRig set its layer's Z-Order and read it back",
       // Canvas to Drawn Location and Drawn to Canvas Location return the rig to its own location.
@@ -1504,6 +1508,33 @@ describe("FeatureTest starter", () => {
       runtime.stop();
     }
   }, 30_000);
+
+  // The Scene is a benchmark: bodies that the sweeper pushes over the edge of the floor fall for good, and its load
+  // shrinks while it is measured.
+  it("keeps every body of FT_Stress on the floor for longer than a measurement takes", async () => {
+    const stress = FEATURE_TEST_CHECK_SCENES.find((scene) => scene.name === "FT_Stress")!;
+    const scene = (await reopened.loadDocument("scene", stress.path)) as SerializedScene;
+    const actors = scene.actors.filter(({ id }) => /^ft-(stress-(floor|rim)|phys-stress-(body|sweeper))/.test(id));
+    const asset = reopened.registry!.list().find((entry) => entry.header.type === "Class" && entry.header.name === "FT_PhysSweeper")!;
+    const content = (await reopened.loadDocument("graph", asset.path)) as SerializedGraph;
+    const problems: string[] = [];
+    const runtime = createInProcessRuntime({ seed: 1, playScene: { ...scene, actors }, onCommand: (command) => {
+      if (command.type === "diagnostic") problems.push(command.message);
+    } });
+    try {
+      await runtime.loadScripts(compileGraphDocuments([{ path: asset.path, content, parentClassId: "Actor" }]));
+      await runtime.loadPhysics();
+      runtime.realizePlayWorld();
+      runtime.start();
+      const bodies = actors.filter(({ id }) => id.startsWith("ft-phys-stress-body-")).map(({ id }) => runtime.getWorld().findActor(id)!);
+      for (let second = 0; second < 60; second++) for (let tick = 0; tick < 60; tick++) runtime.tick();
+      expect(problems).toEqual([]);
+      expect(bodies.length).toBe(320);
+      expect(bodies.filter((body) => body.transform.position.y < 0).length).toBe(0);
+    } finally {
+      runtime.stop();
+    }
+  }, 60_000);
 
   // A packaged game keeps its saves, where Play wipes them first (Wipe Preview Saves on Play).
   it("plays main again on the saves of the time before, as a packaged game's next launch does", async () => {

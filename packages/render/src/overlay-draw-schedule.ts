@@ -42,8 +42,9 @@ export class DrawSchedule {
   private open = new Uint8Array(0);
   private stamps = new Int32Array(0);
   /** Overlapping pairs, earlier and later draw, in the order of the later. */
-  private earlier: number[] = [];
-  private later: number[] = [];
+  private readonly earlier: number[] = [];
+  private readonly later: number[] = [];
+  private pairs = 0;
   /** The later draws of other kinds that wait for each draw, and the earlier ones of its own kind each waits for. */
   private readonly followers = new Lists();
   private readonly peers = new Lists();
@@ -54,6 +55,8 @@ export class DrawSchedule {
   private firstOpen = new Int32Array(0);
   private stale = new Uint8Array(0);
   private readonly cells: number[][] = [];
+  /** How many draws each cell holds: a list emptied by its length would give up its room. */
+  private readonly held = new Int32Array(MOST_CELLS * MOST_CELLS);
   /** Steps left to the search under way. */
   private steps = 0;
   /** The batches of `inTurn`. */
@@ -98,7 +101,7 @@ export class DrawSchedule {
   eachOverlap(draws: readonly DrawBounds[], count: number, visit: (earlier: number, later: number) => void): boolean {
     this.grow(count, 0);
     this.stamps.fill(-1, 0, count);
-    return eachOverlap(draws, count, this.cells, this.stamps, visit);
+    return eachOverlap(draws, count, this.cells, this.held, this.stamps, visit);
   }
 
   /**
@@ -114,21 +117,21 @@ export class DrawSchedule {
       let last = used - 1;
       for (; last >= 0; last -= 1) {
         const turn = turns[last]!;
-        if (overlaps(draw, turn) && turn.draws.some((other) => overlaps(draw, draws[other]!))) break;
+        if (overlaps(draw, turn) && touchesAny(draw, turn, draws)) break;
       }
       let seat = -1;
       for (let batch = lastOfKind[kind]!; batch >= 0 && batch >= last; batch = turns[batch]!.previous) seat = batch;
       if (seat < 0) {
         seat = used++;
-        const turn = turns[seat] ??= { minX: 0, minY: 0, maxX: 0, maxY: 0, draws: [], previous: -1 };
-        turn.draws.length = 0;
+        const turn = turns[seat] ??= { minX: 0, minY: 0, maxX: 0, maxY: 0, draws: [], count: 0, previous: -1 };
+        turn.count = 0;
         turn.minX = turn.minY = Infinity;
         turn.maxX = turn.maxY = -Infinity;
         turn.previous = lastOfKind[kind]!;
         lastOfKind[kind] = seat;
       }
       const turn = turns[seat]!;
-      turn.draws.push(index);
+      turn.draws[turn.count++] = index;
       turn.minX = Math.min(turn.minX, draw.minX); turn.minY = Math.min(turn.minY, draw.minY);
       turn.maxX = Math.max(turn.maxX, draw.maxX); turn.maxY = Math.max(turn.maxY, draw.maxY);
       seats[index] = seat;
@@ -139,13 +142,14 @@ export class DrawSchedule {
   /** Finds what each draw waits for; false when the overlaps are too many. */
   private pair(draws: readonly DrawBounds[], count: number): boolean {
     const { earlier, later, kinds, waiting } = this;
-    earlier.length = later.length = 0;
+    this.pairs = 0;
     waiting.fill(0, 0, count);
     if (!this.eachOverlap(draws, count, (before, after) => {
-      earlier.push(before); later.push(after);
+      const pair = this.pairs++;
+      earlier[pair] = before; later[pair] = after;
       if (kinds[before] !== kinds[after]) waiting[after]! += 1;
     })) return false;
-    const pairs = earlier.length;
+    const { pairs } = this;
     this.followers.fill(count, pairs, (pair) => kinds[earlier[pair]!] === kinds[later[pair]!] ? -1 : earlier[pair]!, (pair) => later[pair]!);
     this.peers.fill(count, pairs, (pair) => kinds[earlier[pair]!] === kinds[later[pair]!] ? later[pair]! : -1, (pair) => earlier[pair]!);
     return true;
@@ -202,7 +206,8 @@ export class DrawSchedule {
     const { members, followers, open, waiting, seats } = this;
     this.steps -= 2 * (members.starts[kind + 1]! - members.starts[kind]!);
     let frees = 0;
-    for (const count of [1, -1]) {
+    // Counted as if they went, and then put back.
+    for (let count = 1; count >= -1; count -= 2) {
       for (let at = members.starts[kind]!; at < members.starts[kind + 1]!; at += 1) {
         const draw = members.items[at]!;
         if (seats[draw]! >= 0 || !open[draw]) continue;
@@ -238,8 +243,14 @@ export class DrawSchedule {
   }
 }
 
-/** A batch made in turn: its draws, what they cover together, and the batch of their kind made before it. */
-interface Turn extends DrawBounds { draws: number[]; previous: number }
+/** A batch made in turn: its draws (the first `count`), what they cover together, and the batch of their kind made before it. */
+interface Turn extends DrawBounds { draws: number[]; count: number; previous: number }
+
+/** Whether `draw` overlaps one of `turn`'s. */
+function touchesAny(draw: DrawBounds, turn: Turn, draws: readonly DrawBounds[]): boolean {
+  for (let index = 0; index < turn.count; index += 1) if (overlaps(draw, draws[turn.draws[index]!]!)) return true;
+  return false;
+}
 
 /** Lists of whole numbers kept in two arrays: list `n` is `items` from `starts[n]` to `starts[n + 1]`. */
 class Lists {
@@ -268,10 +279,10 @@ class Lists {
 
 /**
  * Compares draws only with those that touch the same cell of a grid over all of them. `stamps` holds -1 for each draw;
- * `cells` is scratch. False when it stopped short of the end, the draws being too much over each other.
+ * `cells` and `held` are scratch. False when it stopped short of the end, the draws being too much over each other.
  */
 function eachOverlap(
-  draws: readonly DrawBounds[], count: number, cells: number[][], stamps: Int32Array, visit: (earlier: number, later: number) => void,
+  draws: readonly DrawBounds[], count: number, cells: number[][], held: Int32Array, stamps: Int32Array, visit: (earlier: number, later: number) => void,
 ): boolean {
   let left = Infinity, bottom = Infinity, right = -Infinity, top = -Infinity;
   for (let draw = 0; draw < count; draw += 1) {
@@ -289,7 +300,7 @@ function eachOverlap(
   const side = Math.max(1, Math.min(MOST_CELLS, Math.floor(Math.sqrt(count / DRAWS_PER_CELL))));
   const width = right > left ? (right - left) / side : 1, height = top > bottom ? (top - bottom) / side : 1;
   while (cells.length < side * side) cells.push([]);
-  for (let cell = 0; cell < side * side; cell += 1) cells[cell]!.length = 0;
+  held.fill(0, 0, side * side);
   const at = (value: number, from: number, step: number) => Math.max(0, Math.min(side - 1, Math.floor((value - from) / step)));
   let looks = FREE_STEPS + LOOKS_PER_DRAW * count, found = FREE_STEPS / 4 + OVERLAPS_PER_DRAW * count;
   for (let draw = 0; draw < count; draw += 1) {
@@ -301,9 +312,9 @@ function eachOverlap(
     const firstY = at(bounds.minY, bottom, height), lastY = at(bounds.maxY, bottom, height);
     for (let y = firstY; y <= lastY; y += 1) {
       for (let x = firstX; x <= lastX; x += 1) {
-        const cell = cells[y * side + x]!;
-        looks -= 1 + cell.length;
-        for (let index = 0; index < cell.length; index += 1) {
+        const place = y * side + x, cell = cells[place]!, size = held[place]!;
+        looks -= 1 + size;
+        for (let index = 0; index < size; index += 1) {
           const other = cell[index]!;
           if (stamps[other] === draw) continue;
           stamps[other] = draw;
@@ -311,7 +322,8 @@ function eachOverlap(
           found -= 1;
           visit(other, draw);
         }
-        cell.push(draw);
+        cell[size] = draw;
+        held[place] = size + 1;
       }
     }
   }

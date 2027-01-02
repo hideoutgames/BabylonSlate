@@ -826,6 +826,13 @@ describe("layer draw list", () => {
     const floats: Record<string, number> = { position: 3, uv: 2, batchWorld0: 12, batchColor: 20 };
     for (const [kind, from] of uploads) if (kind in floats) expect([kind, from]).toEqual([kind, Math.max(from, 8 * floats[kind]!)]);
     expect(work()).toEqual(NOTHING);
+    // As many other letters go into the buffers it has: it alone is read, and no list or batch is made anew.
+    const { uploads: again, ...rewritten } = work(() => text2DRedraw(texts.score!, { text: "HFGE", size: 1, renderer: "bitmap" })!.apply());
+    expect(rewritten).toEqual({ changed: own, asked: ["score:glyphs:0"], probes: 0, rereads: 1, reposes: 1, relists: 0, fullReads: 0, members: 1, regrouped: 0, laidOut: ["score"], pages: 0 });
+    // Its own letters' places and images, and in the texts' batch the images of its four letters after the other text's two.
+    expect(again).toEqual([["score:glyphs:0 uv", 0, 32], ["score:glyphs:0 position", 0, 48], ["uv", 2 * 8, expect.any(Number)]]);
+    work(() => text2DRedraw(texts.score!, { text: "EFGH", size: 1, renderer: "bitmap" })!.apply());
+    expect(work()).toEqual(NOTHING);
     // Two letters and four are drawn, the four with the images of the new text's letters.
     const batch = (sceneDrawBatcher(scene)!.outputs() as Mesh[]).find((mesh) => gpu.vertices(mesh, "batchWorld1")[0]![3] === 4)!;
     const uvs = gpu.vertices(batch, "uv");

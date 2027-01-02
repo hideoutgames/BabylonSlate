@@ -18,7 +18,7 @@ import type { SeamlessView } from "./seamless-view";
 import { flushSceneLatticeDeformers } from "./lattice-deformer";
 import { retainWaterPlanarReflections } from "./water-planar-reflection";
 import { sceneOutputScale } from "./scene-output-scale";
-import { probeVariantSwaps, sceneBindsPreviousEffects, variantSwapsTolerated } from "./variant-swaps";
+import { enterVariantSwaps, leaveVariantSwaps, probeVariantSwaps, sceneBindsPreviousEffects, variantSwapsTolerated } from "./variant-swaps";
 import { admitSteadyFirstDraws } from "./variant-first-draws";
 import { withDrawPass } from "./draw-passes";
 import {
@@ -101,6 +101,10 @@ export type SceneRenderCoordinatorOptions = {
   /** A game's world view: its object and geometry passes prepare the lean way (`ForwardSceneFrameGraphOptions.leanPreparation`). */
   leanPreparation?: boolean;
 };
+
+/** What a steady frame that drew answers, the same object each time: nobody writes to an answer. */
+const STEADY = { path: "frameGraph", rendered: true, readyForPresentation: false } as const;
+const STEADY_OUTPUT = { path: "frameGraph", drewOutput: true, rendered: true, readyForPresentation: false } as const;
 
 /** Scene-owned graph lifetime; the host still owns scheduling and presentation. */
 export class SceneRenderCoordinator {
@@ -474,7 +478,12 @@ export class SceneRenderCoordinator {
         withDrawPass(engine, "readiness", () => admitSteadyFirstDraws(engine), false);
       }
     }
-    return probeVariantSwaps(tolerate, () => this.renderFrame(validatePresentation));
+    const outer = enterVariantSwaps(tolerate);
+    try {
+      return this.renderFrame(validatePresentation);
+    } finally {
+      leaveVariantSwaps(outer);
+    }
   }
 
   private renderFrame(
@@ -495,7 +504,7 @@ export class SceneRenderCoordinator {
     // does, so the swap completes and the strict probe below sees the new variant.
     if (validatePresentation && this.graph.warmsVariants && this.toleratesVariantSwaps()) {
       this.graph.recheckVariantSwaps();
-      probeVariantSwaps(true, () => this.graph.sceneStrictlyReady(camera));
+      this.probeTolerantly(camera);
     }
     if (!this.graph.sceneStrictlyReady(camera)) {
       this.compileHold = this.holdsForCompiles(holding, this.advanceReadiness(camera));
@@ -517,15 +526,22 @@ export class SceneRenderCoordinator {
     if (result.rendered !== false && variantSwapsTolerated()) this.graph.warmsVariants = true;
     if (result.rendered !== false && this.editorOverlay) {
       const capture = activeRenderFrameCapture(this.scene.getEngine());
-      if (capture) capture.stage(this.scene, { name: "Viewport editor overlay", kind: "overlay" },
-        () => this.editorOverlay?.(camera));
+      if (capture) this.captureOverlay(capture, camera);
       else this.editorOverlay(camera);
     }
-    if (!validatePresentation && result.rendered !== false)
-      return { ...result, rendered: true, readyForPresentation: false };
+    if (!validatePresentation && result.rendered !== false) return result.drewOutput ? STEADY_OUTPUT : STEADY;
     const after = this.graph.readiness(camera);
     return { ...result, rendered: result.rendered !== false,
       readyForPresentation: result.rendered !== false && !this.pending && status.ready && after.ready };
+  }
+
+  // What a frame rarely does stands on its own: a closure's variables are made at every call of the one that holds it.
+  private probeTolerantly(camera: Camera): void {
+    probeVariantSwaps(true, () => this.graph.sceneStrictlyReady(camera));
+  }
+
+  private captureOverlay(capture: NonNullable<ReturnType<typeof activeRenderFrameCapture>>, camera: Camera): void {
+    capture.stage(this.scene, { name: "Viewport editor overlay", kind: "overlay" }, () => this.editorOverlay?.(camera));
   }
 
   dispose(): void {

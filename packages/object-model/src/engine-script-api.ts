@@ -1294,6 +1294,8 @@ const AUTHORED_CLASS_SCRIPT_APIS: readonly EngineClassScriptApi[] = [
       { name: "Ground Snap Distance", typeId: "float", propertyKey: "groundSnapDistance" },
       { name: "Coyote Time", typeId: "float", propertyKey: "coyoteTime" },
       { name: "Jump Buffer Time", typeId: "float", propertyKey: "jumpBufferTime" },
+      { name: "Keep Base Velocity", typeId: "bool", propertyKey: "keepBaseVelocity" },
+      { name: "Turn With Base", typeId: "bool", propertyKey: "turnWithBase" },
       { name: "Velocity", typeId: "vec3", propertyKey: "velocity", getOnly: true },
       { name: "Speed", typeId: "float", propertyKey: "speed", getOnly: true },
       { name: "Is Grounded", typeId: "bool", propertyKey: "isGrounded", getOnly: true },

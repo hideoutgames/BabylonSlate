@@ -1,7 +1,7 @@
 import type { Collision2DGeometry } from "@haptic/assets";
 import { WaterWorld } from "./water-world";
-import { componentColliderPhysicsId } from "./physics-collider-id";
-import { multiplyQuatsRaw, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
+import { colliderOwner, componentColliderPhysicsId } from "./physics-collider-id";
+import { multiplyQuatsRaw, rotateVectorRawInto, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
 import {
   normalizePhysicsPoseInto,
   parseRigidBodyProperties,
@@ -9,6 +9,7 @@ import {
   rotateQuatVec,
   TELEPORT_EPS,
   type CharacterMovementResult,
+  type CharacterRide,
   type ColliderDesc,
   type BodyPlacement,
   type Occluder2DShape,
@@ -35,7 +36,8 @@ import {
 } from "./physics-preparation";
 import { PhysicsConstraintSync, type UnjoinedConstraint } from "./physics-constraint-sync";
 import { componentActorTransform } from "./component-actor-transform";
-import { actorParentGuid, composeParentChildTransform, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
+import { addWay, atRest, goOn, turnAbout, type BaseMotion, type MovementBase } from "./movement-base";
+import { actorChainWorldTransform, actorParentGuid, composeParentChildTransform, copyTransformInto, type ActorTransformMap } from "./actor-world-transform";
 import { dynamicRuntimeGeometry } from "./dynamic-runtime-mesh";
 import {
   MOVEMENT_BODY_PROPERTIES,
@@ -56,7 +58,7 @@ import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { SpriteClipPlayback, SpriteContent, TileContent } from "./physics-sprite-tile-colliders";
 
 /** What a physics world tells display interpolation. */
-export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTruePose">;
+export type PhysicsPoseTracker = Pick<PhysicsInterpolation, "track" | "copyTruePose"> & Partial<Pick<PhysicsInterpolation, "ride">>;
 
 export { actorLocalPhysicsTransform } from "./physics-readback";
 
@@ -86,6 +88,8 @@ class KinematicMove {
   /** Where the last step left the actor, and where it is now unless a script wrote it. */
   readonly at = new KeptPose();
   readonly goal = new KeptPose();
+  /** Where it stood as the frame began. */
+  readonly start = new KeptPose();
 }
 
 /** The capsule Move Character moves an actor as, and what it follows from. */
@@ -128,6 +132,18 @@ interface PendingPlacement extends BodyPlacement {
   /** A Teleport is among the moves: the body is put there. Any other move of a kinematic body is one the next step carries out. */
   jump: boolean;
 }
+
+/** What the id of an actor's body begins with, before the actor's own. */
+const BODY_ID = "body:";
+
+/** The ground under a steered Rigid Body: its normal, the body it is, and where that is touched. */
+type GroundUnder = Vec3 & { bodyId: string | null; at: Vec3 };
+
+/** How far the single precision of a body may have an actor from where its last step put it (a tenth of a millimetre). */
+const PUT_SLOP = 1e-4 * UNITS_PER_METRE;
+
+/** More parents than this above an actor are a cycle. */
+const MAX_CHAIN = 256;
 
 /**
  * Keeps `@haptic/physics` bodies in sync with World actors that carry
@@ -286,7 +302,16 @@ export class PhysicsWorldSync {
   private walkerCount = 0;
   /** The running frame's steps still to come (`beginSteps`), and how long each is. */
   private stepsLeft = 0;
+  /** The game time of the frames since the last one with steps, and that of the one that runs them: what its bodies go was made in it. */
+  private passed = 0;
+  private waySeconds = 0;
+  /** What placed each static body that a script moved since the last frame with steps, before that. */
+  private readonly staticStarts = new Map<string, readonly unknown[]>();
   private stepSeconds = 1 / 60;
+  private readonly baseScratch = new KeptPose();
+  private readonly nextScratch = new KeptPose();
+  private readonly wayScratch = new KeptVector();
+  private readonly rideScratch: CharacterRide & { x: number; y: number; z: number } = { x: 0, y: 0, z: 0, bodyId: "", ahead: null };
   private readonly placementBatch: PendingPlacement[] = [];
   private readonly aheadBatch: PendingPlacement[] = [];
   /** Actors a flush placed since the last pass, by the transform revision placed: that pass has nothing left to do for them. */
@@ -840,6 +865,8 @@ export class PhysicsWorldSync {
    */
   beginSteps(steps: number, stepSeconds: number): void {
     this.stepsLeft = steps;
+    this.waySeconds = this.passed;
+    this.passed = 0;
     this.stepSeconds = stepSeconds;
     if (steps <= 1) return;
     // A frame that was cut short leaves goals behind, and those hold on to theirs.
@@ -859,6 +886,7 @@ export class PhysicsWorldSync {
       move.at.copy(actor.transform);
       move.goal.copy(actor.transform);
       move.from.copy(parent ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]])) : pose);
+      move.start.copy(move.from);
       if (samePose(move.from, move.goal) || this.outrunsStep(pose, this.partScratch.copy(pose).approach(this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
       this.kinematicGoals.set(actor, move);
     }
@@ -1094,7 +1122,7 @@ export class PhysicsWorldSync {
       // A static body written where it stood would only refresh native membership and trigger pairs.
       if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { this.placementPool.push(placement); continue; }
       (backend.standAhead && !placement.jump && this.kinematicOrigins.has(actor) ? ahead : batch).push(placement);
-      if (this.isStaticBody(actorId)) this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform));
+      if (this.isStaticBody(actorId)) { this.noteStaticStart(actorId); this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform)); }
       else this.recordKinematicTargetWritten(actorId, placement.transform);
       // Together with the placement comes what the next pass does for a move: nothing is left for it here.
       if (!backend.placeBodies) continue;
@@ -1875,6 +1903,7 @@ export class PhysicsWorldSync {
   private syncStaticPose(actor: Actor, bodyId: string, world: Transform): void {
     if (this.standsAt(actor.guid, world)) return;
     this.backend.teleportBody(bodyId, physicsPose(world));
+    this.noteStaticStart(actor.guid);
     this.staticPoses.set(actor.guid, this.poseScratch.slice());
   }
 
@@ -1991,6 +2020,7 @@ export class PhysicsWorldSync {
     if (this.putBodies.size > 0) this.putBodies.clear();
     if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
+    if (this.stepsLeft === 0 && this.staticStarts.size > 0) this.staticStarts.clear();
     this.flushPlacements();
     this.launchKinematics();
     if (this.backend.idle) {
@@ -2355,8 +2385,8 @@ export class PhysicsWorldSync {
   }
 
   /** The backend's character solve from `startPose`, whose depth (an actor's Z-Order) a 2D world's result keeps. */
-  private solveCharacterMove(actor: Actor, translation: Vec3, dt: number, startPose: PhysicsTransform): CharacterMovementResult | null {
-    const moved = this.backend.moveCharacter(actor.guid, translation, dt, startPose);
+  private solveCharacterMove(actor: Actor, translation: Vec3, dt: number, startPose: PhysicsTransform, ride?: CharacterRide | null): CharacterMovementResult | null {
+    const moved = this.backend.moveCharacter(actor.guid, translation, dt, startPose, ride);
     if (moved && this.backend.kind === "2d") moved.position.z = startPose.position.z;
     return moved;
   }
@@ -2371,7 +2401,9 @@ export class PhysicsWorldSync {
     dt: number,
     props: MovementProperties,
     free = false,
-  ): { position: Vec3; velocity: Vec3; grounded: boolean; climb: number; lift: number } | null {
+    riding: BaseMotion | null = null,
+    baseBody = "",
+  ): { position: Vec3; velocity: Vec3; grounded: boolean; climb: number; lift: number; supportBody: string | null; rideHeld: boolean } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !Number.isFinite(dt) || dt <= 0) return null;
     const drive = this.classifier.movementDrive(actor);
     if (drive?.dynamic !== false) return null;
@@ -2406,7 +2438,15 @@ export class PhysicsWorldSync {
     // The backend keeps the authored facing and replaces the pre-movement
     // target captured at the start of this physics tick.
     const startPose = physicsPose(world(actor));
-    const moved = this.solveCharacterMove(actor, translation, dt, startPose);
+    if (riding !== null && riding.yaw !== 0 && props.turnWithBase) turnAbout(startPose.rotation, riding.yaw);
+    const ride = riding && this.rideScratch;
+    if (ride) {
+      const { way, ahead, goesAhead } = riding!;
+      ride.x = way.x; ride.y = way.y; ride.z = way.z;
+      ride.bodyId = baseBody;
+      ride.ahead = goesAhead ? ahead : null;
+    }
+    const moved = this.solveCharacterMove(actor, translation, dt, startPose, ride);
     if (!moved) return null;
     this.recordKinematicTargetWritten(actor.guid, moved);
     const cachedWorld = this.worldTransforms.get(actor.guid);
@@ -2422,8 +2462,238 @@ export class PhysicsWorldSync {
     const local = actorLocalPhysicsTransform(moved, actor, transforms());
     // A motor's move is physics' write: it does not re-dirty the actor's own body, and it is blended for display.
     this.interpolation?.track(actor);
+    this.interpolation?.ride?.(actor, null);
     actor.writeTransformPoseFromPhysics(local.position, local.rotation);
-    return { position: moved.position, velocity: moved.velocity, grounded: moved.grounded, climb: moved.climb, lift: moved.lift };
+    return { position: moved.position, velocity: moved.velocity, grounded: moved.grounded, climb: moved.climb, lift: moved.lift, supportBody: moved.supportBody, rideHeld: moved.rideHeld };
+  }
+
+  /**
+   * Where the body that a Movement actor stands on has gone since its last step, and its actor's feet with it, in
+   * `out`: false for one that stayed, which a static one shows at a glance, and "left" for one that is gone or was put
+   * elsewhere, which carries nothing there. A Kinematic one is where this step takes it (`lookAhead`), a Dynamic one
+   * where the last left it.
+   */
+  baseMotion(actor: Actor, base: MovementBase, dt: number, out: BaseMotion): boolean | "left" {
+    const { actorId, bodyId } = base;
+    if (this.bodyByActor.get(actorId) !== bodyId) return "left";
+    if (this.isStaticBody(actorId) && this.staticPoses.get(actorId) === base.placed) return false;
+    const pose = this.baseScratch;
+    if (!this.backend.readBodyTransform(bodyId, pose)) return "left";
+    this.noteStep(base);
+    const dynamic = this.dynamicBodyActors.has(actorId);
+    if (!dynamic && !base.hasPut && atRest(base.pose, pose) && !base.sweep.moves) return false;
+    if (this.outrunsStep(base.pose, pose)) return "left";
+    // What it stands on holds its feet. A turn turns it about them.
+    const world = this.passStale ? this.liveTransforms(actor).get(actor.guid) : this.worldTransforms.get(actor.guid);
+    const now = world ?? actor.transform, { height, center } = this.colliders.movementCapsule(actor, base.motor, now.scale);
+    const local = actor.transform.position, { putLocal: put, feet } = base;
+    const taken = base.hasPut && Math.hypot(local.x - put.x, local.y - put.y, local.z - put.z) < PUT_SLOP;
+    const { position, rotation } = taken ? base.putWorld : now, flat = this.backend.kind === "2d";
+    rotateVectorRawInto(rotation, center.x, center.y, center.z, feet);
+    feet.x += position.x; feet.y += position.y - height / 2; feet.z += position.z;
+    out.clear();
+    out.yaw = addWay(base.pose, pose, feet, flat, out.way);
+    const velocity = dynamic ? this.backend.getBodyVelocity(bodyId) : null;
+    if (velocity) {
+      // A Dynamic body is on its way through this step, which the actor goes along with: it would be in that way else.
+      const next = this.nextScratch.copy(pose), { way, ahead } = out;
+      goOn(next, velocity, dt);
+      feet.x += way.x; feet.y += way.y; feet.z += way.z;
+      ahead.x = ahead.y = ahead.z = 0;
+      out.yaw += addWay(pose, next, feet, flat, ahead);
+      out.goesAhead = true;
+      feet.x -= way.x; feet.y -= way.y; feet.z -= way.z;
+    }
+    if (taken) {
+      // Its parent has taken it along already.
+      const by = this.wayScratch;
+      by.x = by.y = by.z = 0;
+      out.yaw -= addWay(base.putWorld, now, base.putWorld.position, flat, by);
+      out.way.x -= by.x; out.way.y -= by.y; out.way.z -= by.z;
+    }
+    const { way, ahead } = out;
+    return way.x !== 0 || way.y !== 0 || way.z !== 0 || out.yaw !== 0 || (out.goesAhead && (ahead.x !== 0 || ahead.y !== 0 || ahead.z !== 0));
+  }
+
+  /**
+   * How fast the base goes where the actor stands on it, in units a second of game time: what the actor keeps of it. By
+   * the way of a whole frame for one that is moved once a frame, else by `motion`, the way of this step.
+   */
+  baseSpeed(base: MovementBase, motion: BaseMotion, dt: number, out: Vec3): void {
+    if (base.sweep.known) { base.sweep.speedAt(base.feet, this.backend.kind === "2d", out); return; }
+    const way = motion.goesAhead ? motion.ahead : motion.way;
+    out.x = way.x / dt; out.y = way.y / dt; out.z = way.z / dt;
+  }
+
+  /** A frame of `dt` seconds of game time begins: its scripts have moved what they move (`BaseSweep.frame`). */
+  noteFrame(base: MovementBase, dt: number): void {
+    const { mover } = base;
+    if (mover === null || mover.destroyed || !(dt > 0)) return;
+    const pose = this.moverPose(base, mover);
+    base.sweep.frame(pose, dt);
+  }
+
+  /** That frame is over, with every script of it (`BaseSweep.frameEnd`). */
+  noteFrameEnd(base: MovementBase, dt: number): void {
+    const { mover } = base;
+    if (mover === null || mover.destroyed || !(dt > 0)) return;
+    base.sweep.frameEnd(this.moverPose(base, mover), dt);
+  }
+
+  /** `seconds` of game time pass in a frame, with steps or without. */
+  passTime(seconds: number): void { this.passed += seconds; }
+
+  private noteStaticStart(actorId: string): void {
+    const at = this.staticPoses.get(actorId);
+    if (at && !this.staticStarts.has(actorId)) this.staticStarts.set(actorId, at);
+  }
+
+  /** In a frame's last step a body that its scripts moved is where they put it, and one that Event Physics Tick moves is not. */
+  private noteStep(base: MovementBase): void {
+    const { mover } = base;
+    if (mover === null || mover.destroyed || this.stepsLeft > 0) return;
+    const pose = this.moverPose(base, mover);
+    if (pose !== null) base.sweep.step(pose);
+  }
+
+  /** Where a script has the base's actor in the world; null for one that has not been written since this was asked. */
+  private moverPose(base: MovementBase, mover: Actor): PhysicsTransform | null {
+    if (actorParentGuid(mover) !== null) return actorChainWorldTransform(mover, this.findLiveActor);
+    if (mover.transformRevision === base.seen) return null;
+    base.seen = mover.transformRevision;
+    return mover.transform;
+  }
+
+  /** Whether only scripts, tweens and the like move `actor`: nothing that physics or a motor moves, nor what hangs from it. */
+  private movedByFrames(actor: Actor | undefined): boolean {
+    for (let at = actor, depth = 0; at; at = this.parentOf(at)) {
+      if (this.dynamicBodyActors.has(at.guid) || this.classifier.movementDrive(at) || ++depth > MAX_CHAIN) return false;
+    }
+    return actor !== undefined;
+  }
+
+  /**
+   * Notes in `base` that the actor stands on `bodyId` as of this step; false when that is gone. A base it stood on
+   * `before` too goes on. One that is `held` back by something else is not drawn on it.
+   */
+  movementBase(actor: Actor, bodyId: string, base: MovementBase, before: boolean, moves: boolean, turns: boolean, held: boolean, dt: number): boolean {
+    if (!this.standOn(bodyId, base, before)) return false;
+    const child = actorParentGuid(actor) !== null;
+    if (this.dynamicBodyActors.has(base.actorId)) {
+      const velocity = this.backend.getBodyVelocity(bodyId);
+      if (velocity) goOn(base.pose, velocity, dt);
+    } else if (!held && !child && base.hasBefore && (moves || base.placed === null)) this.showOn(actor, base, turns);
+    if (!child) return true;
+    const { putLocal: put } = base, { position: at } = actor.transform;
+    put.x = at.x; put.y = at.y; put.z = at.z;
+    base.putWorld.copy(this.worldTransforms.get(actor.guid) ?? actor.transform);
+    base.hasPut = true;
+    return true;
+  }
+
+  /**
+   * How the ground under a steered Rigid Body goes through the coming step at `at`, where that stands on it, in `out`,
+   * and notes in `base` what to remember of it: false for ground that stays, "left" for none to remember. The body is
+   * steered before `lookAhead`, so a Kinematic one still stands where the last step left it.
+   */
+  groundMotion(bodyId: string, at: Vec3, base: MovementBase, before: boolean, dt: number, out: BaseMotion): boolean | "left" {
+    const actorId = bodyId.slice(BODY_ID.length), flat = this.backend.kind === "2d", same = before && base.bodyId === bodyId, { feet } = base;
+    if (same && base.placed !== null && this.isStaticBody(actorId) && this.staticPoses.get(actorId) === base.placed) return false;
+    const pose = this.baseScratch, next = this.nextScratch;
+    if (!this.backend.readBodyTransform(bodyId, pose)) return "left";
+    out.clear();
+    feet.x = at.x; feet.y = at.y; feet.z = at.z;
+    if (this.isStaticBody(actorId)) {
+      if (!same) return this.standOn(bodyId, base, false) ? false : "left";
+      this.noteStep(base);
+      const gone = this.outrunsStep(base.pose, pose);
+      if (!gone) out.yaw = addWay(base.pose, pose, at, flat, out.way);
+      base.placed = this.staticPoses.get(actorId) ?? null;
+      base.pose.copy(pose);
+      return !gone;
+    }
+    if (!same) this.standOn(bodyId, base, false);
+    this.noteStep(base);
+    if (this.dynamicBodyActors.has(actorId)) {
+      const velocity = this.backend.getBodyVelocity(bodyId);
+      if (!velocity) return false;
+      goOn(next.copy(pose), velocity, dt);
+    } else {
+      const to = this.kinematicTargets.get(actorId);
+      if (!to) return false;
+      const { position: p, rotation: r } = next;
+      p.x = to.px; p.y = to.py; p.z = to.pz;
+      r.x = to.rx; r.y = to.ry; r.z = to.rz; r.w = to.rw;
+      if (this.outrunsStep(pose, next)) return "left";
+    }
+    if (atRest(pose, next) && !base.sweep.moves) return false;
+    out.yaw = addWay(pose, next, at, flat, out.way);
+    return true;
+  }
+
+  /** The actor jumps: its next move does not hold on to the ground, even where that sinks faster than the jump goes up. */
+  leaveGround(actor: Actor): void { this.backend.leaveGround(actor.guid); }
+
+  /** The actor and the component whose shape `actor` stands on, of the body `bodyId`; that may hold the shapes of more than one actor. */
+  baseOwner(actor: Actor, bodyId: string): { actor: Actor; component: ActorComponent | null } | null {
+    const host = this.bodyOwnerByActor.get(bodyId.slice(BODY_ID.length));
+    if (!host || host.destroyed) return null;
+    // A steered Rigid Body has no controller that tells the shape: one that is the only one is it.
+    const shapes = this.colliders.publishedColliders(host);
+    const support = this.backend.characterSupport(actor.guid);
+    const colliderId = support?.bodyId === bodyId ? support.colliderId : shapes?.size === 1 ? [...shapes.keys()][0]! : null;
+    const part = colliderId === null ? null : colliderOwner(colliderId);
+    const owner = part && [host, ...(this.hosting.hostedChildren(host.guid) ?? [])].find((entry) => entry.guid === part.actorId);
+    return { actor: owner ?? host, component: owner?.components.find((entry) => entry.guid === part!.componentId && !entry.destroyed) ?? null };
+  }
+
+  /** Turns the body of a steered actor about the vertical; what moves it goes on. */
+  turnBody(actor: Actor, yaw: number): void {
+    const bodyId = this.bodyByActor.get(actor.guid), pose = this.nextScratch;
+    if (bodyId === undefined || !this.backend.readBodyTransform(bodyId, pose)) return;
+    turnAbout(pose.rotation, yaw);
+    this.backend.teleportBody(bodyId, pose, { velocity: "preserve" });
+  }
+
+  /** Draws the actor on its base, which is drawn where a script, a Timeline or an animation has it and not between two steps. */
+  private showOn(actor: Actor, { actorId, motor, rider }: MovementBase, turns: boolean): void {
+    const base = this.bodyOwnerByActor.get(actorId), now = this.worldTransforms.get(actor.guid);
+    if (!this.interpolation?.ride || !base || !now) return;
+    const { height, center } = this.colliders.movementCapsule(actor, motor, now.scale), { feet } = rider;
+    rotateVectorRawInto(now.rotation, center.x, center.y, center.z, feet);
+    feet.y -= height / 2;
+    rider.base = base;
+    rider.turns = turns;
+    rider.flat = this.backend.kind === "2d";
+    this.interpolation.ride(actor, rider);
+  }
+
+  /** How the base came in this frame to where the actor lands on it: a jump may take off before the next one tells. */
+  private noteCame(owner: Actor, base: MovementBase): void {
+    const move = this.kinematicGoals.get(owner), from = this.staticStarts.get(owner.guid);
+    if (move) base.sweep.cameAlong(move.start, move.goal, this.waySeconds);
+    else if (from) base.sweep.cameAlong(poseOfDescriptor(from, this.nextScratch), owner.transform, this.waySeconds);
+  }
+
+  private standOn(bodyId: string, base: MovementBase, before: boolean): boolean {
+    if (before && base.bodyId === bodyId) {
+      const now = base.placed !== null || this.isStaticBody(base.actorId) ? this.staticPoses.get(base.actorId) ?? null : null;
+      // A static body that no one moved is where it was.
+      if (now !== null && now === base.placed) return true;
+      base.placed = now;
+      base.before.copy(base.pose);
+      base.hasBefore = true;
+      return this.backend.readBodyTransform(bodyId, base.pose);
+    }
+    const actorId = bodyId.slice(BODY_ID.length), owner = this.bodyOwnerByActor.get(actorId);
+    base.reset(bodyId, actorId);
+    base.placed = this.isStaticBody(actorId) ? this.staticPoses.get(actorId) ?? null : null;
+    if (owner && this.movedByFrames(owner)) {
+      base.mover = owner;
+      base.sweep.start(this.moverPose(base, owner) ?? owner.transform);
+      if (actorParentGuid(owner) === null) this.noteCame(owner, base);
+    }
+    return this.backend.readBodyTransform(bodyId, base.pose);
   }
 
   /**
@@ -2433,7 +2703,7 @@ export class PhysicsWorldSync {
    * reads as still and airborne. Without `probeGround` (free movement) the
    * ground is not looked for and reads as null.
    */
-  movementBody(actor: Actor, props: MovementProperties, probeGround = true): { velocity: Vec3; ground: Vec3 | null } | null {
+  movementBody(actor: Actor, props: MovementProperties, probeGround = true): { velocity: Vec3; ground: GroundUnder | null } | null {
     if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) ||
       this.classifier.movementDrive(actor)?.dynamic !== true) return null;
     this.flushPlacements();
@@ -2464,7 +2734,7 @@ export class PhysicsWorldSync {
    * surfaces steeper than Max Slope Angle never count, and a wall the body
    * presses into does not hide the ground beside it.
    */
-  private groundUnder(actor: Actor, bodyId: string, props: MovementProperties): Vec3 | null {
+  private groundUnder(actor: Actor, bodyId: string, props: MovementProperties): GroundUnder | null {
     const colliders = this.colliders.publishedColliders(actor);
     const pose = this.backend.getBodyTransform(bodyId);
     if (!colliders || !pose) return null;
@@ -2484,7 +2754,7 @@ export class PhysicsWorldSync {
           { position: { x: x + dx, y: y - props.groundSnapDistance - GROUND_PROBE_MARGIN, z: z + dz }, rotation },
           { ignoreActorIds: ignore, includeTriggers: false, outlinesOnly: true });
         if (!hit.hit || !hit.normal) break;
-        if (hit.normal.y >= walkable) return { ...hit.normal };
+        if (hit.normal.y >= walkable) return { ...hit.normal, bodyId: hit.bodyId, at: hit.location ?? { x, y, z } };
         // A wall the body presses into stops the sweep before it is under the body, and hides the floor: look again from beside it.
         const across = Math.hypot(hit.normal.x, hit.normal.z);
         if (hit.distance > GROUND_PROBE_LIFT + GROUND_PROBE_MARGIN || across < 1e-6) break;
@@ -2533,7 +2803,7 @@ export class PhysicsWorldSync {
       return;
     // A hosted actor's solid shapes live on its host; only triggers need a body.
     if (this.hosting.isHosted(actor.guid) && !hasTriggerCollider(actor)) return;
-    const bodyId = `body:${actor.guid}`;
+    const bodyId = `${BODY_ID}${actor.guid}`;
     const kinematicCapsule = drive !== undefined && !drive.dynamic;
     const lockRotation = drive?.dynamic === true;
     const props = kinematicCapsule ? MOVEMENT_BODY_PROPERTIES : rigid
@@ -2642,6 +2912,14 @@ const GROUND_PROBE_ATTEMPTS = 3;
 /** A character controller's skin (1 cm) and a scripted character's ground snap (10 cm), in world units. */
 const CHARACTER_SKIN = 0.01 * UNITS_PER_METRE;
 const CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;
+
+/** `physicsPoseDescriptor` back into `out`. */
+function poseOfDescriptor(at: readonly unknown[], out: KeptPose): KeptPose {
+  const [x, y, z, rx, ry, rz, rw] = at as readonly number[], { position: p, rotation: r } = out;
+  p.x = x!; p.y = y!; p.z = z!;
+  r.x = rx!; r.y = ry!; r.z = rz!; r.w = rw!;
+  return out;
+}
 
 function physicsPoseDescriptor(pose: PhysicsTransform): readonly number[] {
   return [pose.position.x, pose.position.y, pose.position.z,
