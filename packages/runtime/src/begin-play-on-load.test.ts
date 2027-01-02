@@ -213,6 +213,34 @@ describe("Begin Play on Load", () => {
     } finally { next.runtime.stop(); }
   });
 
+  it.each(["another load", "a New Game", "a load that makes no actor"])("gives the fields of %s that came while the first load waited, and not those of the first", async (what) => {
+    // The Enemy of the save counts itself in a field as it begins play.
+    const game = await saved([enemy(), CAMP]);
+    try {
+      const made = () => game.all("Enemy");
+      if (what !== "a New Game") {
+        // A later save in a slot of its own, with the Enemy or without it.
+        if (what === "a load that makes no actor") game.runtime.getWorld().destroyActor(made()[0]!.guid);
+        await game.tick();
+        game.service.setField("f-made", 7);
+        expect(await game.service.saveGame({ slot: "later" })).toMatchObject({ ok: true });
+      }
+      game.service.setField("f-made", 99);
+      for (const actor of made()) game.runtime.getWorld().destroyActor(actor.guid);
+      await game.tick();
+      const pause = (paused: boolean, requestId: number) => game.runtime.requestSessionBoundary({ sessionGeneration: 1, requestId, action: { kind: "pause", reason: "user", paused } });
+      await pause(true, 1);
+      await game.load();
+      if (what === "a New Game") expect(await game.service.newGame()).toMatchObject({ ok: true });
+      else expect(await game.service.loadGame({ slot: "later" })).toMatchObject({ ok: true });
+      await pause(false, 2);
+      await game.tick();
+      expect(game.service.getField("f-made")).toBe(what === "a New Game" ? 0 : 7);
+      // On Game Loaded runs for each load, in a game that is as the last one left it.
+      expect(game.said().filter((line) => line.startsWith("Game"))).toEqual(what === "a New Game" ? ["Game true"] : ["Game true", "Game true"]);
+    } finally { game.runtime.stop(); }
+  });
+
   it("does not run it for what New Game makes again", async () => {
     const game = await play([camp(), createActor("one", "one", { classId: "Enemy", components: [saver(["m-team"])] })], [enemy(), CAMP]);
     try {
