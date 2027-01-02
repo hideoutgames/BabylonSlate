@@ -214,3 +214,4 @@ export * from "./console-command";
 export * from "./extension-library";
 export * from "./platform-directives";
 export * from "./load-progress";
+export { isDynamicNavMeshFile } from "./player-file-names";

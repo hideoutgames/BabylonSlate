@@ -26,7 +26,8 @@ import { RuntimeConsole } from "./runtime-console";
 import { recordDiagnostic } from "./runtime-error-reporting";
 import { createWorldInputProvider } from "./runtime-host-input";
 import { RuntimeInspectorService } from "./runtime-inspector-service";
-import { dynamicNavMeshOf, RuntimeNavigation } from "./runtime-navigation";
+import { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf } from "./runtime-navigation-scene";
 import { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { RuntimeParticleEffects } from "./runtime-particle-effects";
 import { RuntimePropertyWrites } from "./runtime-property-writes";
@@ -90,6 +91,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
       warnAsset(rt, sceneGuid, "nav.unreadable_navmesh", message, cause instanceof Error ? cause.stack : undefined);
     },
     tickIndex: () => rt.world.clock.tickIndex,
+    gameTimeSeconds: () => rt.gameTimeSeconds,
     seed: () => rt.seed,
     dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
     viewActor: () => rt.camera.cameraActor(),

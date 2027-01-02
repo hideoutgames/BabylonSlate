@@ -18,6 +18,7 @@ export const FEATURE_TEST_SCENES = {
   world: "assets/FeatureTest/Scenes/FT_World.scene.hasset",
   occlusion: "assets/FeatureTest/Scenes/FT_Occlusion.scene.hasset",
   portals: "assets/FeatureTest/Scenes/FT_Portals.scene.hasset",
+  navigation: "assets/FeatureTest/Scenes/FT_Navigation.scene.hasset",
   animation: "assets/FeatureTest/Scenes/FT_Animation.scene.hasset",
 } as const;
 

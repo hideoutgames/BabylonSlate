@@ -21,6 +21,8 @@ export interface GameHost {
   /** The page or frame the game is in. */
   root: Page | FrameLocator;
   canvas: Locator;
+  /** A package's files by path; null in the editor's own hosts. */
+  files: ReadonlyMap<string, Uint8Array> | null;
   /** What the game printed under `key` last; each print is a line of its own. */
   said(key: string): Locator;
   /** Starts the game again, as a player who closed it and comes back. */
@@ -98,8 +100,8 @@ async function packageGame(page: Page): Promise<Map<string, Uint8Array>> {
 /** Plays `game` in every host, one after the other, and returns what `drive` found in each. */
 export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: GameHost) => Promise<T>): Promise<Record<HostName, T>> {
   const found = {} as Record<HostName, T>;
-  const host = (name: HostName, root: Page | FrameLocator, canvas: string, restart: () => Promise<void>): GameHost => ({
-    name, page, root, canvas: root.getByTestId(canvas), restart,
+  const host = (name: HostName, root: Page | FrameLocator, canvas: string, restart: () => Promise<void>, files: GameHost["files"] = null): GameHost => ({
+    name, page, root, canvas: root.getByTestId(canvas), restart, files,
     said: (key) => root.getByTestId("print-overlay").getByText(new RegExp(`^${key}: `)),
     evaluate: (read, argument) => root.locator("body").evaluate((_body, [source, value]) => (new Function(`return (${source})`)() as (argument: unknown) => never)(value), [read.toString(), argument] as const) as never,
   });
@@ -142,7 +144,7 @@ export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: G
     const server = await serveExportFiles(files, { honorRange: true });
     try {
       await page.goto(server.url);
-      found[name] = await drive(host(name, page, "player-canvas", async () => { await page.reload(); }));
+      found[name] = await drive(host(name, page, "player-canvas", async () => { await page.reload(); }, files));
     } finally { await server.close(); }
   }
   return found;

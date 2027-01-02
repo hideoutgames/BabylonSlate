@@ -16,6 +16,12 @@ describe("selectPlayerRuntimeFiles", () => {
     const kept = (bundleDebugger: boolean) => [...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web", bundleDebugger }).keys()];
     expect([kept(false), kept(true)]).toEqual([["player.js"], ["player.js", "player-debug-memory.js"]]);
   });
+  it("keeps the builder of a Dynamic NavMesh only for a game with one", () => {
+    const names = ["player.js", "assets/navigation-ground-a1B_c-2d.js", "assets/navigation-dynamic-C-SZ_luY.js", "assets/recast-navigation.wasm-CdDPyUHT.js"];
+    const files = new Map(names.map((name) => [name, new Uint8Array([1])]));
+    const kept = (dynamicNavMesh: boolean) => [...selectPlayerRuntimeFiles(files, { physicsWorlds: new Set(["3d"]), platform: "web", dynamicNavMesh }).keys()];
+    expect([kept(false), kept(true)]).toEqual([["player.js", "assets/recast-navigation.wasm-CdDPyUHT.js"], names]);
+  });
   it("keeps Havok for 3d, Rapier for 2d and both for a game with both", () => {
     const files = new Map([
       ["player.js", new Uint8Array([1])],

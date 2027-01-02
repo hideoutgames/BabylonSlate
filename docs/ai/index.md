@@ -9,7 +9,7 @@ Haptic builds game AI from Behaviour Trees that decide what to do, Blackboards t
 | [Behaviour Tree](../assets/behaviour-tree.md) asset | A tree of tasks and conditions that picks the actor's next action. |
 | [Blackboard](../assets/blackboard.md) asset | Named values the tree reads and writes, such as a target actor or a patrol point. |
 | [Behaviour Tree](../components/behaviour-tree.md) component | Runs a tree on an actor during Play. |
-| [NavMesh](../components/nav-mesh.md) | The baked walkable area of a scene. |
+| [NavMesh](../components/nav-mesh.md) | The walkable area of a scene, baked or built while the game runs. |
 | [Nav Agent](../components/nav-agent.md) component | Lets an actor walk the NavMesh and avoid other agents. |
 | [NavMesh Blocker](../components/nav-mesh-blocker.md) | Removes an area from the NavMesh or makes it costly to cross. |
 

@@ -5,7 +5,7 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. Bake each NavMesh your scenes use. Packaging does not bake navigation.
+2. Bake each NavMesh your scenes use, except those of Type **Dynamic**, which the game builds itself. Packaging does not bake navigation.
 3. Try a [Preview Build](preview-build.md) to check the packaged game.
 
 ## Package the game

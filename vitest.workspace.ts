@@ -99,6 +99,8 @@ export default defineConfig({
         "**/worker-entry.ts",
         // Navmesh bake worker; needs a Worker host, covered through the editor host.
         "**/bake-worker.ts",
+        // What it runs is covered in navigation-preview.test.ts.
+        "**/navigation-preview-worker.ts",
         // Audio reverb bake worker; occupancy/probe bake is covered in audio-reverb.test.ts.
         "**/audio-reverb-worker.ts",
         // Physics wasm backends: direct Havok WASM path is asserted in havok-v2.test.ts;

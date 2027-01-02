@@ -1407,6 +1407,10 @@ describe("FeatureTest starter", () => {
       // The Scene Streaming actor with Auto Load in the room the character came into.
       "FT_PortalColumn arrived by Auto Load",
     ],
+    FT_Navigation: [
+      // A mesh built in Play: shut at first, then open once the gate is gone, and on into a streamed room.
+      "FT_NavGate was shut and opens", "FT_NavScout walked through the open gate into the streamed room",
+    ],
     // Animation Events reach each graph's Animation Object: clip events, a window's Begin and End, and state events.
     FT_Animation: [
       "FT_AnimAdventurer heard Footstep",

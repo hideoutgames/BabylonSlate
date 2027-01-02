@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { engineCommandBus, isSceneWorkspaceKind, type SerializedScene } from "@haptic/core";
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@haptic/render";
 import { useDocumentActions, useRegistryState } from "../context/document-context";
 import { useSceneEditing } from "../context/scene-editing-context";
+import { useNavigationPreview } from "./use-navigation-preview";
 import { useOptionalNavBake } from "../context/nav-bake-context";
 import type { OpenDocument } from "../services/document-service";
 
@@ -73,7 +74,14 @@ export function useViewportNavmesh({
   const navmeshOverlayOn = Boolean(
     scene && (navmeshVisible || scene.settings.showNavmesh === true),
   );
-  const lastBakedNavmesh = navBake?.lastBytes ?? null;
+  // A Dynamic NavMesh has no bake: what the game would build is made from the Scene as it is, while it is shown.
+  const dynamic = useMemo(
+    () => scene?.actors.some((actor) => actor.components.some(({ classId, properties }) => classId === "NavMeshComponent" && properties.type === "dynamic")) ?? false,
+    [scene],
+  );
+  const preview = useNavigationPreview(navmeshOverlayOn && dynamic ? scene : null, reportNavmeshFailure);
+
+  const lastBakedNavmesh = dynamic ? preview : navBake?.lastBytes ?? null;
   // The stored chunk changes only with the asset (a registry change), so scene
   // edits redraw blockers from the bytes already read.
   const [storedNavmesh, setStoredNavmesh] = useState<{
@@ -82,7 +90,7 @@ export function useViewportNavmesh({
   } | null>(null);
   useEffect(() => {
     void registryEpoch;
-    if (!navmeshOverlayOn || !navmeshPath || lastBakedNavmesh) return;
+    if (!navmeshOverlayOn || !navmeshPath || lastBakedNavmesh || dynamic) return;
     let cancelled = false;
     void (async () => {
       let bytes: Uint8Array | null = null;
@@ -97,7 +105,7 @@ export function useViewportNavmesh({
     return () => {
       cancelled = true;
     };
-  }, [lastBakedNavmesh, navmeshOverlayOn, navmeshPath, readAssetChunk, registryEpoch, reportNavmeshFailure]);
+  }, [dynamic, lastBakedNavmesh, navmeshOverlayOn, navmeshPath, readAssetChunk, registryEpoch, reportNavmeshFailure]);
 
   useEffect(() => {
     const overlay = navDebugRef.current;
@@ -105,14 +113,15 @@ export function useViewportNavmesh({
       overlay?.clear();
       return;
     }
-    const stored = storedNavmesh?.path === navmeshPath ? storedNavmesh : null;
-    // Wait for this scene's stored chunk unless a bake supplies the bytes.
-    if (navmeshPath && !lastBakedNavmesh && !stored) return;
+    const stored = storedNavmesh?.path === navmeshPath && !dynamic ? storedNavmesh : null;
+    // Wait for this scene's stored chunk unless a bake supplies the bytes, or none is used.
+    if (navmeshPath && !lastBakedNavmesh && !stored && !dynamic) return;
     overlay.sync(
       lastBakedNavmesh ?? stored?.bytes ?? null,
       navDebugBlockersFromActors(scene.actors),
     ).then(() => { navmeshFailureRef.current = null; }, reportNavmeshFailure);
   }, [
+    dynamic,
     lastBakedNavmesh,
     navOverlayGeneration,
     navmeshOverlayOn,
