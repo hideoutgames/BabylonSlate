@@ -80,7 +80,8 @@ test("a Behaviour Tree and Move To do the same at the same ticks in Play, a Prev
   const { ticks, moves } = found.Play, at = (tick: number) => ticks[tick - 1]!;
   expect(moves).toEqual(["move: turner Aborted at 60", "move: turned Aborted at 90", "move: runner Success at 122", "move: loser Failed at 267"]);
   // Each step of the tree at its tick. The alarm of tick 260 aborts the walk in the next one, and the tree starts over once it has been answered.
-  expect(ticks.flatMap(({ tick, step }, index) => index > 0 && step !== ticks[index - 1]!.step ? [[tick, step]] : [])).toEqual([[2, 1], [107, 2], [124, 3], [261, 10], [412, 11], [425, 1], [499, 2], [516, 3]]);
+  // No way leads to the last point, so that walk fails where the floor ends. The next branch has half a second by its Time Limit.
+  expect(ticks.flatMap(({ tick, step }, index) => index > 0 && step !== ticks[index - 1]!.step ? [[tick, step]] : [])).toEqual([[2, 1], [107, 2], [124, 3], [261, 10], [412, 11], [425, 1], [499, 2], [516, 3], [721, 4], [751, 1], [887, 2]]);
   // The service runs as its branch starts and every quarter of a second after that, and not in the other branch.
   expect(ticks.flatMap(({ tick, watched }, index) => index > 0 && tick < 430 && watched !== ticks[index - 1]!.watched ? [tick] : [])).toEqual([2, 18, 33, 48, 63, 78, 93, 108, 123, 138, 153, 168, 183, 198, 213, 228, 243, 258, 425]);
   // Within Accept Radius of its point as Move To succeeds, and where it was told to stop.

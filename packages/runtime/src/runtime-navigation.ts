@@ -746,7 +746,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const actor = this.host.world().findActor(actorGuid);
     const position = this.navAgentPoint;
     if (!agentId || !actor || !nav.agentPositionInto(agentId, position)) return null;
-    if (Math.hypot(position.x - walk.x, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
+    // A Behaviour Tree's task measures its own arrival (`tickMoveTo`).
+    if (!walk.task && Math.hypot(position.x - walk.x, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
     if (!nav.agentOnNavMesh(agentId)) {
       // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
       walk.still += 1;
@@ -1525,6 +1526,20 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     delete memory.__moveRequested;
   }
 
+  /**
+   * The agent of a task stopped short and no way leads on: as a graph's Move to finds it, or, for an agent that has stood
+   * for a while, by the task's own measure, which counts the height and has its own radius.
+   */
+  private taskStranded(actor: Actor, agentId: string | undefined, target: NavPoint, accept: number): boolean {
+    const walk = this.navTargetByActor.get(actor.guid), { nav } = this;
+    if (!walk || walk.stranded) return walk?.stranded === true;
+    if (!nav || !agentId || walk.reachable === null || walk.still === 0 || walk.still % MOVE_STILL_TICKS !== 0 || !nav.agentOnNavMesh(agentId)) return false;
+    const start = nav.agentPosition(agentId), end = start ? nav.findPath(start, target).at(-1) : null;
+    if (end && Math.hypot(end.x - target.x, end.y - target.y, end.z - target.z) <= accept) return false;
+    this.warnMove(actor, "nav.unreachable");
+    return true;
+  }
+
   /** Behaviour Tree MoveTo / MoveToBlackboardKey task host. A task whose walk was replaced fails, as a graph's is Aborted. */
   tickMoveTo(
     actor: Actor,
@@ -1586,7 +1601,11 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       position.y - target.y,
       horizontal.z - target.z,
     );
-    if (distance > accept) return underway;
+    if (distance > accept) {
+      if (replaced || !this.taskStranded(actor, agentId, target, accept)) return underway;
+      this.stopTask(actor.guid, memory);
+      return "failure";
+    }
     this.stopTask(actor.guid, memory);
     return "success";
   }

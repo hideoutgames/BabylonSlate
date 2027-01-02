@@ -5,7 +5,7 @@ import { createActor, createDefaultSceneSettings, UNITS_PER_METRE } from "@hapti
 
 /** Worlds measure in centimetres; lengths below are written in metres and scaled. */
 const M = UNITS_PER_METRE;
-import { initNavigation } from "@haptic/navigation";
+import { initNavigation, mergeNavBakeMeshes } from "@haptic/navigation";
 import { generateNavMesh } from "@haptic/navigation/bake";
 import { followBehaviourTree, writeRunningBlackboards } from "./behaviour-tree-test-fixtures";
 import { createInProcessRuntime } from "./driver";
@@ -26,7 +26,7 @@ describe("Move to Blackboard Key", () => {
     for (const runtime of runtimes.splice(0)) runtime.stop();
   });
 
-  async function setup(value: unknown, override?: unknown) {
+  async function setup(value: unknown, override?: unknown, navmesh = bytes) {
     const commands: CommandMessage[] = [];
     const tree: BehaviourTreeDocument = {
       name: "Follow Target",
@@ -80,7 +80,7 @@ describe("Move to Blackboard Key", () => {
       },
     });
     runtimes.push(runtime);
-    await runtime.loadNavMesh(bytes);
+    await runtime.loadNavMesh(navmesh);
     runtime.start();
     runtime.realizePlayWorld();
     followBehaviourTree(runtime, commands, "tree");
@@ -191,6 +191,27 @@ describe("Move to Blackboard Key", () => {
       expect(commands.filter((command) => command.type === "btState").at(-1)).toMatchObject({ status: "failure" });
     },
   );
+
+  describe("when no way leads to the destination", () => {
+    const quad = (from: number, to: number, y = 0) => ({ positions: [from, y, -3, to, y, -3, to, y, 3, from, y, 3].map((value) => value * M), indices: [0, 3, 2, 0, 2, 1] });
+    const ends = (commands: CommandMessage[]) => commands.flatMap((command) => command.type === "btState" && command.status !== "running" ? [command.status] : []);
+
+    it.each([
+      ["on another island, once the actor stands at the edge of its own", [quad(-10, -1), quad(1, 10)], { x: 4, y: 0, z: 0 }, -1],
+      ["on a floor above the actor, which already stands under it", [quad(-10, -1), quad(-10, -1, 4)], { x: -4, y: 4, z: 0 }, -4],
+      ["a little off the edge of its ground, farther than Accept Radius", [quad(-10, -1), quad(-0.6, 10)], { x: -0.3, y: 0, z: 0 }, -1],
+    ] as const)("fails %s", async (_where, floors, to, stands) => {
+      const { runtime, commands } = await setup({ x: to.x * M, y: to.y * M, z: to.z * M }, undefined, await generateNavMesh(mergeNavBakeMeshes([...floors])));
+      let ticks = 0;
+      while (ticks < 300 && !ends(commands).length) { runtime.tick(); ticks++; }
+      expect(ends(commands)).toEqual(["failure"]);
+      const { x } = runtime.getWorld().findActor("guard")!.transform.position;
+      expect(Math.abs(x - stands * M)).toBeLessThan(0.9 * M);
+      // It has no reason to wait longer than half a second after it stands.
+      expect(ticks).toBeLessThan(150);
+      expect(commands.flatMap((command) => command.type === "diagnostic" ? [command.code] : [])).toEqual(["nav.unreachable"]);
+    });
+  });
 
   describe("when something else ends the walk of a running task", () => {
     const statuses = (commands: CommandMessage[]) => commands.flatMap((command) => command.type === "btState" ? [command.status] : []);
