@@ -317,6 +317,17 @@ describe.each(MODES)("what a Movement character keeps of its base's speed, in %s
     expect(speed(game)).toBeLessThan(8.1);
   });
 
+  it.each(["addMovementVelocity", "setMovementVelocity"])("comes on top of a velocity upwards that %s gives it on the base", async (name) => {
+    for (const [rate, keepBaseVelocity] of [[60, true], [90, true], [60, false]] as const) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], { keepBaseVelocity }, BODY[mode]!(kind))], [platform("3 * t")], rate);
+      game.run(0.5);
+      game.call(name, { velocity: { x: 0, y: 600, z: 0 } });
+      for (let frame = 0; frame < rate / 2; frame++) { game.frame(); if (frame > 2) expect(speed(game)).toBeCloseTo(keepBaseVelocity ? 3 : 0, 1); }
+      expect(game.read("isGrounded")).toBe(false);
+      game.runtime.stop();
+    }
+  });
+
   it.each([60, 90])("is kept by a jump in Coyote Time too, whatever Air Control, at %i frames a second", async (rate) => {
     for (const jump of [false, true]) {
       // The platform goes out from under it: it walks off the back with no input of its own.

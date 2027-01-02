@@ -574,10 +574,12 @@ export class MovementWorldSync {
       if (wasOn ? lastY !== 0 : speed.y !== 0) state.velocity.y -= wasOn ? lastY : speed.y;
     }
     if (supported || free) drift.x = drift.z = 0;
-    else if (wasOn && !written) {
-      // It went off its edge: it is as fast as its base was, and not as the last step took it along.
-      state.velocity.x -= lastX; state.velocity.z -= lastZ;
-      if (lastY !== keptY) state.velocity.y += keptY - lastY;
+    else if (wasOn) {
+      // It went off its edge: it is as fast as its base was, and not as the last step took it along. A velocity that a
+      // script wrote on the base is the actor's own, and the base's comes on top as it takes off.
+      if (!written) { state.velocity.x -= lastX; state.velocity.z -= lastZ; }
+      if (written) state.velocity.y += Math.min(Math.max(0, keptY), props.jumpSpeed);
+      else if (lastY !== keptY) state.velocity.y += keptY - lastY;
       if (props.keepBaseVelocity) { drift.x = keptX; drift.z = keptZ; state.velocity.x += keptX; state.velocity.z += keptZ; }
     }
     const target = { ...state.velocity };

@@ -101,6 +101,7 @@ The actor goes along with whatever it stands on, its base: a platform that moves
 - **Velocity**, **Speed** and **Is Moving** read the actor's own movement, without the base's. An actor that only stands on a moving platform has a Speed of 0 and plays its idle animation.
 - In 3D a base that turns about the vertical also turns the actor. Turn **Turn With Base** off to keep its facing: it still goes round with the base.
 - An actor that jumps, or walks off the edge, keeps the base's speed. On a platform with a steady speed it lands on the spot it jumped from. Turn **Keep Base Velocity** off to leave with only its own speed. Upwards, [rising ground](#jumps-from-slopes-and-lifts) adds to a jump either way.
+- **Add Velocity** and **Set Velocity** on a base change the actor's own movement, and the base's comes on top, also when they throw the actor into the air. Turn **Keep Base Velocity** off to throw it with that velocity alone. In the air, **Set Velocity** and **Stop Immediately** replace all of it.
 - A base the actor only touches at its side pushes it but does not carry it. A wall in the way stops the actor while the base goes on under it.
 - A base that is destroyed or [streamed out](../scenes/streaming.md) leaves the actor in the air. One moved by a [Teleport](../scripting/class/teleport.md) leaves the actor behind, as does one that goes [too fast for physics](index.md#moving-a-kinematic-body).
 - An actor in free movement, without gravity, stands on nothing and is not carried.
