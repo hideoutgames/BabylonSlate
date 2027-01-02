@@ -77,7 +77,7 @@ Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene
 
 The state lives in memory while the game runs. Only what differs from the scene as you made it is kept, so a room in which nothing happened takes almost nothing. [Stats](../debugging/index.md#memory) shows the amount under **Kept Scenes**.
 
-[Save games](../scripting/save-games.md) do not hold it. [Load Game](../scripting/class/load-game.md) leaves loaded rooms and what is kept of the others as they are, so they do not go back to the time of the save. When the player loads a save after starting the game again, every streamed scene starts fresh. Keep what must survive that in Save Game fields.
+A [save game](../scripting/save-games.md#save-streamed-scenes) holds the state of every scene with **Persistent State** on, loaded or not, and which of them were loaded.
 
 The state is forgotten by [Change Scene](../scripting/class/change-scene.md), by [New Game](../scripting/class/new-game.md), when the Scene Streaming actor is destroyed, when you turn **Persistent State** off, and by [Clear Persistent State](../scripting/class/clear-persistent-state.md).
 

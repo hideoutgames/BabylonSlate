@@ -54,6 +54,7 @@ export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDrive
     stopped: () => rt.stopped,
     physicsWorldKind: () => rt.physics.kind,
     sceneDocument: (key) => rt.sceneLibrary.get(key),
+    mainScene: () => rt.playScene ?? rt.sceneLibrary.get(rt.world.currentScene?.assetGuid ?? rt.playSceneGuid),
     assetName: (guid) => options.assetCatalog?.find((entry) => entry.guid === guid)?.name,
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
     acquireScene: () => sceneAcquisition(rt),
@@ -108,6 +109,7 @@ export function createStreamStates(rt: RuntimeComposition): SceneStreamStates {
     classComponents: (classId) => rt.scriptHost.scriptsFor(classId).find((script) => script.components !== undefined)?.components ?? [],
     classFlags: (classId) => rt.actors.classDefaultsOf(classId),
     isEngineSpawned: (actor) => rt.actors.isEngineSpawned(actor),
+    resolveClass: (classId, assetGuid) => rt.boundaries.resolveClass(classId, assetGuid),
     createSpawned: (classId, guid) => {
       const actor = rt.actors.prepareScripted({ classId, restores: { guid } });
       const asset = actor && rt.demandAssetCatalog ? rt.scriptRuntime.classAssetGuids.get(classId) : undefined;
@@ -225,6 +227,8 @@ export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDr
     sceneLibrary: () => rt.sceneLibrary,
     classAssetGuids: () => rt.scriptRuntime.classAssetGuids,
     hasClassAsset: (guid) => !packaged || packaged.has(guid),
+    hasScene: (guid) => rt.sceneLibrary.has(guid) || (rt.acquireScene !== undefined && (!packaged || packaged.has(guid))),
+    acquireScene: (guid, consumer) => sceneAcquisition(rt)?.(guid, { consumer, signal: new AbortController().signal }) ?? null,
     loadClasses: (guids, ownerId) => loadClasses(rt, guids, ownerId),
     holdClass: (actor) => {
       const guid = rt.demandAssetCatalog ? rt.scriptRuntime.classAssetGuids.get(actor.classId) : undefined;

@@ -53,7 +53,7 @@ A **Set Save** node given a value its field cannot hold, such as text for an Int
 
 To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. An actor starts at rest where a load or [New Game](class/new-game.md) puts it; its speed is not saved. Actors spawned during play are saved too, and a load creates them again. If your game spawns such an actor itself in every session, give it the same ID each time with [Register Save Actor](class/register-save-actor.md), so that a load restores that one instead of replacing it. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. An actor that the load makes runs its [Event Begin Play](class/event-begin-play.md) ([Begin Play after a load](#begin-play-after-a-load)). To let an actor that is still there react to a load, bind it to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
 
-Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
+Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in Scene Layers are not saved, and actors in streamed scenes only [with the whole scene](#save-streamed-scenes). Store progress that spans scenes in Save Game fields.
 
 A saved variable that names an actor or component destroyed since is saved as empty, and so is an Actor Reference field that names an actor destroyed since or left behind in another scene. A saved variable that names an actor spawned during play without a Save Game component, or in a streamed Scene or a Scene Layer, or a component of it, is saved as empty too: the save does not hold that actor, so no load could find it again. The same goes for the effects of [Spawn Particles at Location](class/spawn-particles-at-location.md) and [Spawn Particles Attached](class/spawn-particles-attached.md). A spawned actor whose Save Game component was removed is left out of saved variables and of Actor Reference fields alike. An actor whose parent was destroyed, or is one the save does not hold, is saved without a parent, where it stands. When a save leaves out an actor that is still there, the **Preview Session Report** warns once for each variable or field, and once for each actor saved without its parent.
 
@@ -80,6 +80,26 @@ A save also loads after you change the level it was made in. The load restores t
 - An actor whose saved parent is attached to it now keeps the parent and the place it has.
 
 Classes that have not loaded yet are no problem: **Load Game** loads what the spawned actors of the save need before it restores them. Only a Class that the game has and cannot load or spawn, for example because its code has an error, stops the load with `incompatible`. The error message names the Class and the reason. Nothing is restored then, and the game stays as it is.
+
+## Save streamed scenes
+
+A save holds every [streamed scene](../scenes/streaming.md) whose Scene Streaming actor has [Persistent State](../scenes/streaming.md#keep-a-scene-as-it-was) on, whether it is loaded or not: what moved or changed in it, what is gone and what was spawned there. Its actors need no Save Game component. Streamed scenes with **Persistent State** off are not saved, and a load leaves them as they are.
+
+[Load Game](class/load-game.md) works in this order:
+
+1. It gets the files of the streamed scenes that it is going to load. If one cannot be read, the load fails and the game stays as it was.
+2. It restores the fields and the saved actors of the main scene.
+3. It removes each loaded scene with **Persistent State**, without **Event On Actor Destroyed**. Then it loads them again, and the ones that were loaded when you saved, as the save has them. One that the save knows nothing of loads fresh.
+4. The game stands still until they have loaded, so a player who stood in one does not fall. Then their [Event Begin Play](class/event-begin-play.md) and [Event On State Restored](class/event-on-state-restored.md) run, then [Event On Game Loaded](class/event-on-game-loaded.md) and **Completed**.
+
+A scene that was loaded neither when you saved nor when you load stays away, and is as it was saved once the game loads it. A scene that fails to load in step 3 is reported once as a warning, and the rest of the load goes on.
+
+- A save made in another main scene restores no streamed scenes.
+- A Scene Streaming actor that you spawned needs a **Save Game** component, or its scenes are not saved.
+- A saved variable of an actor in the main scene that names an actor in such a streamed scene is empty after a load. Find the actor again in **Event On Game Loaded**. A variable of an actor in the streamed scene that names one in the main scene comes back, if the save holds that one or the scene has it from the start.
+- Run **Load Game** from the main scene or the Game Instance. An actor in a streamed scene that the load replaces never gets to **Completed**.
+
+When you change such a scene after saving, the save still loads. An actor, component or variable that is gone, a variable of another type and an actor of another Class are skipped, with one warning for the scene. What had not changed when you saved is as the scene has it now.
 
 ## Begin Play after a load
 

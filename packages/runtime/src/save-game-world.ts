@@ -1,14 +1,19 @@
 import { SaveGameError, newGuid, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type SerializedActor } from "@haptic/core";
 import type { Actor, ActorComponent, World } from "@haptic/object-model";
-import { ActorState, findComponent, placedName, record, reportName, reserved, validTransform, type SavedActor, type StagedActor } from "./actor-state";
+import { ActorState, findComponent, placedName, record, reportName, reserved, validSavedActor, type SavedActor, type StagedActor } from "./actor-state";
 import { composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
 import type { PhysicsPose } from "./physics-interpolation";
 import type { SavedValueSchemas } from "./save-game-typed-values";
+import { renameActors, restoreNames, validStreamedScenes, type SavedStreamedScene } from "./streamed-scene-save";
 
 interface WorldSave {
   version: 1;
   sceneId: string;
   actors: SavedActor[];
+  /** The streamed Scenes with Persistent State, loaded or not. */
+  streamedScenes: SavedStreamedScene[];
+  /** The actors of this save that `streamedScenes` names (`renameActors`). */
+  names: string[];
 }
 /** A Save Game Component's selection: entries are member ids (`resolveEntry`). */
 interface Selection {
@@ -44,6 +49,10 @@ export interface SaveGameWorldHost {
   world: World;
   sceneId(): string;
   eligible(actor: Actor): boolean;
+  /** The actor belongs to a streamed Scene that the load makes again, so nothing of the save may hold on to it. */
+  replaced(actor: Actor): boolean;
+  /** The streamed Scenes with Persistent State as they are, by Scene Streaming actors that a save can name (`nameable`). */
+  streamedScenes(nameable: (actor: Actor) => boolean): SavedStreamedScene[];
   isSpawned(actor: Actor): boolean;
   classAssetGuid(classId: string): string | undefined;
   /** The Class the game has for a saved one, null when it has none: one that a package would not hold counts as none. */
@@ -403,7 +412,8 @@ export class SaveGameWorld {
     const actors = [...this.tracked.values()].filter((entry) => !entry.actor.destroyed || entry.selection.destruction)
       .map((entry) => this.captureActor(entry));
     // Validate references before persisting.
-    const snapshot = { version: 1, sceneId: this.scene, actors } satisfies WorldSave;
+    const names = new Map([...this.tracked.values()].flatMap(({ actor, id }) => id === actor.guid || !this.nameable(actor) ? [] : [[actor.guid, id] as const]));
+    const snapshot = { version: 1, sceneId: this.scene, actors, ...renameActors(this.host.streamedScenes((actor) => this.nameable(actor)), names) } satisfies WorldSave;
     this.state.validateReferences(snapshot.actors, this.liveTargets());
     for (const entry of this.tracked.values()) entry.captured = true;
     return snapshot as unknown as SaveGameValue;
@@ -429,13 +439,15 @@ export class SaveGameWorld {
 
   stage(value: SaveGameValue): StagedWorldSave {
     this.updateScene();
-    if (!record(value) || value.version !== 1 || typeof value.sceneId !== "string" || !Array.isArray(value.actors)) {
+    if (!record(value) || value.version !== 1 || typeof value.sceneId !== "string" || !Array.isArray(value.actors) || !validStreamedScenes(value.streamedScenes) ||
+      !Array.isArray(value.names) || value.names.some((name) => typeof name !== "string")) {
       throw new SaveGameError("corrupt", "Invalid saved world state.");
     }
     const snapshot = structuredClone(value) as unknown as WorldSave;
     const prepared = new Map<string, Actor>();
     if (snapshot.sceneId !== this.scene) return { snapshot, restores: false, prepared, targets: new Map(), plans: new Map(), problems: [], skipped: new Set() };
     const targets = this.liveTargets();
+    for (const [id, actor] of targets) if (this.host.replaced(actor)) targets.delete(id);
     const plans = new Map<string, StagedActor>();
     const problems: string[] = [];
     const ids = new Set<string>(), skipped = new Set<string>();
@@ -451,10 +463,7 @@ export class SaveGameWorld {
       if (!saved.destroyed) counts.set(saved.classId, (counts.get(saved.classId) ?? 0) + 1);
     };
     for (const saved of snapshot.actors) {
-      if (!record(saved) || typeof saved.id !== "string" || !saved.id || reserved.has(saved.id) || ids.has(saved.id) ||
-        typeof saved.classId !== "string" || (saved.classAssetGuid !== undefined && typeof saved.classAssetGuid !== "string") || typeof saved.spawned !== "boolean" || typeof saved.destroyed !== "boolean" ||
-        !record(saved.variables) || !record(saved.components) || (saved.transform !== undefined && !validTransform(saved.transform)) ||
-        (saved.parent !== undefined && saved.parent !== null && typeof saved.parent !== "string")) {
+      if (!validSavedActor(saved) || ids.has(saved.id)) {
         throw new SaveGameError("corrupt", "Invalid or duplicate saved actor.");
       }
       ids.add(saved.id);
@@ -554,6 +563,26 @@ export class SaveGameWorld {
     return { snapshot, restores: true, prepared, targets, plans, problems, skipped };
   }
 
+  /** The streamed Scenes of a save that is for this Scene. */
+  streamedScenes(value: SaveGameValue): readonly SavedStreamedScene[] {
+    return record(value) && value.sceneId === this.host.sceneId() && validStreamedScenes(value.streamedScenes) ? value.streamedScenes : [];
+  }
+
+  /** Leaves streamed Scenes that the game no longer has out of a staged load. */
+  leaveOutScenes(staged: unknown, gone: readonly string[]): void {
+    const { snapshot, problems } = staged as StagedWorldSave;
+    const kept = snapshot.streamedScenes.filter(({ scene }) => !gone.includes(scene));
+    const left = new Set(snapshot.streamedScenes.flatMap(({ scene }) => gone.includes(scene) ? [scene] : []));
+    snapshot.streamedScenes = kept;
+    for (const scene of left) problems.push(`The game no longer has the streamed Scene ${scene}; its saved state is ignored.`);
+  }
+
+  /** Those of a load that was applied, naming the actors there are now. */
+  appliedStreamedScenes(staged: unknown): SavedStreamedScene[] {
+    const { snapshot } = staged as StagedWorldSave;
+    return restoreNames(snapshot.streamedScenes, snapshot.names.map((id) => this.findActor(id)?.guid ?? id));
+  }
+
   /** The identity of the actor that `actor` is attached to now. */
   private presentParent(actor: Actor | undefined): string | null {
     const guid: unknown = actor?.getVariable("parentId");
@@ -643,6 +672,11 @@ export class SaveGameWorld {
   /** The actors that the last load made, until `settle`. */
   loadedActors(): readonly Actor[] { return this.unsettled ? [...this.unsettled.prepared.values()] : []; }
 
+  /** What begins play after the load is applied, such as a streamed Scene, can change what it restored: `settle` has to follow. */
+  settleLater(staged: unknown): void {
+    this.unsettled = staged as StagedWorldSave;
+  }
+
   /** Whether the actors of the last load begin play now, so that `settle` has to follow. */
   get settles(): boolean { return this.unsettled !== null; }
 
@@ -679,7 +713,7 @@ export class SaveGameWorld {
 
   reset(): void {
     this.updateScene();
-    const snapshot = { version: 1, sceneId: this.scene, actors: [...this.tracked.values()].flatMap((entry) => entry.spawned || !entry.initial ? [] : [entry.initial]) };
+    const snapshot = { version: 1, sceneId: this.scene, streamedScenes: [], names: [], actors: [...this.tracked.values()].flatMap((entry) => entry.spawned || !entry.initial ? [] : [entry.initial]) };
     this.apply(this.stage(snapshot as unknown as SaveGameValue), "New Game could not put back everything as the Scene began.");
     // What New Game makes again does not begin play.
     this.unsettled = null;

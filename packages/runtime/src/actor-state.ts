@@ -117,6 +117,13 @@ function sameTransform(a: Transform, b: Transform): boolean {
   const same = <T extends object>(one: T, other: T) => (Object.keys(one) as Array<keyof T>).every((axis) => Object.is(one[axis], other[axis]));
   return same(a.position, b.position) && same(a.rotation, b.rotation) && same(a.scale, b.scale);
 }
+/** Whether `value` has the form of an actor that `ActorState` wrote; what its values are is for `stageValues` to check. */
+export function validSavedActor(value: unknown): value is SavedActor {
+  return record(value) && typeof value.id === "string" && !!value.id && !reserved.has(value.id) &&
+    typeof value.classId === "string" && (value.classAssetGuid === undefined || typeof value.classAssetGuid === "string") && typeof value.spawned === "boolean" && typeof value.destroyed === "boolean" &&
+    record(value.variables) && record(value.components) && (value.transform === undefined || validTransform(value.transform)) &&
+    (value.parent === undefined || value.parent === null || typeof value.parent === "string");
+}
 export function validTransform(value: unknown): value is Transform {
   if (!record(value)) return false;
   return (["position", "rotation", "scale"] as const).every((key) => {

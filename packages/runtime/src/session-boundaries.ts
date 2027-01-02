@@ -18,7 +18,8 @@ import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { GameLoading } from "./game-loading";
 import { SaveGameWorld } from "./save-game-world";
 import type { SceneRealizer } from "./scene-realizer";
-import type { SceneStreams } from "./scene-streams";
+import type { SceneStreamInstance, SceneStreams } from "./scene-streams";
+import type { SavedStreamedScene } from "./streamed-scene-save";
 import type { ScriptHost } from "./script-host";
 import type { SimulationBlocks } from "./simulation-blocks";
 import type { LayerComponents } from "./layer-components";
@@ -40,6 +41,10 @@ interface SessionBoundariesHost {
   hasClassAsset(guid: string): boolean;
   /** Loads Class assets for `ownerId` where the host loads them on demand; the error of each that could not, by guid. */
   loadClasses(guids: readonly string[], ownerId: string): Promise<ReadonlyMap<string, string>>;
+  /** Whether the game has the Scene, as `hasClassAsset`. */
+  hasScene(guid: string): boolean;
+  /** Gets the files of a Scene where the host loads them on demand, and keeps them until `release`. */
+  acquireScene(guid: string, consumer: string): Promise<{ release(): void }> | null;
   /** Keeps a restored actor's Class loaded while it lives, as Spawn Actor does. */
   holdClass(actor: Actor): void;
   releaseClasses(ownerId: string): void;
@@ -47,8 +52,8 @@ interface SessionBoundariesHost {
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
-  streams(): Pick<SceneStreams, "isStreamActor" | "clearStates">;
-  blocks(): Pick<SimulationBlocks, "active">;
+  streams(): Pick<SceneStreams, "isStreamActor" | "clearStates" | "replacedByLoad" | "savedScenes" | "scenesToRestore" | "replaceWithSaved" | "loadSaved" | "beginSaved">;
+  blocks(): Pick<SimulationBlocks, "active" | "hold">;
   /** Resolves once no blocking load holds the simulation, or the session stopped (`SimulationWaits`). */
   blockingLoadsSettled(): Promise<void>;
   sceneRealizer(): Pick<SceneRealizer, "blocked" | "realizing" | "loadId">;
@@ -102,6 +107,10 @@ export class SessionBoundaries {
   private boundaryActive = false;
   private readonly savedActors = new WeakSet<Actor>();
   private pendingGameLoaded: (() => void) | null = null;
+  /** The streamed Scenes that the load under way is to load. */
+  private pendingScenes: readonly SavedStreamedScene[] = [];
+  /** Their files, until they have loaded. */
+  private sceneFiles: Array<{ release(): void }> = [];
   private lastBoundaryRequestId = 0;
   private readonly boundaryRequests: Array<{ request: SessionBoundaryRequest; resolve(result: SessionBoundaryResult): void }> = [];
   private boundaryScheduled = false;
@@ -174,6 +183,17 @@ export class SessionBoundaries {
     this.host.publishSnapshot();
   }
 
+  /** The Class the game has for a saved one, null when it has none. */
+  resolveClass(classId: string, assetGuid: string | undefined): string | null {
+    const scripts = this.host.scripts();
+    if (assetGuid && !this.host.hasClassAsset(assetGuid)) return null;
+    // Neither had the Class a script nor did the host name its asset: its id is all there is, and what holds it must still be of it.
+    if (!assetGuid) return scripts.scriptsFor(classId).length === 0 ? classId : null;
+    const scripted = scripts.classIds().filter((id) => scripts.scriptsFor(id).some((script) => script.assetGuid === assetGuid));
+    const candidates = scripted.length > 0 ? scripted : [...this.host.classAssetGuids()].flatMap(([id, guid]) => guid === assetGuid ? [id] : []);
+    return candidates.length === 1 ? candidates[0]! : null;
+  }
+
   saveActorId(actor: Actor): string { return this.saveGameWorld?.persistentId(actor) ?? actor.guid; }
 
   findSaveActor(id: string): Actor | undefined { return this.saveGameWorld?.findActor(id); }
@@ -190,15 +210,9 @@ export class SessionBoundaries {
       eligible: (actor) => !actor.sceneLayerId && !this.host.streams().isStreamActor(actor),
       isSpawned: (actor) => this.savedActors.has(actor),
       classAssetGuid: (classId) => this.host.scripts().scriptsFor(classId)[0]?.assetGuid ?? this.host.classAssetGuids().get(classId),
-      resolveClass: (classId, assetGuid) => {
-        const scripts = this.host.scripts();
-        if (assetGuid && !this.host.hasClassAsset(assetGuid)) return null;
-        // Neither had the Class a script nor did the host name its asset: its id is all there is, and what holds it must still be of it.
-        if (!assetGuid) return scripts.scriptsFor(classId).length === 0 ? classId : null;
-        const scripted = scripts.classIds().filter((id) => scripts.scriptsFor(id).some((script) => script.assetGuid === assetGuid));
-        const candidates = scripted.length > 0 ? scripted : [...this.host.classAssetGuids()].flatMap(([id, guid]) => guid === assetGuid ? [id] : []);
-        return candidates.length === 1 ? candidates[0]! : null;
-      },
+      replaced: (actor) => this.host.streams().replacedByLoad(actor),
+      streamedScenes: (nameable) => this.host.streams().savedScenes(nameable),
+      resolveClass: (classId, assetGuid) => this.resolveClass(classId, assetGuid),
       classProblem: (_classId, assetGuid) => {
         const error = assetGuid && classErrors.get(assetGuid);
         return error ? `could not load: ${error}` : "can no longer be spawned in a Scene.";
@@ -285,13 +299,14 @@ export class SessionBoundaries {
           const loaded = this.pendingGameLoaded;
           this.pendingGameLoaded = null;
           const publishOverlays = this.host.takeDeferredOverlayLayout();
+          const streamed = this.pendingScenes.length || this.sceneFiles.length ? await this.loadStreamedScenes() : [];
           if (!this.host.stopped()) {
             // User callbacks run after commit. They cannot turn an applied
             // checkpoint into an apparent load failure.
             // What a load puts off, such as the items of a virtualized list, is of the load as well.
             const run = loaded ? (notify: () => void) => this.host.gameLoading().restore(notify) : (notify: () => void) => notify();
             // The actors that the load made begin play before On Game Loaded, which finds the game as it was saved.
-            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service, loaded) : null;
+            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service, streamed, loaded) : null;
             for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, begin ?? loaded, () => this.admission.flush()]) {
               try { if (notify) run(notify); }
               catch (error) {
@@ -312,9 +327,11 @@ export class SessionBoundaries {
         settleMembership();
         const needed = state.classesToMake(saved);
         classErrors = needed.length ? await this.host.loadClasses(needed, SAVED_CLASSES) : new Map();
+        const scenes = await this.acquireSceneFiles(state.streamedScenes(saved));
         assertRunning();
         settleMembership();
         const staged = state.stage(saved);
+        if (scenes.length) state.leaveOutScenes(staged, scenes);
         if (staged.restores) state.resolveDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);
         return staged;
@@ -322,7 +339,14 @@ export class SessionBoundaries {
       applyState: (staged) => {
         assertRunning();
         // Each actor it made holds its own Class from here on.
-        try { return this.host.gameLoading().restore(() => state.apply(staged)); } finally { this.host.releaseClasses(SAVED_CLASSES); }
+        try {
+          const report = this.host.gameLoading().restore(() => state.apply(staged));
+          if (report.actorsRestored) {
+            this.pendingScenes = this.host.streams().replaceWithSaved(state.appliedStreamedScenes(staged));
+            if (this.pendingScenes.length) state.settleLater(staged);
+          }
+          return report;
+        } finally { this.host.releaseClasses(SAVED_CLASSES); }
       },
       resetState: () => { assertRunning(); state.reset(); this.host.streams().clearStates(); },
       onGameLoaded: (info) => {
@@ -347,11 +371,12 @@ export class SessionBoundaries {
    * (`loaded`), which finds the game as it was saved and whose own changes stay. While the game is held (a pause of the
    * host, or a Class that one of these Begin Plays waits for) all of it waits in the Game Instance's queue as one piece.
    */
-  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService, loaded: () => void): void {
+  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService, streamed: readonly SceneStreamInstance[], loaded: () => void): void {
     const world = this.host.world(), fields = structuredClone(service.getSaveData());
     const settle = () => this.host.gameLoading().restore(() => {
       // Those still waiting, and no one else's work: the Game Instance's own would run ahead of the values.
       for (const actor of state.loadedActors()) this.admission.beginActor(actor);
+      this.host.streams().beginSaved(streamed);
       // As at the load itself: what goes runs no event, and nothing of the game runs before all is in place.
       this.boundaryActive = true;
       try {
@@ -364,6 +389,34 @@ export class SessionBoundaries {
     });
     this.admission.flush();
     if (world.gameInstance) this.admission.run(world.gameInstance, settle); else settle();
+  }
+
+  /**
+   * Gets the files of every streamed Scene that the load is going to load, while nothing has changed yet. A Scene whose
+   * files do not come fails the load; one that the game no longer has is left out of it, and named in the answer.
+   */
+  private async acquireSceneFiles(saved: readonly SavedStreamedScene[]): Promise<string[]> {
+    const guids = this.host.streams().scenesToRestore(saved), gone = guids.filter((guid) => !this.host.hasScene(guid));
+    const files = await Promise.allSettled(guids.flatMap((guid) => gone.includes(guid) ? [] : this.host.acquireScene(guid, "a saved game") ?? []));
+    for (const result of files) if (result.status === "fulfilled") this.sceneFiles.push(result.value);
+    const failed = files.find((result) => result.status === "rejected");
+    if (failed) throw new SaveGameError("unavailable", `The files of a streamed Scene of the save could not load: ${failed.reason instanceof Error ? failed.reason.message : String(failed.reason)}`);
+    return gone;
+  }
+
+  /** The streamed Scenes of a load that was applied, loaded while the game waits. */
+  private async loadStreamedScenes(): Promise<SceneStreamInstance[]> {
+    const scenes = this.pendingScenes;
+    this.pendingScenes = [];
+    try {
+      if (!scenes.length || this.host.stopped()) return [];
+      const problems: string[] = [];
+      const loaded = await this.host.blocks().hold(this.host.streams().loadSaved(scenes, (message) => problems.push(message)));
+      if (problems.length) this.host.reportWarning("save.scenes_not_restored", `The loaded save has streamed Scenes that did not come back. ${problems.join(" ")}`);
+      return loaded;
+    } finally {
+      for (const file of this.sceneFiles.splice(0)) file.release();
+    }
   }
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {

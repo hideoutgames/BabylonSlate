@@ -1,6 +1,7 @@
 import { remapSceneStreamingReferences, type SaveGameValue, type SerializedActor, type SerializedComponent, type SerializedScene, type Transform } from "@haptic/core";
 import { ActorComponent, EngineObject, Scene, classVariableValuesByKey, engineScriptApiFor, hydrateClassVariableValue, runtimeTransformFromSerialized, variableKey, type Actor, type VariableDef, type World } from "@haptic/object-model";
 import { ActorState, ENGINE_ENTRY, componentId, findComponent, reportName, type ActorStateHost, type SavedActor, type StagedActor, type StagedValues } from "./actor-state";
+import type { SavedStreamedScene } from "./streamed-scene-save";
 import { actorDisplayName, composeActorWorldTransforms, composeParentChildTransform, copyTransform, relativeTransform } from "./actor-world-transform";
 
 /** Settings of an actor beside its variables. */
@@ -35,6 +36,8 @@ interface KeptScene {
   outer: string | null;
   head: string;
   rows: string[];
+  /** It comes from a save, so the game may have changed since. */
+  saved?: boolean;
 }
 
 /** A loaded streamed Scene, as the capture and the restore see it. */
@@ -61,6 +64,8 @@ export interface SceneStreamStatesHost extends Pick<ActorStateHost, "copyTruePos
   classFlags(classId: string): ActorFlags;
   /** An actor that the engine spawned for its own use, such as a particle effect. */
   isEngineSpawned(actor: Actor): boolean;
+  /** The Class the game has for a saved one, null when it has none (`SaveGameWorldHost.resolveClass`). */
+  resolveClass(classId: string, assetGuid: string | undefined): string | null;
   /** An actor of `classId` with this id, outside the World. */
   createSpawned(classId: string, guid: string): Actor | null;
   /** Brings physics, drawing and navigation up to date (`SessionBoundaries.synchronizeRestored`). */
@@ -202,6 +207,35 @@ export class SceneStreamStates {
    * game goes on and may still write to its actors, so the last step writes again those that changed since their turn.
    */
   *capture(live: StreamedSceneActors, outer: string | null): Generator<void, void, unknown> {
+    const scene = yield* this.write(live), scenes = this.kept.get(live.actor.guid) ?? new Map<string, KeptScene>();
+    this.kept.set(live.actor.guid, scenes.set(live.sceneGuid, { ...scene, outer }));
+  }
+
+  /** What `capture` keeps, for a save: written at once, and not kept. */
+  textOf(live: StreamedSceneActors): Pick<KeptScene, "head" | "rows"> {
+    const steps = this.write(live);
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  }
+
+  /** Every Scene that is kept. */
+  *all(): Iterable<{ actor: string; scene: string; outer: string | null; head: string; rows: string[] }> {
+    for (const [actor, scenes] of this.kept) for (const [scene, { outer, head, rows }] of scenes) yield { actor, scene, outer, head, rows };
+  }
+
+  /** A save takes the place of everything that is kept. */
+  replace(scenes: readonly SavedStreamedScene[]): void {
+    this.kept.clear();
+    for (const { actor, scene, outer, head, rows } of scenes) {
+      if (head === null) continue;
+      const kept = this.kept.get(actor) ?? new Map<string, KeptScene>();
+      this.kept.set(actor, kept.set(scene, { outer, head, rows, saved: true }));
+    }
+  }
+
+  private *write(live: StreamedSceneActors): Generator<void, Pick<KeptScene, "head" | "rows">, unknown> {
     const writer = new SceneWriter(this, this.host, live), rows = new Map<Actor, WrittenActor>();
     for (const actor of live.actors) {
       rows.set(actor, writer.actor(actor));
@@ -215,15 +249,14 @@ export class SceneStreamStates {
     const spawned = [...rows.keys()].filter((actor) => !live.documentIds.has(actor));
     const head: KeptHead = { destroyed: live.document.actors.flatMap(({ id }) => present.has(id) ? [] : [id]), script: writer.script(),
       classes: [...new Set(spawned.flatMap(({ classId }) => this.host.classAssetGuid(classId) ?? []))] };
-    const scenes = this.kept.get(live.actor.guid) ?? new Map<string, KeptScene>();
-    this.kept.set(live.actor.guid, scenes.set(live.sceneGuid, { outer, head: JSON.stringify(head), rows: [...rows.values()].flatMap(({ row }) => row === null ? [] : [row]) }));
     this.report(live, writer.leftOut);
+    return { head: JSON.stringify(head), rows: [...rows.values()].flatMap(({ row }) => row === null ? [] : [row]) };
   }
 
   /** What is kept of this Scene for this Scene Streaming actor, ready to restore one load with; null when nothing is. */
   restore(actorGuid: string, sceneGuid: string): SceneRestore | null {
     const kept = this.kept.get(actorGuid)?.get(sceneGuid);
-    return kept ? new SceneRestore(this, this.host, kept.head, kept.rows) : null;
+    return kept ? new SceneRestore(this, this.host, kept.head, kept.rows, kept.saved === true) : null;
   }
 
   state(live: StreamedSceneActors): ActorState {
@@ -383,12 +416,16 @@ export class SceneRestore {
   private readonly head: KeptHead;
   private readonly rows: readonly string[];
   private readonly actors: KeptActor[] = [];
+  private readonly saved: boolean;
+  /** What of a save the game has no place for any more. */
+  private readonly problems: string[] = [];
   private live: StreamedSceneActors | null = null;
   private targets = new Map<string, Actor>();
   private script: StagedValues = { values: [], defaults: [] };
   private entered: { actors: Map<Actor, EnteredActor>; scene: Entered; classes: Classes } | null = null;
 
-  constructor(states: SceneStreamStates, host: SceneStreamStatesHost, head: string, rows: readonly string[]) {
+  constructor(states: SceneStreamStates, host: SceneStreamStatesHost, head: string, rows: readonly string[], saved = false) {
+    this.saved = saved;
     this.states = states;
     this.host = host;
     this.head = JSON.parse(head) as KeptHead;
@@ -418,9 +455,14 @@ export class SceneRestore {
     const lost = new Set<string>();
     for (const kept of this.actors) {
       if (!kept.spawned) continue;
-      const actor = kept.classAssetGuid && failed.has(kept.classAssetGuid) ? null : this.host.createSpawned(kept.classId, kept.id.slice("spawned:".length));
+      const classId = this.saved ? this.host.resolveClass(kept.classId, kept.classAssetGuid) : kept.classId;
+      const actor = !classId || (kept.classAssetGuid && failed.has(kept.classAssetGuid)) ? null : this.host.createSpawned(classId, kept.id.slice("spawned:".length));
       if (actor) add(actor); else lost.add(kept.classId);
       yield;
+    }
+    if (this.saved) {
+      for (const classId of lost) this.problems.push(`It has no actors of Class ${classId}, which the game no longer has or could not load.`);
+      return;
     }
     for (const classId of lost) this.host.reportWarning("scene_streaming.actor_not_restored", `Persistent State of ${name} cannot make an actor of Class ${classId} again: its Class could not load.`);
   }
@@ -431,20 +473,30 @@ export class SceneRestore {
     const targets = this.targets = new SceneTargets(this.host.world()), state = this.states.state(live);
     targets.set(STREAM, live.actor);
     for (const actor of live.actors) targets.set(this.states.identify(live, actor), actor);
-    const streamWorld = this.states.worldTransform(live.actor), rows = new Map(this.actors.map((saved) => [saved.id, saved])), problems: string[] = [];
+    const streamWorld = this.states.worldTransform(live.actor), rows = new Map(this.actors.map((saved) => [saved.id, saved])), { problems } = this;
     const stage = (classId: string, label: string, values: Record<string, SaveGameValue>) => {
       for (const [entry, value] of Object.entries(values)) if (entry.startsWith(ENGINE_ENTRY)) values[entry] = remapSceneStreamingReferences(value, live.idMap) as SaveGameValue;
       return state.stageValues(classId, label, values, Object.keys(values), problems);
     };
     for (const saved of this.actors) {
       const actor = targets.get(saved.id);
-      if (!actor) continue;
+      if (!actor) {
+        if (!saved.spawned) problems.push(`It no longer has the actor ${saved.id.slice("placed:".length)} (${saved.classId}).`);
+        continue;
+      }
+      if (this.saved && !saved.spawned && this.host.resolveClass(saved.classId, saved.classAssetGuid) !== actor.classId) {
+        problems.push(`${reportName(actor)} is of another Class than in the save (${saved.classId}); its saved state is ignored.`);
+        continue;
+      }
       for (const id of saved.removed ?? []) this.removeComponent(actor, id);
       const plan: StagedActor = { ...stage(actor.classId, actor.classId, saved.variables), components: [] };
       for (const [id, values] of Object.entries(saved.components)) {
         const component = findComponent(actor, id);
         if (component) plan.components.push([id, stage(component.classId, `${component.classId} (${id})`, values)]);
-        else delete saved.components[id];
+        else {
+          delete saved.components[id];
+          problems.push(`${reportName(actor)} no longer has the component (${id}) that saved values were for; they are ignored.`);
+        }
       }
       if (saved.outside && (!saved.parent || !targets.has(saved.parent))) {
         saved.transform = streamWorld ? composeParentChildTransform(streamWorld, saved.outside) : saved.outside;
@@ -461,6 +513,8 @@ export class SceneRestore {
       yield;
     }
     this.script = stage(live.scene.classId, "The Scene Script", this.head.script);
+    if (this.saved && problems.length)
+      this.host.reportWarning("save.values_not_restored", `The loaded save has values the Scene ${live.document.name} no longer takes. ${problems.join(" ")}`);
   }
 
   /** The Scene Script takes its Class defaults as it is created, so its state goes in right after that. */
