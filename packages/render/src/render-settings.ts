@@ -66,6 +66,7 @@ import {
 } from "./scene-effects";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import type { PixelArtResolveMode } from "./pixel-art-shaders";
+import { isTableTexture } from "./table-textures";
 import { clampWaterQualityToDevice, type WaterQualityDeviceClamp } from "./water-quality-device";
 import { probedWaterStyling, waterStyleEases } from "./water-style-state";
 
@@ -218,11 +219,11 @@ function waterQualityValues(quality: Readonly<WaterQuality>): Readonly<WaterQual
   return Object.freeze(values as unknown as WaterQuality);
 }
 
-/** Render targets own their sampling contract (notably hardware shadow PCF). */
+/** Render targets own their sampling contract (notably hardware shadow PCF), and a table is read without any. */
 export function applyMaterialTextureAnisotropy(texture: BaseTexture, level: number): void {
   // addTexture notifies inside BaseTexture's constructor, before an RTT sets
   // isRenderTarget. The prototype guard also covers that notification window.
-  if (texture.isRenderTarget || texture instanceof RenderTargetTexture) return;
+  if (texture.isRenderTarget || texture instanceof RenderTargetTexture || isTableTexture(texture)) return;
   texture.anisotropicFilteringLevel = level;
 }
 
