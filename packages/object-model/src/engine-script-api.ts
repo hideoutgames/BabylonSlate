@@ -368,12 +368,12 @@ const PORTAL_EVENTS: readonly EngineScriptEvent[] = [
     params: [{ name: "actor", typeId: "object", typeClassId: "Actor", direction: "out" }, ...PORTAL_EXIT_ARGS],
   },
 ];
-/** What the actor that went through a portal hears, whatever moves it. */
 /** A streamed Scene with Persistent State has its kept state back. Its actors and its Scene Script hear it. */
 const STATE_RESTORED_EVENT: EngineScriptEvent = { name: "On State Restored", eventType: "flow.event.stateRestored", exportName: "onStateRestored" };
 
 const ACTOR_EVENTS: readonly EngineScriptEvent[] = [
   STATE_RESTORED_EVENT,
+  // What the actor that went through a portal hears, whatever moves it.
   {
     name: "On Portal Traveled",
     eventType: "flow.event.portalTraveled",

@@ -69,13 +69,17 @@ What does not:
 - Components added and objects created while the game ran, with a warning in the **Output Log**, and tiles and Material parameters that a script changed.
 - References that the rest of the game holds to actors of the scene. They are empty once it has unloaded.
 
-When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. [Is Loading](../scripting/class/is-loading.md) runs **True** in them. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
+When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
 
 **Begin Play on Load** in a class's [Actor Defaults](../scripting/events.md#actor-defaults) is for save games: in a streamed scene every actor begins play each time.
 
 Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
 
-The state lives in memory while the game runs, and [Stats](../debugging/index.md#memory) shows how much it takes under **Kept Scenes**. [Save games](../scripting/save-games.md) do not hold it. It is forgotten by [Change Scene](../scripting/class/change-scene.md), by [New Game](../scripting/class/new-game.md), when the Scene Streaming actor is destroyed, when you turn **Persistent State** off, and by [Clear Persistent State](../scripting/class/clear-persistent-state.md).
+The state lives in memory while the game runs. Only what differs from the scene as you made it is kept, so a room in which nothing happened takes almost nothing. [Stats](../debugging/index.md#memory) shows the amount under **Kept Scenes**.
+
+[Save games](../scripting/save-games.md) do not hold it. [Load Game](../scripting/class/load-game.md) leaves loaded rooms and what is kept of the others as they are, so they do not go back to the time of the save. When the player loads a save after starting the game again, every streamed scene starts fresh. Keep what must survive that in Save Game fields.
+
+The state is forgotten by [Change Scene](../scripting/class/change-scene.md), by [New Game](../scripting/class/new-game.md), when the Scene Streaming actor is destroyed, when you turn **Persistent State** off, and by [Clear Persistent State](../scripting/class/clear-persistent-state.md).
 
 ## What a streamed scene brings
 
