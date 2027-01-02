@@ -90,6 +90,9 @@ interface LayerState {
   texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>;
   safeArea: unknown[];
   canvas: string;
+  /** The canvas the last update was given, and its text. */
+  canvasSeen: OverlayLayoutCanvas | undefined;
+  canvasSeenKey: string;
   fontsRevision: number | undefined;
   revealRevision: number | undefined;
   /** Whether an actor has a Rich Text, whose reveal the layout reads. */
@@ -338,10 +341,13 @@ export class SceneLayerLayout {
    * What was laid out, and the keys that went, wait in `takeChanges`.
    */
   update(layerId: string, actors: readonly Actor[], texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText, canvas?: OverlayLayoutCanvas): { entries: ReadonlyMap<string, OverlayLayoutEntry> } | null {
-    const inputs = text?.inputs, canvasKey = canvas ? JSON.stringify(canvas) : "";
+    const inputs = text?.inputs;
     const safeArea = [safeAreaInsets.left, safeAreaInsets.right, safeAreaInsets.top, safeAreaInsets.bottom];
     let state = this.layers.get(layerId);
     if (!state) this.layers.set(layerId, state = createState());
+    // Written again only for another object: each tick hands on the canvas it had.
+    if (state.canvasSeen !== canvas) { state.canvasSeen = canvas; state.canvasSeenKey = canvas ? JSON.stringify(canvas) : ""; }
+    const canvasKey = state.canvasSeenKey;
     const { textures } = state;
     // A layout that threw half way: everything is read, laid out and sent again.
     const retry = state.incomplete;
@@ -698,7 +704,7 @@ function sameVisibility(source: SerializedActor, before: SerializedActor): boole
 
 function createState(): LayerState {
   return {
-    list: null, records: new Map(), trees: new Map(), traits: null, entries: new Map(), textures: new Map(), texturePixelSizes: {}, safeArea: [], canvas: "",
+    list: null, records: new Map(), trees: new Map(), traits: null, entries: new Map(), textures: new Map(), texturePixelSizes: {}, safeArea: [], canvas: "", canvasSeen: undefined, canvasSeenKey: "",
     fontsRevision: undefined, revealRevision: undefined, richText: false, incomplete: false, laid: new Map(), removed: new Set(),
   };
 }

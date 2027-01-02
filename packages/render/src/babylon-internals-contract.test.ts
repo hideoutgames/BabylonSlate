@@ -83,6 +83,7 @@ import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { Geometry } from "@babylonjs/core/Meshes/geometry";
 import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
@@ -101,6 +102,7 @@ import { ThinBloomEffect } from "@babylonjs/core/PostProcesses/thinBloomEffect";
 import { BoundingBoxRenderer } from "@babylonjs/core/Rendering/boundingBoxRenderer";
 import { BoundingSphere } from "@babylonjs/core/Culling/boundingSphere";
 import { KhronosTextureContainer2 } from "@babylonjs/core/Misc/khronosTextureContainer2";
+import { Observable } from "@babylonjs/core/Misc/observable";
 import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { RenderingGroup } from "@babylonjs/core/Rendering/renderingGroup";
 import { RenderingManager } from "@babylonjs/core/Rendering/renderingManager";
@@ -205,6 +207,7 @@ const OWNERS = {
   PositionGizmo: { cls: PositionGizmo },
   PostProcess: { cls: PostProcess },
   RenderingGroup: { cls: RenderingGroup, make: ({ scene }) => new RenderingGroup(0, scene) },
+  Observable: { cls: Observable, make: () => new Observable() },
   RenderingManager: { cls: RenderingManager, make: ({ scene }) => new RenderingManager(scene) },
   RenderTargetTexture: { cls: RenderTargetTexture, make: ({ scene }) => new RenderTargetTexture("contract target", 4, scene) },
   RenderTargetWrapper: { cls: RenderTargetWrapper },
@@ -228,6 +231,7 @@ const OWNERS = {
   WebAudioStaticSound: { cls: _WebAudioStaticSound },
   WebAudioStreamingSound: { cls: _WebAudioStreamingSound },
   WebGL2ParticleSystem: { cls: WebGL2ParticleSystem },
+  Texture: { cls: Texture },
   WebGLHardwareTexture: { cls: WebGLHardwareTexture },
   WebGLPipelineContext: { cls: WebGLPipelineContext, make: () => new WebGLPipelineContext() },
   WebGLRenderTargetWrapper: { cls: WebGLRenderTargetWrapper },
@@ -269,6 +273,21 @@ const PARTICLE_BLOCK = [
 const INVENTORY: Record<string, Row[]> = {
   "node material blocks (every NodeMaterialBlock subclass)": BUILD_STATE,
   "particle graph blocks (every NodeParticleBlock subclass)": PARTICLE_BLOCK,
+  "what every draw and frame runs": [
+    patched("Observable", "notifyObservers", "the observers are walked by index", ["observers[index]"], ["for (const obs of"]),
+    patched("NodeMaterial", "_processDefines", "the blocks are walked by index", ["blocksWithDefines[index]"], ["for (const b of this._sharedData.blocksWithDefines"]),
+    patched("NodeMaterial", "isReadyForSubMesh", "the blocks are walked by index", ["blockingBlocks[index]", "animatedInputs[index]"], [" of this._sharedData"]),
+    patched("NodeMaterial", "bindOnlyWorldMatrix", "the inputs are walked by index", ["inputBlocks[index]"], ["for (const inputBlock of"]),
+    patched("NodeMaterial", "bindForSubMesh", "the blocks and inputs are walked by index", ["bindableBlocks[index]", "forcedBindableBlocks[index]", "inputBlocks[index]"], [" of sharedData"]),
+    patched("FrameGraph", "execute", "the tasks are walked by index", ["tasks[index]"], ["for (const task of"]),
+    patched("FrameGraph", "findMainObjectRenderer", "the main renderer is found without a list", ["getClassName()"], ["getTasksByClassNames"]),
+    patched("FrameGraphTask", "_execute", "the passes are walked by index", ["passes[index]"], ["for (const pass of"]),
+    patched("RenderingManager", "render", "the group stages are walked by index", ["before[at]", "after[at]"], ["for (const step of"]),
+    patched("Scene", "_renderWithFrameGraphAfterBeforeRender", "the stages are walked by index", ["_beforeClearStage[index]"], ["for (const step of"]),
+    patched("Scene", "_renderFrame", "the stages are walked by index", ["_beforeCameraUpdateStage[index]", "_afterRenderStage[index]"], ["for (const step of this._beforeCameraUpdateStage", "for (const step of this._afterRenderStage"]),
+    patched("Material", "_checkScenePerformancePriority", "a closure only a new observer needs is made only then", ["_followScenePerformancePriority"], ["=>"]),
+    patched("Texture", "getTextureMatrix", "a closure only an identity change needs is made only then", ["_markItsMaterialsAsTextureDirty"], ["=>"]),
+  ],
   "allocation-checkpoint.ts": [field("Engine", "_renderTargetWrapperCache", "array")],
   // Re-implements the color mask.
   "alpha-to-coverage.ts": [method("Material", "_afterBind"), method("Engine", "_applyColorWriteState"), field("Engine", "_colorWrite", "boolean"), field("Engine", "_colorWriteChanged", "boolean")],

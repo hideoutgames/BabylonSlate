@@ -14,13 +14,23 @@ let swapping: Set<AbstractMesh> | undefined;
 
 /** Runs `probe` with swapping meshes counted as ready (`tolerate`) or not. Nested scopes restore the outer one. */
 export function probeVariantSwaps<T>(tolerate: boolean, probe: () => T): T {
-  const outer = tolerated;
-  tolerated = tolerate;
+  const outer = enterVariantSwaps(tolerate);
   try {
     return probe();
   } finally {
-    tolerated = outer;
+    leaveVariantSwaps(outer);
   }
+}
+
+/** Starts such a scope without a function to run in it, for what every frame asks; what it returns ends it (`leaveVariantSwaps`). */
+export function enterVariantSwaps(tolerate: boolean): boolean {
+  const outer = tolerated;
+  tolerated = tolerate;
+  return outer;
+}
+
+export function leaveVariantSwaps(outer: boolean): void {
+  tolerated = outer;
 }
 
 export function variantSwapsTolerated(): boolean {

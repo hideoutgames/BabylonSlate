@@ -372,6 +372,11 @@ export function holdShadowAtlasPages(scene: Scene): { release(): void } {
   return { release };
 }
 
+/** Whether a stage of `scene`'s Engine holds its atlas pages open (`holdShadowAtlasPages`). */
+export function holdsShadowAtlasPages(scene: Scene): boolean {
+  return openStages.has(scene.getEngine());
+}
+
 /**
  * A light's tiles as one render target: the atlas's framebuffer and depth texture, drawn one pass per tile (a sun's
  * cascades and a point light's faces are its layers), each bound to its tile's page of the atlas. It never owns the

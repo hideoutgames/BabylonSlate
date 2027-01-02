@@ -1,5 +1,5 @@
 import type { SceneLayerCanvasDesign } from "@haptic/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createActor, createDefaultScene, createDefaultSceneLayer, measureText2DFontMetricsTable, overlayLayoutKey, overlayTextSize, resolveOverlayLayout,
   text2DGlyphRequests, text2DLayoutFontCatalog, type SerializedActor, type Text2DFontSource, type Text2DLayoutFonts,
@@ -9,6 +9,7 @@ import { readSnapshotHeader, snapshotDirtyView, snapshotFloatCount, type Command
 import { readActorSlot } from "@haptic/bridge/read-actor-slot";
 import { actorWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
+import { SceneLayerLayout } from "./scene-layer-layout";
 import type { SceneLayers } from "./scene-layers";
 
 /** A Custom canvas of `width` × `height` design pixels, Root Center, fitted to the screen. */
@@ -244,6 +245,37 @@ describe("SceneLayer layout runtime", () => {
       expect(quad.transform.position).toMatchObject({ x: 300, y: 100 });
       expect(quad.transform.scale.x).toBe(2);
     } finally { runtime.stop(); }
+  });
+
+  it("lays a layer out for the canvas and view it had until its design or the output's size changes", () => {
+    const layer = createDefaultSceneLayer();
+    layer.settings.canvas = customCanvas(400, 200);
+    layer.actors = [createActor("label", "Label", { classId: "SceneLayerActor", components: [{ id: "panel", classId: "2DPanelComponent", properties: {} }] })];
+    const update = vi.spyOn(SceneLayerLayout.prototype, "update");
+    const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, playScene: createDefaultScene(), sceneLayerLibrary: { hud: layer }, onCommand: () => {} });
+    try {
+      runtime.realizePlayWorld();
+      const live = runtime.createSceneLayer("hud")!, actor = () => runtime.getWorld().getActors().find((entry) => entry.sceneLayerId === live.guid)!;
+      runtime.start();
+      /** The canvases the layouts of a tick in which the actor moved were given. */
+      const given = () => {
+        update.mockClear();
+        actor().transform.position = { x: actor().transform.position.x + 1, y: 0, z: 0 };
+        runtime.tick();
+        return update.mock.calls.filter(([id]) => id === live.guid).map(([, , , , , canvas]) => canvas!);
+      };
+      const first = given(), next = given();
+      expect(first.length).toBeGreaterThan(0);
+      expect(next.length).toBeGreaterThan(0);
+      expect(new Set([...first, ...next]).size).toBe(1);
+      expect(first[0]).toMatchObject({ design: { width: 400, height: 200 } });
+      runtime.applySceneLayerResize(800, 800, 800, 800);
+      const resized = given().at(-1)!;
+      expect(resized).not.toBe(first[0]);
+      expect(resized.view.height).toBeCloseTo(400);
+      live.canvas = customCanvas(300, 200);
+      expect(given().at(-1)).toMatchObject({ design: { width: 300, height: 200 } });
+    } finally { update.mockRestore(); runtime.stop(); }
   });
 
   it("converts browser safe insets using each layer's bounds and reapplies them after resize", () => {

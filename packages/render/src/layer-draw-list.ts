@@ -1,4 +1,4 @@
-import { FrameMap } from "@haptic/core";
+import { FrameList, FrameMap } from "@haptic/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -206,11 +206,21 @@ interface List {
   group: number;
   kind: number;
   parts: Part[];
+  /** How many parts the relist under way has given it. */
+  filled: number;
   subMeshes: SubMesh[];
   dirty: boolean;
 }
 
 const NO_CANDIDATES: AbstractMesh[] = [];
+const scratchEye = new Float64Array(4);
+
+/** Puts `from`'s number `index` into `key` at `at`; true when it was another. By its places: a number handed on may be an object made for it. */
+function keepNumber(key: Float64Array, at: number, from: ArrayLike<number>, index: number): boolean {
+  if (key[at] === from[index] || (Number.isNaN(key[at]) && Number.isNaN(from[index]))) return false;
+  key[at] = from[index]!;
+  return true;
+}
 
 /**
  * One Scene Layer's retained draw list (see the module comment). What walks every visual in every frame, here and in the
@@ -236,10 +246,12 @@ export class LayerDrawList {
   /** The same entries, for the walk each frame makes. */
   private readonly walked: Entry[] = [];
   private readonly lists = new Map<number, List>();
+  /** The same lists in the order they were made, to walk. */
+  private readonly made: List[] = [];
   private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
   private readonly polled = new Set<Entry>();
-  private readonly moved: Part[] = [];
+  private readonly moved = new FrameList<Part>();
   /** Members the list cannot represent. */
   private blocked = 0;
   private valid = false;
@@ -258,7 +270,7 @@ export class LayerDrawList {
   private retaining = false;
   private checking = false;
   /** The group arrays it filled this render, unmarked after the pass. */
-  private readonly installed: object[] = [];
+  private readonly installed = new FrameList<object>();
   /** The meshes the batcher drew last frame: Babylon's mesh loop and the cull's output while retaining. */
   readonly outputMeshes: AbstractMesh[] = [];
   private readonly candidates: ISmartArrayLike<AbstractMesh> = { data: this.outputMeshes, length: 0 };
@@ -327,6 +339,7 @@ export class LayerDrawList {
     this.entries.clear();
     this.walked.length = 0;
     this.lists.clear();
+    this.made.length = 0;
     this.notReady.clear();
     this.polled.clear();
     this.outputMeshes.length = 0;
@@ -345,7 +358,7 @@ export class LayerDrawList {
     if (fullPath) {
       this.work.fullPathFrames += 1;
       this.valid = false;
-      this.moved.length = 0;
+      this.moved.clear();
       this.reader.drain(ignore);
       return this.drawableCandidates();
     }
@@ -354,7 +367,7 @@ export class LayerDrawList {
       this.fallBack(blocker);
       // Nothing is kept meanwhile: the list is read anew once it may draw again.
       this.valid = false;
-      this.moved.length = 0;
+      this.moved.clear();
       this.reader.drain(ignore);
       return this.drawableCandidates();
     }
@@ -367,8 +380,8 @@ export class LayerDrawList {
     if (blocked) {
       this.fallBack(blocked);
       // The entries stay up to date; their lists are sorted again once the list may draw.
-      for (const part of this.moved) this.mark(part.key);
-      this.moved.length = 0;
+      for (let index = 0; index < this.moved.length; index += 1) this.mark(this.moved.items[index]!.key);
+      this.moved.clear();
       return this.drawableCandidates();
     }
     this.relist(renderer, meshes);
@@ -460,21 +473,15 @@ export class LayerDrawList {
     }
     if (cameraMoved) {
       // The frustum and every distance to the camera: no readiness answer moves.
-      for (const entry of this.entries.values()) this.reread(renderer, entry, false);
+      for (let index = 0; index < this.walked.length; index += 1) this.reread(renderer, this.walked[index]!, false);
       this.markAll();
     } else {
-      named.forEach((kinds, mesh) => {
-        const entry = this.entries.get(mesh);
-        // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
-        if (!entry || !(kinds & ~RenderChange.Style)) return;
-        if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
-        else this.reread(renderer, entry, true);
-      });
+      named.forEach(this.rereadNamed);
     }
     named.clear();
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
     if (this.notReady.size) for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
-    for (const entry of this.polled) this.reread(renderer, entry, true);
+    if (this.polled.size) for (const entry of this.polled) this.reread(renderer, entry, true);
     for (let index = 0; index < this.walked.length; index += 1) this.poll(renderer, this.walked[index]!);
     // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.
     const paint = overlayPaintRevision(scene);
@@ -492,34 +499,51 @@ export class LayerDrawList {
   /** Whether the camera's view, projection, eye or layer mask changed since the last render (the key is kept). */
   private readCamera(camera: Camera): boolean {
     const key = this.cameraKey, view = camera.getViewMatrix().m, projection = camera.getProjectionMatrix().m, eye = camera.globalPosition;
+    scratchEye[0] = eye.x; scratchEye[1] = eye.y; scratchEye[2] = eye.z; scratchEye[3] = camera.layerMask;
     let changed = false;
-    const put = (at: number, value: number) => {
-      if (key[at] !== value && !(Number.isNaN(value) && Number.isNaN(key[at]))) { key[at] = value; changed = true; }
-    };
-    for (let index = 0; index < 16; index += 1) { put(index, view[index]!); put(16 + index, projection[index]!); }
-    put(32, eye.x); put(33, eye.y); put(34, eye.z); put(35, camera.layerMask);
+    for (let index = 0; index < 16; index += 1) {
+      changed = keepNumber(key, index, view, index) || changed;
+      changed = keepNumber(key, 16 + index, projection, index) || changed;
+    }
+    for (let index = 0; index < 4; index += 1) changed = keepNumber(key, 32 + index, scratchEye, index) || changed;
     return changed;
   }
 
+  /** What the journal named, read again by the pass's renderer: a kept function, as the walk is every frame's. */
+  private readonly rereadNamed = (kinds: number, mesh: AbstractMesh): void => {
+    const entry = this.entries.get(mesh), renderer = this.renderer;
+    // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
+    if (!entry || !renderer || !(kinds & ~RenderChange.Style)) return;
+    if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
+    else this.reread(renderer, entry, true);
+  };
+
   /** Whether the renderer's or its groups' settings the list reads changed since the last render. */
   private readSettings(renderer: ObjectRenderer): boolean {
-    const values = this.settings;
-    let at = 0, changed = false;
-    const put = (value: unknown) => {
-      if (at >= values.length || values[at] !== value) { values[at] = value; changed = true; }
-      at += 1;
-    };
-    put(this.scene.skipFrustumClipping);
-    put(renderer.forceLayerMaskCheck);
-    put(renderer.customIsReadyFunction);
-    put(renderer.refreshRate);
     const groups = (renderer as unknown as RendererInternals)._renderingManager._renderingGroups;
-    for (let index = 0; index < groups.length; index += 1) {
+    let changed = this.setting(0, this.scene.skipFrustumClipping);
+    changed = this.setting(1, renderer.forceLayerMaskCheck) || changed;
+    changed = this.setting(2, renderer.customIsReadyFunction) || changed;
+    changed = this.setting(3, renderer.refreshRate) || changed;
+    let at = 4;
+    for (let index = 0; index < groups.length; index += 1, at += 5) {
       const group = groups[index] as unknown as GroupInternals | undefined;
-      put(group); put(group?._opaqueSortCompareFn); put(group?._alphaTestSortCompareFn); put(group?._transparentSortCompareFn); put(group?.disableDepthPrePass);
+      changed = this.setting(at, group) || changed;
+      changed = this.setting(at + 1, group?._opaqueSortCompareFn) || changed;
+      changed = this.setting(at + 2, group?._alphaTestSortCompareFn) || changed;
+      changed = this.setting(at + 3, group?._transparentSortCompareFn) || changed;
+      changed = this.setting(at + 4, group?.disableDepthPrePass) || changed;
     }
-    if (values.length !== at) { values.length = at; changed = true; }
+    if (this.settings.length !== at) { this.settings.length = at; changed = true; }
     return changed;
+  }
+
+  /** Keeps setting `at`; true when it was another. */
+  private setting(at: number, value: unknown): boolean {
+    const values = this.settings;
+    if (at < values.length && values[at] === value) return false;
+    values[at] = value;
+    return true;
   }
 
   private frustum(): Plane[] {
@@ -537,7 +561,7 @@ export class LayerDrawList {
     this.notReady.clear();
     this.polled.clear();
     this.blocked = 0;
-    for (const mesh of meshes) this.entries.set(mesh, this.create(renderer, mesh));
+    for (let index = 0; index < meshes.length; index += 1) this.entries.set(meshes[index]!, this.create(renderer, meshes[index]!));
     this.walkEntries();
     this.markAll();
     this.work.fullReads += 1;
@@ -546,24 +570,31 @@ export class LayerDrawList {
   /** The drawable list changed: new meshes are read, gone ones dropped, and every list follows its new order. */
   private syncEntries(renderer: ObjectRenderer, meshes: readonly AbstractMesh[]): void {
     const stamp = this.stamp;
-    for (const mesh of meshes) {
-      const entry = this.entries.get(mesh);
+    for (let index = 0; index < meshes.length; index += 1) {
+      const mesh = meshes[index]!, entry = this.entries.get(mesh);
       if (entry) entry.seen = stamp;
       else this.entries.set(mesh, this.create(renderer, mesh));
     }
-    for (const [mesh, entry] of this.entries) {
-      if (entry.seen === stamp) continue;
-      this.forget(entry);
-      this.entries.delete(mesh);
-    }
+    this.entries.forEach(this.dropUnseen);
     this.walkEntries();
     this.markAll();
   }
 
+  private readonly dropUnseen = (entry: Entry, mesh: AbstractMesh): void => {
+    if (entry.seen === this.stamp) return;
+    this.forget(entry);
+    this.entries.delete(mesh);
+  };
+
+  /** Written over and then cut: emptied first, the list would give up its room. */
   private walkEntries(): void {
-    this.walked.length = 0;
-    for (const entry of this.entries.values()) this.walked.push(entry);
+    this.walkedCount = 0;
+    this.entries.forEach(this.walkEntry);
+    this.walked.length = this.walkedCount;
   }
+
+  private walkedCount = 0;
+  private readonly walkEntry = (entry: Entry): void => { this.walked[this.walkedCount++] = entry; };
 
   private create(renderer: ObjectRenderer, mesh: AbstractMesh): Entry {
     const entry: Entry = {
@@ -648,8 +679,10 @@ export class LayerDrawList {
     }
     const camera = this.camera()!;
     const subMeshes = mesh.subMeshes;
-    entry.subMeshes.length = 0;
-    if (subMeshes) for (const subMesh of subMeshes) entry.subMeshes.push(subMesh);
+    const pieces = subMeshes?.length ?? 0;
+    // Written over and then cut, as the lists below: emptied first, one would give up its room.
+    for (let index = 0; index < pieces; index += 1) entry.subMeshes[index] = subMeshes[index]!;
+    entry.subMeshes.length = pieces;
     // The cull's test (the objects pass repeats its layer mask, enabled and visible tests), then the hidden-mesh filter.
     entry.posed = entry.ready && !mesh.isBlocked && mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 &&
       (mesh.layerMask & camera.layerMask) !== 0 && !isRevealPending(mesh) && !!subMeshes;
@@ -661,8 +694,8 @@ export class LayerDrawList {
     entry.blocker = entry.own = meshBlocker(mesh);
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
     const ordered = drawsInOverlayPaintOrder(mesh);
-    for (const subMesh of subMeshes) {
-      const material = subMesh.getMaterial();
+    for (let index = 0; index < pieces; index += 1) {
+      const subMesh = subMeshes[index]!, material = subMesh.getMaterial();
       if (!material) continue;
       const group = manager.getRenderingGroup(mesh.renderingGroupId) as unknown as GroupInternals;
       const fixed = ordered && blendsWholePaintOrder(material);
@@ -729,13 +762,19 @@ export class LayerDrawList {
 
   private mark(key: number): void {
     let list = this.lists.get(key);
-    if (!list) this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], subMeshes: [], dirty: true }));
+    if (!list) {
+      this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], filled: 0, subMeshes: [], dirty: true }));
+      this.made.push(list);
+    }
     list.dirty = true;
   }
 
   private markAll(): void {
-    for (const list of this.lists.values()) list.dirty = true;
-    for (const entry of this.entries.values()) for (const part of entry.parts) this.mark(part.key);
+    for (let index = 0; index < this.made.length; index += 1) this.made[index]!.dirty = true;
+    for (let index = 0; index < this.walked.length; index += 1) {
+      const { parts } = this.walked[index]!;
+      for (let step = 0; step < parts.length; step += 1) this.mark(parts[step]!.key);
+    }
   }
 
   /**
@@ -744,7 +783,8 @@ export class LayerDrawList {
    */
   private relist(renderer: ObjectRenderer, meshes: readonly AbstractMesh[]): void {
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
-    for (const part of this.moved) {
+    for (let index = 0; index < this.moved.length; index += 1) {
+      const part = this.moved.items[index]!;
       const list = this.lists.get(part.key);
       if (!list || list.dirty) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
@@ -752,13 +792,13 @@ export class LayerDrawList {
       if (!inPlace(list, part, compare)) list.dirty = true;
     }
     const kept = this.moved.length > 0;
-    this.moved.length = 0;
+    this.moved.clear();
     let dirty = false;
-    for (const list of this.lists.values()) {
-      if (list.dirty) {
-        dirty = true;
-        list.parts.length = 0;
-      }
+    for (let index = 0; index < this.made.length; index += 1) {
+      const list = this.made[index]!;
+      if (!list.dirty) continue;
+      dirty = true;
+      list.filled = 0;
     }
     if (!dirty) {
       if (kept) this.work.keptOrders += 1;
@@ -772,13 +812,15 @@ export class LayerDrawList {
         const part = entry.parts[index]!;
         const list = this.lists.get(part.key)!;
         if (!list.dirty) continue;
-        part.seq = list.parts.length;
-        list.parts.push(part);
+        part.seq = list.filled;
+        list.parts[list.filled++] = part;
       }
     }
-    for (const [key, list] of this.lists) {
+    for (let step = 0; step < this.made.length; step += 1) {
+      const list = this.made[step]!;
       if (!list.dirty) continue;
       list.dirty = false;
+      list.parts.length = list.filled;
       this.work.relists += 1;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const compare = list.kind === OPAQUE ? group._opaqueSortCompareFn : list.kind === ALPHA_TEST ? group._alphaTestSortCompareFn
@@ -786,7 +828,7 @@ export class LayerDrawList {
       // As `TransparentDepthPrePass` keys a blended list before it sorts it.
       if (list.kind === BLENDED) {
         const activeCamera = this.camera();
-        for (const part of list.parts) setTransparentBlendKeys(part.subMesh, activeCamera, this.eye);
+        for (let index = 0; index < list.parts.length; index += 1) setTransparentBlendKeys(list.parts[index]!.subMesh, activeCamera, this.eye);
       }
       // Babylon's sort, on its input (dispatch order): the same comparisons give the same order.
       if (compare && list.parts.length > 1) list.parts.sort((a, b) => compare(a.subMesh, b.subMesh));
@@ -795,7 +837,10 @@ export class LayerDrawList {
         list.parts[index]!.at = index;
         list.subMeshes[index] = list.parts[index]!.subMesh;
       }
-      if (list.parts.length === 0) this.lists.delete(key);
+      if (list.parts.length === 0) {
+        this.lists.delete(list.group * 4 + list.kind);
+        this.made.splice(step--, 1);
+      }
     }
   }
 
@@ -808,7 +853,8 @@ export class LayerDrawList {
     internals._activeBoundingBoxes.reset();
     // As Babylon's preparation starts its frame (no member shows a box: one that does falls back).
     (this.scene as unknown as { getBoundingBoxRenderer?: () => { reset(): void } | undefined }).getBoundingBoxRenderer?.()?.reset();
-    for (const list of this.lists.values()) {
+    for (let step = 0; step < this.made.length; step += 1) {
+      const list = this.made[step]!;
       if (list.subMeshes.length === 0) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const array = list.kind === OPAQUE ? group._opaqueSubMeshes : list.kind === ALPHA_TEST ? group._alphaTestSubMeshes : group._transparentSubMeshes;
@@ -822,8 +868,8 @@ export class LayerDrawList {
   }
 
   private unmarkInstalled(): void {
-    for (const array of this.installed) setPresortedPass(array, false);
-    this.installed.length = 0;
+    for (let index = 0; index < this.installed.length; index += 1) setPresortedPass(this.installed.items[index]!, false);
+    this.installed.clear();
   }
 
   /** A check frame: the lists the retained path would hand the batcher, to compare with Babylon's. */

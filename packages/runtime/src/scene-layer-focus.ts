@@ -443,7 +443,10 @@ export class SceneLayerFocusNavigation {
     // after a release of everything held, and nothing from a control held when it ends until that control is released.
     // So a held direction or Activate does nothing until pressed again, while a fresh one works at once.
     const usesMapped = !!(this.settings.navigationInputGuid || this.settings.activateInputGuid);
-    const mapped = usesMapped ? (this.mapped ??= InputResolver.follower(device)).resolve(events, dt) : null;
+    // Of all the project's inputs it reads these two alone.
+    const mapped = usesMapped
+      ? (this.mapped ??= InputResolver.follower(device, [this.settings.navigationInputGuid ?? "", this.settings.activateInputGuid ?? ""])).resolve(events, dt)
+      : null;
     const defaults = this.settings.navigationInputGuid && this.settings.activateInputGuid
       ? null
       : this.defaults.resolve(events, dt);

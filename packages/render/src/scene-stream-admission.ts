@@ -60,6 +60,11 @@ export function admittedSceneMeshes(scene: Scene): AbstractMesh[] | undefined {
   const newestMesh = scene.meshes.at(-1);
   if (cached && cached.meshCount === scene.meshes.length && cached.slotCount === scope.binding.meshes.size && cached.newestMesh === newestMesh)
     return cached.meshes;
+  return admitSceneMeshes(scene, scope, newestMesh);
+}
+
+/** Its own function: the variables its closure captures are made at every call. */
+function admitSceneMeshes(scene: Scene, scope: Scope, newestMesh: AbstractMesh | undefined): AbstractMesh[] {
   for (const mesh of scope.baseline) if (mesh.isDisposed()) scope.baseline.delete(mesh);
   const meshes = new Set(scope.baseline);
   const admitBatchedSprite = (mesh: AbstractMesh) => {

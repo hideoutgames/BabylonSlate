@@ -251,6 +251,80 @@ index 87dffc372075fdc58ba3d1c3d8de577cdd1cb3ac..b4c96a66e6b2a4b6117553ef3d0f22f3
      { key: "Chrome/12\\d\\..+?Mobile", capture: null, captureConstraint: null, targets: ["uniformBuffer"] },
      // desktop osx safari 15.4
      { key: ".*AppleWebKit.*(15.4).*Safari", capture: null, captureConstraint: null, targets: ["antialias", "maxMSAASamples"] },
+diff --git a/FrameGraph/frameGraph.js b/FrameGraph/frameGraph.js
+index bd5c83bb0ca99389298809211c6cb46f6f080af6..1853fa231965385a46b4e2877e1da095f51f5434 100644
+--- a/FrameGraph/frameGraph.js
++++ b/FrameGraph/frameGraph.js
+@@ -322,8 +322,9 @@ export class FrameGraph {
+         }
+         this._renderContext.restoreDefaultFramebuffer();
+         this.textureManager._updateHistoryTextures();
+-        for (const task of this._tasks) {
+-            task._execute();
++        const tasks = this._tasks;
++        for (let index = 0; index < tasks.length; index++) {
++            tasks[index]._execute();
+         }
+         this._renderContext.restoreDefaultFramebuffer();
+     }
+@@ -371,15 +372,21 @@ export class FrameGraph {
+      * @returns The main object renderer of the frame graph, or null if not found
+      */
+     findMainObjectRenderer() {
+-        const objectRenderers = this.getTasksByClassNames(["FrameGraphObjectRendererTask", "FrameGraphGeometryRendererTask"]);
++        // Haptic: every frame asks, so without a list of the renderer tasks.
++        const tasks = this._tasks;
+         let fallbackRenderer = null;
+-        for (let i = objectRenderers.length - 1; i >= 0; --i) {
+-            const meshes = objectRenderers[i].objectList.meshes;
+-            if (objectRenderers[i].isMainObjectRenderer) {
+-                return objectRenderers[i];
++        for (let i = tasks.length - 1; i >= 0; --i) {
++            const task = tasks[i];
++            const className = task.getClassName();
++            if (className !== "FrameGraphObjectRendererTask" && className !== "FrameGraphGeometryRendererTask") {
++                continue;
++            }
++            const meshes = task.objectList.meshes;
++            if (task.isMainObjectRenderer) {
++                return task;
+             }
+             if ((!meshes || meshes.length > 0) && !fallbackRenderer) {
+-                fallbackRenderer = objectRenderers[i];
++                fallbackRenderer = task;
+             }
+         }
+         return fallbackRenderer;
+diff --git a/FrameGraph/frameGraphTask.js b/FrameGraph/frameGraphTask.js
+index 492cb9ce4bef51cd1a489e687d88e426d9605302..9132cdbf5fb054b08dd3a0e39cf741cec189a6b5 100644
+--- a/FrameGraph/frameGraphTask.js
++++ b/FrameGraph/frameGraphTask.js
+@@ -187,8 +187,8 @@ export class FrameGraphTask {
+         this.onBeforeTaskExecute.notifyObservers(this);
+         this._frameGraph.engine._debugPushGroup?.(`${this.getClassName()} (${this.name})`);
+         try {
+-            for (const pass of passes) {
+-                pass._execute();
++            for (let index = 0; index < passes.length; index++) {
++                passes[index]._execute();
+             }
+         }
+         finally {
+diff --git a/FrameGraph/frameGraphTextureManager.js b/FrameGraph/frameGraphTextureManager.js
+index b54a771c142a10b76f5c98211f67458a9c6ad21d..e9e938890eb64ef3bfaa40bbe0e784b80459dc06 100644
+--- a/FrameGraph/frameGraphTextureManager.js
++++ b/FrameGraph/frameGraphTextureManager.js
+@@ -587,6 +587,10 @@ export class FrameGraphTextureManager {
+     }
+     /** @internal */
+     _updateHistoryTextures() {
++        // Haptic: every frame asks, and most graphs have none.
++        if (this._historyTextures.size === 0) {
++            return;
++        }
+         this._historyTextures.forEach((entry) => {
+             entry.index = entry.index ^ 1;
+             const currentTexture = entry.textures[entry.index];
 diff --git a/Lights/Shadows/cascadedShadowGenerator.pure.js b/Lights/Shadows/cascadedShadowGenerator.pure.js
 index 06b5fba998b70940c9b7bb0e5a74190961206ddb..4ea8873b3bd3fe23c7b546bdc9523dfa19328372 100644
 --- a/Lights/Shadows/cascadedShadowGenerator.pure.js
@@ -343,7 +417,7 @@ index e9b7db89b862fc9abb62e955da36e782c93d8006..30d1552babfa4cb5343edba423dc1c61
              /**
               * Serializes the block
 diff --git a/Materials/Node/nodeMaterial.pure.js b/Materials/Node/nodeMaterial.pure.js
-index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..5b63b8594eed44be8d146fd0609c072d93fca5c4 100644
+index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..39f030e37f6ae9700cd27e4d2146f7c006e5adc6 100644
 --- a/Materials/Node/nodeMaterial.pure.js
 +++ b/Materials/Node/nodeMaterial.pure.js
 @@ -1122,7 +1122,7 @@ let NodeMaterial = (() => {
@@ -355,20 +429,115 @@ index 640e672c41f22462deca2f38c6193bc4c0b8a8f9..5b63b8594eed44be8d146fd0609c072d
                          particleSystem.setCustomEffect(effect, blendMode);
                          this._createEffectForParticles(particleSystem, blendMode, onCompiled, onError, effect, defines, particleSystemDefinesJoined); // add the effect.onBindObservable observer
                          return;
-@@ -1292,8 +1292,11 @@ let NodeMaterial = (() => {
+@@ -1201,11 +1201,12 @@ let NodeMaterial = (() => {
+                     defines.markAsMiscDirty();
+                 }
+                 // Shared defines
+-                for (const b of this._sharedData.blocksWithDefines) {
+-                    b.initializeDefines(defines);
++                const blocksWithDefines = this._sharedData.blocksWithDefines;
++                for (let index = 0; index < blocksWithDefines.length; index++) {
++                    blocksWithDefines[index].initializeDefines(defines);
+                 }
+-                for (const b of this._sharedData.blocksWithDefines) {
+-                    b.prepareDefines(defines, this, mesh, useInstances, subMesh);
++                for (let index = 0; index < blocksWithDefines.length; index++) {
++                    blocksWithDefines[index].prepareDefines(defines, this, mesh, useInstances, subMesh);
+                 }
+                 for (const d in this._sharedData.defines) {
+                     defines[d] = this._sharedData.defines[d];
+@@ -1270,8 +1271,9 @@ let NodeMaterial = (() => {
+                 if (this._sharedData.animatedInputs) {
+                     const frameId = scene.getFrameId();
+                     if (this._animationFrame !== frameId) {
+-                        for (const input of this._sharedData.animatedInputs) {
+-                            input.animate(scene);
++                        const animatedInputs = this._sharedData.animatedInputs;
++                        for (let index = 0; index < animatedInputs.length; index++) {
++                            animatedInputs[index].animate(scene);
+                         }
+                         this._animationFrame = frameId;
+                     }
+@@ -1292,8 +1294,12 @@ let NodeMaterial = (() => {
                  const engine = scene.getEngine();
                  this._prepareDefinesForAttributes(mesh, defines);
                  // Check if blocks are ready
 -                if (this._sharedData.blockingBlocks.some((b) => !b.isReady(mesh, this, defines, useInstances))) {
 -                    return false;
 +                // Haptic: a closure here would have every call allocate what it captures, the early returns above too.
-+                for (const block of this._sharedData.blockingBlocks) {
-+                    if (!block.isReady(mesh, this, defines, useInstances)) {
++                const blockingBlocks = this._sharedData.blockingBlocks;
++                for (let index = 0; index < blockingBlocks.length; index++) {
++                    if (!blockingBlocks[index].isReady(mesh, this, defines, useInstances)) {
 +                        return false;
 +                    }
                  }
                  if (!AreLightsTexturesReady(scene, mesh, this.maxSimultaneousLights)) {
                      return false;
+@@ -1397,8 +1403,9 @@ let NodeMaterial = (() => {
+                     world.multiplyToRef(scene.getTransformMatrix(), this._cachedWorldViewProjectionMatrix);
+                 }
+                 // Connection points
+-                for (const inputBlock of this._sharedData.inputBlocks) {
+-                    inputBlock._transmitWorld(this._activeEffect, world, this._cachedWorldViewMatrix, this._cachedWorldViewProjectionMatrix);
++                const inputBlocks = this._sharedData.inputBlocks;
++                for (let index = 0; index < inputBlocks.length; index++) {
++                    inputBlocks[index]._transmitWorld(this._activeEffect, world, this._cachedWorldViewMatrix, this._cachedWorldViewProjectionMatrix);
+                 }
+             }
+             /**
+@@ -1458,20 +1465,20 @@ let NodeMaterial = (() => {
+                 const sharedData = this._sharedData;
+                 if (mustRebind) {
+                     // Bindable blocks
+-                    for (const block of sharedData.bindableBlocks) {
+-                        block.bind(effect, this, mesh, subMesh);
++                    for (let index = 0; index < sharedData.bindableBlocks.length; index++) {
++                        sharedData.bindableBlocks[index].bind(effect, this, mesh, subMesh);
+                     }
+-                    for (const block of sharedData.forcedBindableBlocks) {
+-                        block.bind(effect, this, mesh, subMesh);
++                    for (let index = 0; index < sharedData.forcedBindableBlocks.length; index++) {
++                        sharedData.forcedBindableBlocks[index].bind(effect, this, mesh, subMesh);
+                     }
+                     // Connection points
+-                    for (const inputBlock of sharedData.inputBlocks) {
+-                        inputBlock._transmit(effect, scene, this);
++                    for (let index = 0; index < sharedData.inputBlocks.length; index++) {
++                        sharedData.inputBlocks[index]._transmit(effect, scene, this);
+                     }
+                 }
+                 else if (!this.isFrozen) {
+-                    for (const block of sharedData.forcedBindableBlocks) {
+-                        block.bind(effect, this, mesh, subMesh);
++                    for (let index = 0; index < sharedData.forcedBindableBlocks.length; index++) {
++                        sharedData.forcedBindableBlocks[index].bind(effect, this, mesh, subMesh);
+                     }
+                 }
+                 this._afterBind(mesh, this._activeEffect, subMesh);
+diff --git a/Materials/Textures/texture.pure.js b/Materials/Textures/texture.pure.js
+index f4d783016ec53ffbdc4939db24d6c3c0883ace71..27c8cec61e236d4cee81de5caa70c050b5475a22 100644
+--- a/Materials/Textures/texture.pure.js
++++ b/Materials/Textures/texture.pure.js
+@@ -664,12 +664,16 @@ let Texture = (() => {
+                 if (this.optimizeUVAllocation && previousIdentity3x2 !== this._cachedIdentity3x2) {
+                     // We flag the materials that are using this texture as "texture dirty" because depending on the fact that the matrix is the identity or not, some defines
+                     // will get different values (see PrepareDefinesForMergedUV), meaning we should regenerate the effect accordingly
+-                    scene.markAllMaterialsAsDirty(1, (mat) => {
+-                        return mat.hasTexture(this);
+-                    });
++                    this._markItsMaterialsAsTextureDirty(scene);
+                 }
+                 return this._cachedTextureMatrix;
+             }
++            /** Haptic: its own function: what a closure captures is made at every call, and most find the matrix they had. */
++            _markItsMaterialsAsTextureDirty(scene) {
++                scene.markAllMaterialsAsDirty(1, (mat) => {
++                    return mat.hasTexture(this);
++                });
++            }
+             /**
+              * Get the current matrix used to apply reflection. This is useful to rotate an environment texture for instance.
+              * @returns The reflection texture transform
 diff --git a/Materials/drawWrapper.js b/Materials/drawWrapper.js
 index 40cb80de8dc483501d307428df8d869f2dfeed3d..39355efd1a4db5cdc535327bf4c69b2a980c42c9 100644
 --- a/Materials/drawWrapper.js
@@ -456,7 +625,7 @@ index f6a3ae46a6644b1e5ed86784c4e5447fc4917418..43c3f5277ed67b8f86a46bdf9430b330
              }
              this._vertexSourceCode = migratedVertexCode;
 diff --git a/Materials/material.pure.js b/Materials/material.pure.js
-index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..9084220d25f81b917e25c6201399f73b8185a3f2 100644
+index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..41e5071f483205f6fb13d8a719e124f7c1bd2eed 100644
 --- a/Materials/material.pure.js
 +++ b/Materials/material.pure.js
 @@ -1458,7 +1458,9 @@ let Material = (() => {
@@ -470,34 +639,38 @@ index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..9084220d25f81b917e25c6201399f73b
                          return;
                      }
                      const clipPlaneState = scene.clipPlane;
-@@ -1699,14 +1701,23 @@ let Material = (() => {
+@@ -1699,13 +1701,25 @@ let Material = (() => {
              _checkScenePerformancePriority() {
                  if (this._scene.performancePriority !== 0 /* ScenePerformancePriority.BackwardCompatible */) {
                      this.checkReadyOnlyOnce = true;
-+                    // One observer per material until the priority changes, not one per readiness pass.
-+                    if (this._performancePriorityObserver) {
-+                        return;
-+                    }
-                     // re-set the flag when the perf priority changes
+-                    // re-set the flag when the perf priority changes
 -                    const observer = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
-+                    this._performancePriorityObserver = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
-+                        this._performancePriorityObserver = null;
-                         this.checkReadyOnlyOnce = false;
-                     });
-                     // if this material is disposed before the scene is disposed, cleanup the observer
--                    this.onDisposeObservable.add(() => {
--                        this._scene.onScenePerformancePriorityChangedObservable.remove(observer);
+-                        this.checkReadyOnlyOnce = false;
 -                    });
-+                    if (!this._performancePriorityDisposeObserved) {
-+                        this._performancePriorityDisposeObserved = true;
-+                        this.onDisposeObservable.add(() => {
-+                            this._scene.onScenePerformancePriorityChangedObservable.remove(this._performancePriorityObserver);
-+                            this._performancePriorityObserver = null;
-+                        });
+-                    // if this material is disposed before the scene is disposed, cleanup the observer
++                    // One observer per material until the priority changes, not one per readiness pass.
++                    if (!this._performancePriorityObserver) {
++                        this._followScenePerformancePriority();
 +                    }
++                }
++            }
++            /** Haptic: its own function: what a closure captures is made at every call, and each readiness pass asks. */
++            _followScenePerformancePriority() {
++                // re-set the flag when the perf priority changes
++                this._performancePriorityObserver = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
++                    this._performancePriorityObserver = null;
++                    this.checkReadyOnlyOnce = false;
++                });
++                // if this material is disposed before the scene is disposed, cleanup the observer
++                if (!this._performancePriorityDisposeObserved) {
++                    this._performancePriorityDisposeObserved = true;
+                     this.onDisposeObservable.add(() => {
+-                        this._scene.onScenePerformancePriorityChangedObservable.remove(observer);
++                        this._scene.onScenePerformancePriorityChangedObservable.remove(this._performancePriorityObserver);
++                        this._performancePriorityObserver = null;
+                     });
                  }
              }
-             /**
 diff --git a/Materials/materialHelper.geometryrendering.js b/Materials/materialHelper.geometryrendering.js
 index db1ee4e93476935494330cab26bad058b109a9ee..8db7784c54d755212747c2afae3d5ee1f524de33 100644
 --- a/Materials/materialHelper.geometryrendering.js
@@ -788,6 +961,22 @@ index f13d8d170562dfa150eb0baf3fa75fa9b0cae62b..2c47fe5a7b97318200a1b601e5fa285b
          this._createTexture(decodedData, internalTexture, options);
          if (fromWorker) {
              // nothing else holds the levels a worker sent, and they are uploaded now: their memory is freed at once, not by a later GC
+diff --git a/Misc/observable.pure.js b/Misc/observable.pure.js
+index f0566a262e8a469488f8383265fa6e2f367f7586..c71064467896009f36ba5d8ff940d7c7d0412df8 100644
+--- a/Misc/observable.pure.js
++++ b/Misc/observable.pure.js
+@@ -280,7 +280,10 @@ export class Observable {
+         state.skipNextObservers = false;
+         state.lastReturnValue = eventData;
+         state.userInfo = userInfo;
+-        for (const obs of this._observers) {
++        // Haptic: by index, here and in the other loops every draw and frame runs: an iterator is an object each time.
++        const observers = this._observers;
++        for (let index = 0; index < observers.length; index++) {
++            const obs = observers[index];
+             if (obs._willBeUnregistered) {
+                 continue;
+             }
 diff --git a/Misc/rgbdTextureTools.js b/Misc/rgbdTextureTools.js
 index 4a3beadf2109e61112863c8d5393a91ba2eba2ec..4bcf520c8dc6fcec6abb58f8cdd101d5ea0169ff 100644
 --- a/Misc/rgbdTextureTools.js
@@ -1339,6 +1528,29 @@ index fd246a28148e137932f584b1ba0a625517bf4b42..4d775789c5cf2093921dabe28e0a1a9b
                          }
                      }
                      else {
+diff --git a/Rendering/renderingManager.js b/Rendering/renderingManager.js
+index bd2832e35040deb24aa240eba33dea4d03f2a270..5e569e5843702f3002e26d4e630cf7dd916b9a2e 100644
+--- a/Rendering/renderingManager.js
++++ b/Rendering/renderingManager.js
+@@ -194,12 +194,14 @@ export class RenderingManager {
+                 }
+             }
+             // Render
+-            for (const step of this._scene._beforeRenderingGroupDrawStage) {
+-                step.action(index);
++            const before = this._scene._beforeRenderingGroupDrawStage;
++            for (let at = 0; at < before.length; at++) {
++                before[at].action(index);
+             }
+             renderingGroup.render(customRenderFunction, renderSprites, renderParticles, activeMeshes, renderDepthOnlyMeshes, renderOpaqueMeshes, renderAlphaTestMeshes, renderTransparentMeshes, customRenderTransparentSubMeshes);
+-            for (const step of this._scene._afterRenderingGroupDrawStage) {
+-                step.action(index);
++            const after = this._scene._afterRenderingGroupDrawStage;
++            for (let at = 0; at < after.length; at++) {
++                after[at].action(index);
+             }
+             // After Observable
+             this._notifyRenderingGroupObservers(this._scene.onAfterRenderingGroupObservable, info, renderingGroupMask);
 diff --git a/Shaders/extractHighlights.fragment.js b/Shaders/extractHighlights.fragment.js
 index 8c5a7b8be60b91d7a9d3f570643a765c56c2ea1d..3a34703c821b1bd5d67e21f5835c0677a16945d4 100644
 --- a/Shaders/extractHighlights.fragment.js
@@ -1479,10 +1691,34 @@ index c56c555387ad242edd3c4eb1175924180dcde500..06e318eb6dd98d7d3c994a0d4f4bc0d6
      /**
       * Freeze all materials
 diff --git a/scene.pure.js b/scene.pure.js
-index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125b689a7ae 100644
+index 777c892891417fe02deb10b32553b75b367142c3..a1cac46f125b0f4dbd582af634350c52bd16126f 100644
 --- a/scene.pure.js
 +++ b/scene.pure.js
-@@ -2016,7 +2016,7 @@ export class Scene {
+@@ -638,6 +638,12 @@ export class Scene {
+     get lightsEnabled() {
+         return this._lightsEnabled;
+     }
++    /** Haptic: its own function: what a closure captures is made at every call, and a frame sets no cameras. */
++    _observeActiveCameras(cameras) {
++        this._unObserveActiveCameras = _ObserveArray(cameras, () => {
++            this.onActiveCamerasChanged.notifyObservers(this);
++        });
++    }
+     /** All of the active cameras added to this scene. */
+     get activeCameras() {
+         return this._activeCameras;
+@@ -648,9 +654,7 @@ export class Scene {
+             this._unObserveActiveCameras = null;
+         }
+         if (cameras) {
+-            this._unObserveActiveCameras = _ObserveArray(cameras, () => {
+-                this.onActiveCamerasChanged.notifyObservers(this);
+-            });
++            this._observeActiveCameras(cameras);
+         }
+         this._activeCameras = cameras;
+     }
+@@ -2016,7 +2020,7 @@ export class Scene {
              const hardwareInstancedRendering = mesh.hasThinInstances ||
                  mesh.getClassName() === "InstancedMesh" ||
                  mesh.getClassName() === "InstancedLinesMesh" ||
@@ -1491,7 +1727,18 @@ index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125
              // Is Ready For Mesh
              for (const step of this._isReadyForMeshStage) {
                  if (!step.action(mesh, hardwareInstancedRendering)) {
-@@ -5014,20 +5014,21 @@ export class Scene {
+@@ -4907,8 +4911,8 @@ export class Scene {
+         }
+         this.onAfterRenderTargetsRenderObservable.notifyObservers(this);
+         // We must keep these steps because the procedural texture component relies on them.
+-        for (const step of this._beforeClearStage) {
+-            step.action();
++        for (let index = 0; index < this._beforeClearStage.length; index++) {
++            this._beforeClearStage[index].action();
+         }
+         // Process meshes
+         if (this._engine.snapshotRendering && this._engine.snapshotRenderingMode === 1) {
+@@ -5014,20 +5018,21 @@ export class Scene {
       * Render the scene
       * @param updateCameras defines a boolean indicating if cameras must update according to their inputs (true by default)
       * @param ignoreAnimations defines a boolean indicating if animations should not be executed (false by default)
@@ -1516,7 +1763,7 @@ index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125
          if (this.onReadyObservable.hasObservers() && this._executeWhenReadyTimeoutId === null) {
              this._checkIsReady();
          }
-@@ -5052,7 +5053,7 @@ export class Scene {
+@@ -5052,7 +5057,7 @@ export class Scene {
          this.resetCachedMaterial();
          this.onBeforeAnimationsObservable.notifyObservers(this);
          // Actions
@@ -1525,7 +1772,18 @@ index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125
              this.actionManager.processTrigger(11);
          }
          // Animations
-@@ -5227,8 +5228,10 @@ export class Scene {
+@@ -5060,8 +5065,8 @@ export class Scene {
+             this.animate();
+         }
+         // Before camera update steps
+-        for (const step of this._beforeCameraUpdateStage) {
+-            step.action();
++        for (let index = 0; index < this._beforeCameraUpdateStage.length; index++) {
++            this._beforeCameraUpdateStage[index].action();
+         }
+         // Update Cameras
+         if (updateCameras) {
+@@ -5227,11 +5232,13 @@ export class Scene {
              }
          }
          this._inputManager._updateMeshUnderPointer();
@@ -1536,5 +1794,10 @@ index 777c892891417fe02deb10b32553b75b367142c3..af6a1e037ec1c1de27917070ed668125
 +            this._checkIntersections();
 +        }
          // Executes the after render stage actions.
-         for (const step of this._afterRenderStage) {
-             step.action();
+-        for (const step of this._afterRenderStage) {
+-            step.action();
++        for (let index = 0; index < this._afterRenderStage.length; index++) {
++            this._afterRenderStage[index].action();
+         }
+         // After render
+         if (this.afterRender) {

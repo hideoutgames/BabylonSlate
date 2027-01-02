@@ -339,7 +339,7 @@ class OwnedGPUParticleSystem extends GPUParticleSystem {
  * stepped: `listed` is the view's list, and Babylon draws a system only with its emitter in it (`_renderParticles`).
  */
 export function stepGpuParticles(scene: Scene, camera: Camera, listed: readonly AbstractMesh[] | null): void {
-  if (!scene.particlesEnabled || !listed) return;
+  if (!scene.particlesEnabled || !listed || scene.particleSystems.length === 0) return;
   const emitters = new Set<unknown>();
   const drawn: OwnedGPUParticleSystem[] = [];
   for (const system of scene.particleSystems) {

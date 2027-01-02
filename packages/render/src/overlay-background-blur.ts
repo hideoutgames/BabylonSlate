@@ -492,7 +492,7 @@ function grabBackground(mesh: AbstractMesh): void {
   // Row vectors: clip = [x y 0 1] · world · viewProjection.
   const transform = mesh.getWorldMatrix().multiplyToRef(scene.getTransformMatrix(), scratchMatrix).asArray();
   for (let index = 0; index < 4; index += 1) {
-    const [x, y] = CORNERS[index]!;
+    const corner = CORNERS[index]!, x = corner[0], y = corner[1];
     const cw = x * transform[3]! + y * transform[7]! + transform[15]!;
     if (!(cw > 0)) return;
     scratchXs[index] = vx + ((x * transform[0]! + y * transform[4]! + transform[12]!) / cw * 0.5 + 0.5) * vw;

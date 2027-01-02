@@ -125,7 +125,16 @@ function drawsGameOutlines(view: SharedOutlineView): boolean {
   return GAME_OUTLINE_GROUPS.some((group) => view.groupActive(group));
 }
 
-export type ForwardSceneGraphResult = { path: "frameGraph"; drewOutput?: true };
+export type ForwardSceneGraphResult = { readonly path: "frameGraph"; readonly drewOutput?: true };
+/** What most frames answer, the same object each time: nobody writes to an answer. */
+const DREW = { path: "frameGraph", drewOutput: true } as const, SKIPPED_GRAPH = { path: "frameGraph" } as const;
+const DREW_STALE = { path: "frameGraph", drewOutput: true, rendered: false } as const, SKIPPED_STALE = { path: "frameGraph", rendered: false } as const;
+const ADMITTED = { path: "frameGraph", ready: true } as const, NOT_ADMITTED = { path: "frameGraph", ready: false } as const;
+
+/** Where a view draws: its size, the scale of the picture it shows, and its target's attachments. */
+interface SceneOutput { width: number; height: number; scale: number; color: InternalTexture | null; depth: InternalTexture | null }
+const emptyOutput = (): SceneOutput => ({ width: 0, height: 0, scale: 1, color: null, depth: null });
+type FrameCapture = NonNullable<ReturnType<typeof activeRenderFrameCapture>>;
 type ForwardSceneFrameGraphOptions = {
   /**
    * An auxiliary view (a High or Full Quality Render Target Capture) drawn inside the
@@ -769,6 +778,7 @@ export class ForwardSceneFrameGraph {
   private probeLights: Light[] | undefined = [];
   private probeFlags: boolean[] | undefined = [];
   private readonly sceneObjects: FrameGraphObjectList = { meshes: null, particleSystems: null };
+  private readonly currentOutput = emptyOutput();
   private graphRender: Scene["customRenderFunction"];
   // Scene.render already updates the selected camera. The pinned graph
   // function would update every scene camera a second time if passed true.
@@ -1293,15 +1303,17 @@ export class ForwardSceneFrameGraph {
       this.hearDrawable();
       heard = !this.lostDrawable;
       this.lostDrawable = false;
-      if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
-      this.heardDrawable.clear();
+      if (this.heardDrawable.size > 0) {
+        if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
+        this.heardDrawable.clear();
+      }
     } else heard = this.drawableChanges.drain(this.visitDrawableChange);
     if (!heard) {
       // Fell too far behind: the changes it lost may have made any undrawn mesh drawable.
       for (const mesh of this.scene.meshes) this.followDrawable(mesh);
       this.markReadinessDirty("drawable");
     }
-    for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
+    if (this.polledUndrawn.size > 0) for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
   }
 
   /** Moves what the journal names into `heardDrawable`. */
@@ -1450,7 +1462,7 @@ export class ForwardSceneFrameGraph {
       // current demand, and that preparation's own probe compiles it under the pass that draws it.
       // An auxiliary view draws only inside the scene view's ready frames, and
       // the scene probe would bind (refit) shadow maps for its camera.
-      if (!this.auxiliary && !this.timedProbe(() => this.collectingEffects(() => isSceneFrameReady(this.scene, [], isBuiltInWaterMesh)))) {
+      if (!this.auxiliary && !this.probeScene()) {
         this.noteFailedProbe();
         return false;
       }
@@ -1458,6 +1470,11 @@ export class ForwardSceneFrameGraph {
     }
     this.markGraphProbed();
     return true;
+  }
+
+  /** The Scene's own probe, which few frames need: here, since what its closures capture is made at every call of the function that holds them. */
+  private probeScene(): boolean {
+    return this.timedProbe(() => this.collectingEffects(() => isSceneFrameReady(this.scene, [], isBuiltInWaterMesh)));
   }
 
   /** A strict probe runs: count why, while measuring. */
@@ -1589,7 +1606,7 @@ export class ForwardSceneFrameGraph {
     // Preparation rejects with this reason, so the owner surfaces it.
     const reason = this.unsupported(camera) ?? this.failure;
     if (reason) return { path: "frameGraph", reason, ready: false, preparationRequired: true };
-    const outputCurrent = this.outputMatches(this.output(camera));
+    const outputCurrent = this.outputCurrent(camera);
     if (this.graph && !outputCurrent) this.markReadinessDirty("output");
     if (this.pending) return { path: "frameGraph", ready: false };
     if (!this.graph || this.preparedPostProcessRevision !== this.postProcessRevision ||
@@ -1598,8 +1615,7 @@ export class ForwardSceneFrameGraph {
       return { path: "frameGraph", ready: false, preparationRequired: true };
     this.assignCamera(camera);
     this.syncSceneInputs();
-    if (!probe || !this.probeDirty()) return { path: "frameGraph", ready: false };
-    return { path: "frameGraph", ready: true };
+    return probe && this.probeDirty() ? ADMITTED : NOT_ADMITTED;
   }
 
   /** What `render` does before it draws (its `readiness` pass): the frame's skip, or undefined once it may draw. */
@@ -1614,7 +1630,7 @@ export class ForwardSceneFrameGraph {
       this.admittedChecks !== this.strictChecks)
       this.syncShadowAdmission(camera);
     this.refreshFailure(camera);
-    const outputCurrent = this.outputMatches(this.output(camera));
+    const outputCurrent = this.outputCurrent(camera);
     const reason =
       this.unsupported(camera) ??
       this.failure ??
@@ -1682,16 +1698,14 @@ export class ForwardSceneFrameGraph {
         // Inside the owning view's frame: its Scene.render already stepped
         // animation and particles and ran the render observers this frame.
         this.scene.activeCamera = camera;
-        const execute = () => { graph.execute(); this.endDraw(); };
-        if (capture) capture.frameGraph(this.scene, graph, this.work.graphBuilds, execute);
-        else execute();
+        if (capture) this.captureAuxiliary(capture, graph);
+        else this.drawAuxiliary(graph);
       } else {
         this.scene.frameGraph = graph;
         this.scene.activeCamera = camera;
         this.graphRender = this.scene.customRenderFunction!;
         this.scene.customRenderFunction = this.pinnedGraphRender;
-        if (capture) capture.frameGraph(this.scene, graph, this.work.graphBuilds,
-          () => renderSceneWithGameTime(this.scene, updateCameras));
+        if (capture) this.captureScene(capture, graph, updateCameras);
         else renderSceneWithGameTime(this.scene, updateCameras);
       }
       // What Scene.render's after-render observers changed stales the next frame's probe, not this frame.
@@ -1699,7 +1713,7 @@ export class ForwardSceneFrameGraph {
       // A Scene.render that never ran the graph's render function has no draw end: the whole call is the window.
       const ran = this.drawnRevision !== undefined;
       const drawn = this.drawnRevision ?? this.readinessRevision;
-      return { path: "frameGraph", ...(ran ? { drewOutput: true } : {}), ...(revision === drawn ? {} : { rendered: false }) };
+      return revision === drawn ? ran ? DREW : SKIPPED_GRAPH : ran ? DREW_STALE : SKIPPED_STALE;
     } finally {
       if (!this.auxiliary) this.scene.frameGraph = null;
       this.scene.activeCamera = this.auxiliary ? previousCamera : camera;
@@ -1723,6 +1737,20 @@ export class ForwardSceneFrameGraph {
       }
       endGraphCameraWrite(this.scene);
     }
+  }
+
+  private drawAuxiliary(graph: FrameGraph): void {
+    graph.execute();
+    this.endDraw();
+  }
+
+  // A frame report's own steps: a closure's variables are made at every call of the one that holds it.
+  private captureAuxiliary(capture: FrameCapture, graph: FrameGraph): void {
+    capture.frameGraph(this.scene, graph, this.work.graphBuilds, () => { this.drawAuxiliary(graph); });
+  }
+
+  private captureScene(capture: FrameCapture, graph: FrameGraph, updateCameras: boolean): void {
+    capture.frameGraph(this.scene, graph, this.work.graphBuilds, () => renderSceneWithGameTime(this.scene, updateCameras));
   }
 
   /**
@@ -1864,6 +1892,10 @@ export class ForwardSceneFrameGraph {
     // cached Material) is not saved and restored either. A light, a caster or a mesh that appears takes the full path
     // on that same call.
     if (!this.scene.lights.length && sceneLightingSettledWithoutLights(this.scene) && (!controller || controller.admitsNothing())) return;
+    this.admitShadows(camera, controller);
+  }
+
+  private admitShadows(camera: Camera, controller: ReturnType<typeof findSceneShadowController>): void {
     const started = this.measureWork ? performance.now() : 0;
     if (this.measureWork) this.work.shadowAdmissions += 1;
     withSceneReadinessState(this.scene, () => {
@@ -2599,25 +2631,36 @@ export class ForwardSceneFrameGraph {
     this.effectsGraph?.setCamera(camera);
   }
 
-  private output(camera: Camera) {
+  private output(camera: Camera): SceneOutput {
+    return this.readOutput(camera, emptyOutput());
+  }
+
+  private readOutput(camera: Camera, output: SceneOutput): SceneOutput {
     const target = camera.outputRenderTarget;
     const size = target?.getSize();
     const engine = this.scene.getEngine();
-    return {
-      width: size?.width ?? engine.getRenderWidth(true),
-      height: size?.height ?? engine.getRenderHeight(true),
-      // Only a scene view drawing into the backbuffer scales.
-      scale: target || this.auxiliary ? 1 : sceneOutputScale(this.scene),
-      color: target?.getInternalTexture() ?? null,
-      depth: target?.depthStencilTexture ?? null,
-    };
+    output.width = size?.width ?? engine.getRenderWidth(true);
+    output.height = size?.height ?? engine.getRenderHeight(true);
+    // Only a scene view drawing into the backbuffer scales.
+    output.scale = target || this.auxiliary ? 1 : sceneOutputScale(this.scene);
+    output.color = target?.getInternalTexture() ?? null;
+    output.depth = target?.depthStencilTexture ?? null;
+    return output;
   }
 
   /** Whether the prepared graph was built for this exact output size, scale and attachments. */
-  private outputMatches(output: ReturnType<ForwardSceneFrameGraph["output"]>): boolean {
+  private outputMatches(output: SceneOutput): boolean {
     return this.preparedWidth === output.width && this.preparedHeight === output.height && this.preparedScale === output.scale &&
       // A seamless view stores each picture in the target its owner names, which its graph never imports.
       (this.auxiliary?.seamless !== undefined || (this.outputColor === output.color && this.outputDepth === output.depth));
+  }
+
+  /** `outputMatches` of `camera`'s output as it is now, which every frame asks twice: read into a kept object. */
+  private outputCurrent(camera: Camera): boolean {
+    const output = this.readOutput(camera, this.currentOutput), current = this.outputMatches(output);
+    // It holds no target between frames.
+    output.color = output.depth = null;
+    return current;
   }
 
   /**

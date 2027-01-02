@@ -479,16 +479,29 @@ function holdsNoAlbedo(binding: AlbedoBinding, alwaysBlend: boolean): boolean {
     binding.identity === undefined && binding.failed === undefined && binding.alwaysBlend === alwaysBlend && binding.unlit.blend === alwaysBlend;
 }
 
+const NO_OPTIONS = {};
+
 export function applyAlbedoTexture(
   mesh: AbstractMesh,
   _scene: Scene,
   textureGuid: string | null | undefined,
   assets?: MeshAssetContext,
-  options: { alwaysBlend?: boolean; tilemap?: boolean; shadingMode?: SurfaceShadingMode } = {},
+  options: { alwaysBlend?: boolean; tilemap?: boolean; shadingMode?: SurfaceShadingMode } = NO_OPTIONS,
 ): void {
-  let binding = albedoBindings.get(mesh);
+  const binding = albedoBindings.get(mesh);
   // Without a texture before and now: nothing of it is left to end.
   if (!textureGuid && binding && !options.tilemap && !options.shadingMode && holdsNoAlbedo(binding, options.alwaysBlend === true)) return;
+  bindAlbedoTexture(mesh, textureGuid, assets, options);
+}
+
+/** Its own function: what its closures capture is made at every call, and most calls change nothing. */
+function bindAlbedoTexture(
+  mesh: AbstractMesh,
+  textureGuid: string | null | undefined,
+  assets: MeshAssetContext | undefined,
+  options: { alwaysBlend?: boolean; tilemap?: boolean; shadingMode?: SurfaceShadingMode },
+): void {
+  let binding = albedoBindings.get(mesh);
   const scene = mesh.getScene();
   if (!binding) {
     binding = { material: null, key: SPRITE_MATERIAL, unlit: albedoUnlitBinding(null, false) };

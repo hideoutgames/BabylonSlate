@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ClassRegistry, World } from "@haptic/object-model";
 import { InputResolver, type InputMappings, type RawInputEvent } from "@haptic/input";
 import type { FocusNavigationSettings } from "@haptic/core";
@@ -652,5 +652,20 @@ describe("SceneLayer focus navigation", () => {
     f.tick([...tap("KeyL"), ...tap("KeyF")]);
     expect(f.navigation.getFocused()).toBe(b.component);
     expect(f.events).toContain("b-focus:onClick");
+  });
+
+  it("resolves, of all the project's inputs, the two it reads", () => {
+    const resolve = vi.spyOn(InputResolver.prototype, "resolve");
+    try {
+      const f = fixture({ navigationInputGuid: "nav", activateInputGuid: "accept" }, {
+        actions: [{ id: "accept", name: "Accept", bindings: [{ device: "key", code: "KeyF" }] }, ...Array.from({ length: 20 }, (_, index) => ({ id: `action-${index}`, name: `Action ${index}`, bindings: [] }))],
+        axes: [{ id: "nav", name: "Menu", kind: "2d", bindings: [{ device: "key", code: "KeyL", component: "x" }] }, { id: "walk", name: "Walk", kind: "2d", bindings: [{ device: "key", code: "KeyL", component: "x" }] }],
+      });
+      f.add("a", 0, 0, { focusInitial: true });
+      f.tick();
+      f.tick(tap("KeyL"));
+      const navigations = resolve.mock.results.filter((_, index) => resolve.mock.contexts[index] !== f.resolver).map(({ value }) => Object.keys((value as ReturnType<InputResolver["resolve"]>).inputs).sort());
+      expect(navigations).toEqual([["accept", "nav"], ["accept", "nav"]]);
+    } finally { resolve.mockRestore(); }
   });
 });

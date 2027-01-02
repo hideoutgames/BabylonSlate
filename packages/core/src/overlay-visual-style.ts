@@ -28,12 +28,18 @@ export function overlayOpacityValue(value: unknown): number {
 }
 
 export function parseOverlayVisualStyle(value: unknown): OverlayVisualStyle {
-  const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const finite = (v: unknown, fallback: number) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
-  const raw = source.tint as Record<string, unknown> | unknown[] | undefined;
-  const tint = Array.isArray(raw) ? raw : raw ? [raw.x ?? raw.r, raw.y ?? raw.g, raw.z ?? raw.b, raw.w ?? raw.a] : [];
+  const source = (value && typeof value === "object" ? value : NO_STYLE) as Record<string, unknown>;
+  const raw = (source.tint || NO_STYLE) as Record<string, unknown> | unknown[];
+  const list = Array.isArray(raw);
   return {
     opacity: overlayOpacityValue(source.opacity),
-    tint: [Math.max(0, finite(tint[0], 1)), Math.max(0, finite(tint[1], 1)), Math.max(0, finite(tint[2], 1)), Math.max(0, Math.min(1, finite(tint[3], 1)))],
+    tint: [
+      Math.max(0, finite(list ? raw[0] : raw.x ?? raw.r)), Math.max(0, finite(list ? raw[1] : raw.y ?? raw.g)), Math.max(0, finite(list ? raw[2] : raw.z ?? raw.b)),
+      Math.max(0, Math.min(1, finite(list ? raw[3] : raw.w ?? raw.a))),
+    ],
   };
 }
+
+/** What no style holds: read in every frame a style animates, which makes only the style it returns. */
+const NO_STYLE = {};
+const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : 1;

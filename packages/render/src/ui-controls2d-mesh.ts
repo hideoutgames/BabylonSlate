@@ -1,13 +1,15 @@
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { createEnginePlane, topLeftVertexData } from "./engine-primitives";
-import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateDiscVertexData } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { CreatePlaneVertexData } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import type { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { FrameSet, parseUIControl2DProperties, TEXT2D_LINE_WRAP_KEY, text2DCharacters, uiControl2DDisplayText, uiControl2DFraction, uiControl2DPartAssets, uiControl2DThumb, type SceneLayerHitTest, type UIControl2DProperties } from "@haptic/core";
 import { applyAlbedoTexture, restoreAlbedoMaterial, type MeshAssetContext } from "./mesh-assets";
+import { childrenOf } from "./node-children";
 import { drawUnclipped } from "./overlay-layout-render";
 import { applyUserInterfaceFallback, type OverlayUnlitFallback } from "./overlay-texture-quad";
 import { acceptsUserInterfaceMaterial } from "./user-interface-material";
@@ -65,14 +67,28 @@ export function uiControl2DMesh(mesh: AbstractMesh): UIControl2DMesh | undefined
 /** Authored materials are borrowed. Texture bindings retain and release their own leases. */
 export function refreshUIControl2DMaterials(root: Mesh, assets?: MeshAssetContext): void {
   refreshControl(root, assets);
-  for (const mesh of root.getChildMeshes()) refreshControl(mesh, assets);
+  refreshControlsBelow(root, assets);
 }
+
+/** The meshes below `node`, parents first, as `getChildMeshes` lists them: a control asks for each new value. */
+function refreshControlsBelow(node: Node, assets?: MeshAssetContext): void {
+  const children = childrenOf(node);
+  if (children) for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    if (child instanceof AbstractMesh) refreshControl(child, assets);
+    refreshControlsBelow(child, assets);
+  }
+}
+
+/** What `refreshControl` last asked for: read at once, one part after the other. */
+const partAssets = { materialGuid: null, textureGuid: null };
 
 function refreshControl(mesh: AbstractMesh, assets?: MeshAssetContext): void {
   const visual = controls.get(mesh);
   if (!visual) return;
-  for (const surface of visual.surfaces) {
-    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
+  for (let at = 0; at < visual.surfaces.length; at += 1) {
+    const surface = visual.surfaces[at]!;
+    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled, partAssets);
     const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
     // Only a User Interface Material; any other leaves the part as a missing one does.
     const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;
@@ -87,7 +103,9 @@ function refreshControl(mesh: AbstractMesh, assets?: MeshAssetContext): void {
       else surface.fallback.apply();
     }
     if (surface.role === "background") {
-      for (const child of mesh.getChildMeshes()) if (child.metadata?.uiControl2DOption) copyMaterialOf(child, surface.mesh);
+      const children = childrenOf(mesh);
+      // The option rows of an open list are its own children.
+      if (children) for (let index = 0; index < children.length; index += 1) if (children[index]!.metadata?.uiControl2DOption) copyMaterialOf(children[index] as AbstractMesh, surface.mesh);
     }
   }
 }
@@ -204,9 +222,11 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       setVector(part.position, x, y, z);
     };
     const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption, listBar];
+    const showPart = (part: Mesh) => { if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part)); };
+    const showLabel = ({ mesh: text }: { mesh: Mesh }) => { showPart(text); };
     const showParts = () => {
-      for (const part of parts) if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part));
-      for (const { mesh: text } of labels.values()) if (text.isEnabled(false) !== shown.has(text)) text.setEnabled(shown.has(text));
+      for (let index = 0; index < parts.length; index += 1) showPart(parts[index]!);
+      labels.forEach(showLabel);
     };
     /**
      * Whether pointers find the control now, written on its mesh, where the assignment's stamp may have put its actor's.
@@ -247,7 +267,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       // Written only when focus changes it.
       const backgroundColor = visual.focused ? BACKGROUND_FOCUSED : BACKGROUND;
       if (background.fallback.binding.color !== backgroundColor) updateUnlitBinding(background.fallback.binding, { color: backgroundColor });
-      if (["2DSliderComponent", "2DRangeSliderComponent", "2DProgressBarComponent"].includes(kind)) {
+      if (kind === "2DSliderComponent" || kind === "2DRangeSliderComponent" || kind === "2DProgressBarComponent") {
         const vertical = p.orientation === "vertical";
         const length = vertical ? p.height : p.width;
         const cross = vertical ? p.width : p.height;
@@ -344,7 +364,8 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         applyOverlayVisualStyle(listBar, p);
       }
       showParts();
-      for (const row of menu) {
+      for (let at = 0; at < menu.length; at += 1) {
+        const row = menu[at]!;
         row.isPickable = interactive;
         row.metadata = { ...row.metadata, overlayHitTest: interactive ? "block" : "ignore" };
         applyOverlayVisualStyle(row, p);

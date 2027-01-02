@@ -466,8 +466,8 @@ function attachEffects(
   const tickEffects = (time: number) => {
     const paused = isPaused?.() === true;
     context.time = time;
-    for (const entry of effectEntries) {
-      const { item, sample } = entry;
+    for (let at = 0; at < effectEntries.length; at += 1) {
+      const entry = effectEntries[at]!, { item, sample } = entry;
       // A paused glyph holds its last sample once it has one.
       if (!paused || !entry.sampled) {
         context.index = item.index;

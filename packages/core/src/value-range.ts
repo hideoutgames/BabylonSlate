@@ -13,9 +13,13 @@ export type ValueRange = {
 /** Every channel of a colour that takes no brighter value. */
 export const COLOR_RANGE = { min: 0, max: 1 } as const satisfies ValueRange;
 
+/** Its own function, as what its closure captures is made at every call: styles are held to their ranges in every frame they animate. */
+const nearestOf = (oneOf: readonly number[], value: number): number =>
+  oneOf.reduce((nearest, entry) => Math.abs(entry - value) < Math.abs(nearest - value) ? entry : nearest);
+
 /** `value` held to `range`; `value` must be finite. */
 export function holdToRange(value: number, { min = -Infinity, max = Infinity, whole, oneOf }: ValueRange): number {
-  if (oneOf) return oneOf.reduce((nearest, entry) => Math.abs(entry - value) < Math.abs(nearest - value) ? entry : nearest);
+  if (oneOf) return nearestOf(oneOf, value);
   return Math.min(max, Math.max(min, whole ? Math.round(value) : value));
 }
 

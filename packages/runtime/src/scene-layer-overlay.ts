@@ -119,6 +119,20 @@ interface SceneLayerOverlayHost {
 
 const CENTRED_STICKS: Joystick2DAxisSource = { touchAxis: () => 0 };
 
+/** What `SceneLayerOverlay.frameOf` keeps of a layer: what it was worked out from, its view and its layout's canvas. */
+interface LayerFrame {
+  sizeMode: SceneLayer["canvas"]["sizeMode"];
+  rootAnchor: SceneLayer["canvas"]["rootAnchor"];
+  scaling: SceneLayer["canvas"]["scaling"];
+  customWidth: number;
+  customHeight: number;
+  /** The output in design pixels; -1 where it frames its own canvas. */
+  width: number;
+  height: number;
+  view: SceneLayerRect;
+  layout: OverlayLayoutCanvas;
+}
+
 /**
  * Scene Layer overlay: layout and virtualization (Canvas slots following the
  * view from each top-level actor's design pose), the safe area and Play canvas size, pointer, scroll, control and
@@ -163,6 +177,8 @@ export class SceneLayerOverlay {
   private outputDesignSize: { width: number; height: number } | null = null;
   /** Desired layers' views as the compositor measured them (`sceneLayerView`). */
   private readonly measuredViews = new Map<string, SceneLayerRect>();
+  /** Each layer's canvas and the view of it, while what they are worked out from stays (`frameOf`). */
+  private readonly frames = new Map<string, LayerFrame>();
   private spawnDepth = 0;
   private readonly deps: SceneLayerOverlayDeps;
   private readonly host: SceneLayerOverlayHost;
@@ -299,9 +315,26 @@ export class SceneLayerOverlay {
     }
     // A Layer Component's hosted layer frames its canvas: its target is the canvas (World), or the canvas moves to
     // where the component shows on screen (Screen), which only the renderer knows.
-    if (layer.ownerComponent) return sceneLayerView(this.canvasRect(layer), layer.canvas, null);
-    const measured = layer.canvas.sizeMode === "desired" ? this.measuredViews.get(layer.guid) : undefined;
-    return measured ?? sceneLayerView(this.canvasRect(layer), layer.canvas, this.screen());
+    const measured = !layer.ownerComponent && layer.canvas.sizeMode === "desired" ? this.measuredViews.get(layer.guid) : undefined;
+    return measured ?? this.frameOf(layer).view;
+  }
+
+  /**
+   * `layer`'s canvas, the view of it and what its layout reads of both (`sceneLayerLayoutCanvas`), worked out anew only
+   * when its design, its owner or the output's size changed: every tick's layout asks for all three. Nobody writes to them.
+   */
+  private frameOf(layer: SceneLayer): LayerFrame {
+    const { sizeMode, rootAnchor, scaling, customSizePx } = layer.canvas, screen = layer.ownerComponent ? null : this.outputDesignSize;
+    const width = screen?.width ?? -1, height = screen?.height ?? -1, held = this.frames.get(layer.guid);
+    if (held && held.sizeMode === sizeMode && held.rootAnchor === rootAnchor && held.scaling === scaling && held.customWidth === customSizePx.width &&
+      held.customHeight === customSizePx.height && held.width === width && held.height === height) return held;
+    const canvas = this.canvasRect(layer);
+    const frame: LayerFrame = {
+      sizeMode, rootAnchor, scaling, customWidth: customSizePx.width, customHeight: customSizePx.height, width, height,
+      view: sceneLayerView(canvas, layer.canvas, screen), layout: sceneLayerLayoutCanvas(canvas, layer.canvas, screen),
+    };
+    this.frames.set(layer.guid, frame);
+    return frame;
   }
 
   /**
@@ -310,8 +343,7 @@ export class SceneLayerOverlay {
    * hosted layer frames its canvas, so nothing moves.
    */
   private layoutCanvas(layer: SceneLayer): OverlayLayoutCanvas {
-    const canvas = this.canvasRect(layer);
-    return sceneLayerLayoutCanvas(canvas, layer.canvas, layer.ownerComponent ? null : this.screen());
+    return this.frameOf(layer).layout;
   }
 
   /** The compositor measured a Desired layer's content: its view for cursor projection and the safe area. */
@@ -849,6 +881,7 @@ export class SceneLayerOverlay {
   /** Drop a removed layer's layout, virtualization and focus state. */
   forget(layerGuid: string): void {
     this.measuredViews.delete(layerGuid);
+    this.frames.delete(layerGuid);
     this.layout.remove(layerGuid);
     this.virtualization.remove(layerGuid);
     this.virtualized.delete(layerGuid);

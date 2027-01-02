@@ -170,9 +170,10 @@ function guardAlphaToCoverage(engine: CoverageEngine): void {
     this._gl?.colorMask(write, write, write, write && !this.hapticKeepsAlpha);
   };
   const setAlphaMode = engine.setAlphaMode.bind(engine);
-  engine.setAlphaMode = (mode, ...rest) => {
+  // Its parameters by name: a rest list is made for every draw.
+  engine.setAlphaMode = (mode, noDepthWriteChange, targetIndex) => {
     if (mode !== Constants.ALPHA_DISABLE) endAlphaToCoverage(engine);
-    return setAlphaMode(mode, ...rest);
+    setAlphaMode(mode, noDepthWriteChange, targetIndex);
   };
 }
 

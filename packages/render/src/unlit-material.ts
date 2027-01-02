@@ -363,8 +363,8 @@ function rebindPerMesh(material: NodeMaterial, blocks: readonly NodeMaterialBloc
     if (!material.isFrozen) return;
     const effect = material.getEffect();
     if (!effect) return;
-    for (const block of perMesh) block.bind(effect, material, mesh as Mesh);
-    for (const block of lighting) block.bindReceiver(effect, mesh);
+    for (let index = 0; index < perMesh.length; index += 1) perMesh[index]!.bind(effect, material, mesh as Mesh);
+    for (let index = 0; index < lighting.length; index += 1) lighting[index]!.bindReceiver(effect, mesh);
   });
 }
 
@@ -381,7 +381,7 @@ function pinAttributeDefines(material: NodeMaterial, textured: boolean, normals 
       changed = pinDefine(defines, "TANGENT", false) || changed;
       changed = pinDefine(defines, "VERTEXCOLOR_NME", mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind)) || changed;
       changed = pinDefine(defines, "UV1", textured && mesh.isVerticesDataPresent(VertexBuffer.UVKind)) || changed;
-      for (const name of UNREAD_UV_DEFINES) changed = pinDefine(defines, name, false) || changed;
+      for (let index = 0; index < UNREAD_UV_DEFINES.length; index += 1) changed = pinDefine(defines, UNREAD_UV_DEFINES[index]!, false) || changed;
       // As Babylon's own: the geometry pass's defines.
       const oit = material.needAlphaBlendingForMesh(mesh) && scene.useOrderIndependentTransparency;
       PrepareDefinesForPrePass(scene, defines, !oit);
@@ -549,7 +549,7 @@ export function isUnlitMaterial(material: Material | null | undefined): material
 /** Whether `material` is an unlit Material instance that draws MSDF glyphs (`UnlitMaterialKey.msdf`). */
 export function isMsdfUnlitMaterial(material: Material): boolean {
   const key = instanceOf.get(material)?.key;
-  return key !== undefined && surfaceKind(key).msdf;
+  return key !== undefined && key.textured && key.msdf === true;
 }
 
 /**
@@ -575,6 +575,11 @@ export function setUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, bind
   // Asked again with what it draws, as a control's parts are at each value a game gives it: nothing to write or make.
   const drawn = memberOf.get(mesh);
   if (drawn && mesh.material === drawn.material && hasUnlitBinding(mesh) && unlitBinding(mesh) === binding && sameKey(drawn.key, key)) return drawn.material;
+  return changeUnlitMaterial(mesh, key, binding);
+}
+
+/** Its own function: what its closure captures is made at every call, and most of `setUnlitMaterial`'s change nothing. */
+function changeUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, binding: UnlitBinding): NodeMaterial {
   const material = unlitMaterial(mesh.getScene(), key);
   const instance = instanceOf.get(material)!;
   const previous = memberOf.get(mesh);
