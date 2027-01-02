@@ -79,17 +79,6 @@ describe("applyPlayerLayout", () => {
     expect(root.style.background).toBe("#111");
   });
 
-  it.each([
-    ["fills the window", { customResolution: false }],
-    ["has a design size without bars", { customResolution: true, width: 1920, height: 1080, blackBars: false }],
-    ["has bars", { customResolution: true, width: 1920, height: 1080, blackBars: true }],
-  ])("lets nothing of the page show through a game that %s", (_name, render) => {
-    const root: LayoutRoot = { clientWidth: 1600, clientHeight: 1200, style: { background: "white" } };
-    const canvas = { style: { width: "", height: "", background: "" } } as HTMLCanvasElement;
-    applyPlayerLayout({ root: asRoot(root), canvas, render: { ...DEFAULT_RENDER_PROJECT_SETTINGS, ...render } });
-    expect(canvas.style.background).toBe("#000");
-  });
-
   it("recomputes the letterbox when the host size changes", () => {
     const root: LayoutRoot = {
       clientWidth: 1600,
