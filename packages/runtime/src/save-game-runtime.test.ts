@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene, createDefaultSceneLayer, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createMeshComponent, type DataAssetCatalogEntry, type SaveGameDefinition, type SaveGameStorage, type SerializedComponent } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { createInProcessRuntime, type RuntimeDriver } from "./driver";
 import type { CompiledScript } from "./script-host";
@@ -1093,6 +1093,36 @@ describe("runtime Save Game", () => {
         expect((await service.loadGame({ slot: "before" })).ok).toBe(true);
         expect(reports()).toEqual([expect.stringMatching(/^warning: .*Hiker no longer has the component \(pack\)/)]);
       } finally { runtime.stop(); }
+    });
+
+    it("holds neither what a Cable's end was attached to nor a Deformer's Target Mesh: a load leaves them, and a new session starts as authored", async () => {
+      const rig: CompiledScript = { ...beginning("Rig", ""), entryPoints: [{ name: "Call", event: "Call", isAsync: false }],
+        source: `export function Call(ctx) { const own = (id) => ctx.getComponentById(ctx.self, id), { actor, mesh } = ctx.args;
+          ctx.callComponentFunction(own("rope"), "setCableAttachEndTo", { actor, endPosition: { x: 0, y: 0, z: 0 } });
+          ctx.callComponentFunction(own("cage"), "setDeformerTargetMesh", { mesh: own(mesh) }); }` };
+      const actors = () => [createActor("rig", "Rig", { classId: "Rig", ...actorSaving({}, [createMeshComponent("body"), createMeshComponent("head"),
+        { id: "rope", classId: "CableComponent", properties: { attachEnd: false } }, { id: "cage", classId: "DeformerComponent", properties: { enabled: true, targetMeshComponentId: "body" } }]) }),
+      createActor("crane", "Crane"), createActor("winch", "Winch")];
+      const storage = new MemoryStorage();
+      const session = async (run: (world: { actor: Actor; choose(target: string, mesh: string): void; chosen(): unknown[]; service: Awaited<ReturnType<typeof level>>["service"] }) => Promise<void>) => {
+        const { runtime, service, reports } = await level(actors(), [rig], storage), find = (id: string) => runtime.getWorld().findActor(id)!, actor = find("rig");
+        const value = (id: string, key: string) => actor.components.find((component) => component.guid === id)!.getVariable(key);
+        try {
+          await run({ actor, service, choose: (target, mesh) => runtime.invokeScriptEvent("Rig", "Call", actor, { actor: find(target), mesh }),
+            chosen: () => [value("rope", "attachEnd"), value("rope", "targetActorId") ?? "", value("cage", "targetMeshComponentId")] });
+          expect(reports()).toEqual([]);
+        } finally { runtime.stop(); }
+      };
+      await session(async ({ actor, choose, chosen, service }) => {
+        choose("crane", "head");
+        expect([(await service.saveGame()).ok, chosen()]).toEqual([true, [true, "crane", "head"]]);
+        choose("winch", "body");
+        actor.transform.position.x = 50;
+        expect([(await service.loadGame()).ok, actor.transform.position.x, chosen()]).toEqual([true, 0, [true, "winch", "body"]]);
+      });
+      await session(async ({ chosen, service }) => {
+        expect([(await service.loadGame()).ok, chosen()]).toEqual([true, [false, "", "body"]]);
+      });
     });
 
     it("saves a destroyed actor or component a variable still names as empty", async () => {

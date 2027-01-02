@@ -1,5 +1,9 @@
+import { inverseQuat, quatRotateVector } from "./euler";
+import type { Transform, Vec3 } from "./math-rng";
 import type { SerializedActor } from "./scene";
 import { remapScenePropertyReferences } from "./scene-property-references";
+import { numberInRange, type ValueRange } from "./value-range";
+import { UNITS_PER_METRE } from "./world-units";
 
 export const SceneStreamingState = {
   Unloaded: "Unloaded",
@@ -13,12 +17,37 @@ export type SceneStreamingState =
 
 export const SCENE_STREAMING_STATES = Object.values(SceneStreamingState);
 
+/** What the numbers of a Scene Streaming component are held to by the Inspector and by a write while the game runs. */
+export const SCENE_STREAMING_RANGES = {
+  boundsSize: { min: 0 },
+  loadDistance: { min: 0 },
+  unloadDistance: { min: 0 },
+  unloadDelay: { min: 0 },
+} as const satisfies Record<string, ValueRange>;
+
 export type SceneStreamingProperties = {
   sceneGuid: string;
   sceneName: string;
+  /** Loads the Scene while the player is near its bounds, and unloads it after. */
+  autoLoad: boolean;
+  /** The box the streamed Scene takes up, in that Scene's own space. The editor fits it to the Scene's content; the game only reads it. */
+  boundsCenter: [number, number, number];
+  boundsSize: [number, number, number];
+  /** The author set the box: choosing another Target Scene no longer fits it. */
+  boundsEdited: boolean;
+  /** How near the box the player is when the Scene loads, in the world. */
+  loadDistance: number;
+  /** How far from it a loaded Scene is kept; one below Load Distance counts as that (`sceneStreamingKeepDistance`). */
+  unloadDistance: number;
+  /** Seconds of game time a loaded Scene stays once nothing wants it. */
+  unloadDelay: number;
 };
 
-/** Scene asset identity and authoring label; never contains a loaded scene. */
+function tripleOr(value: unknown, fallback: readonly [number, number, number], range: ValueRange = {}): [number, number, number] {
+  return fallback.map((entry, axis) => numberInRange(Array.isArray(value) ? value[axis] : undefined, entry, range)) as [number, number, number];
+}
+
+/** A Scene asset's identity, its authoring label and when it loads by itself; never contains a loaded scene. */
 export function normalizeSceneStreamingProperties(value: unknown): SceneStreamingProperties {
   const source = value && typeof value === "object"
     ? value as Record<string, unknown>
@@ -26,7 +55,36 @@ export function normalizeSceneStreamingProperties(value: unknown): SceneStreamin
   return {
     sceneGuid: typeof source.sceneGuid === "string" ? source.sceneGuid.trim() : "",
     sceneName: typeof source.sceneName === "string" ? source.sceneName.trim() : "",
+    autoLoad: source.autoLoad === true,
+    boundsCenter: tripleOr(source.boundsCenter, [0, 0, 0]),
+    boundsSize: tripleOr(source.boundsSize, [10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE, 10 * UNITS_PER_METRE], SCENE_STREAMING_RANGES.boundsSize),
+    boundsEdited: source.boundsEdited === true,
+    loadDistance: numberInRange(source.loadDistance, 20 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.loadDistance),
+    unloadDistance: numberInRange(source.unloadDistance, 30 * UNITS_PER_METRE, SCENE_STREAMING_RANGES.unloadDistance),
+    unloadDelay: numberInRange(source.unloadDelay, 10, SCENE_STREAMING_RANGES.unloadDelay),
   };
+}
+
+/** How far from its bounds a loaded Scene is kept: never less than where it loads, or it would come and go at once. */
+export function sceneStreamingKeepDistance({ loadDistance, unloadDistance }: Pick<SceneStreamingProperties, "loadDistance" | "unloadDistance">): number {
+  return Math.max(loadDistance, unloadDistance);
+}
+
+/**
+ * How far `point` is from the box of a streamed Scene whose origin is at `origin`, in world units: 0 inside it. `flat`
+ * leaves out the depth of a 2D world.
+ */
+export function sceneStreamingDistance(
+  origin: Transform, { boundsCenter, boundsSize }: Pick<SceneStreamingProperties, "boundsCenter" | "boundsSize">, point: Vec3, flat = false,
+): number {
+  const { position: p, rotation, scale: s } = origin;
+  const local = quatRotateVector(inverseQuat(rotation), { x: point.x - p.x, y: point.y - p.y, z: point.z - p.z });
+  const beyond = (at: number, center: number, size: number, scale: number) => Math.max(0, Math.abs(at - center * scale) - Math.abs(size * scale) / 2);
+  return Math.hypot(
+    beyond(local.x, boundsCenter[0], boundsSize[0], s.x),
+    beyond(local.y, boundsCenter[1], boundsSize[1], s.y),
+    flat ? 0 : beyond(local.z, boundsCenter[2], boundsSize[2], s.z),
+  );
 }
 
 /**

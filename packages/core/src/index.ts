@@ -4,6 +4,7 @@ export * from "./storage-port";
 export * from "./map-with-concurrency";
 export * from "./command-bus";
 export * from "./session-trail";
+export * from "./ended-wait";
 export * from "./scene";
 export {
   ENGINE_COMPONENT_DESCRIPTORS,
