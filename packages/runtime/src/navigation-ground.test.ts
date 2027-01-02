@@ -66,6 +66,15 @@ async function play(actors: SerializedActor[], physicsWorld: "2d" | "3d" = "3d",
   };
 }
 
+/** A Box 3 m wide, or another component, that is spawned in Play. */
+const spawn = (game: Awaited<ReturnType<typeof play>>, id: string, position: Vec, classId = "MeshComponent", variables: Record<string, unknown> = { meshKind: "box" }) => {
+  const world = game.runtime.getWorld();
+  const actor = world.createActor({ classId: "Actor", guid: id, transform: { position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 2, y: 1, z: 2 } } });
+  actor.attachComponent(world.createComponent({ classId, guid: `${id}-c`, variables }));
+  world.spawnActorNow(actor);
+  return actor;
+};
+
 describe("a Scene whose NavMesh is Dynamic", () => {
   it("starts with the ground around its agents, then builds one tile a tick and nothing once all are there", async () => {
     // Tiles -5 to 4 in both directions, and the agent in tile 3, 3.
@@ -163,14 +172,63 @@ describe("a Scene whose NavMesh is Dynamic", () => {
   it("pays a tile of many triangles off before it builds the next one, so that no second costs more than another", async () => {
     const game = await play([navMesh(), floor("floor", 0, 0, 200 * M, 200 * M), agent("walker", [0, 0, 0])]);
     const { mesh } = game.ground(), { builder } = mesh as unknown as { builder: { build(input: { triangleCount: number }, ...rest: unknown[]): unknown } }, build = builder.build.bind(builder);
-    const { costPerTick, tileCost } = DYNAMIC_NAVMESH, second = () => { const { built, cost } = mesh; game.tick(60); return { tiles: mesh.built - built, cost: mesh.cost - cost }; };
+    const { costPerStep, tileCost } = DYNAMIC_NAVMESH, second = () => { const { built, cost } = mesh; game.tick(60); return { tiles: mesh.built - built, cost: mesh.cost - cost }; };
     expect(second().tiles).toBe(60);
     // Every tile now takes in as many as one in a room of dense Models does.
     builder.build = (input, ...rest) => { mesh.cost += 46_000 - input.triangleCount; return build(input, ...rest); };
-    for (let n = 0; n < 3; n++) expect(second().cost).toBeLessThanOrEqual(60 * costPerTick + tileCost + 46_000);
+    for (let n = 0; n < 3; n++) expect(second().cost).toBeLessThanOrEqual(60 * costPerStep + tileCost + 46_000);
     expect(second().tiles).toBe(6);
     game.runtime.stop();
   });
+
+  it("is ready, and has its agents where they are, at the same game time at 30, 60, 90 and 120 frames a second", async () => {
+    /** Notes every 20 steps of game time what there is, from a spawned floor and a walk over it on. */
+    const run = async (frames: number) => {
+      const game = await play([navMesh(), floor("floor", 0, 0, 40 * M, 40 * M), agent("walker", [-1500, 0, 0])]);
+      const { mesh } = game.ground(), notes: { built: number; x: number }[] = [], started = mesh.built;
+      let ready = 0, moved = 0, before = Infinity;
+      const second = (from: number, to: number) => { for (let frame = from * frames; frame < to * frames; frame++) { game.runtime.frame(1 / frames); note((frame + 1) / frames * 60); } };
+      const note = (step: number) => {
+        if (!ready && !mesh.building) ready = step;
+        if (moved < 0 && mesh.built > before) moved = step;
+        if (Math.abs(step / 20 - Math.round(step / 20)) < 1e-6) notes.push({ built: mesh.built - started, x: game.at("walker").x });
+      };
+      game.navigation.setAgentTarget("walker", { x: 1700, y: 0, z: 0 });
+      second(0, 3);
+      before = mesh.built;
+      moved = -1;
+      // A crate comes and another is pushed: what rests counts after the same time.
+      spawn(game, "crate", [0, 75, 900], "MeshComponent", { meshKind: "box" });
+      second(3, 4);
+      game.actor("crate").transform.position = { x: 0, y: 75, z: 1300 };
+      second(4, 12);
+      game.runtime.stop();
+      return { ready, moved, notes, end: mesh.built - started };
+    };
+    const sixty = await run(60);
+    expect(sixty.ready).toBeGreaterThan(30);
+    for (const frames of [30, 90, 120]) {
+      const other = await run(frames), step = Math.max(1, 60 / frames), apart = (pick: (note: { built: number; x: number }) => number) => Math.max(...sixty.notes.map((note, index) => Math.abs(pick(note) - pick(other.notes[index]!))));
+      expect([Math.abs(other.ready - sixty.ready) <= step, Math.abs(other.moved - sixty.moved) <= step + 1, other.end === sixty.end], `${frames}: ${other.ready} ${sixty.ready} ${other.moved} ${sixty.moved} ${other.end} ${sixty.end}`).toEqual([true, true, true]);
+      // A longer frame speeds the agent up in longer steps, which leaves it ahead by less than a frame's walk at 30 until it arrives.
+      expect([apart(({ built }) => built) <= 2, apart(({ x }) => x) < 350 / 30], `${frames}: ${apart(({ built }) => built)} tiles, ${apart(({ x }) => x)} units`).toEqual([true, true]);
+    }
+  }, 60_000);
+
+  it("gives a walk the same time to find ground at 30 frames a second as at 120", async () => {
+    const ended = async (frames: number) => {
+      const game = await play([navMesh(), floor("floor", 0, 0, 1000, 1000), agent("walker", [0, 0, 0])]);
+      // Nobody ever answers for its Model.
+      spawn(game, "late", [0, 0, 0], "MeshComponent", { assetGuid: "silent" });
+      game.runtime.frame(1 / frames);
+      game.navigation.setAgentTarget("walker", { x: 9000, y: 0, z: 0 });
+      let frame = 0;
+      while (game.warnings().length === 0 && frame < 40 * frames) { game.runtime.frame(1 / frames); frame++; }
+      game.runtime.stop();
+      return frame / frames;
+    };
+    for (const frames of [30, 60, 120]) expect(Math.abs(await ended(frames) - DYNAMIC_NAVMESH.patienceSteps / 60)).toBeLessThan(0.3);
+  }, 60_000);
 
   it("sets out soon for a far place in a level larger than the mesh, where nothing else is built", async () => {
     const game = await play([navMesh({ cellSize: 40 }), floor("plain", 0, 0, 200_000, 200_000), agent("walker", [0, 0, 0])]);
@@ -325,7 +383,7 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     world.spawnActorNow(actor);
     game.tick(1);
     void Promise.resolve(game.navigation.waitMove(game.navigation.beginMove("walker", { x: 9000, y: 0, z: 0 }, true))).then((result) => { ends.push(result); });
-    game.tick(DYNAMIC_NAVMESH.patienceTicks - 10);
+    game.tick(DYNAMIC_NAVMESH.patienceSteps - 10);
     await settled();
     expect(ends).toEqual([]);
     game.tick(20);
@@ -428,16 +486,9 @@ describe("a Scene whose NavMesh is Dynamic", () => {
 });
 
 describe("a Dynamic NavMesh as the level changes", () => {
-  const REST = DYNAMIC_NAVMESH.restTicks;
+  const REST = DYNAMIC_NAVMESH.restSteps;
   /** 3 m wide and 1.5 m high: a taller one would have room for an agent in its hollow. */
   const box = (id: string, position: Vec, properties: Record<string, unknown> = {}) => shape(id, "box", place(position, [2, 1, 2]), properties);
-  const spawn = (game: Awaited<ReturnType<typeof play>>, id: string, position: Vec, classId = "MeshComponent", variables: Record<string, unknown> = { meshKind: "box" }) => {
-    const world = game.runtime.getWorld();
-    const actor = world.createActor({ classId: "Actor", guid: id, transform: { position: { x: position[0], y: position[1], z: position[2] }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 2, y: 1, z: 2 } } });
-    actor.attachComponent(world.createComponent({ classId, guid: `${id}-c`, variables }));
-    world.spawnActorNow(actor);
-    return actor;
-  };
   const level = () => [navMesh(), floor("floor", 0, 0, 60 * M, 60 * M)];
 
   it("closes the ground where an actor spawns and opens it where one is destroyed, over the tiles it touches", async () => {
@@ -445,7 +496,7 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.settle();
     expect([game.open(1000, 1000), game.open(-1000, -1000)]).toEqual([false, true]);
     spawn(game, "late", [-1000, 75, -1000]);
-    const came = game.built(DYNAMIC_NAVMESH.arriveTicks + 2);
+    const came = game.built(DYNAMIC_NAVMESH.arriveSteps + 2);
     expect(game.open(-1000, -1000)).toBe(false);
     game.runtime.getWorld().destroyActor("crate");
     const went = game.built(1);
@@ -679,7 +730,7 @@ describe("a Dynamic NavMesh as the level changes", () => {
     game.tick(40);
     expect([game.navigation.building, heard(), game.actor("listener").getVariable("building")]).toEqual([false, 1, false]);
     spawn(game, "late", [-1000, 75, -1000]);
-    game.tick(DYNAMIC_NAVMESH.arriveTicks + 1);
+    game.tick(DYNAMIC_NAVMESH.arriveSteps + 1);
     expect(game.navigation.building).toBe(true);
     game.tick(40);
     expect([game.navigation.building, heard()]).toEqual([false, 2]);
@@ -790,7 +841,7 @@ describe("the Models of a Dynamic NavMesh", () => {
     while (groundModels.working) { game.tick(1); working++; }
     // 80,000 triangles, each looked at some ten times.
     expect(working).toBeGreaterThan(8);
-    expect(steps.mock.calls.every(([items]) => items === DYNAMIC_NAVMESH.modelItemsPerTick)).toBe(true);
+    expect(steps.mock.calls.every(([items]) => items === DYNAMIC_NAVMESH.modelItemsPerStep)).toBe(true);
     game.built(3);
     expect([game.asked, game.open(-1500, 0, 100)]).toEqual([["sheet", "sheet"], true]);
     world.destroyActor("large");
@@ -883,7 +934,7 @@ describe("the Models of a Dynamic NavMesh", () => {
     const late = world.createActor({ classId: "Actor", guid: "late" });
     late.attachComponent(world.createComponent({ classId: "MeshComponent", guid: "late-mesh", variables: { assetGuid: "table" } }));
     world.spawnActorNow(late);
-    game.tick(DYNAMIC_NAVMESH.arriveTicks + 2);
+    game.tick(DYNAMIC_NAVMESH.arriveSteps + 2);
     await settled();
     game.built(4);
     expect([game.asked, game.open(0, 0, 100)]).toEqual([["table", "table"], true]);
@@ -907,7 +958,7 @@ describe("streamed Scenes on a Dynamic NavMesh", () => {
     await game.runtime.loadSceneStream(game.actor("stream"));
     let most = 0;
     for (let tick = 0; tick < 10; tick++) { counted.mockClear(); game.tick(1); most = Math.max(most, counted.mock.calls.length); }
-    expect(most).toBe(DYNAMIC_NAVMESH.actorsPerTick);
+    expect(most).toBe(DYNAMIC_NAVMESH.actorsPerStep);
     game.settle();
     // 15 m to each side of its middle, turned by 34 degrees.
     expect([game.open(2500, 0), game.open(3600, 300)]).toEqual([true, true]);
@@ -935,14 +986,14 @@ describe("a 2D Dynamic NavMesh", () => {
     expect(aside()).toBeGreaterThan(1900);
     const ctx = (game.runtime as unknown as { scriptHost: { createContext(actor: unknown): { setTile(...args: unknown[]): boolean } } }).scriptHost.createContext(game.actor("edge"));
     for (const y of [-1, 0, 1]) expect(ctx.setTile(game.actor("map"), "", 0, y, null, 0)).toBe(true);
-    const tiles = game.built(DYNAMIC_NAVMESH.restTicks + 5);
+    const tiles = game.built(DYNAMIC_NAVMESH.restSteps + 5);
     expect(tiles).toBeGreaterThan(0);
     expect(tiles).toBeLessThanOrEqual(6);
     expect(aside()).toBeLessThan(200);
     // What no edit touched is not outlined, placed or cut again, however large the map is.
     const physics = (game.runtime as unknown as { physics: { main: { solidShapes2D(actor: unknown, component: unknown): object[] } } }).physics.main, tilemap = game.actor("map").components[0];
     for (let n = 0; n < 12; n++) ctx.setTile(game.actor("map"), "", 30 + n * 4, 3, "tiles", 1);
-    game.built(DYNAMIC_NAVMESH.restTicks + 5);
+    game.built(DYNAMIC_NAVMESH.restSteps + 5);
     const shapes = new Set(physics.solidShapes2D(game.actor("map"), tilemap));
     ctx.setTile(game.actor("map"), "", 30, 3, null, 0);
     const now = physics.solidShapes2D(game.actor("map"), tilemap);
@@ -951,7 +1002,7 @@ describe("a 2D Dynamic NavMesh", () => {
     const { watched } = game.ground() as unknown as { watched: ReadonlyMap<{ guid: string }, { sources: readonly unknown[] }> };
     const sources = () => [...watched].find(([{ guid }]) => guid === "map")![1].sources, before = sources();
     ctx.setTile(game.actor("map"), "", 0, 15, null, 0);
-    game.built(DYNAMIC_NAVMESH.restTicks + 5);
+    game.built(DYNAMIC_NAVMESH.restSteps + 5);
     expect(before.length).toBeGreaterThan(5);
     expect(sources().filter((source) => !before.includes(source)).length).toBeLessThanOrEqual(2);
     game.runtime.stop();

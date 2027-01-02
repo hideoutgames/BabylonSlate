@@ -90,6 +90,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
       warnAsset(rt, sceneGuid, "nav.unreadable_navmesh", message, cause instanceof Error ? cause.stack : undefined);
     },
     tickIndex: () => rt.world.clock.tickIndex,
+    gameTimeSeconds: () => rt.gameTimeSeconds,
     seed: () => rt.seed,
     dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
     viewActor: () => rt.camera.cameraActor(),

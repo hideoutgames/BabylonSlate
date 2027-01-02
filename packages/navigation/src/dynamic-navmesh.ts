@@ -161,7 +161,7 @@ export class DynamicNavMesh {
   }
 
   /** Builds up to `count` waiting tiles in the order `demand` gives, and returns how many. */
-  build(count: number = DYNAMIC_NAVMESH.tilesPerTick): number {
+  build(count = 1): number {
     let done = 0;
     for (; done < count; done++) {
       const tile = this.grid.next(this.demand, DYNAMIC_NAVMESH.startRings, DYNAMIC_NAVMESH.routeRings);
