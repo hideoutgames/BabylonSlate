@@ -266,7 +266,7 @@ export class SceneGlyphAtlas {
 
   /** Uploads the pages written since the last upload: once a frame, however many texts were built in it. */
   upload(engine: AbstractEngine): void {
-    for (const page of this.pages) page.upload(engine);
+    for (let index = 0; index < this.pages.length; index += 1) this.pages[index]!.upload(engine);
   }
 
   dispose(): void {

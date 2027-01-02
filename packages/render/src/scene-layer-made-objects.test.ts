@@ -81,6 +81,19 @@ describe("what a Scene Layer's frame makes anew", () => {
     expect(made(["render-change-journal.ts", "layer-draw-list.ts", "layer-drawable-meshes.ts", "ortho-depth-fit.ts", "framegraph-forward-scene.ts"], change)).toEqual([]);
   });
 
+  it.each(WHEN)("goes through its layers without an iterator or a function made for the frame %s", (_when, change) => {
+    expect(made(["scene-layer-compositor.ts", "text2d-glyph-atlas.ts", "layer-frame-stats.ts"], change)).toEqual([]);
+    const handed = new Set<unknown>();
+    const draws = () => {
+      engine.beginFrame();
+      try { compositor.render(undefined, (_layerId, render, fallback) => { handed.add(render).add(fallback); render(); }); } finally { engine.endFrame(); }
+    };
+    draws();
+    const first = handed.size;
+    for (let index = 0; index < 4; index += 1) { step += 1; change(); draws(); }
+    expect({ first, after: handed.size }).toEqual({ first: 2, after: 2 });
+  });
+
   it.each(WHEN)("fills its lists again in the room they have %s", (_when, change) => {
     const relist = vi.spyOn(LayerDrawList.prototype as unknown as { relist(...args: unknown[]): void }, "relist");
     frame();
