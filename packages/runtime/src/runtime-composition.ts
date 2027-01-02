@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { StreamedPortals } from "./streamed-portals";
 import type { LoadingDeadlines } from "./loading-deadlines";
 import type { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { isThenable } from "./tick-wait";
@@ -233,6 +234,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
   readonly layerComponents: LayerComponents;
+  readonly streamedPortals: StreamedPortals;
   readonly dataCatalog: RuntimeDataCatalog;
   readonly curveCatalog: ReadonlyMap<string, CurveAssetCatalogEntry>;
   readonly cameraShakeCatalog: ReadonlyMap<string, CameraShakeCatalogEntry>;

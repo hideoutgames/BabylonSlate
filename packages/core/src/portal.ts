@@ -148,6 +148,12 @@ export function portalDistance(frame: PortalFrame, point: Vec3): number {
   return -portalLocalPoint(frame, point).z;
 }
 
+/** How far `point` is from the nearest point of the opening. */
+export function portalOpeningDistance(frame: PortalFrame, point: Vec3): number {
+  const { x, y, z } = portalLocalPoint(frame, point);
+  return Math.hypot(Math.max(0, Math.abs(x) - frame.halfWidth), Math.max(0, Math.abs(y) - frame.halfHeight), z);
+}
+
 /**
  * Where a path from `start` to `end`, both in the opening's own axes (`portalLocalPoint`), goes in through its front:
  * the share of the path before it; null when it does not. A portal that moved is crossed by the path relative to it,

@@ -1406,6 +1406,8 @@ describe("FeatureTest starter", () => {
       "FT_PortalSwitch closed, linked and opened its Portal",
       // The Scene Streaming actor with Auto Load in the room the character came into.
       "FT_PortalColumn arrived by Auto Load",
+      // The Scene behind the Portal that the character came near.
+      "FT_PortalAlcove arrived by Auto Load",
     ],
     FT_Navigation: [
       // A mesh built in Play: shut at first, then open once the gate is gone, and on into a streamed room.

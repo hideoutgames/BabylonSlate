@@ -286,6 +286,7 @@ export function createPropertyWrites(rt: RuntimeComposition, options: RuntimeDri
     renderEmitter: () => rt.renderEmitter,
     uiControls: () => rt.uiControls,
     layerComponents: () => rt.layerComponents,
+    streamedPortals: () => rt.streamedPortals,
     overlay: () => rt.overlay,
     textAppear: () => rt.textAppear,
     ticks: () => rt.ticks,
@@ -573,6 +574,8 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
+    present: (actor) => rt.streams.actorReady(actor),
+    rooms: () => rt.streamedPortals.rooms(),
     streamedBy: (actor) => rt.streams.actorInstance(actor)?.actor,
     carry: (actor, map, parent, turnsVelocity) => {
       const physics = rt.physics.forActor(actor);
