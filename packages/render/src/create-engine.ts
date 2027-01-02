@@ -1579,7 +1579,7 @@ function initializeEngine(
   const reportMaterialsWithoutEmissiveLight = () => {
     if (!emissiveLightPrepared(scene) || !sceneRenderingSettings(scene).emissiveLight) return;
     for (const [guid, document] of materialDocuments) {
-      if ((document.domain !== "surface" && document.domain !== "landscape") || document.shadingModel === "unlit" || crowdedMaterials.has(guid)) continue;
+      if ((document.domain !== "surface" && document.domain !== "landscape" && document.domain !== "decal") || document.shadingModel === "unlit" || crowdedMaterials.has(guid)) continue;
       const material = binding.resolveMaterial?.(guid), past = material ? texturesPastEmissiveLight(material) : 0;
       if (!past) continue;
       crowdedMaterials.add(guid);
@@ -3086,7 +3086,8 @@ function initializeEngine(
       if (layer?.loadId === pending.owner.layerLoadId) layer.ready = true;
     } else {
       worldLoading = false;
-      settleEmissiveLight(scene);
+      // A game's world stays covered until its own pose is on screen, where Begin Play may have moved the camera far.
+      if (!worldCover) settleEmissiveLight(scene);
       failedMaterials.clear();
       markSessionTrail(`${trailView}: first frame presented`);
       // An edited Scene's Materials come and go: the editor keeps the starting state's Effects only while it draws.
@@ -3542,7 +3543,7 @@ function initializeEngine(
       // its output and then turned incoherent (readiness changed during the draw) shows that whole frame instead
       // (`registered-view-admission.ts`).
       if (!coherentFrame && !worldDrewOutput && registeredView) holdPresentedImage(engine, registeredView);
-      if (worldCover?.begun && !worldLoading && appliedSnapshotIdentity) worldCover = null;
+      if (worldCover?.begun && !worldLoading && appliedSnapshotIdentity) { worldCover = null; settleEmissiveLight(scene); }
       if (worldLayersHidden()) {
         // The Scene's own layers draw with its world, where neither shows: the clear takes both.
         if (sceneLayerCompositor && !layersHidden) {
@@ -4475,6 +4476,7 @@ function initializeEngine(
       }
       if (command.type === "sceneLoadFailed" && command.sceneLoadId === worldLoadId) {
         worldCover = null;
+        settleEmissiveLight(scene);
         settleWorldShown();
         instanceCompileHold = null;
         releaseStaged();

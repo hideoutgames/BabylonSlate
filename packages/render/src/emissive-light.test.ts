@@ -9,7 +9,10 @@ import { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, DEFAULT_MATERIAL_EMIT_LIGHT, lowerMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
-import { allowEmissiveLight, emissiveLightPrepared, emissiveLightStats, followEmissiveLightQuality, prepareEmissiveLight } from "./emissive-light";
+import type { Effect } from "@babylonjs/core/Materials/effect";
+import { allowEmissiveLight, bindEmissiveLight, emissiveLightPrepared, emissiveLightStats, followEmissiveLightQuality, prepareEmissiveLight, settleEmissiveLight } from "./emissive-light";
+import { EMISSIVE_FRAME_WORK } from "./emissive-light-volume";
+import { ReflectedContent } from "./reflected-content";
 import { texturesPastEmissiveLight } from "./haptic-lighting-block";
 import { sceneInstancePool } from "./instance-pool";
 import { compileMaterialPlan } from "./material-compiler";
@@ -66,6 +69,12 @@ function box(scene: Scene, material: AbstractMesh["material"], x = 0): AbstractM
 }
 /** One frame's update, as a render runs it. */
 const frame = (scene: Scene) => { scene.onBeforeRenderObservable.notifyObservers(scene); return emissiveLightStats(scene)!; };
+/** How much of the light a draw shows now: 0 while it is built anew. */
+function strength(scene: Scene): number {
+  let shown = -1;
+  bindEmissiveLight(scene, { setTexture: () => {}, setFloat3: () => {}, setFloat4: (_name: string, _x: number, _y: number, _z: number, w: number) => { shown = w; } } as unknown as Effect);
+  return shown;
+}
 
 describe("Emit Light in a Scene", () => {
   it("leaves every program, texture unit and frame as it was where no Material has it on", async () => {
@@ -147,6 +156,60 @@ describe("Emit Light in a Scene", () => {
     expect(frame(scene).lights).toBe(1);
     pool.rekey(member, await key(createDefaultMaterialDocument()));
     expect(frame(scene).lights).toBe(0);
+  });
+
+  it("builds at once whatever jumps while a loading screen covers the Scene, its first load too", async () => {
+    const scene = world("load");
+    await prepareEmissiveLight(scene, true);
+    box(scene, (await compile(scene, lamp())).material);
+    frame(scene);
+    const camera = scene.activeCamera as FreeCamera, jump = (x: number) => { camera.position.x = x; camera.computeWorldMatrix(); frame(scene); return strength(scene); };
+    expect(jump(90_000)).toBe(1);
+    settleEmissiveLight(scene);
+    expect(jump(0)).toBe(0);
+  });
+
+  it("counts the reading of every object that moves, far ones too, within a frame's share, and comes to each", async () => {
+    const scene = world("load"), { material } = await compile(scene, lamp());
+    await prepareEmissiveLight(scene, true);
+    const many = Array.from({ length: 300 }, (_, index) => box(scene, material, 100_000 + index * 100));
+    frame(scene);
+    settleEmissiveLight(scene);
+    const move = (y: number) => { for (const mesh of many) { mesh.position.y = y; mesh.computeWorldMatrix(true); } };
+    move(100);
+    const before = frame(scene).work;
+    move(200);
+    const { work, waiting } = frame(scene);
+    expect(work - before).toBeGreaterThan(0);
+    expect(work - before).toBeLessThan(EMISSIVE_FRAME_WORK * 1.1);
+    expect(waiting).toBeGreaterThan(0);
+    let frames = 0;
+    while (frame(scene).waiting > 0) expect(++frames).toBeLessThan(60);
+  });
+
+  it("has a reflection draw again after each change of the light, and rest while it holds still", async () => {
+    const scene = world("load"), { material, setParameter } = await compile(scene, lamp());
+    await prepareEmissiveLight(scene, true);
+    const floor = box(scene, null, 200), content = new ReflectedContent();
+    box(scene, material);
+    frame(scene);
+    settleEmissiveLight(scene);
+    // The lamp itself is not in the reflected view.
+    const changed = () => { frame(scene); return content.changed(scene, [floor]); };
+    changed();
+    expect(changed()).toBe(false);
+    setParameter("Glow", { kind: "color", value: [0, 0, 1, 1] });
+    expect(changed()).toBe(true);
+    for (let rest = 0; rest < 5; rest++) changed();
+    expect(changed()).toBe(false);
+    // After a jump of the camera the light comes up over some frames, each of which a still Mirror has to show.
+    (scene.activeCamera as FreeCamera).position.z = -6_000;
+    scene.activeCamera!.computeWorldMatrix();
+    expect(changed()).toBe(true);
+    for (let rising = 0; strength(scene) < 1; rising++) { expect(rising).toBeLessThan(80); expect(changed() || strength(scene) === 0).toBe(true); }
+    for (let rest = 0; rest < 5; rest++) changed();
+    expect(changed()).toBe(false);
+    content.dispose();
   });
 
   it("lights the parts of a Model that glow, each on its own", async () => {

@@ -91,8 +91,9 @@ export async function prepareEmissiveLight(scene: Scene, wanted: boolean): Promi
   const state = scenes.get(scene);
   if (!state || (!wanted && !state.wanted && state.materials === 0)) return;
   state.wanted = true;
-  state.light?.restart();
   await followEmissiveLightQuality(scene);
+  // Loaded just now or held from the Scene before: a loading screen covers what it builds until `settleEmissiveLight`.
+  state.light?.restart();
 }
 
 /** After a change of the quality level: one that draws the light loads what it needs, for a Scene prepared on one that does not. */
@@ -136,6 +137,11 @@ async function load(scene: Scene, state: SceneState): Promise<void> {
 /** Binds the volume for a draw with `effect`, a program with `EMISSIVE_LIGHT_DEFINE`. */
 export function bindEmissiveLight(scene: Scene, effect: Effect): void {
   scenes.get(scene)?.light?.bind(effect);
+}
+
+/** Goes up with every change of what the volume lights: a reflection that holds an older one shows older light. 0 while `scene` draws none. */
+export function emissiveLightRevision(scene: Scene): number {
+  return scenes.get(scene)?.light?.revision ?? 0;
 }
 
 /** What the volume did so far, for the render diagnostics; null while `scene` draws none. */

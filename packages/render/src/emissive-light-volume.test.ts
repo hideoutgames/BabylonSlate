@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMISSIVE_CELL_SIZE, EMISSIVE_CELLS, EMISSIVE_FRAME_WORK, EMISSIVE_TEXTURE_DEPTH, EmissiveLightVolume, type EmissiveSource } from "./emissive-light-volume";
+import { EMISSIVE_CELL_SIZE, EMISSIVE_CELLS, EMISSIVE_FADE, EMISSIVE_FRAME_WORK, EMISSIVE_REACH, EMISSIVE_TEXTURE_DEPTH, EmissiveLightVolume, type EmissiveSource } from "./emissive-light-volume";
 
 const [GX, GY, GZ] = EMISSIVE_CELLS, LAYERS = GZ + 2, M = EMISSIVE_CELL_SIZE;
 const ahead = { x: 0, y: 0, z: 0 };
@@ -97,15 +97,69 @@ describe("the light volume of glowing Materials", () => {
     expect(moved.texture).toEqual(moved.made.data);
   });
 
+  it("fades every place in and out with the camera's own movement, and only where the window holds its cells", () => {
+    const { made } = volume(), { max, min, abs } = Math, axes = [0, 1, 2] as const;
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    /** The share of the light a place shows, as the shader works it out. */
+    const shown = (place: number[]) => max(0, min(1, min(...axes.map((axis) => (EMISSIVE_REACH[axis] - abs(place[axis]! - made.centre(axis))) / EMISSIVE_FADE))));
+    const places = [[31.5, 0, 0], [-31.5, 0, 0], [0, 15.5, 0], [0, -15.5, 0], [0, 0, 31.5], [0, 0, -31.5], [20, 9, -20]].map((place) => place.map((value) => value * M));
+    const camera = [0, 0, 0];
+    let last = places.map(shown), lit = 0;
+    for (const [axis, way] of [[0, 1], [1, 1], [2, 1], [0, -1], [1, -1], [2, -1]] as const) for (let frame = 0; frame < 300; frame++) {
+      camera[axis]! += way * 0.05 * M;
+      made.update({ x: camera[0]!, y: camera[1]!, z: camera[2]! }, ahead);
+      const now = places.map(shown);
+      for (const [index, share] of now.entries()) {
+        expect(abs(share - last[index]!)).toBeLessThan(0.05 * M / EMISSIVE_FADE + 1e-6);
+        if (share > 0) { lit++; for (const at of axes) expect(abs(places[index]![at]! - made.middle(at)) / M).toBeLessThanOrEqual(EMISSIVE_CELLS[at] / 2 - 0.5); }
+      }
+      last = now;
+    }
+    expect(lit).toBeGreaterThan(500);
+  });
+
+  it("catches up with a fast camera over some frames, within their share, and shows nothing the window has not reached", () => {
+    const moved = volume(), { made } = moved;
+    for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
+    settle(made, { x: 0, y: 0, z: 0 });
+    const eye = { x: 12 * M, y: -6 * M, z: 14 * M };
+    let frames = 0;
+    for (let before = -1; before !== made.work; frames++) {
+      before = made.work;
+      made.update(eye, ahead);
+      expect(made.work - before).toBeLessThan(EMISSIVE_FRAME_WORK * 1.5);
+      for (const axis of [0, 1, 2] as const) expect(Math.abs(made.centre(axis) - made.middle(axis))).toBeLessThanOrEqual(M + 1e-6);
+    }
+    expect(frames).toBeGreaterThan(3);
+    expect([made.strength, made.centre(0), made.centre(1), made.centre(2)]).toEqual([1, eye.x, eye.y, eye.z]);
+    const fresh = volume();
+    for (const [index, lamp] of lamps.entries()) fresh.made.set(index, lamp);
+    fresh.made.update({ x: made.middle(0), y: made.middle(1), z: made.middle(2) }, ahead);
+    expect(moved.texture).toEqual(fresh.texture);
+  });
+
+  it("has nothing wait for a light that moves where the window does not reach, and draws it once the camera comes", () => {
+    const { made, texture } = volume(), away = (step: number) => source([200 + step, 1, 3]);
+    made.update({ x: 0, y: 0, z: 0 }, ahead);
+    const { work, revision } = made;
+    for (let step = 0; step < 40; step++) { made.set("far", away(step)); made.update({ x: 0, y: 0, z: 0 }, ahead); }
+    expect([made.lights, made.waiting, made.work, made.revision]).toEqual([1, 0, work, revision]);
+    settle(made, { x: 238 * M, y: 0, z: 0 });
+    const fresh = volume();
+    fresh.made.set("far", away(39));
+    fresh.made.update({ x: 238 * M, y: 0, z: 0 }, ahead);
+    expect(texture).toEqual(fresh.texture);
+  });
+
   it("does no work and uploads nothing while nothing changes, also when the camera sways within a step", () => {
     const { made, uploads } = volume();
     for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
     settle(made, { x: 0, y: 0, z: 0 });
-    const work = made.work, sent = uploads();
-    for (const x of [1.9, -1.9, 0.4, 1.9]) made.update({ x: x * M, y: 0, z: 0 }, ahead);
+    const work = made.work, sent = uploads(), { revision } = made;
+    for (const x of [0.9, -0.9, 0.4, 0.9]) made.update({ x: x * M, y: 0, z: 0 }, ahead);
     for (const [index, lamp] of lamps.entries()) made.set(index, { ...lamp, box: lamp.box.map((value, at) => at < 3 ? value + 2 : value) });
     made.update({ x: 0, y: 0, z: 0 }, ahead);
-    expect([made.work, uploads(), made.waiting]).toEqual([work, sent, 0]);
+    expect([made.work, uploads(), made.waiting, made.revision]).toEqual([work, sent, 0, revision]);
   });
 
   it("draws lights that moved nearest first, within a frame's share, and each in the end", () => {

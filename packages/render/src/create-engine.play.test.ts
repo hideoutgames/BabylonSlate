@@ -82,6 +82,7 @@ import {
   type SerializedScene,
   setCustomEasingCurves,
 } from "@haptic/core";
+import { bindEmissiveLight } from "./emissive-light";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
@@ -1642,12 +1643,18 @@ describe("Play createEngine view", () => {
     expect(light()).toBeUndefined();
     await load(2, wear);
     pose(100, 2);
-    begin(2);
     await frame();
+    // Begin Play puts the player far from the Scene's own camera, under the picture that still covers the world.
+    (handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera).position.set(0, 0, -500);
+    begin(2);
+    pose(100, 3);
+    await frame();
+    let shown = -1;
+    bindEmissiveLight(handle.scene, { setTexture: () => {}, setFloat3: () => {}, setFloat4: (...values: unknown[]) => { shown = values[4] as number; } } as never);
+    expect(shown).toBe(1);
     await frame();
     expect(light()).toMatchObject({ lights: 1, waiting: 0 });
     expect(diagnostics).toEqual(["material.emitLight.late"]);
-    (handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera).position.set(0, 0, -500);
     // A parameter a script sets gives the object a Material of its own, and changes its light; a second write does in place.
     for (const value of [[1, 0, 0, 1], [0, 0, 1, 1]]) {
       const { work } = light()!;

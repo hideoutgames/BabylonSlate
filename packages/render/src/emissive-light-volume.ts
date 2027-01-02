@@ -25,8 +25,8 @@ const LAYERS = GZ + 2;
 export const EMISSIVE_TEXTURE_DEPTH = LAYERS * 2;
 /** Floats an accumulated cell holds: the light's RGB and its luminance-weighted direction. */
 const SUMS = 6;
-/** The window follows the camera in steps of this many cells. */
-const STEP = 2;
+/** How many cells the window lags behind the camera: a camera that sways about a border moves nothing. */
+const LAG = 1;
 /** How far ahead of the camera the window's middle lies: a player looks there. */
 const AHEAD = 8 * EMISSIVE_CELL_SIZE;
 /** A light is never sharper than its cells can hold: a small lamp that moves would flicker between them. */
@@ -34,11 +34,20 @@ const SOFTNESS = (EMISSIVE_CELL_SIZE / 2) ** 2;
 /** An object that moved less than this (world units), or changed its light by less than this share, is left as it is. */
 const MOVED = EMISSIVE_CELL_SIZE / 20, CHANGED = 0.01;
 /**
- * What a frame may spend on lights that moved or changed: one unit is a cell written, about 5 ns on a fast desktop, and a
- * cell one light reaches counts `REACHED` more. Work, not time: WebKit's clock has steps of a millisecond.
+ * What a frame may spend on following the camera and on lights that moved or changed: one unit is a cell written, and a
+ * cell one light reaches counts `REACHED` more. Work, not time: WebKit's clock has steps of a millisecond. A unit took
+ * about 6 ns in Node on a fast desktop, so a full share 0.1 ms there; a tablet is some times slower.
  */
-export const EMISSIVE_FRAME_WORK = 60_000;
-const REACHED = 0.5;
+export const EMISSIVE_FRAME_WORK = 15_000;
+const REACHED = 1;
+/** What reading one object that moved or changed counts, and the share of a frame's work that goes to reading them. */
+const READ = 40, READ_SHARE = 0.5;
+/** What looking at one waiting light counts, for the nearest to be picked. */
+const LOOKED = 0.5;
+/** How far from `EmissiveLightVolume.centre` the light reaches, in world units: to the window's sides, less its lag and the half cell the sampler blends over. */
+export const EMISSIVE_REACH = EMISSIVE_CELLS.map((count) => (count / 2 - LAG - 0.5) * EMISSIVE_CELL_SIZE) as [number, number, number];
+/** Over the last of it the light fades out. */
+export const EMISSIVE_FADE = 4 * EMISSIVE_CELL_SIZE;
 /** Frames in which the light comes up after a jump of the camera had it built anew. */
 const RISE_FRAMES = 15;
 
@@ -53,12 +62,11 @@ type Held = EmissiveSource & { radius: number; luminance: number; low: readonly 
 type Emitter = { now: Held | null; next: Held | null; waited: number };
 type Box = { at: [number, number, number]; size: [number, number, number] };
 type Job = Box & { done: number; whole: boolean };
+type Point = { x: number; y: number; z: number };
 
-const float = new Float32Array(1), bits = new Int32Array(float.buffer);
-/** `value` as a half float; too small a one is 0. */
-function half(value: number): number {
-  float[0] = value;
-  const held = bits[0]!, sign = (held >> 16) & 0x8000, exponent = ((held >> 23) & 255) - 112;
+/** A 32-bit float, given by its bits, as a half float; too small a one is 0. */
+function half(held: number): number {
+  const sign = (held >> 16) & 0x8000, exponent = ((held >> 23) & 255) - 112;
   return exponent <= 0 ? sign : exponent >= 31 ? sign | 0x7bff : sign | (exponent << 10) | ((held & 0x7fffff) >> 13);
 }
 const wrap = (value: number, count: number) => ((value % count) + count) % count;
@@ -93,6 +101,8 @@ export class EmissiveLightVolume {
   /** The texels, in half floats. */
   readonly data = new Uint16Array(GX * GY * EMISSIVE_TEXTURE_DEPTH * 4);
   private readonly sums = new Float32Array(GX * GY * GZ * SUMS);
+  /** The same numbers by their bits, as a half float is made from them. */
+  private readonly bits = new Int32Array(this.sums.buffer);
   private readonly emitters = new Map<unknown, Emitter>();
   private readonly pending = new Set<Emitter>();
   /** Lights that are gone, with their keys: dropped once the volume no longer holds them. */
@@ -100,12 +110,16 @@ export class EmissiveLightVolume {
   private job: Job | null = null;
   /** The window's first cell. */
   private readonly origin: [number, number, number] = [0, 0, 0];
+  /** What the fade is about: the place ahead of the camera, in cells, never further from the window's middle than the lag. */
+  private readonly seen: [number, number, number] = [0, 0, 0];
   private built = false;
   private covered = false;
   private risen = 0;
   private readonly upload: (x: number, y: number, z: number, w: number, h: number, d: number) => void;
   /** Work done so far, in the units of `EMISSIVE_FRAME_WORK`. */
   work = 0;
+  /** Goes up with every change of what it lights: texels sent, or its strength. */
+  revision = 0;
 
   constructor(upload: (x: number, y: number, z: number, w: number, h: number, d: number) => void) { this.upload = upload; }
 
@@ -113,6 +127,10 @@ export class EmissiveLightVolume {
   get strength(): number { return Math.min(1, this.risen / RISE_FRAMES); }
   /** The window's middle, in world units. */
   middle(axis: 0 | 1 | 2): number { return (this.origin[axis] + GRID[axis] / 2) * EMISSIVE_CELL_SIZE; }
+  /** The middle of the light that shows, in world units: it goes with the camera, not in the window's steps. */
+  centre(axis: 0 | 1 | 2): number { return this.seen[axis] * EMISSIVE_CELL_SIZE; }
+  /** Whether a loading screen covers what is built, so nothing is spread over frames. */
+  get hidden(): boolean { return this.covered || !this.built; }
   /** Lights the volume holds or is about to. */
   get lights(): number { return this.emitters.size; }
   /** Lights whose change is not drawn yet. */
@@ -124,6 +142,14 @@ export class EmissiveLightVolume {
     if (!emitter) {
       if (!lit) return;
       this.emitters.set(key, emitter = { now: null, next: null, waited: 0 });
+    }
+    // Nothing of it in the window, before or now: no cell waits for it.
+    if (!this.reaches(emitter.now) && !this.reaches(lit)) {
+      this.pending.delete(emitter);
+      this.leaving.delete(emitter);
+      emitter.now = emitter.next = lit;
+      if (!lit) this.emitters.delete(key);
+      return;
     }
     if (!differs(emitter.now, lit)) { emitter.next = emitter.now; this.pending.delete(emitter); }
     else if (!this.pending.has(emitter) || differs(emitter.next, lit)) { emitter.next = lit; this.pending.add(emitter); }
@@ -138,52 +164,67 @@ export class EmissiveLightVolume {
   /** The Scene shows: from now on a frame's share of the work is all a change gets. */
   settle(): void { this.covered = false; }
 
-  /** Brings the volume to a frame seen from `eye` along `forward`. Nothing to do costs a few comparisons. */
-  update(eye: { x: number; y: number; z: number }, forward: { x: number; y: number; z: number }): void {
-    const middle = [eye.x + forward.x * AHEAD, eye.y + forward.y * AHEAD, eye.z + forward.z * AHEAD] as const;
+  /** Brings the volume to a frame seen from `eye` along `forward`, of whose share `used` is spent. Nothing to do costs a few comparisons. */
+  update(eye: Point, forward: Point, used = 0): void {
+    const { seen } = this;
+    seen[0] = (eye.x + forward.x * AHEAD) / EMISSIVE_CELL_SIZE;
+    seen[1] = (eye.y + forward.y * AHEAD) / EMISSIVE_CELL_SIZE;
+    seen[2] = (eye.z + forward.z * AHEAD) / EMISSIVE_CELL_SIZE;
     if (!this.built) {
-      for (let axis = 0; axis < 3; axis++) this.origin[axis] = Math.round(middle[axis]! / EMISSIVE_CELL_SIZE) - GRID[axis]! / 2;
+      for (let axis = 0; axis < 3; axis++) this.origin[axis] = Math.round(seen[axis]!) - GRID[axis]! / 2;
       this.startWhole();
       this.run(Infinity);
       this.built = true;
       this.risen = RISE_FRAMES;
+      this.revision++;
       return;
     }
-    const before = this.work;
-    this.follow(middle);
+    const start = this.work - used, share = this.covered ? Infinity : EMISSIVE_FRAME_WORK;
+    this.follow(start + share);
     if (this.covered) this.risen = RISE_FRAMES;
-    if (this.job || this.pending.size) this.run(this.covered ? Infinity : EMISSIVE_FRAME_WORK - (this.work - before), eye);
-    if (this.risen < RISE_FRAMES && !this.job?.whole) this.risen++;
+    for (const emitter of this.pending) emitter.waited++;
+    if (this.job || this.pending.size) this.run(start + share - this.work, eye);
+    if (this.risen < RISE_FRAMES && !this.job?.whole) { this.risen++; this.revision++; }
   }
 
-  private follow(middle: readonly [number, number, number]): void {
-    const move = [0, 0, 0];
-    let any = false, far = false;
+  private reaches(source: Held | null): boolean {
+    const { origin } = this;
+    return source !== null && source.low[0]! < origin[0] + GX && source.high[0]! > origin[0] && source.low[1]! < origin[1] + GY && source.high[1]! > origin[1] &&
+      source.low[2]! < origin[2] + GZ && source.high[2]! > origin[2];
+  }
+
+  /** How many cells the camera is past the window's lag along `axis`. */
+  private behind(axis: number): number {
+    const off = this.seen[axis]! - this.origin[axis]! - GRID[axis]! / 2;
+    return off > LAG ? off - LAG : off < -LAG ? off + LAG : 0;
+  }
+
+  /** Moves the window after the camera, a layer of cells at a time, until the work done reaches `until`; a faster camera is caught up with in the next frames. */
+  private follow(until: number): void {
+    const { origin, seen } = this;
     for (let axis = 0; axis < 3; axis++) {
-      const off = middle[axis]! / EMISSIVE_CELL_SIZE - (this.origin[axis]! + GRID[axis]! / 2);
-      // More than a step: a camera that sways about a border moves nothing.
-      if (Math.abs(off) <= STEP) continue;
-      move[axis] = Math.trunc(off / STEP) * STEP;
-      any = true;
-      if (Math.abs(move[axis]!) > GRID[axis]! / 2) far = true;
-    }
-    if (!any) return;
-    for (let axis = 0; axis < 3; axis++) this.origin[axis]! += move[axis]!;
-    if (far) {
+      if (Math.abs(this.behind(axis)) <= GRID[axis]! / 2) continue;
       // A jump: dark until the new place is built, over some frames.
+      for (let each = 0; each < 3; each++) origin[each] = Math.round(seen[each]!) - GRID[each]! / 2;
       this.risen = 0;
+      this.revision++;
       this.startWhole();
       return;
     }
-    for (let axis = 0; axis < 3; axis++) {
-      const by = move[axis]!;
-      if (!by) continue;
-      const at: Box["at"] = [...this.origin], size: Box["size"] = [...GRID];
-      if (by > 0) at[axis] = this.origin[axis]! + GRID[axis]! - by;
-      size[axis] = Math.abs(by);
+    while (this.work < until) {
+      let axis = 0;
+      for (let other = 1; other < 3; other++) if (Math.abs(this.behind(other)) > Math.abs(this.behind(axis))) axis = other;
+      const behind = this.behind(axis);
+      if (behind === 0) break;
+      origin[axis]! += behind > 0 ? 1 : -1;
+      const at: Box["at"] = [...origin], size: Box["size"] = [...GRID];
+      if (behind > 0) at[axis] = origin[axis]! + GRID[axis]! - 1;
+      size[axis] = 1;
       this.fill(at, size, 0, size[2]);
       this.send({ at, size });
     }
+    // The light that shows ends inside the window, also while the window is still on its way.
+    for (let axis = 0; axis < 3; axis++) seen[axis]! -= this.behind(axis);
   }
 
   private startWhole(): void {
@@ -221,11 +262,13 @@ export class EmissiveLightVolume {
       let next: Emitter | null = null, rank = Infinity;
       for (const emitter of this.pending) {
         const { box } = (emitter.next ?? emitter.now)!;
+        // The window may have left it behind since it changed.
+        if (!this.reaches(emitter.now) && !this.reaches(emitter.next)) { this.pending.delete(emitter); this.take(emitter); continue; }
         const away = eye ? (box[0]! - eye.x) ** 2 + (box[1]! - eye.y) ** 2 + (box[2]! - eye.z) ** 2 : 0;
         const own = away / (1 + emitter.waited) ** 2;
         if (own < rank) { rank = own; next = emitter; }
-        emitter.waited++;
       }
+      this.work += this.pending.size * LOOKED;
       if (!next) return null;
       const at: number[] = [], size: number[] = [];
       for (let axis = 0; axis < 3; axis++) {
@@ -260,46 +303,43 @@ export class EmissiveLightVolume {
     if (ax >= bx || ay >= by || az >= bz) return;
     const { sums } = this, [red, green, blue] = color, own = radius * radius, least = Math.min(box[12]!, box[13]!, box[14]!);
     this.work += (bx - ax) * (by - ay) * (bz - az) * REACHED;
+    const px = box[0]!, py = box[1]!, pz = box[2]!, ux = box[3]!, uy = box[4]!, uz = box[5]!, vx = box[6]!, vy = box[7]!, vz = box[8]!, wx = box[9]!, wy = box[10]!, wz = box[11]!;
+    const hu = box[12]!, hv = box[13]!, hw = box[14]!, iu = hu - least, iv = hv - least, iw = hw - least, reach = range * range, step = EMISSIVE_CELL_SIZE;
     for (let z = az; z < bz; z++) for (let y = ay; y < by; y++) {
       let index = (((z - z0) * h + (y - y0)) * w + (ax - x0)) * SUMS;
+      const dy = (y + 0.5) * step - py, dz = (z + 0.5) * step - pz;
       for (let x = ax; x < bx; x++, index += SUMS) {
-        const dx = (x + 0.5) * EMISSIVE_CELL_SIZE - box[0]!, dy = (y + 0.5) * EMISSIVE_CELL_SIZE - box[1]!, dz = (z + 0.5) * EMISSIVE_CELL_SIZE - box[2]!;
         // How far the box is, and where its light comes from: the nearest point of its core, which is the middle of a cube
         // and the line through a tube. So the floor a lamp stands on is lit from above, and beside a tube all along it.
-        let tx = 0, ty = 0, tz = 0, squared = 0;
-        for (let axis = 0; axis < 3; axis++) {
-          const ux = box[3 + axis * 3]!, uy = box[4 + axis * 3]!, uz = box[5 + axis * 3]!, half = box[12 + axis]!;
-          const along = dx * ux + dy * uy + dz * uz, past = Math.max(0, Math.abs(along) - half), inner = half - least;
-          const off = along > inner ? along - inner : along < -inner ? along + inner : 0;
-          tx -= off * ux; ty -= off * uy; tz -= off * uz;
-          squared += past * past;
-        }
-        const distance = Math.sqrt(squared);
-        if (distance >= range) continue;
-        const share = squared / (range * range), window = 1 - share * share, from = radius + distance;
-        const strength = window * window * own / (from * from + SOFTNESS), toward = strength * luminance / (Math.sqrt(tx * tx + ty * ty + tz * tz) + 1);
+        const dx = (x + 0.5) * step - px, u = dx * ux + dy * uy + dz * uz, v = dx * vx + dy * vy + dz * vz, t = dx * wx + dy * wy + dz * wz;
+        const pu = u > hu ? u - hu : u < -hu ? u + hu : 0, pv = v > hv ? v - hv : v < -hv ? v + hv : 0, pw = t > hw ? t - hw : t < -hw ? t + hw : 0;
+        const squared = pu * pu + pv * pv + pw * pw;
+        if (squared >= reach) continue;
+        const cu = u > iu ? u - iu : u < -iu ? u + iu : 0, cv = v > iv ? v - iv : v < -iv ? v + iv : 0, cw = t > iw ? t - iw : t < -iw ? t + iw : 0;
+        const share = squared / reach, window = 1 - share * share, from = radius + Math.sqrt(squared);
+        const strength = window * window * own / (from * from + SOFTNESS), toward = -strength * luminance / (Math.sqrt(cu * cu + cv * cv + cw * cw) + 1);
         sums[index]! += red * strength; sums[index + 1]! += green * strength; sums[index + 2]! += blue * strength;
-        sums[index + 3]! += tx * toward; sums[index + 4]! += ty * toward; sums[index + 5]! += tz * toward;
+        sums[index + 3]! += (cu * ux + cv * vx + cw * wx) * toward;
+        sums[index + 4]! += (cu * uy + cv * vy + cw * wy) * toward;
+        sums[index + 5]! += (cu * uz + cv * vz + cw * wz) * toward;
       }
     }
   }
 
   private write(x0: number, y0: number, z0: number, w: number, h: number, d: number): void {
-    const { sums, data } = this;
+    const { bits, data } = this, directions = LAYERS * GY * GX * 4, first = wrap(x0, GX);
     let index = 0;
     for (let z = 0; z < d; z++) {
       const layer = wrap(z0 + z, GZ), copy = layer === 0 ? LAYERS - 1 : layer === GZ - 1 ? 0 : -1;
       for (let y = 0; y < h; y++) {
-        const row = wrap(y0 + y, GY);
-        for (let x = 0; x < w; x++, index += SUMS) {
-          const column = wrap(x0 + x, GX);
-          for (let at = layer + 1; at >= 0; at = at === copy ? -1 : copy) {
-            const texel = ((at * GY + row) * GX + column) * 4, direction = texel + LAYERS * GY * GX * 4;
-            for (let part = 0; part < 3; part++) {
-              data[texel + part] = half(sums[index + part]!);
-              data[direction + part] = half(sums[index + 3 + part]!);
-            }
-          }
+        const row = ((layer + 1) * GY + wrap(y0 + y, GY)) * GX, copied = copy < 0 ? -1 : (copy * GY + wrap(y0 + y, GY)) * GX;
+        for (let x = 0, column = first; x < w; x++, index += SUMS, column = column + 1 === GX ? 0 : column + 1) {
+          const texel = (row + column) * 4, toward = texel + directions;
+          data[texel] = half(bits[index]!); data[texel + 1] = half(bits[index + 1]!); data[texel + 2] = half(bits[index + 2]!);
+          data[toward] = half(bits[index + 3]!); data[toward + 1] = half(bits[index + 4]!); data[toward + 2] = half(bits[index + 5]!);
+          if (copied < 0) continue;
+          const other = (copied + column) * 4;
+          for (let part = 0; part < 3; part++) { data[other + part] = data[texel + part]!; data[other + directions + part] = data[toward + part]!; }
         }
       }
     }
@@ -307,6 +347,7 @@ export class EmissiveLightVolume {
 
   /** Names a box's texels: in up to two parts along each axis, where it wraps, with the layers copied beyond the ends. */
   private send({ at, size }: Box): void {
+    this.revision++;
     const parts = (from: number, count: number, whole: number): [number, number][] => {
       const first = wrap(from, whole);
       return count >= whole ? [[0, whole]] : first + count <= whole ? [[first, count]] : [[first, whole - first], [0, first + count - whole]];
@@ -327,9 +368,9 @@ export class EmissiveLightVolume {
 
 /** The GLSL behind `HAPTIC_EMISSIVE_LIGHT`: the light that reaches P and how much of it a surface facing N takes. */
 export const EMISSIVE_LIGHT_GLSL = `vec4 hapticEmissiveLight(vec3 P, vec3 N) {
-  vec3 away = abs(P - hapticEmissiveVolume.xyz) / vec3(${GX * EMISSIVE_CELL_SIZE / 2}.0, ${GY * EMISSIVE_CELL_SIZE / 2}.0, ${GZ * EMISSIVE_CELL_SIZE / 2}.0);
-  // The last cells before the volume's sides fade out, so none shows as it comes in.
-  float fade = clamp((1.0 - max(away.x, max(away.y, away.z))) * 8.0, 0.0, 1.0) * hapticEmissiveVolume.w;
+  // About the camera's own place, which moves smoothly: out before the last cells the window may not have reached yet.
+  vec3 left = vec3(${EMISSIVE_REACH.map((reach) => `${reach}.0`).join(", ")}) - abs(P - hapticEmissiveVolume.xyz);
+  float fade = clamp(min(left.x, min(left.y, left.z)) / ${EMISSIVE_FADE}.0, 0.0, 1.0) * hapticEmissiveVolume.w;
   if (fade == 0.0) return vec4(0.0);
   vec3 at = (P + hapticEmissivePlace) / ${EMISSIVE_CELL_SIZE}.0;
   vec3 uvw = vec3(at.x / ${GX}.0, at.y / ${GY}.0, (fract(at.z / ${GZ}.0) * ${GZ}.0 + 1.0) / ${EMISSIVE_TEXTURE_DEPTH}.0);
@@ -352,6 +393,12 @@ export class EmissiveLight {
   private readonly lit = new Map<AbstractMesh, number>();
   private readonly keys = new WeakMap<AbstractMesh, object[]>();
   private readonly stop: (() => void)[] = [];
+  private readonly eye: Point = { x: 0, y: 0, z: 0 };
+  private readonly forward: Point = { x: 0, y: 0, z: 0 };
+  /** A moved mesh counts while it glows; any other change can be what makes one glow. */
+  private readonly note = (node: Node, changes: number): void => {
+    if (this.host.isMesh(node) && (changes & ~this.host.kinds.Transform || this.lit.has(node))) this.touched.add(node);
+  };
 
   constructor(host: EmissiveLightHost) {
     this.host = host;
@@ -376,6 +423,8 @@ export class EmissiveLight {
     this.stop.push(() => scene.onNewMeshAddedObservable.remove(added), () => scene.onMeshRemovedObservable.remove(removed), () => scene.onBeforeRenderObservable.remove(frame));
   }
 
+  get revision(): number { return this.volume.revision; }
+
   /** A Material's light changed: its color, by a parameter. */
   materialChanged(material: Material): void {
     for (const mesh of this.lit.keys()) if (this.materials(mesh).includes(material)) this.touched.add(mesh);
@@ -388,30 +437,35 @@ export class EmissiveLight {
   rebuild(): void { this.volume.rebuild(); }
 
   update(camera: Camera): void {
-    const { kinds } = this.host;
-    if (!this.reader.drain((node: Node, changes: number) => {
-      // A moved mesh counts while it glows; any other change can be what makes one glow.
-      if (this.host.isMesh(node) && (changes & ~kinds.Transform || this.lit.has(node))) this.touched.add(node);
-    })) for (const mesh of this.scene.meshes) this.touched.add(mesh);
-    if (this.touched.size) {
-      for (const mesh of this.touched) this.read(mesh);
-      this.touched.clear();
+    const { touched, volume, eye, forward } = this, before = volume.work;
+    if (!this.reader.drain(this.note)) for (const mesh of this.scene.meshes) touched.add(mesh);
+    if (touched.size) {
+      // Each in its turn: one that moves every frame goes to the end of the list.
+      const until = volume.hidden ? Infinity : before + EMISSIVE_FRAME_WORK * READ_SHARE;
+      for (const mesh of touched) {
+        if (volume.work >= until) break;
+        touched.delete(mesh);
+        this.read(mesh);
+        volume.work += READ;
+      }
     }
-    const { m } = camera.getWorldMatrix();
-    const side = this.scene.useRightHandedSystem ? -1 : 1, length = Math.hypot(m[8]!, m[9]!, m[10]!) || 1;
-    this.volume.update(camera.globalPosition, { x: m[8]! * side / length, y: m[9]! * side / length, z: m[10]! * side / length });
+    const { m } = camera.getWorldMatrix(), { x, y, z } = camera.globalPosition;
+    const scale = (this.scene.useRightHandedSystem ? -1 : 1) / (Math.hypot(m[8]!, m[9]!, m[10]!) || 1);
+    eye.x = x; eye.y = y; eye.z = z;
+    forward.x = m[8]! * scale; forward.y = m[9]! * scale; forward.z = m[10]! * scale;
+    volume.update(eye, forward, volume.work - before);
   }
 
   bind(effect: Effect): void {
     const { volume } = this, offset = this.scene.floatingOriginOffset, size = EMISSIVE_CELL_SIZE;
     effect.setTexture("hapticEmissiveSampler", this.host.texture as BaseTexture);
-    effect.setFloat4("hapticEmissiveVolume", volume.middle(0) - offset.x, volume.middle(1) - offset.y, volume.middle(2) - offset.z, volume.strength);
+    effect.setFloat4("hapticEmissiveVolume", volume.centre(0) - offset.x, volume.centre(1) - offset.y, volume.centre(2) - offset.z, volume.strength);
     // Where the drawing eye's origin lies in the repeating texture, small enough for the shader's 32 bits.
     effect.setFloat3("hapticEmissivePlace", wrap(offset.x, GX * size), wrap(offset.y, GY * size), wrap(offset.z, GZ * size));
   }
 
   stats(): { lights: number; waiting: number; work: number } {
-    return { lights: this.volume.lights, waiting: this.volume.waiting, work: this.volume.work };
+    return { lights: this.volume.lights, waiting: this.volume.waiting + this.touched.size, work: this.volume.work };
   }
 
   dispose(): void {
