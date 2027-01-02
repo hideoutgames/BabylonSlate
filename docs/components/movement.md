@@ -81,7 +81,7 @@ With a Dynamic Rigid Body:
 - Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
 - The actor keeps the shape of its [Colliders](collider.md) or Mesh collision, so choosing one of them as Movement's **Collider** changes nothing. With no solid shape, Movement adds its capsule.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
-- Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
+- Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity, on [moving ground](../physics/movement.md#moving-ground) without that of the ground.
 - [Add Impulse](../scripting/class/add-impulse.md) pushes the body, and Movement slows the push down at its Braking rate. Give the Collider a Friction of 0 so the actor does not stick to walls.
 
 With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by the actor's mass (1 without a Rigid Body) to Movement's velocity, so a launch pad can launch a walker.
