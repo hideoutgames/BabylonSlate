@@ -562,6 +562,16 @@ Each point has a test that failed first.
 
 ## Checks
 
-P2 at its head: 299 files of the runtime with 4,579 tests, 6,166 of the other packages, 2,613 of the editor, docs and player, and tooling 316 of 316 passed; its browser tests are running. P3: 262 near tests and its browser test passed; the full checks and five browser runs are running.
+| Check | P2, `005cd626b9` | P3, `b8040f96af` |
+| --- | --- | --- |
+| Tests of every changed file | 23 files, 847 passed | 24 files, 871 passed |
+| All tests of the runtime | 299 files, 4,579 passed, 33 skipped | 300 files, 4,603 passed, 33 skipped |
+| Other packages that concern games | 6,166 passed, 8 skipped | 6,166 passed, 8 skipped |
+| Editor, Feature Test, docs, player | 2,613 passed, 13 skipped | 2,613 passed, 13 skipped |
+| Tooling | 316 of 316 | 316 of 316 |
+| Browser | 7 of 7 | 10 of 10 |
+| Types, eslint, public hygiene, import cycles | Clean | Clean |
+
+**P3's changed browser test, five runs in a row:** 5 of 5, each with a new session in all four hosts.
 
 Skills used: writing-tests, wait-efficiently.
