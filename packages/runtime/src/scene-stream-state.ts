@@ -18,6 +18,8 @@ interface KeptActor extends SavedActor {
   places?: Record<string, Place>;
   /** Components of its document or Class that were removed. */
   removed?: string[];
+  /** What it held that cannot be kept, by component; the actor's own under "". A Begin Play that makes such a value anew keeps it. */
+  unkept?: Record<string, string[]>;
   /** Where it stood from the Scene Streaming actor, for one whose parent is not of this Scene or that has none. */
   outside?: Transform;
 }
@@ -26,6 +28,8 @@ interface KeptHead {
   /** Placed actors that were gone, by their ids in the Scene document. */
   destroyed: string[];
   script: Record<string, SaveGameValue>;
+  /** What the Scene Script held that cannot be kept. */
+  unkept: string[];
   /** The Class assets of its spawned actors. */
   classes: string[];
 }
@@ -104,15 +108,6 @@ function liveData(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, liveData(entry)]));
 }
 
-/** A variable's Array, Map or record as it was read: a script can change it without a trace. */
-interface InPlace { object: EngineObject; key: string; was: unknown }
-interface WrittenActor {
-  /** Null for an actor that is as its document says. */
-  row: string | null;
-  revision: string;
-  inPlace: readonly InPlace[];
-}
-
 /** What a class gives each of its objects, looked up once for all objects of a capture or a restore. */
 interface ClassFacts {
   defs: readonly VariableDef[];
@@ -147,11 +142,11 @@ class SceneTargets extends Map<string, Actor> {
   override has(id: string): boolean { return this.get(id) !== undefined; }
 }
 
-/** What tells that a script wrote to an actor or one of its components, or added or removed one. */
-function revisionOf(actor: Actor): string {
-  let variables = actor.variablesRevision, transforms = actor.transformRevision;
-  for (const component of actor.components) { variables += component.variablesRevision; transforms += component.transformRevision; }
-  return `${variables} ${transforms} ${actor.components.length} ${FLAGS.map((flag) => Number(actor[flag])).join(" ")}`;
+/** An object's variables at one moment: a later write changes nothing here. */
+function copyVariables(object: EngineObject): Map<string, unknown> {
+  const variables = new Map<string, unknown>();
+  for (const [key, value] of object.variables) variables.set(key, key.startsWith("$") ? copyData(value) : value);
+  return variables;
 }
 
 /**
@@ -197,26 +192,13 @@ export class SceneStreamStates {
     }
   }
 
-  /**
-   * Writes the Scene down, one actor a step, before any of it is removed. It stands still meanwhile, but the rest of the
-   * game goes on and may still write to its actors, so the last step writes again those that changed since their turn.
-   */
-  *capture(live: StreamedSceneActors, outer: string | null): Generator<void, void, unknown> {
-    const writer = new SceneWriter(this, this.host, live), rows = new Map<Actor, WrittenActor>();
-    for (const actor of live.actors) {
-      rows.set(actor, writer.actor(actor));
-      yield;
-    }
-    for (const [actor, { revision, inPlace }] of rows) {
-      if (!writer.present(actor)) rows.delete(actor);
-      else if (revision !== revisionOf(actor) || inPlace.some(({ object, key, was }) => !sameData(object.variables.get(key), was))) rows.set(actor, writer.actor(actor));
-    }
-    const present = new Set([...rows.keys()].map((actor) => live.documentIds.get(actor)));
-    const spawned = [...rows.keys()].filter((actor) => !live.documentIds.has(actor));
-    const head: KeptHead = { destroyed: live.document.actors.flatMap(({ id }) => present.has(id) ? [] : [id]), script: writer.script(),
-      classes: [...new Set(spawned.flatMap(({ classId }) => this.host.classAssetGuid(classId) ?? []))] };
-    const scenes = this.kept.get(live.actor.guid) ?? new Map<string, KeptScene>();
-    this.kept.set(live.actor.guid, scenes.set(live.sceneGuid, { outer, head: JSON.stringify(head), rows: [...rows.values()].flatMap(({ row }) => row === null ? [] : [row]) }));
+  /** Notes the Scene as it is now, to be written down (`SceneWriter`) while the game goes on. */
+  note(live: StreamedSceneActors): SceneWriter { return new SceneWriter(this, this.host, live); }
+
+  /** Keeps what was written. */
+  store(writer: SceneWriter, outer: string | null): void {
+    const { live } = writer, scenes = this.kept.get(live.actor.guid) ?? new Map<string, KeptScene>();
+    this.kept.set(live.actor.guid, scenes.set(live.sceneGuid, { outer, ...writer.finish() }));
     this.report(live, writer.leftOut);
   }
 
@@ -226,10 +208,10 @@ export class SceneStreamStates {
     return kept ? new SceneRestore(this, this.host, kept.head, kept.rows) : null;
   }
 
-  state(live: StreamedSceneActors): ActorState {
+  state(live: StreamedSceneActors, reference?: (object: EngineObject) => SaveGameValue | undefined): ActorState {
     return new ActorState({
       world: this.host.world(), identify: (actor) => this.identify(live, actor), leavesOut: () => false, presentParent: () => null,
-      copyTruePose: this.host.copyTruePose, savedValueSchemas: this.host.savedValueSchemas,
+      ...(reference ? { reference } : {}), copyTruePose: this.host.copyTruePose, savedValueSchemas: this.host.savedValueSchemas,
     });
   }
 
@@ -254,77 +236,132 @@ export class SceneStreamStates {
   }
 }
 
-/** Writes the actors of one Scene down: what of each is not as a fresh load gives it. */
-class SceneWriter {
+/** An actor at the moment its Scene began to unload. */
+interface NotedActor {
+  actor: Actor;
+  id: string;
+  name: string;
+  variables: ReadonlyMap<string, unknown>;
+  flags: ActorFlags;
+  transform: Transform;
+  parent: string | null;
+  outside: Transform | undefined;
+  components: Array<{ id: string; classId: string; guid: string; variables: ReadonlyMap<string, unknown>; transform: Transform; parentId: string | null }>;
+}
+/** What `values` finds of one object. */
+interface WrittenValues { values: Record<string, SaveGameValue>; unkept: string[] }
+
+/**
+ * Writes one Scene down: what of each actor is not as a fresh load gives it. All of it is noted at once as the writer is
+ * made, so the kept state is that of this moment on every device, however long the writing takes and whatever the rest
+ * of the game does to the Scene meanwhile. Comparing and encoding, the larger part, goes one actor a step.
+ */
+export class SceneWriter {
   readonly leftOut = new Set<string>();
+  readonly live: StreamedSceneActors;
   private readonly states: SceneStreamStates;
   private readonly host: SceneStreamStatesHost;
-  private readonly live: StreamedSceneActors;
   private readonly state: ActorState;
   private readonly classes: Classes;
   private readonly toDocument: ReadonlyMap<string, string>;
+  private readonly documentIds: ReadonlyMap<Actor, string>;
+  private readonly document: SerializedScene;
   private readonly placed: ReadonlyMap<string, SerializedActor>;
   private readonly flags = new Map<string, ActorFlags>();
+  private readonly actors: NotedActor[] = [];
+  private readonly references = new Map<EngineObject, SaveGameValue>();
+  private readonly scene: { classId: string; variables: ReadonlyMap<string, unknown> };
+  private readonly rows: string[] = [];
+  private written = 0;
 
   constructor(states: SceneStreamStates, host: SceneStreamStatesHost, live: StreamedSceneActors) {
     this.states = states;
     this.host = host;
     this.live = live;
-    this.state = states.state(live);
+    this.state = states.state(live, (object) => this.references.get(object));
     this.classes = new Classes(host.world());
     this.toDocument = new Map([...live.idMap].map(([from, to]) => [to, from]));
+    this.document = live.document;
+    this.documentIds = live.documentIds;
     this.placed = new Map(live.document.actors.map((actor) => [actor.id, actor]));
+    this.scene = { classId: live.scene.classId, variables: copyVariables(live.scene) };
+    const stream = states.worldTransform(live.actor);
+    for (const actor of live.actors) if (this.present(actor)) this.note(actor, stream);
   }
 
-  present(actor: Actor): boolean {
-    return this.live.actors.has(actor) && !actor.destroyed && !actor.destroyQueued && actor.world === this.host.world() && !this.host.isEngineSpawned(actor);
+  /** One actor; false once all are written. */
+  step(): boolean {
+    const noted = this.actors[this.written];
+    if (!noted) return false;
+    this.written++;
+    const row = this.row(noted);
+    if (row) this.rows.push(row);
+    return true;
   }
 
-  script(): Record<string, SaveGameValue> {
-    return this.values(this.live.scene, [], () => "The Scene Script");
+  finish(): Pick<KeptScene, "head" | "rows"> {
+    while (this.step());
+    const present = new Set(this.actors.map(({ actor }) => this.documentIds.get(actor)));
+    const script = this.values(this.scene, () => "The Scene Script");
+    const head: KeptHead = { destroyed: this.document.actors.flatMap(({ id }) => present.has(id) ? [] : [id]), script: script.values, unkept: script.unkept,
+      classes: [...new Set(this.actors.flatMap(({ actor }) => this.documentIds.has(actor) ? [] : this.host.classAssetGuid(actor.classId) ?? []))] };
+    return { head: JSON.stringify(head), rows: this.rows };
   }
 
-  actor(actor: Actor): WrittenActor {
-    const revision = revisionOf(actor), inPlace: InPlace[] = [];
-    if (!this.present(actor)) return { row: null, revision, inPlace };
-    const { live, host, state } = this, world = host.world();
-    const documentId = live.documentIds.get(actor), source = documentId === undefined ? undefined : this.placed.get(documentId);
-    const own = source ? source.components : host.classComponents(actor.classId), keyOf = (component: SerializedComponent) => source ? component.sourceId ?? component.id : component.id;
-    const label = () => reportName(actor);
-    const variables = this.values(actor, inPlace, label, source?.properties, source?.variables, source ? { name: source.name, visible: source.visible, locked: source.locked } : undefined);
-    const components: KeptActor["components"] = {}, places: Record<string, Place> = {}, present = new Set<string>();
-    let differs = !source || !isEmpty(variables);
+  private present(actor: Actor): boolean {
+    const world = this.host.world();
+    return !actor.destroyed && !actor.destroyQueued && (actor.world === world || world.isSpawnQueued(actor)) && !this.host.isEngineSpawned(actor);
+  }
+
+  private note(actor: Actor, stream: Transform | undefined): void {
+    const world = this.host.world(), { live } = this, id = this.states.identify(live, actor), transform = copyTransform(actor.transform);
+    this.host.copyTruePose?.(actor, transform);
+    const parentGuid = actor.getVariable("parentId"), parent = typeof parentGuid === "string" ? world.findActor(parentGuid) : undefined;
+    const within = parent && (parent === live.actor || live.actors.has(parent));
+    const outside = within ? undefined : this.states.worldTransform(actor);
+    this.references.set(actor, { $saveReference: "actor", actor: id });
+    const components: NotedActor["components"] = [];
     for (const component of actor.components) {
       if (component.destroyed) continue;
-      const id = componentId(component), authored = own.find((entry) => keyOf(entry) === id);
+      this.references.set(component, { $saveReference: "component", actor: id, component: componentId(component) });
+      components.push({ id: componentId(component), classId: component.classId, guid: component.guid, variables: copyVariables(component), transform: copyTransform(component.transform), parentId: component.parentId });
+    }
+    this.actors.push({ actor, id, name: reportName(actor), variables: copyVariables(actor), transform, parent: parent ? this.states.identify(live, parent) : null,
+      flags: Object.fromEntries(FLAGS.map((flag) => [flag, actor[flag]])) as unknown as ActorFlags,
+      outside: outside && stream ? relativeTransform(stream, outside, transform) ?? undefined : undefined, components });
+  }
+
+  /** Null for one that is as its document says. */
+  private row({ actor, id, name, variables: held, flags: set, transform, parent: parentId, outside, components: parts }: NotedActor): string | null {
+    const { live, host } = this, documentId = this.documentIds.get(actor), source = documentId === undefined ? undefined : this.placed.get(documentId);
+    const own = source ? source.components : host.classComponents(actor.classId), keyOf = (component: SerializedComponent) => source ? component.sourceId ?? component.id : component.id;
+    const { values: variables, unkept: lost } = this.values({ classId: actor.classId, variables: held }, () => name, source?.properties, source?.variables, source ? { name: source.name, visible: source.visible, locked: source.locked } : undefined);
+    const components: KeptActor["components"] = {}, places: Record<string, Place> = {}, present = new Set<string>(), unkept: Record<string, string[]> = lost.length ? { "": lost } : {};
+    for (const component of parts) {
+      const authored = own.find((entry) => keyOf(entry) === component.id);
       // A default actor Class brings its component itself (`<actor>:<Class>`).
-      if (!authored && !id.startsWith(`${actor.guid}:`)) { this.leftOut.add(`${component.classId} of ${label()}, which was added in play`); continue; }
-      present.add(id);
-      const held = this.values(component, inPlace, () => `${label()}'s ${component.classId}`, authored?.properties, authored?.variables);
-      if (!isEmpty(held)) components[id] = held;
-      const parent = component.parentId ? actor.components.find((entry) => entry.guid === component.parentId) : undefined;
-      const place: Place = { transform: component.transform, parent: parent ? componentId(parent) : null };
+      if (!authored && !component.id.startsWith(`${actor.guid}:`)) { this.leftOut.add(`${component.classId} of ${name}, which was added in play`); continue; }
+      present.add(component.id);
+      const found = this.values(component, () => `${name}'s ${component.classId}`, authored?.properties, authored?.variables);
+      if (!isEmpty(found.values)) components[component.id] = found.values;
+      if (found.unkept.length) unkept[component.id] = found.unkept;
+      const place: Place = { transform: component.transform, parent: component.parentId ? parts.find((entry) => entry.guid === component.parentId)?.id ?? null : null };
       const above = authored?.parentId ? own.find((entry) => entry.id === authored.parentId) : undefined;
-      if (!authored || place.parent !== (above ? keyOf(above) : null) || !sameTransform(place.transform, freshTransform(authored))) places[id] = { ...place, transform: copyTransform(component.transform) };
+      if (!authored || place.parent !== (above ? keyOf(above) : null) || !sameTransform(place.transform, freshTransform(authored))) places[component.id] = place;
     }
     const removed = own.flatMap((entry) => present.has(keyOf(entry)) ? [] : [keyOf(entry)]);
-    const defaults = this.flagsOf(actor.classId), flags = Object.fromEntries(FLAGS.flatMap((flag) => Object.is(actor[flag], defaults[flag]) ? [] : [[flag, actor[flag]]])) as Partial<ActorFlags>;
-    const parentGuid = actor.getVariable("parentId"), parent = typeof parentGuid === "string" ? world.findActor(parentGuid) : undefined;
-    const parentId = parent ? this.states.identify(live, parent) : null;
+    const defaults = this.flagsOf(actor.classId), flags = Object.fromEntries(FLAGS.flatMap((flag) => Object.is(set[flag], defaults[flag]) ? [] : [[flag, set[flag]]])) as Partial<ActorFlags>;
     const root = source && !(source.parentId && this.placed.has(source.parentId));
     const fresh = source && (root ? composeParentChildTransform(live.origin, runtimeTransformFromSerialized(source.transform)) : runtimeTransformFromSerialized(source.transform));
-    const moved = !source || parentId !== (root ? STREAM : `placed:${source.parentId}`) || !sameTransform(actor.transform, fresh!);
-    differs ||= moved || removed.length > 0 || !isEmpty(components) || !isEmpty(places) || !isEmpty(flags);
-    if (!differs) return { row: null, revision, inPlace };
+    const moved = !source || parentId !== (root ? STREAM : `placed:${source.parentId}`) || !sameTransform(transform, fresh!);
+    if (!moved && isEmpty(variables) && !removed.length && isEmpty(components) && isEmpty(places) && isEmpty(flags) && isEmpty(unkept)) return null;
     const assetGuid = host.classAssetGuid(actor.classId);
-    const outside = moved && !(parent && (parent === live.actor || live.actors.has(parent))) ? this.states.worldTransform(actor) : undefined, stream = outside && this.states.worldTransform(live.actor);
-    const row: KeptActor = {
-      id: this.states.identify(live, actor), classId: actor.classId, ...(assetGuid ? { classAssetGuid: assetGuid } : {}), spawned: !source, destroyed: false,
-      ...(moved ? { transform: state.captureTransform(actor), parent: parentId } : {}), variables, components,
-      ...(isEmpty(places) ? {} : { places }), ...(removed.length ? { removed } : {}), ...(isEmpty(flags) ? {} : { flags }),
-      ...(outside && stream ? { outside: relativeTransform(stream, outside, actor.transform) ?? undefined } : {}),
-    };
-    return { row: JSON.stringify(row), revision, inPlace };
+    return JSON.stringify({
+      id, classId: actor.classId, ...(assetGuid ? { classAssetGuid: assetGuid } : {}), spawned: !source, destroyed: false,
+      ...(moved ? { transform, parent: parentId } : {}), variables, components,
+      ...(isEmpty(places) ? {} : { places }), ...(removed.length ? { removed } : {}), ...(isEmpty(flags) ? {} : { flags }), ...(isEmpty(unkept) ? {} : { unkept }),
+      ...(moved && outside ? { outside } : {}),
+    } satisfies KeptActor);
   }
 
   private flagsOf(classId: string): ActorFlags {
@@ -334,30 +371,35 @@ class SceneWriter {
   }
 
   /** The variables of one object that are not as its document (`properties`, `variables`, `own`) or its Class gives them. */
-  private values(object: Actor | ActorComponent | Scene, seen: InPlace[], label: () => string, properties?: Record<string, unknown>, variables?: Record<string, unknown>, own?: Record<string, unknown>): Record<string, SaveGameValue> {
-    const facts = this.classes.of(object.classId), out: Record<string, SaveGameValue> = {};
+  private values({ classId, variables: held }: { classId: string; variables: ReadonlyMap<string, unknown> }, label: () => string, properties?: Record<string, unknown>, variables?: Record<string, unknown>, own?: Record<string, unknown>): WrittenValues {
+    const facts = this.classes.of(classId), values: Record<string, SaveGameValue> = {}, unkept: string[] = [], object = { classId, getVariable: (key: string) => held.get(key) };
     const authored = variables && Object.keys(variables).length ? classVariableValuesByKey(facts.defs, variables) : undefined;
-    for (const [key, value] of object.variables) {
+    for (const [key, value] of held) {
       const known = facts.variables.get(key);
       if (known) {
-        const plain = typeof value !== "object" || value === null;
-        if (!plain && !(value instanceof EngineObject)) seen.push({ object, key, was: copyData(value) });
         // A document writes an Array or a Map in a form of its own, so a changed default of one is always kept.
-        if (authored && Object.hasOwn(authored, key) ? plain && Object.is(value, authored[key]) : sameData(value ?? null, known.fresh ?? null)) continue;
-        try { Object.assign(out, this.state.captureValues(object, [known.entry])); } catch { this.leftOut.add(`${label()}'s ${known.def.name}`); }
+        if (authored && Object.hasOwn(authored, key) ? (typeof value !== "object" || value === null) && Object.is(value, authored[key]) : sameData(value ?? null, known.fresh ?? null)) continue;
+        try { Object.assign(values, this.state.captureValues(object, [known.entry])); } catch {
+          unkept.push(key);
+          this.leftOut.add(`${label()}'s ${known.def.name}`);
+        }
         continue;
       }
-      if (key.startsWith("$") || facts.readOnly.has(key)) continue;
+      if (!ownState(facts, key)) continue;
       const written = own && Object.hasOwn(own, key) ? own : properties && Object.hasOwn(properties, key) ? properties : undefined;
       if (written ? sameData(value, written[key]) : value === undefined) continue;
+      const entry = `${ENGINE_ENTRY}${key}`;
       let kept: SaveGameValue | undefined;
-      try { kept = remapSceneStreamingReferences(this.state.captureValues(object, [`${ENGINE_ENTRY}${key}`])[`${ENGINE_ENTRY}${key}`], this.toDocument) as SaveGameValue; } catch { continue; }
+      try { kept = remapSceneStreamingReferences(this.state.captureValues(object, [entry])[entry], this.toDocument) as SaveGameValue; } catch { /* It is no plain data. */ }
+      if (kept === undefined) unkept.push(key);
       // A value that names actors or components has the document's ids only now.
-      if (kept !== undefined && !(written && sameData(kept, written[key]))) out[`${ENGINE_ENTRY}${key}`] = kept;
+      else if (!(written && sameData(kept, written[key]))) values[entry] = kept;
     }
-    return out;
+    return { values, unkept };
   }
 }
+/** Whether the kept state says anything of this variable, which is then also put back after a Begin Play. */
+const ownState = ({ variables, readOnly }: ClassFacts, key: string): boolean => key.startsWith("$") ? variables.has(key) : !readOnly.has(key);
 const isEmpty = (record: object): boolean => { for (const key in record) if (Object.hasOwn(record, key)) return false; return true; };
 const IDENTITY: Transform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
 const freshTransform = (component: SerializedComponent): Transform => component.transform ? runtimeTransformFromSerialized(component.transform) : IDENTITY;
@@ -385,6 +427,8 @@ export class SceneRestore {
   private readonly actors: KeptActor[] = [];
   private live: StreamedSceneActors | null = null;
   private targets = new Map<string, Actor>();
+  /** What each object held that could not be kept. */
+  private readonly unkept = new Map<EngineObject, readonly string[]>();
   private script: StagedValues = { values: [], defaults: [] };
   private entered: { actors: Map<Actor, EnteredActor>; scene: Entered; classes: Classes } | null = null;
 
@@ -440,6 +484,10 @@ export class SceneRestore {
       const actor = targets.get(saved.id);
       if (!actor) continue;
       for (const id of saved.removed ?? []) this.removeComponent(actor, id);
+      for (const [id, keys] of Object.entries(saved.unkept ?? {})) {
+        const owner = id ? findComponent(actor, id) : actor;
+        if (owner) this.unkept.set(owner, keys);
+      }
       const plan: StagedActor = { ...stage(actor.classId, actor.classId, saved.variables), components: [] };
       for (const [id, values] of Object.entries(saved.components)) {
         const component = findComponent(actor, id);
@@ -461,6 +509,7 @@ export class SceneRestore {
       yield;
     }
     this.script = stage(live.scene.classId, "The Scene Script", this.head.script);
+    this.unkept.set(live.scene, this.head.unkept);
   }
 
   /** The Scene Script takes its Class defaults as it is created, so its state goes in right after that. */
@@ -475,9 +524,9 @@ export class SceneRestore {
     // An actor takes its Class Defaults as it enters the game.
     for (const { id, flags } of this.actors) if (flags) Object.assign(this.targets.get(id) ?? {}, flags);
     const classes = new Classes(this.host.world()), remember = (object: Actor | ActorComponent | Scene): Entered => {
-      const { readOnly } = classes.of(object.classId), variables = new Map<string, unknown>(), inPlace: string[] = [];
+      const facts = classes.of(object.classId), variables = new Map<string, unknown>(), inPlace: string[] = [], unkept = this.unkept.get(object);
       for (const [key, value] of object.variables) {
-        if (key !== "parentId" && readOnly.has(key)) continue;
+        if (key !== "parentId" && (!ownState(facts, key) || unkept?.includes(key))) continue;
         const copied = key.startsWith("$") && typeof value === "object" && value !== null && !(value instanceof EngineObject);
         if (copied) inPlace.push(key);
         variables.set(key, copied ? copyData(value) : value);
@@ -501,11 +550,11 @@ export class SceneRestore {
     world.flushPending();
     const changed: Array<readonly [ActorComponent, string]> = [], placed = new Set<Actor>(), reparented = new Set<Actor>(), touched = new Set<Actor>();
     const putBack = (object: Actor | ActorComponent | Scene, was: Entered): string[] => {
-      const { readOnly } = entered.classes.of(object.classId), written: string[] = [];
+      const facts = entered.classes.of(object.classId), written: string[] = [], unkept = this.unkept.get(object);
       const keys = object.variablesRevision === was.variablesRevision ? was.inPlace : new Set([...was.variables.keys(), ...object.variables.keys()]);
       for (const key of keys) {
         const before = was.variables.get(key);
-        if ((key !== "parentId" && readOnly.has(key)) || (was.variables.has(key) && sameData(object.variables.get(key), before))) continue;
+        if ((key !== "parentId" && (!ownState(facts, key) || unkept?.includes(key))) || (was.variables.has(key) && sameData(object.variables.get(key), before))) continue;
         object.setVariable(key, key === "parentId" ? before : liveData(before));
         written.push(key);
       }

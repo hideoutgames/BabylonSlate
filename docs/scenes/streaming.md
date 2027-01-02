@@ -85,11 +85,13 @@ What does not:
 - Components added and objects created while the game ran, with a warning in the **Output Log**, and tiles and Material parameters that a script changed.
 - References that the rest of the game holds to actors of the scene. They are empty once it has unloaded.
 
-When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
+When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What cannot be kept, such as an object that **Event Begin Play** creates, stays as it makes it. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
 
 **Begin Play on Load** in a class's [Actor Defaults](../scripting/events.md#actor-defaults) is for save games: in a streamed scene every actor begins play each time.
 
 Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
+
+What counts is the moment at which the scene is told to unload. What the rest of the game does to its actors after that is lost with them.
 
 The state lives in memory while the game runs. Only what differs from the scene as you made it is kept, so a room in which nothing happened takes almost nothing. [Stats](../debugging/index.md#memory) shows the amount under **Kept Scenes**.
 

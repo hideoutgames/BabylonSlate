@@ -28,7 +28,7 @@ import { runSceneRealizationWork, sceneRealizationCancelled, waitForSceneWork, t
 import type { AcquireRuntimeScene, RuntimeSceneSource } from "./scene-source";
 import type { ScriptHost, ScriptHostServices } from "./script-host";
 import type { GameLoading } from "./game-loading";
-import type { SceneRestore, SceneStreamStates, StreamedSceneActors } from "./scene-stream-state";
+import type { SceneRestore, SceneStreamStates, SceneWriter, StreamedSceneActors } from "./scene-stream-state";
 import type { SimulationBlocks } from "./simulation-blocks";
 
 interface SceneStream {
@@ -51,12 +51,23 @@ interface SceneStream {
   /** What its actors came from, once it is realized, and the document's id of each placed one. */
   document?: SerializedScene;
   documentIds: ReadonlyMap<Actor, string>;
+  /** What of it and of the Scenes inside it is being written down. */
+  writing?: KeptStream[];
   /** Where its component stood as it loaded. */
   origin?: Transform;
   /** The kept state it is being built from, until `settle`. */
   restore: SceneRestore | null;
   /** Its actors have begun play, and the kept state is back: what it is now can be kept. */
   settled: boolean;
+}
+
+/** A Scene that is being written down as it unloads, or as the one around it does. */
+interface KeptStream {
+  stream: SceneStream;
+  outer: string | null;
+  writer: SceneWriter;
+  /** Clear Persistent State or New Game came meanwhile. */
+  forgotten: boolean;
 }
 
 /** A streamed Scene instance: its streaming actor, load id, Scene asset and Scene. */
@@ -161,11 +172,24 @@ export class SceneStreams implements RuntimeSubsystem {
   /** Clear Persistent State: what is kept for this Scene Streaming actor goes. A loaded Scene stays as it is. */
   clearPersistentState(target: unknown): void {
     const actor = this.streamingActor(target);
-    if (actor) this.host.states().drop(actor.guid);
+    if (!actor) return;
+    this.host.states().drop(actor.guid);
+    this.forgetWriting((stream) => {
+      for (let each: SceneStream | undefined = stream; each; each = this.actorStream.get(each.actor)) if (each.actor === actor) return true;
+      return false;
+    });
   }
 
   /** Nothing is kept any more: the main Scene changes, or New Game. */
-  clearStates(): void { this.host.states().clear(); }
+  clearStates(): void {
+    this.host.states().clear();
+    this.forgetWriting(() => true);
+  }
+
+  /** What is being written down of these Scenes, which unload, is not kept either. */
+  private forgetWriting(which: (stream: SceneStream) => boolean): void {
+    for (const unloading of this.streams.values()) for (const kept of unloading.writing ?? []) if (which(kept.stream)) kept.forgotten = true;
+  }
 
   private persistent(actor: Actor): boolean {
     return this.streamingComponent(actor)?.getVariable("persistentState") === true;
@@ -175,10 +199,10 @@ export class SceneStreams implements RuntimeSubsystem {
    * The Scenes to write down as this one unloads: itself and those it streams, as far as their Persistent State is on.
    * One that is not built yet, or has not begun play, leaves what is kept of it as it is.
    */
-  private toKeep(stream: SceneStream, outer: string | null = null): Array<{ stream: SceneStream; outer: string | null }> {
+  private toKeep(stream: SceneStream, outer: string | null = null): KeptStream[] {
     const states = this.host.states();
     if (!this.persistent(stream.actor)) { states.drop(stream.actor.guid); return []; }
-    const nested: Array<{ stream: SceneStream; outer: string | null }> = [];
+    const nested: KeptStream[] = [];
     for (const actor of stream.actors) {
       this.leaving.add(actor);
       const inner = this.streams.get(actor.guid);
@@ -186,20 +210,21 @@ export class SceneStreams implements RuntimeSubsystem {
     }
     if (!stream.settled || stream.state !== "Loaded") return nested;
     states.settlePoses(stream.actors);
-    return [...nested, { stream, outer }];
+    return [...nested, { stream, outer, writer: states.note(this.live(stream)), forgotten: false }];
   }
 
   /** All of it is written down before the first of it is removed. Ends early once the Scene is gone for another reason. */
-  private *keepThenRemove(stream: SceneStream, kept: ReadonlyArray<{ stream: SceneStream; outer: string | null }>): Generator<void, void, unknown> {
+  private *keepThenRemove(stream: SceneStream, kept: readonly KeptStream[]): Generator<void, void, unknown> {
     const gone = (each: SceneStream) => this.streams.get(each.actor.guid) !== each;
-    for (const { stream: each, outer } of kept) {
-      const steps = this.host.states().capture(this.live(each), outer);
-      // The last step keeps what was written, so it never runs for a Scene that went meanwhile.
-      while (!gone(each) && !steps.next().done) {
-        yield;
-        if (gone(stream)) return;
-      }
+    // The setting can have been turned off meanwhile, also for a Scene around this one.
+    const persists = (each: SceneStream | undefined): boolean => each !== undefined && this.persistent(each.actor) && (each === stream || persists(this.actorStream.get(each.actor)));
+    for (const { writer } of kept) while (writer.step()) {
+      yield;
+      if (gone(stream)) return;
     }
+    for (const { stream: each, outer, writer, forgotten } of kept)
+      if (!forgotten && !gone(each) && persists(each)) this.host.states().store(writer, outer);
+    stream.writing = undefined;
     yield* this.removeActors(stream);
   }
 
@@ -515,7 +540,7 @@ export class SceneStreams implements RuntimeSubsystem {
     const stream = this.streams.get(actor.guid);
     if (!stream) return Promise.resolve();
     if (stream.unloadPromise) return this.withBlock(stream.unloadPromise, blocking);
-    const kept = this.toKeep(stream);
+    const kept = stream.writing = this.toKeep(stream, this.actorStream.get(actor)?.actor.guid ?? null);
     stream.state = "Unloading";
     this._readinessRevision++;
     stream.progress = 0;
@@ -712,6 +737,7 @@ export class SceneStreams implements RuntimeSubsystem {
     stream.documentIds = new Map();
     stream.document = undefined;
     stream.restore = null;
+    stream.writing = undefined;
     this.host.syncPhysics();
     stream.source?.release();
     stream.source = undefined;
