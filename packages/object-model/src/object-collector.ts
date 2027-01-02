@@ -52,6 +52,35 @@ function isStored(container: object, key: PropertyKey, value: object): boolean {
 }
 
 /**
+ * What still waits to be read, the last added first. It keeps its places until the cycle ends: an array that `pop`
+ * empties gives its room back, and the next `push` makes it anew, which a chain of objects does at each of them.
+ */
+class Worklist<T extends object> {
+  private readonly items: Array<T | undefined> = [];
+  count = 0;
+
+  push(item: T): void {
+    this.items[this.count++] = item;
+  }
+
+  pop(): T | undefined {
+    if (this.count === 0) return undefined;
+    const item = this.items[--this.count];
+    this.items[this.count] = undefined;
+    return item;
+  }
+
+  addTo(set: { add(item: T): unknown }): void {
+    for (let index = 0; index < this.count; index++) set.add(this.items[index]!);
+  }
+
+  clear(): void {
+    this.items.length = 0;
+    this.count = 0;
+  }
+}
+
+/**
  * Reference-based lifetime. Owned objects (actors, components, scenes, layers,
  * subsystems, the Game Instance) end only through their own routes and are
  * roots while alive. Collectable objects live while a root reaches them
@@ -82,9 +111,9 @@ function isStored(container: object, key: PropertyKey, value: object): boolean {
 export class ObjectCollector {
   private readonly collectables: EngineObject[] = [];
   private readonly sources: RootSource[] = [];
-  private readonly pending: EngineObject[] = [];
+  private readonly pending = new Worklist<EngineObject>();
   /** Arrays, maps and records reached but not scanned yet. */
-  private readonly pendingContainers: object[] = [];
+  private readonly pendingContainers = new Worklist<object>();
   /** Containers reached so far, so data that is shared or leads back to itself is scanned once; `finish` starts it anew. */
   private readonly seenContainers = new Set<object>();
   /** Reached containers that a getter or a Proxy made, or that are inside one: how many such values led to each. */
@@ -230,7 +259,7 @@ export class ObjectCollector {
     if (!complete || this.hasUnmarkedCollectable()) {
       // A container scanned by a step may hold something else now.
       this.seenContainers.clear();
-      for (const container of this.pendingContainers) this.seenContainers.add(container);
+      this.pendingContainers.addTo(this.seenContainers);
       for (const root of roots) {
         this.work++;
         if (root) this.markObject(root);
@@ -240,7 +269,8 @@ export class ObjectCollector {
       this.drain();
     }
     let kept = 0;
-    for (const object of this.collectables) {
+    for (let index = 0; index < this.collectables.length; index++) {
+      const object = this.collectables[index]!;
       if (!object.destroyed && object.collectorMark === this.epoch) {
         this.collectables[kept++] = object;
         continue;
@@ -263,7 +293,7 @@ export class ObjectCollector {
 
   /** Whether the steps scanned everything they could reach. */
   private get markingComplete(): boolean {
-    return this.sourcesVisited && this.pending.length === 0 && this.pendingContainers.length === 0;
+    return this.sourcesVisited && this.pending.count === 0 && this.pendingContainers.count === 0;
   }
 
   private visitSources(): void {
@@ -281,8 +311,8 @@ export class ObjectCollector {
     this.cycleActive = false;
     this.sourcesVisited = false;
     this.recording = false;
-    this.pending.length = 0;
-    this.pendingContainers.length = 0;
+    this.pending.clear();
+    this.pendingContainers.clear();
     this.seenContainers.clear();
     this.computedDepth.clear();
     this.rootSnapshot.length = 0;
@@ -300,7 +330,8 @@ export class ObjectCollector {
    * step scanned them are cleared by a later cycle.
    */
   private hasUnmarkedCollectable(): boolean {
-    for (const object of this.collectables) {
+    for (let index = 0; index < this.collectables.length; index++) {
+      const object = this.collectables[index]!;
       this.work++;
       if (!object.destroyed && object.collectorMark !== this.epoch) return true;
     }
@@ -367,29 +398,33 @@ export class ObjectCollector {
       }
       return;
     }
-    const scalars = this.scalarVariables(object.classId);
-    const ownerIndex = this.scannedOwners.length;
-    for (const [name, value] of object.variables) {
-      this.work++;
-      if (value === null || typeof value !== "object" || scalars?.has(name)) continue;
-      if (value instanceof EngineObject) {
-        if (value.destroyed) {
-          object.variables.set(name, null);
-          this.result.cleared++;
-        } else {
-          this.markObject(value);
-        }
-        continue;
-      }
-      if (recording && !isFixed(value)) this.recordContainer(value, ownerIndex);
-      this.visitValue(value);
-    }
+    this.scalars = this.scalarVariables(object.classId);
+    this.ownerIndex = this.scannedOwners.length;
+    object.variables.forEach(this.scanVariable);
     if (recording) {
       this.scannedOwners.push(object);
       // Read after the scan: clearing a destroyed reference above is a write.
       this.scannedRevisions.push(object.variablesRevision);
     }
   }
+
+  /** The scalar variables of the owner under way, and its place among those scanned. */
+  private scalars: ReturnType<ScalarVariables>;
+  private ownerIndex = 0;
+  /** Kept: a cycle reads every variable of every owner it reaches, a few in each tick. */
+  private readonly scanVariable = (value: unknown, name: string, variables: Map<string, unknown>): void => {
+    this.work++;
+    if (value === null || typeof value !== "object" || this.scalars?.has(name)) return;
+    if (value instanceof EngineObject) {
+      if (value.destroyed) {
+        variables.set(name, null);
+        this.result.cleared++;
+      } else this.markObject(value);
+      return;
+    }
+    if (this.recording && !isFixed(value)) this.recordContainer(value, this.ownerIndex);
+    this.visitValue(value);
+  };
 
   private recordContainer(container: object, ownerIndex: number): void {
     this.scannedContainers.push(container);

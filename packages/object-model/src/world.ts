@@ -130,7 +130,7 @@ type ActorIteration = { list: readonly Actor[]; length: number };
 /** Replaces `out`'s contents with the subsystems that have not ended, in order. */
 function liveInto<T extends Subsystem>(subsystems: readonly T[], out: T[]): T[] {
   out.length = 0;
-  for (const subsystem of subsystems) if (!subsystem.ended) out.push(subsystem);
+  for (let index = 0; index < subsystems.length; index += 1) if (!subsystems[index]!.ended) out.push(subsystems[index]!);
   return out;
 }
 
@@ -1127,14 +1127,17 @@ export class World {
           if (this.gameInstance?.tickOnPause) this.gameInstance.callOnTick(ctx);
           else if (rest) this.gameInstance?.callOnTick(rest);
           if (!rest) break;
-          for (const subsystem of liveInto(this.gameSubsystems, this.tickGameSubsystems)) {
+          liveInto(this.gameSubsystems, this.tickGameSubsystems);
+          for (let index = 0; index < this.tickGameSubsystems.length; index += 1) {
             if (this.ended) break;
-            subsystem.callOnTick(rest);
+            this.tickGameSubsystems[index]!.callOnTick(rest);
           }
           break;
         case "sceneSubsystems":
           if (!rest) break;
-          for (const subsystem of liveInto(this.sceneSubsystems, this.tickSceneSubsystems)) {
+          liveInto(this.sceneSubsystems, this.tickSceneSubsystems);
+          for (let index = 0; index < this.tickSceneSubsystems.length; index += 1) {
+            const subsystem = this.tickSceneSubsystems[index]!;
             if (!this.sceneTickable()) break;
             if (!subsystem.ended && this.canTickSceneSubsystem(subsystem)) {
               subsystem.callOnTick(rest);
@@ -1300,9 +1303,9 @@ export class World {
       const tickIndex = this.clock.advance();
       const ctx = this.tickContext(tickIndex);
       this.stoppedCtx = this.gamePaused && this.pauseBegins ? { ...ctx, inputOnly: true } : null;
-      for (const phase of TICK_PHASES) {
+      for (let phase = 0; phase < TICK_PHASES.length; phase += 1) {
         if (this.ended) break;
-        this.runPhase(phase, ctx);
+        this.runPhase(TICK_PHASES[phase]!, ctx);
       }
       return tickIndex;
     } finally {
