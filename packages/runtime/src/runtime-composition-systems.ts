@@ -207,7 +207,7 @@ export function createCamera(rt: RuntimeComposition, options: RuntimeDriverOptio
 export function createScriptRuntime(rt: RuntimeComposition, options: RuntimeDriverOptions): ScriptRuntime {
   return new ScriptRuntime(rt.admission, {
     gameInstanceClass: options.gameInstanceClass ?? "GameInstance",
-    classAssetGuids: options.classAssetGuids ?? {},
+    classAssetGuids: rt.gameClasses.guids(),
   }, {
     world: () => rt.world,
     stopped: () => rt.stopped,

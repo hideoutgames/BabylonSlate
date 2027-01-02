@@ -41,9 +41,10 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
 /** The host's Scene loader; a Scene it gives releases its sources once no actor's load relies on them any more. */
 function sceneAcquisition(rt: RuntimeComposition): AcquireRuntimeScene | undefined {
   const acquire = rt.acquireScene;
-  return acquire && ((guid, options) => acquire(guid, options).then((source) => ({
-    scene: source.scene, release: () => rt.assetPreloads.releaseAfterReliant(() => source.release()),
-  })));
+  return acquire && ((guid, options) => acquire(guid, options).then((source) => {
+    rt.scriptRuntime.admitClasses(rt.gameClasses.ofScene(guid));
+    return { scene: source.scene, release: () => rt.assetPreloads.releaseAfterReliant(() => source.release()) };
+  }));
 }
 
 export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDriverOptions, "assetCatalog">): SceneStreams {
