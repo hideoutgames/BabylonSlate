@@ -428,6 +428,15 @@ export async function loadGameFromFiles(
   game.cookComplexCollision = async guid => {
     const cooked = complexMeshes.get(guid);
     if (cooked) return cooked;
+    const baked = complexCollisionExportGuid(guid);
+    if (entries.has(baked)) {
+      // Cooked when the game was exported: only its file is read, and the service may let go of it again.
+      const scope = service.createScope("a Model's triangles");
+      try {
+        (await scope.acquire<PreparedAsset>(baked, undefined, { priority: "gameplay", dependencies: "none" })).publish();
+        return complexMeshes.get(guid) ?? null;
+      } finally { scope.dispose(); }
+    }
     const source = modelBytes.get(guid);
     if (!source) return null;
     const [buffer] = await Promise.all([source.arrayBuffer(), gltfGeometryDecodersReady()]);

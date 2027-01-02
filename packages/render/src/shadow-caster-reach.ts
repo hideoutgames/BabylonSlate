@@ -4,7 +4,7 @@ import type { Scene } from "@babylonjs/core/scene";
 import { UNITS_PER_METRE } from "@haptic/core";
 import { sceneRenderingSettings } from "./render-settings";
 import type { AtlasCascadedShadowGenerator } from "./shadow-atlas";
-import { SHADOW_FILTER_REACH_TEXELS } from "./shadow-filter";
+import { shadowCascadeReach } from "./shadow-filter";
 
 /** Numbers a plane holds: its inward normal, its distance term with the margin, and how far it falls per unit along the sun's rays. */
 const PLANE = 5;
@@ -65,7 +65,7 @@ export class CascadeReach {
       const min = generator.getCascadeMinExtents(cascade), max = generator.getCascadeMaxExtents(cascade);
       if (!min || !max) return false;
       const texel = Math.max(max.x - min.x, max.y - min.y) / generator.tiles[cascade]!.size;
-      const margin = MARGIN + (SHADOW_FILTER_REACH_TEXELS + 1) * texel;
+      const margin = MARGIN + (shadowCascadeReach(generator, cascade) + 1) * texel;
       let at = cascade * PLANES * PLANE;
       for (let side = 0; side < 4; side++, at += PLANE) {
         const axis = side >> 1, sign = side & 1 ? -1 : 1, tan = axis ? tanY : tanX;

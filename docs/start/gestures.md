@@ -31,7 +31,7 @@ Text fields keep the system's own selection, copy and paste menus. Tapping or dr
 - Tapping or dragging in the viewport closes the on-screen keyboard, and the shortcuts you press next act on the viewport.
 - The viewport menu waits twice your **Hold Time**, so holding before a drag does not open it.
 - **Drag Select** in the viewport toolbar turns the next one-finger drag into a selection rectangle, in 2D and 3D.
-- Turn on **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport** for an on-screen stick that moves the camera in every viewport. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off in **Engine Settings > Viewport**.
+- The on-screen stick in the corner moves the camera too, in every viewport. Turn it off or on with **Joystick** in the viewport's settings menu or in **Engine Settings > Viewport**. It shows in 2D viewports only when **Disable Joystick in 2D Views** is off there.
 - If pinching is hard for you, turn on **Viewport Zoom Buttons** in **Engine Settings > Accessibility** for **Zoom In** and **Zoom Out** buttons in the corner of viewports and asset previews.
 - Double-tap an actor's icon, or the blank space beside its name, in the **Outliner** to frame it in the viewport. Double-tap the name to rename it.
 
@@ -77,7 +77,7 @@ Double-tapping does not zoom. Shaking a node back and forth in place while dragg
 | Swipe a tree row sideways | Add it to the selection. |
 | Two-finger tap a tree row | Select the range up to that row. |
 
-The **Outliner** uses the same tree gestures, except the sideways swipe: there, dragging a row sideways takes the actor along, onto the viewport to place a copy or onto the **Timeline**. To select several rows, use **Select** in a row's menu. Drag an actor onto another actor to parent it, or onto a folder to move it there. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
+The **Outliner** uses the same tree gestures, except the sideways swipe, which selects nothing there. To select several rows, use **Select** in a row's menu. Hold a row briefly, then drag it: onto another actor to parent it, onto a folder to move it there, onto the viewport to place a copy, or onto the **Timeline**. Hold a row to select it and open its menu, which includes **Rename**; **Select** there adds the row to the selection you had before.
 
 In the **Inspector**, hold a component card's header for **Copy**, **Paste** and **Rename**. Tapping the header still collapses the card.
 

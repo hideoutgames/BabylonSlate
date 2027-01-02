@@ -1,3 +1,4 @@
+import type { Collision2DGeometry } from "@haptic/assets";
 import { WaterWorld } from "./water-world";
 import { colliderOwner, componentColliderPhysicsId } from "./physics-collider-id";
 import { multiplyQuatsRaw, FrameMap, FrameSet, namePlaces, KeptRotation, KeptVector, STANDARD_GRAVITY, UNITS_PER_METRE, type CollisionFilter, type CollisionPreset, type MovementProperties, type Transform } from "@haptic/core";
@@ -584,6 +585,11 @@ export class PhysicsWorldSync {
     if ((this.contactReporting.get(actor.guid) ?? true) === wants) return;
     this.contactReporting.set(actor.guid, wants);
     this.backend.setContactReporting(actor.guid, wants);
+  }
+
+  /** What a Tilemap or a Sprite Collision Collider blocks, in the component's own frame (`SpriteTileColliders.solidShapes`). */
+  solidShapes2D(actor: Actor, component: ActorComponent): Collision2DGeometry[] {
+    return this.colliders.tiles.solidShapes(actor, component);
   }
 
   /**
@@ -2223,12 +2229,12 @@ export class PhysicsWorldSync {
   }
 
   /**
-   * The middle of the actor's collision in its own axes (its origin without any): Movement's capsule, else its Colliders,
-   * without one that is left out of this world.
+   * The middle of the actor's collision in its own axes at its world `scale` (its origin without any): Movement's
+   * capsule, else its Colliders, without one that is left out of this world.
    */
-  actorMiddle(actor: Actor): Vec3 {
+  actorMiddle(actor: Actor, scale: Vec3 = actor.transform.scale): Vec3 {
     const drive = this.classifier.movementDrive(actor);
-    if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, actor.transform.scale).center;
+    if (drive && !drive.dynamic) return this.colliders.movementCapsule(actor, drive.component, scale).center;
     let count = 0, x = 0, y = 0, z = 0;
     for (const component of actor.components) {
       if (component.classId !== "ColliderComponent" || component.destroyed || component.getVariable("isTrigger") === true ||
@@ -2236,7 +2242,6 @@ export class PhysicsWorldSync {
       const { position } = componentActorTransform(component);
       count++; x += position.x; y += position.y; z += position.z;
     }
-    const { scale } = actor.transform;
     return count ? { x: x / count * scale.x, y: y / count * scale.y, z: z / count * scale.z } : { x: 0, y: 0, z: 0 };
   }
 

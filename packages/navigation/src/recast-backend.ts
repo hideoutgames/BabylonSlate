@@ -3,6 +3,7 @@ import {
   CrowdAgent,
   Detour,
   NavMesh,
+  NavMeshParams,
   NavMeshQuery,
   TileCache,
   TileCacheMeshProcess,
@@ -23,10 +24,12 @@ import {
   type NavAgentParams,
   type NavAgentDebugState,
   type NavCostVolume,
+  type NavDetour,
   type NavMeshPlane,
   type NavObstacleKind,
   type NavObstacleRefused,
   type NavPoint,
+  type NavTileLayout,
   type NavigationBackend,
 } from "./types";
 
@@ -340,7 +343,33 @@ class RecastNavigationBackend implements NavigationBackend {
 
   importNavMesh(bytes: Uint8Array): void {
     // A failed decode leaves the current navmesh, crowd and obstacles live.
-    const loaded = loadNavMesh(bytes);
+    this.install(loadNavMesh(bytes));
+    this.headroom = this.plane === "xz" ? bakedWalkableHeight(this.navMesh!) : 0;
+  }
+
+  openTiles({ plane, start, side, maxTiles, maxPolys, walkableHeight }: NavTileLayout): void {
+    const navMesh = new NavMesh();
+    const params = NavMeshParams.create({ orig: { x: start, y: 0, z: start }, tileWidth: side, tileHeight: side, maxTiles, maxPolys });
+    const opened = navMesh.initTiled(params);
+    Raw.destroy(params.raw);
+    if (!opened) {
+      navMesh.destroy();
+      throw new Error("Recast could not open a navmesh for tiles.");
+    }
+    this.install({ plane, imported: { navMesh, tileCache: null }, layers: null, meshProcess: null });
+    this.headroom = plane === "xz" ? walkableHeight : 0;
+  }
+
+  get detour(): NavDetour {
+    return { navMesh: this.navMesh!, query: this.query!, crowd: this.crowd! };
+  }
+
+  tilesChanged(): void {
+    this.meshRevision += 1;
+  }
+
+  /** Makes `loaded` the live navmesh, with a query and an empty crowd of its own. */
+  private install(loaded: LoadedNavMesh): void {
     if (!this.holdsModule) {
       holdNavigation();
       this.holdsModule = true;
@@ -354,7 +383,6 @@ class RecastNavigationBackend implements NavigationBackend {
       maxAgents: CROWD_MAX_AGENTS,
       maxAgentRadius: CROWD_MAX_AGENT_RADIUS,
     });
-    this.headroom = loaded.plane === "xz" ? bakedWalkableHeight(this.navMesh) : 0;
     // Move targets project onto the mesh with the same reach as path queries.
     this.crowd.navMeshQuery.defaultQueryHalfExtents = { ...QUERY_EXTENTS };
     this.applyAreaCosts();

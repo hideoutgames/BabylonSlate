@@ -4,8 +4,8 @@ import { KeyedListStore } from "./keyed-list-store";
 /**
  * Watches: editor state per project, never stored in an asset, like breakpoints. A pin watch is in the
  * compiler's terms (the Class asset path, the graph a script reports under and the node id) plus the pin;
- * a variable watch names a variable of the Class's objects. Each keeps the names it was added with, for
- * the Watches window to list assets that are not open.
+ * a variable watch names a variable of the Class's objects. Each keeps the names it was added with:
+ * the Watches window lists assets that are not open. It names the asset itself as that is called now, while it is there.
  */
 export type PinWatch = BreakpointLocation & {
   kind: "pin";

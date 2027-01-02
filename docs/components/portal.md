@@ -28,7 +28,7 @@ Select an actor, then choose **Add Component > Rendering > Portal**. You can als
 
 A Portal is a flat rectangle that you move, turn and scale like any other component. It faces its local -Z, the same side a Plane mesh shows, and from behind it shows nothing. What you see through it is drawn as if you stood in front of the other Portal, with that place's lights, shadows, transparent surfaces and particles, at the same resolution and color as the rest of the picture.
 
-Whatever goes in at the front comes out of the linked Portal's front in the same frame, with its speed, spin and heading turned to match. This works for every actor that moves, whatever moves it: [Movement](movement.md), a [Rigid Body](rigid-body.md), a [Nav Agent](nav-agent.md), a script or a tween. A running tween of its location, rotation or transform goes on from the other Portal, turned to match. Attached actors go with the one they are attached to.
+Whatever goes in at the front comes out of the linked Portal's front in the same frame, with its speed, spin and heading turned to match. This works for every actor that moves, whatever moves it: [Movement](movement.md), a [Rigid Body](rigid-body.md), a [Nav Agent](nav-agent.md), a script or a tween. A running tween of its location, rotation or transform goes on from the other Portal, turned to match. Attached actors go with the one they are attached to. The actors of a [streamed scene](../scenes/streaming.md) go through in the same way, whether the Portals are in their scene, in the parent scene or one in each. A [Scene Streaming](scene-streaming.md) actor never goes through, nor does an actor it is attached to.
 
 A [Timeline](../scenes/timeline.md) clip keeps its keyed places: an actor whose **Location** it animates across a Portal comes out of the other one for one frame, then goes on along its keys behind the first. End the track in front of the Portal, or move the actor through with a tween.
 
@@ -98,7 +98,7 @@ A character walks into a Portal on a solid wall, so you need no hole behind it, 
 - Ragdolls don't go through while they simulate, nor do line traces and cursor projection.
 - Seen from the side or from behind, an actor halfway through a free-standing Portal sticks out of its back. Hang the Portal on a wall or give it a frame.
 - Outlines, mirrors and planar water reflections don't show what lies through a Portal: outlines are left out, and reflections show its last image.
-- Portals can only link within one scene.
+- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** each time that scene has loaded.
 - With a Self link and a third-person camera, the actor walks back toward its own camera, and past it.
 
 ## Related

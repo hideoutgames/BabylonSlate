@@ -25,3 +25,4 @@ Unloads a Scene Streaming Actor's Scene and waits until it is gone, pausing the 
 - When nothing is loaded, **Then** runs at once.
 - If the unload fails, an error is logged and the graph stops at this node without running **Then**.
 - Latent: the nodes after it run once the Scene has unloaded.
+- With [**Auto Load**](../../scenes/streaming.md#load-by-itself) on, the Scene loads again only once the player has been out of reach.

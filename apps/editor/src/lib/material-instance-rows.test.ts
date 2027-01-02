@@ -109,6 +109,22 @@ describe("material instance overrides", () => {
     expect(commits[0]!.overrides).toEqual({});
   });
 
+  it("tells a Cube Texture Parameter, whose picker offers cubes, from a Texture Parameter, as both hold a Texture", () => {
+    const root = createDefaultMaterialDocument("Glass"), position = { x: 0, y: 0 };
+    root.nodes.push({ id: "sky", type: "param.textureCube", position, properties: { name: "Sky", textureGuid: "day" } }, { id: "cube", type: "texture.sampleCube", position, properties: { "default:direction": [0, 1, 0] } },
+      { id: "dirt", type: "param.texture", position, properties: { name: "Dirt", textureGuid: null } }, { id: "read", type: "texture.sample", position, properties: {} }, { id: "sum", type: "math.add", position, properties: {} });
+    root.edges.push({ id: "a", sourceNodeId: "sky", sourcePinId: "out", targetNodeId: "cube", targetPinId: "texture" }, { id: "b", sourceNodeId: "dirt", sourcePinId: "out", targetNodeId: "read", targetPinId: "texture" },
+      { id: "c", sourceNodeId: "cube", sourcePinId: "rgb", targetNodeId: "sum", targetPinId: "a" }, { id: "d", sourceNodeId: "read", sourcePinId: "rgb", targetNodeId: "sum", targetPinId: "b" }, { id: "e", sourceNodeId: "sum", sourcePinId: "out", targetNodeId: "output", targetPinId: "emissive" });
+    const { parameters } = materialInstanceParameters(root, materialGraphParameters(root, {})!, {});
+    expect(Object.fromEntries(parameters.map(({ name, cube }) => [name, cube === true]))).toEqual({ Sky: true, Dirt: false });
+    const document = { ...createDefaultMaterialInstanceDocument("Night Glass", "root"), overrides: { Sky: { kind: "texture", textureAssetGuid: "night" } } } as ReturnType<typeof createDefaultMaterialInstanceDocument>;
+    const picked: [string, boolean][] = [];
+    const rows = materialInstanceParameterRows(document, parameters, { commit: () => undefined, textureIdentity: () => ({}) as never, onPickTexture: (name, cube) => { picked.push([name, cube]); } });
+    for (const row of rows) if (row.kind === "asset") row.onPick!();
+    expect(picked.sort()).toEqual([["Dirt", false], ["Sky", true]]);
+    expect(materialInstanceOverrideDiagnostics(document, parameters, [])).toEqual([]);
+  });
+
   it("keeps an override waiting while a switch leaves its parameter out, and calls it unused once nothing can bring it back", () => {
     const document = { ...createDefaultMaterialInstanceDocument("Dry Rock", "root"), overrides: {
       Gloss: { kind: "float", value: 0.3 }, Dust: { kind: "float", value: 0.4 }, Gone: { kind: "float", value: 1 },

@@ -5,6 +5,7 @@ import { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
 import type { IParticleSystem } from "@babylonjs/core/Particles/IParticleSystem";
 import type { Scene } from "@babylonjs/core/scene";
 import { isInstancePoolSource } from "./instance-pool";
+import { isPlayDebugOverlay } from "./play-debug-overlay";
 import { batchedSpriteOf } from "./sprite-batch-handle";
 import type { CommandMessage } from "@haptic/bridge";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
@@ -44,6 +45,13 @@ export function isSceneStreamSlotPending(scene: Scene, slotId: number): boolean 
   return scopes.get(scene)?.slots.has(slotId) ?? false;
 }
 
+/** What a mesh outside every slot stands for (a Portal traveler's copy, a Portal's cap): it is admitted as that is. */
+const standsFor = new WeakMap<AbstractMesh, AbstractMesh>();
+
+export function admitSceneMeshWith(mesh: AbstractMesh, source: AbstractMesh): void {
+  standsFor.set(mesh, source);
+}
+
 /** Undefined retains ordinary whole-scene readiness when no stream is staged. */
 export function admittedSceneMeshes(scene: Scene): AbstractMesh[] | undefined {
   const scope = scopes.get(scene);
@@ -70,6 +78,11 @@ export function admittedSceneMeshes(scene: Scene): AbstractMesh[] | undefined {
       // A pool member draws in its group source's batch, which stands outside every slot.
       if (child instanceof InstancedMesh && isInstancePoolSource(child.sourceMesh)) meshes.add(child.sourceMesh);
     }
+  }
+  // No slot holds these, and no staged Scene brings them: overlays that Play draws, and what stands for an admitted mesh.
+  for (const mesh of scene.meshes) {
+    const source = standsFor.get(mesh);
+    if (source ? meshes.has(source) : isPlayDebugOverlay(mesh)) meshes.add(mesh);
   }
   const result = [...meshes];
   scope.cached = { meshes: result, meshSet: meshes, meshCount: scene.meshes.length, slotCount: scope.binding.meshes.size, newestMesh };

@@ -2,6 +2,8 @@ import { GLOBAL_PARAMETER_TYPE_LABELS } from "@haptic/core";
 import type { PropertyRow, assetRowIdentity } from "@haptic/editor-kit";
 import {
   isMaterialParameterNode,
+  materialNodeTakesCubeTexture,
+  materialParameterKind,
   materialParameterName,
   staticSwitchValue,
   STATIC_SWITCH_PARAMETER_TYPE,
@@ -16,6 +18,8 @@ import {
 export interface MaterialInstanceParameter {
   name: string;
   inherited: MaterialInstanceOverride;
+  /** Its Texture is a cube: a Cube Texture Parameter. */
+  cube?: true;
 }
 
 /** A parameter of the root that a switch leaves out at the Instance's own choices: an override of it stays and waits. */
@@ -40,10 +44,11 @@ export function materialInstanceParameters(
     ...Object.entries(exposed.values),
   ];
   const shown = new Set(own.map(([name]) => name));
+  const cubes = new Set(root.nodes.filter(({ type }) => isMaterialParameterNode(type) && materialNodeTakesCubeTexture(type)).map(materialParameterName));
   return {
-    parameters: own.map(([name, value]) => ({ name, inherited: parent[name]?.kind === value.kind ? parent[name] : value })),
+    parameters: own.map(([name, value]) => ({ name, inherited: parent[name]?.kind === value.kind ? parent[name] : value, ...(cubes.has(name) ? { cube: true as const } : {}) })),
     hidden: !exposed.switched ? [] : root.nodes.flatMap((node) => isMaterialParameterNode(node.type) && !shown.has(materialParameterName(node))
-      ? [{ name: materialParameterName(node), kind: node.type.slice("param.".length) as HiddenMaterialParameter["kind"] }] : []),
+      ? [{ name: materialParameterName(node), kind: materialParameterKind(node.type) as HiddenMaterialParameter["kind"] }] : []),
   };
 }
 
@@ -115,10 +120,10 @@ export function materialInstanceParameterRows(
   options: {
     commit: (next: MaterialInstanceDocument, mergeKey?: string) => void;
     textureIdentity: (guid: string) => ReturnType<typeof assetRowIdentity>;
-    onPickTexture: (name: string) => void;
+    onPickTexture: (name: string, cube: boolean) => void;
   },
 ): PropertyRow[] {
-  return parameters.map(({ name, inherited }): PropertyRow => {
+  return parameters.map(({ name, inherited, cube }): PropertyRow => {
     const own = document.overrides[name];
     const current = own?.kind === inherited.kind ? own : inherited;
     const set = (value: MaterialInstanceOverride | null, mergeKey?: string) =>
@@ -197,7 +202,7 @@ export function materialInstanceParameterRows(
       defaultValue: inherited.textureAssetGuid,
       placeholder: "None",
       ...(guid ? options.textureIdentity(guid) : {}),
-      onPick: () => options.onPickTexture(name),
+      onPick: () => options.onPickTexture(name, cube === true),
       onChange: (textureAssetGuid) => set({ kind: "texture", textureAssetGuid }),
     };
   });

@@ -43,7 +43,7 @@ A socket is a named point that follows a bone, such as where a character holds a
 | Position | Its offset from the bone in centimetres, along the bone's own axes. |
 | Rotation, Scale | How it is turned from the bone's axes, and the scale it gives what attaches to it. |
 
-**Position** is measured with the Model at rest on an actor at scale 1, so 10 is 10 cm whatever units the file uses and on every Model of the Skeleton, whatever scale it was [imported with](../editor/importing.md#models). An actor's scale, or an animation that scales the bone, scales the offset with it, so the socket stays in the hand.
+**Position** is measured with the Model at rest on an actor at scale 1, so 10 is 10 cm whatever units the file uses and on every Model of the Skeleton, whatever [**Import Scale**](model.md#import-scale) it has. An actor's scale, or an animation that scales the bone, scales the offset with it, so the socket stays in the hand.
 
 ## Settings
 

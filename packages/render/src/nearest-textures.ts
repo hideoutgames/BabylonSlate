@@ -315,7 +315,7 @@ export function setNearestTextures(engine: AbstractEngine, enabled: boolean): vo
 
 /**
  * The sampler settings of the project's Texture assets, which every Material on the Engine samples them with: Wrap,
- * Mipmaps and Smooth Filtering. Live: the settings are part of a Material's texture identity (`textureSamplerIdentity`),
+ * Mipmaps, Smooth Filtering and Flip Green Channel. Live: the settings are part of a Material's texture identity (`textureSamplerIdentity`),
  * so one that sampled such a Texture otherwise is built again as its view asks for its Materials
  * (`observeNearestTextures`).
  */
@@ -329,7 +329,7 @@ export function setTextureSamplers(engine: AbstractEngine, samplers: ReadonlyMap
   for (const listener of [...state.listeners]) listener(true);
 }
 
-const samplerKey = (sampler: TextureSampler | undefined) => sampler ? [sampler.wrapU, sampler.wrapV, sampler.mipmaps, sampler.smoothFiltering].join() : "";
+const samplerKey = (sampler: TextureSampler | undefined) => sampler ? [sampler.wrapU, sampler.wrapV, sampler.mipmaps, sampler.smoothFiltering, sampler.flipGreenChannel].join() : "";
 
 /** The Texture `guid`'s sampler settings on `engine`, or undefined when it has none (`setTextureSamplers`). */
 export function textureSamplerOf(engine: AbstractEngine, guid: string): TextureSampler | undefined {
@@ -355,6 +355,12 @@ export function gameTextureSize(engine: AbstractEngine, texture: BaseTexture): T
   const state = engines.get(engine);
   const asset = state?.sizes.size ? state.assets.get(texture as Texture) : undefined;
   return (asset === undefined ? undefined : state!.sizes.get(asset)) ?? texture.getSize();
+}
+
+/** Whether a Material turns the green of `texture` round as it reads it (`TextureSampler.flipGreenChannel`). */
+export function flipsGreenChannel(engine: AbstractEngine, texture: BaseTexture): boolean {
+  const state = engines.get(engine);
+  return !!state?.samplers.size && state.samplers.get(state.assets.get(texture as Texture) ?? "")?.flipGreenChannel === true;
 }
 
 /** What tells a Material built with the Texture `guid`'s sampler settings from one built with others; empty without any. */

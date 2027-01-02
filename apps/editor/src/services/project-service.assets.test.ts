@@ -59,8 +59,11 @@ import {
   AUDIO_REVERB_CHUNK_ID,
   decodeAreaEmission,
   decodePackedAudioAsset,
+  decodePackedModelAsset,
   encodeAreaEmission,
+  IMPORTED_COLLISION_CHUNK_ID,
 } from "@haptic/assets";
+import { boxMesh, sceneGlb } from "@haptic/assets/test-support/collision-glb";
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import { parseAnimGraphDocument, singlePlayerOf } from "@haptic/anim-graph";
 import { MemoryStorageAdapter } from "@haptic/vfs";
@@ -2201,6 +2204,25 @@ describe("project documents as .hasset", () => {
     expect(JSON.parse(new TextDecoder().decode(saved.chunks.get("document")))).toMatchObject({
       importScale: 3, materialSlots: [{ index: 0, name: "Hero Mat", materialGuid: "mat-new" }],
     });
+  });
+
+  it("exports a Model with the colliders it has now, and no copy of those its file came with", async () => {
+    const { service } = await scaffolded();
+    const marked = "UBX_Only_In_The_Copy";
+    const file = sceneGlb([{ name: "Rock", mesh: boxMesh([1, 1, 1]) }, { name: marked, mesh: boxMesh([1, 2, 3]) }]);
+    const model = (await service.registry!.importFile("project", "", "Rock.glb", file)).find(({ header }) => header.type === "Model")!;
+    const copy = await service.readAssetChunk(model.path, IMPORTED_COLLISION_CHUNK_ID);
+    expect(new TextDecoder().decode(copy!)).toContain(marked);
+
+    const loaded = (await service.loadDocument("model", model.path)) as { simpleColliders: object[] };
+    await service.saveDocument("model", model.path, { ...loaded, simpleColliders: loaded.simpleColliders.map((collider) => ({ ...collider, name: "Mine" })) });
+    // The editor keeps the copy past a save; a game has the edited collider alone.
+    expect(await service.readAssetChunk(model.path, IMPORTED_COLLISION_CHUNK_ID)).toEqual(copy);
+    const packed = decodePackedModelAsset((await loadExportDocuments(exportLoaders(service, model.path))).bytesByGuid(model.header.guid)!)!;
+    expect(packed.payload.simpleColliders).toMatchObject([{ kind: "box", name: "Mine" }]);
+    // The name of the node stays in the mesh; the shape that was made of it is nowhere.
+    expect(JSON.stringify(packed.payload)).not.toContain(marked);
+    expect(packed.source.byteLength).toBe((await service.readAssetChunk(model.path, "source"))!.byteLength);
   });
 
   it("saves an Animation's root motion track into its document, names its bone in the header, and exports the track", async () => {

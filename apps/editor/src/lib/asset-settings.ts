@@ -342,6 +342,14 @@ export function patchTextureSmoothFiltering(payload: Record<string, unknown>, on
   return next;
 }
 
+/** Flip Green Channel, which a Normal alone has; left out while off (`textureSampler`). */
+export function patchTextureFlipGreenChannel(payload: Record<string, unknown>, on: boolean): Record<string, unknown> {
+  const next = { ...payload };
+  if (on) next.flipGreenChannel = true;
+  else delete next.flipGreenChannel;
+  return next;
+}
+
 export function applyTextureCompressionQualityChange(
   payload: Record<string, unknown>,
   value: number,

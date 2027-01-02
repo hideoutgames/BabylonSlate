@@ -1,8 +1,9 @@
 import type { PhysicsTransform, Vec3 } from "@haptic/physics";
+import { KeptRotation, KeptVector, type PortalMap, type Transform } from "@haptic/core";
+import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
 import { baseMotion, turnedAbout } from "./movement-base";
 import { actorChainWorldTransform } from "./actor-world-transform";
-import { KeptRotation, KeptVector, mapPortalPoint, mapPortalRotation, type PortalMap } from "@haptic/core";
-import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
+import { carriedLocalPose } from "./physics-readback";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
 /**
@@ -227,21 +228,25 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   }
 
   /**
-   * Moves an actor without a parent, its step history and what it shows by one rigid motion, as going through a Portal
-   * does: it goes on blending as if it had always been there. The caller puts its body at its new true pose.
+   * Moves an actor, its step history and what it shows by one rigid motion of the world, as going through a Portal
+   * does: it goes on blending as if it had always been there. `parent` is the world pose its transform is relative to,
+   * null without one. The caller puts its body at its new true pose.
    */
-  carry(actor: Actor, map: PortalMap): void {
+  carry(actor: Actor, map: PortalMap, parent: Transform | null): void {
+    const { scale } = actor.transform;
     const slot = this.slots.get(actor);
     if (slot === undefined) {
-      const { position, rotation } = actor.transform;
-      actor.writeTransformPoseFromPhysics(mapPortalPoint(map, position), mapPortalRotation(map, rotation));
+      const { position, rotation } = carriedLocalPose(map, actor.transform, parent);
+      actor.writeTransformPoseFromPhysics(position, rotation);
       return;
     }
     const base = slot * STRIDE;
     const poses = this.poses;
     for (let at = base; at < base + STRIDE; at += CURR) {
-      const position = mapPortalPoint(map, { x: poses[at]!, y: poses[at + 1]!, z: poses[at + 2]! });
-      const rotation = mapPortalRotation(map, { x: poses[at + 3]!, y: poses[at + 4]!, z: poses[at + 5]!, w: poses[at + 6]! });
+      const { position, rotation } = carriedLocalPose(map, {
+        position: { x: poses[at]!, y: poses[at + 1]!, z: poses[at + 2]! },
+        rotation: { x: poses[at + 3]!, y: poses[at + 4]!, z: poses[at + 5]!, w: poses[at + 6]! }, scale,
+      }, parent);
       poses[at] = position.x; poses[at + 1] = position.y; poses[at + 2] = position.z;
       poses[at + 3] = rotation.x; poses[at + 4] = rotation.y; poses[at + 5] = rotation.z; poses[at + 6] = rotation.w;
     }

@@ -1,4 +1,4 @@
-import { resolvePixelsPerUnit } from "@haptic/core";
+import { resolvePixelsPerUnit, sceneLut } from "@haptic/core";
 import {
   CODE_ASSET_TYPE,
   DEFAULT_PLAY_FRAME_CAP,
@@ -28,7 +28,8 @@ import { readAppIconSource, renderAppIconImages } from "../lib/app-icon";
 import { refreshAnimGraphEvents } from "../lib/anim-graph-events";
 import { collectAudioReverbFlushScenes, flushAudioReverbForSave } from "../lib/audio-reverb-bake";
 import { assetHeaderDependencyMetadata } from "../lib/asset-header-dependencies";
-import { classParentLookup, knownClassLookup } from "../lib/class-asset-lookup";
+import { behaviourTreeClasses } from "../lib/behaviour-tree-classes";
+import { classParentLookup } from "../lib/class-asset-lookup";
 import { playSceneLibraryPaths } from "../lib/plugin-ui";
 import type { Diagnostic } from "@haptic/scripting";
 import { behaviourTreeGameDiagnostics } from "./behaviour-tree-game-diagnostics";
@@ -43,7 +44,8 @@ import {
   exportRootSettings,
   leftOutReferenceProblems,
   missingBuiltInAssetError,
-  unsavedSettingProblems,
+  leftOutSettingProblems,
+  OPEN_SCENE,
   resolveExportPluginGraph,
 } from "./export-game";
 import {
@@ -129,9 +131,19 @@ export async function exportProjectGameArtifact(
       : (exportDocument?.settings.startupSceneGuid ?? null);
   // Packages carry the App Icon; Preview Build runs in the editor's own page and has no use for one.
   const iconGuid = options.previewBuild ? null : exportDocument?.settings.appIdentity.iconTextureGuid ?? null;
-  const unsavedSettings = unsavedSettingProblems([["Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
-    assetsFromIndexed(available.filter((asset) => unsavedPaths.has(asset.path))));
-  if (unsavedSettings.length > 0) return { ok: false as const, error: unsavedSettings.join("\n") };
+  // The left-out plugins' folders are read only when something names what the export does not hold.
+  const leftOutRoots = new Set(plugins.flatMap((plugin) => pluginEnabledGuids.has(plugin.pluginGuid) ? [] : [`plugin:${plugin.pluginGuid}`]));
+  let everyPluginAssets: IndexedAsset[] | undefined;
+  const listEveryPlugin = async () => leftOutRoots.size === 0 ? available
+    : everyPluginAssets ??= await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid)));
+  const unsaved = available.filter((asset) => unsavedPaths.has(asset.path));
+  const startupOutside = startupSceneGuid && !available.some((asset) => asset.header.guid === startupSceneGuid)
+    ? (await listEveryPlugin()).filter((asset) => asset.header.guid === startupSceneGuid && leftOutRoots.has(asset.rootId)) : [];
+  // Start in Open Scene plays another Scene than the setting names.
+  const openScene = startupSceneGuid !== (exportDocument?.settings.startupSceneGuid ?? null);
+  const settingProblems = leftOutSettingProblems([[openScene ? OPEN_SCENE : "Startup Scene", startupSceneGuid], ["App Icon", iconGuid]],
+    assetsFromIndexed([...unsaved, ...startupOutside]), { unsavedPaths, plugins });
+  if (settingProblems.length > 0) return { ok: false as const, error: settingProblems.join("\n") };
   const renderSettings = resolveRenderSettings(
     exportDocument?.settings.render ?? DEFAULT_RENDER_PROJECT_SETTINGS,
     packagedScalability(exportDocument?.settings.exportScalability, options.scalability),
@@ -228,20 +240,28 @@ export async function exportProjectGameArtifact(
   // What the game names but would not ship is found before anything heavy is loaded.
   const missingBuiltIn = missingBuiltInAssetError(reachability.unresolvedRefs, rootSettings.defaultFontGuid);
   if (missingBuiltIn) return { ok: false as const, error: missingBuiltIn };
-  const leftOutRoots = new Set(plugins.flatMap((plugin) => pluginEnabledGuids.has(plugin.pluginGuid) ? [] : [`plugin:${plugin.pluginGuid}`]));
-  // The left-out plugins' folders are read only when something names what the export does not hold.
+  const grading = exportDocument?.settings.render.effects?.colorGrading;
+  /** The LUT each Scene of the game shows, by the Scene's guid: a header does not tell where the project's switch decides. */
+  const shownLuts = new Map(reachability.guids.flatMap((guid) => {
+    const lut = assetByGuid.get(guid)?.header.type === "Scene" ? sceneLut(preloadedJson.get(guid), grading) : null;
+    return lut?.shown ? [[guid, lut.guid]] : [];
+  }));
+  const projectLut = grading?.lutTextureGuid, lutShown = [...shownLuts.values()].some((guid) => guid === projectLut);
   const namesOutside = [...reachability.unresolvedRefs.keys()].some((ref) => !assetByGuid.has(ref) && !isLockedEngineClassId(ref))
     || indexedAssets.some((asset) => asset.unresolvedRequiredClasses && reachableGuids.has(asset.guid));
-  const everyPlugin = namesOutside && leftOutRoots.size > 0
-    ? await projectService.listExportAssets(new Set(plugins.map((plugin) => plugin.pluginGuid))) : available;
+  const everyPlugin = namesOutside ? await listEveryPlugin() : available;
   const references = leftOutReferenceProblems({
     reachability,
-    assets: indexedAssets,
+    // The project's LUT is its setting's to answer for, a Scene's own the Scene's.
+    assets: indexedAssets.map((asset) => {
+      const lut = shownLuts.get(asset.guid);
+      return lut && lut !== projectLut ? { ...asset, requiredDependencies: [...new Set([...(asset.requiredDependencies ?? []), lut])] } : asset;
+    }),
     leftOut: assetsFromIndexed(everyPlugin.filter((asset) => leftOutRoots.has(asset.rootId) || unsavedPaths.has(asset.path))),
     unsavedPaths,
     plugins,
     parentOf: classParentLookup(everyPlugin),
-    setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref) : null,
+    setting: (ref) => exportDocument && !isLockedEngineClassId(ref) ? projectSettingNaming(exportDocument, ref, lutShown) : null,
     offExtensionWith: (ref) => projectService.extensions.offExtensionWith(ref),
   });
   if (references.errors.length > 0) return { ok: false as const, error: references.errors.join("\n") };
@@ -325,7 +345,7 @@ export async function exportProjectGameArtifact(
     ({ ...entry, message: entry.message.startsWith(`${name} ›`) ? entry.message : `${name}: ${entry.message}` });
   const included = [...reachableGuids].flatMap((guid) => assetByGuid.get(guid) ?? []);
   const includedByPath = new Map(included.map((asset) => [asset.path, asset.header]));
-  const trees = await behaviourTreeGameDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), knownClassLookup(list));
+  const trees = await behaviourTreeGameDiagnostics(included, async (_kind, path) => loaded.payloadByGuid(includedByPath.get(path)!.guid), behaviourTreeClasses(list));
   const content = [...reachableGuids].flatMap((guid) => {
     const asset = assetByGuid.get(guid);
     if (!asset || !CONTENT_DIAGNOSTIC_TYPES.has(asset.header.type)) return [];

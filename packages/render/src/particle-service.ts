@@ -161,6 +161,8 @@ type SlotBase = {
   emitterGuid: string;
   system: IParticleSystem;
   lease: ParticleMaterialLease;
+  /** Leases `lease` replaced, one of which the system still draws with: released once it is bound (`bindLease`). */
+  replaced: ParticleMaterialLease[];
   pending: number;
   /** Authored simulation speed; the live `updateSpeed` is this × the time scale, or 0 while halted. */
   updateSpeed: number;
@@ -1736,7 +1738,7 @@ export class ParticleService {
       applyBasicEmitterPlan(system, plan, "create");
       return { record: { kind: "basic", index: slot.index, emitterGuid: slot.guid, system, lease, gpu, backend: context.backend,
         payload, basePlan, appliedPlan: plan, driver: createBasicEmissionDriver(system, plan.schedule), prewarmPending: gpu && plan.preWarmCycles > 0,
-        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
+        replaced: [], pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
         lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, hiddenTime: 0, lastFrame: -1, cancel: [] } };
     } catch (error) {
       system.dispose();
@@ -1775,7 +1777,7 @@ export class ParticleService {
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
+        replaced: [], pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -1803,7 +1805,9 @@ export class ParticleService {
       record.lease = fallback;
       lease.release();
       try {
-        this.waitFor(entry, record, generation, bindParticleMaterial(record.system, fallback.resource), fallback);
+        const bound = bindParticleMaterial(record.system, fallback.resource), release = () => this.releaseReplaced(record);
+        void bound.then(release, release);
+        this.waitFor(entry, record, generation, bound, fallback);
         settle();
       } catch (failure) { this.failSlot(entry, record, generation, failure); }
     });
@@ -2331,23 +2335,38 @@ export class ParticleService {
   }
 
   /**
-   * Draws a running system with the Material `lease` holds. The previous lease is released once the new Material is bound
-   * (or fails), so the system never draws with a released one.
+   * Draws a running system with the Material `lease` holds. What it replaces is released once the new Material is bound
+   * (or the slot goes), so the system never draws with a released one. A system that runs keeps the Material it has
+   * until the Textures of the new one have loaded: a particle program waits for none, and one that loads draws black.
    */
   private bindLease(entry: LiveComponent, record: SlotRecord, lease: ParticleMaterialLease): void {
-    const generation = entry.generation, previous = record.lease;
+    const generation = entry.generation;
+    record.replaced.push(record.lease);
     record.lease = lease;
+    const bind = () => {
+      const bound = bindParticleMaterial(record.system, lease.resource);
+      const release = () => this.releaseReplaced(record);
+      void bound.then(release, release);
+      return bound;
+    };
+    if (record.started && lease.ready) {
+      // Another one may have replaced it meanwhile, or the slot be gone.
+      this.waitFor(entry, record, generation, lease.ready.then(() => this.current(entry, generation) && entry.systems.includes(record) && record.lease === lease ? bind() : undefined), lease);
+      return;
+    }
     let ready: Promise<void>;
     try {
-      ready = bindParticleMaterial(record.system, lease.resource);
+      ready = bind();
     } catch (error) {
-      previous.release();
       this.failSlot(entry, record, generation, error);
       return;
     }
-    void ready.then(() => previous.release(), () => previous.release());
     this.waitFor(entry, record, generation, ready, lease);
     if (lease.ready) this.waitFor(entry, record, generation, lease.ready, lease);
+  }
+
+  private releaseReplaced(record: SlotRecord): void {
+    for (const lease of record.replaced.splice(0)) lease.release();
   }
 
   private disposeSlots(records: SlotRecord[]): void {
@@ -2361,6 +2380,7 @@ export class ParticleService {
         closeSpawnTriggers(record.triggers);
         record.set.dispose();
       } else record.system.dispose();
+      this.releaseReplaced(record);
     }
   }
 

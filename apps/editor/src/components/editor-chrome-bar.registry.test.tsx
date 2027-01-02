@@ -30,6 +30,7 @@ import type { GraphDebugStore } from "../services/graph-debug-store";
 import { useEffect, type ComponentProps } from "react";
 import { EditorChromeBar } from "./editor-chrome-bar";
 import { SourceControlActionsProvider } from "./source-control-actions";
+import { ExtensionCommandContext } from "./use-extension-menu-items";
 import { SourceControlStateContext } from "../context/document-context-hooks";
 import type { SourceControlState } from "../context/document-context-types";
 
@@ -41,6 +42,7 @@ const state = vi.hoisted(() => ({
   openErrors: [] as { diagnostic: Diagnostic; scopeKey: string }[],
   activeId: "first",
   canPlay: false,
+  playFromScene: true,
   sceneViewportLoading: false,
   compileDiagnostics: [] as Diagnostic[],
   /** The open scripts compile to something else than when they were last compiled. */
@@ -66,6 +68,8 @@ const state = vi.hoisted(() => ({
   mobile: false,
   /** Locks by path for the source control state, when a test provides one. */
   locks: null as Record<string, { ours: boolean; ownerName: string }> | null,
+  /** The enabled extensions as their service lists them, when a test provides one. */
+  extensions: null as { entries: unknown[]; commands: unknown[] } | null,
 }));
 
 vi.mock("@haptic/vfs", async (importOriginal) => ({
@@ -89,13 +93,14 @@ vi.mock("../context/document-context", async () => (await import("../testing/doc
   closeDocument: state.closeDocument,
   openTransientDocument: state.openTransientDocument,
   activateDockPanel: state.activateDockPanel,
+  ...(state.extensions ? { extensionService: { subscribe: () => () => {}, getSnapshot: () => state.extensions } } : {}),
 })));
 vi.mock("../context/play-context", () => ({
   usePlay: () => ({
-    playing: false, preparing: false, canPlay: state.canPlay, sceneViewportLoading: state.sceneViewportLoading,
+    playing: false, preparing: false, canPlay: state.canPlay, startupSceneAdvice: "Choose another Scene.", sceneViewportLoading: state.sceneViewportLoading,
     requestPlay: state.requestPlay, requestSimulate: state.requestSimulate,
     simulationUnavailableReason: state.simulationUnavailableReason,
-    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: true,
+    previewBuild: false, setPreviewBuild: vi.fn(), playFromScene: state.playFromScene,
     sessionState: state.sessionState, sessionOwner: { stop: state.stopSession }, simulationDocumentId: null,
     openSessionSource: vi.fn(),
     reportLocationSources: { findAsset: (ref: string) => ({ guid: ref, path: ref, name: `FT_${ref}`, type: "Class" }) },
@@ -174,6 +179,7 @@ afterEach(() => {
   state.openErrors = [];
   state.activeId = "first";
   state.canPlay = false;
+  state.playFromScene = true;
   state.sceneViewportLoading = false;
   state.compileDiagnostics = [];
   state.scriptsStale = true;
@@ -238,6 +244,16 @@ describe("chrome Source Control tab", () => {
     expect(screen.getByRole("menuitemradio", { name: /Source Control/ })).toBeTruthy();
     expect(screen.queryByRole("menuitem", { name: /Close Source Control/ })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "Close All Tabs" }).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says what to do about the Startup Scene on a Play button that has none to play, and to open a Scene where Play starts there", () => {
+    state.playFromScene = false;
+    const { unmount } = render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Choose another Scene.");
+    unmount();
+    state.playFromScene = true;
+    render(<Chrome />);
+    expect(screen.getByTestId("play-preview").getAttribute("title")).toBe("Open a scene to play");
   });
 
   it("puts a Source Control button beside the Content Browser button in the phone layout", () => {
@@ -447,6 +463,33 @@ describe("chrome Git Benchmark", () => {
     const dialog = await screen.findByTestId("git-benchmark-dialog");
     expect(within(dialog).getByText("Git Benchmark")).toBeTruthy();
     expect((within(dialog).getByTestId("git-benchmark-branch") as HTMLInputElement).value).toBe("main");
+    await waitFor(() => expect(screen.queryByTestId("editor-tools-sheet")).toBeNull());
+  });
+});
+
+describe("chrome documentation", () => {
+  it("closes the phone's More Tools sheet, so it does not cover the page Documentation opens", async () => {
+    state.phone = true;
+    render(<Chrome />);
+    fireEvent.click(screen.getByRole("button", { name: "More Tools" }));
+    fireEvent.click(await screen.findByTestId("settings-menu"));
+    fireEvent.click(await screen.findByTestId("documentation"));
+    await waitFor(() => expect(screen.queryByTestId("editor-tools-sheet")).toBeNull());
+  });
+});
+
+describe("chrome extension entries", () => {
+  afterEach(() => { state.extensions = null; });
+
+  it.each([["Settings", "settings-menu"], ["Debug", "debug-menu"]])("closes the phone's More Tools sheet as an extension's entry in %s runs, so it does not cover what the extension shows", async (name, menu) => {
+    const command = { extensionId: "tool", id: "greet", title: "Greet", fields: [] }, run = vi.fn();
+    state.phone = true;
+    state.extensions = { entries: [{ extensionGuid: "tool", invalid: false, settings: { iconKey: null, contributes: { menus: [{ menu: name.toLowerCase(), command: "greet" }] } } }], commands: [command] };
+    render(<ExtensionCommandContext.Provider value={run}><Chrome /></ExtensionCommandContext.Provider>);
+    fireEvent.click(screen.getByRole("button", { name: "More Tools" }));
+    fireEvent.click(await screen.findByTestId(menu));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Greet" }));
+    expect(run).toHaveBeenCalledExactlyOnceWith(command, {});
     await waitFor(() => expect(screen.queryByTestId("editor-tools-sheet")).toBeNull());
   });
 });

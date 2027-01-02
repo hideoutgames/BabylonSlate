@@ -384,15 +384,25 @@ export function resolveRenderEffectsSettings(project: unknown, overrides?: unkno
 }
 
 /**
- * Whether a Scene document turns Color Grading on without choosing a LUT of its own: it shows the project's, and so
- * requires it even while the project has Color Grading off.
+ * The LUT a Scene document shows: its own or else the project's, while its Color Grading is on by its own switch or else
+ * the project's. It must ship and load with the Scene. One that the Scene names and does not show (`shown` false) is no
+ * part of the game. Null for a Scene that does neither.
  */
-export function sceneUsesProjectLut(scene: unknown): boolean {
-  const { colorGrading } = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides);
-  return colorGrading?.enabled === true && colorGrading.lutTextureGuid === undefined;
+export function sceneLut(scene: unknown, project: RenderEffectsSettings["colorGrading"] | undefined): { guid: string; shown: boolean } | null {
+  const own = normalizeRenderEffectsOverrides(object(object(scene).settings).effectsOverrides).colorGrading;
+  const shown = own?.enabled ?? project?.enabled ?? false;
+  const guid = own?.lutTextureGuid !== undefined ? own.lutTextureGuid : shown ? project?.lutTextureGuid : null;
+  return guid ? { guid, shown } : null;
 }
 
-/** Project assets the effects block references; exports and Play must load them. `sceneUsesProjectLut` adds a Scene's. */
+/** `scene` without the LUT its own Color Grading settings name: what the document uses beside it. */
+export function withoutSceneLut<T>(scene: T): T {
+  const settings = object(object(scene).settings), effectsOverrides = object(settings.effectsOverrides);
+  if (object(effectsOverrides.colorGrading).lutTextureGuid === undefined) return scene;
+  return { ...scene, settings: { ...settings, effectsOverrides: { ...effectsOverrides, colorGrading: { ...object(effectsOverrides.colorGrading), lutTextureGuid: undefined } } } };
+}
+
+/** The LUT that the project itself shows, for the editor's views. A game takes each Scene's (`sceneLut`). */
 export function renderEffectsAssetGuids(effects: RenderEffectsSettings | undefined): string[] {
   const guid = effects?.colorGrading.enabled ? effects.colorGrading.lutTextureGuid : null;
   return guid ? [guid] : [];

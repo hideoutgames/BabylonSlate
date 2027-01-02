@@ -231,7 +231,7 @@ export function extractAnimationRootMotion(
   return { bone, track: { durationMs, stepMs, x, z, yaw } };
 }
 
-/** Root motion with its travel scaled, by its Model's import scale or a retarget's `retargetTravelRatio` (turns are unscaled). */
+/** Root motion with its travel scaled, by a retarget's `retargetTravelRatio` (turns are unscaled). */
 export function scaledAnimationRootMotion(motion: AnimationRootMotion, scale: number): AnimationRootMotion {
   const factor = Number.isFinite(scale) && scale > 0 ? scale : 1;
   if (factor === 1) return motion;

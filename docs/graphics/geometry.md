@@ -38,7 +38,7 @@ A Cable is a simulated tube between its start (the component) and an end point.
 | **Gravity Scale**, **Cable Force**, **Damping** | 1, 0, 0.03 | Forces on the cable and how quickly it settles. |
 | **Enable Collision**, **Collision Friction** | Off, 0.2 | Lets the cable rest on colliders in Play. |
 
-Cables also simulate gently in the editor, without collision. A stretched cable never pulls the actors it is attached to.
+Cables also simulate gently in the editor, without collision. A stretched cable never pulls the actors it is attached to. A script can attach the end to another actor with [Set Attach End to](../components/cable.md#use-it-in-scripts), for example for a grappling hook.
 
 ## Deformers
 
@@ -80,7 +80,7 @@ Outlines do not work in Scene Layers. For outlines on everything in a CEL projec
 
 3D Text draws flat, unlit text in the world. Lights and shadows do not affect it.
 
-- Type in **Text**. Each new line goes above the previous one, and the actor's origin stays at the bottom of the block.
+- Type in **Text**. A new line goes under the one before it, and the actor's origin stays at the bottom of the block, so the lines above move up.
 - **Size** (default 100, in centimetres), **Color** (default white) and **Alignment** (**Left**, **Center**, **Right**) set the look.
 - **Font** takes a Font asset. Without one, or if the Font has no 3D typeface data, the text uses a built-in ASCII typeface; the Inspector then shows **Typeface**.
 

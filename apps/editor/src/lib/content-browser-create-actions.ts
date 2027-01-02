@@ -69,19 +69,21 @@ export interface MaterialTextureGroup {
   maps: Partial<Record<TextureMap, string>>;
   /** The group's first Texture, which the Material is written beside. */
   firstGuid: string;
+  /** Its normal map's green points down (`dx`) and nothing turns it round, so the Material shows the bumps upside down. */
+  greenDown?: true;
 }
 
 /**
  * Groups Textures by the name they share without their map's word (`Rock_albedo`, `Rock_normal` → `Rock`), by
  * `textureMapName` as image import picks Usage; a Texture without one is its group's Base Color.
  * The first Texture of each slot wins, but a normal map whose green points up, as Materials read it, wins over one
- * whose green points down. Groups keep the order of `textures`.
+ * whose green points down, unless Flip Green Channel turns that one round. Groups keep the order of `textures`.
  */
-export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTextureGroup[] {
+export function materialTextureGroups(textures: readonly (AssetRef & { flipGreenChannel?: boolean })[]): MaterialTextureGroup[] {
   const groups = new Map<string, MaterialTextureGroup>();
   const greenDown = new Set<string>();
   for (const texture of textures) {
-    const map = textureMapName(texture.name);
+    const map = textureMapName(texture.name), down = map?.greenDown && !texture.flipGreenChannel;
     const shared = map?.name || texture.name;
     const slot = map?.map ?? "baseColor";
     const key = shared.toLowerCase();
@@ -89,70 +91,99 @@ export function materialTextureGroups(textures: readonly AssetRef[]): MaterialTe
     const group = groups.get(key) ?? { name: /\p{L}/u.test(shared.replace(/^\d+k$/i, "")) ? shared : texture.name, maps: {}, firstGuid: texture.guid };
     groups.set(key, group);
     const taken = group.maps[slot];
-    if (taken && (slot !== "normal" || map?.greenDown || !greenDown.has(taken))) continue;
+    if (taken && (slot !== "normal" || down || !greenDown.has(taken))) continue;
     group.maps[slot] = texture.guid;
-    if (map?.greenDown) greenDown.add(texture.guid);
+    if (down) greenDown.add(texture.guid);
   }
+  for (const group of groups.values()) if (group.maps.normal && greenDown.has(group.maps.normal)) group.greenDown = true;
   return [...groups.values()];
 }
 
-/** The Material inputs; an occlusion map only joins its group, because Materials have no input for it. */
-const SLOT_LABEL: Record<Exclude<TextureMap, "ao">, string> = {
+/** What Create Material says of the Materials it made from a normal map that Materials read upside down; null without one. */
+export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "name" | "greenDown">[]): string | null {
+  const names = groups.filter((group) => group.greenDown).map((group) => group.name);
+  if (names.length === 0) return null;
+  const [have, their] = names.length === 1 ? ["has", "its"] : ["have", "their"];
+  return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down, so ${their} bumps look upside down. In the Texture, set Usage to Normal and turn on Flip Green Channel.`;
+}
+
+/** The maps whose channels are known: a `mixed` one only joins its group. */
+type WiredMap = Exclude<TextureMap, "mixed">;
+
+const SLOT_LABEL: Record<WiredMap, string> = {
   baseColor: "Base Color",
   normal: "Normal",
   roughness: "Roughness",
   metallic: "Metallic",
   emissive: "Emissive",
+  ao: "Ambient Occlusion",
+  orm: "Occlusion, Roughness and Metallic",
+  rm: "Roughness and Metallic",
 };
 
 /**
- * The output pin and sample output each slot wires; Normal goes through a Normal Map node. `data`: the image holds
+ * The sample's outputs each slot wires, and to which inputs of Material Output; Normal goes through a Normal Map node.
+ * An input takes the first slot that has it, so a map of its own wins over one packed with others. `data`: the image holds
  * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
  */
-const SLOT_WIRING: Record<Exclude<TextureMap, "ao">, { output: string; sample: string; data?: true }> = {
-  baseColor: { output: "baseColor", sample: "rgb" },
-  normal: { output: "normal", sample: "rgb", data: true },
-  roughness: { output: "roughness", sample: "r", data: true },
-  metallic: { output: "metallic", sample: "r", data: true },
-  emissive: { output: "emissive", sample: "rgb" },
+const SLOT_WIRING: Record<WiredMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
+  baseColor: { wires: [["rgb", "baseColor"]] },
+  normal: { wires: [["rgb", "normal"]], data: true },
+  roughness: { wires: [["r", "roughness"]], data: true },
+  metallic: { wires: [["r", "metallic"]], data: true },
+  emissive: { wires: [["rgb", "emissive"]] },
+  ao: { wires: [["r", "ambientOcclusion"]], data: true },
+  orm: { wires: [["r", "ambientOcclusion"], ["g", "roughness"], ["b", "metallic"]], data: true },
+  rm: { wires: [["g", "roughness"], ["b", "metallic"]], data: true },
 };
+
+/** Graph units from one column to the next and from one Texture Sample to the one below it, which clear a node and its wires. */
+const COLUMN = 420;
+const ROW = 420;
+/** Above the first row: the UV, and the default color. */
+const TOP = -160;
 
 /** A Surface Material sampling each group Texture into its input; without a Base Color map it keeps the default color. */
 export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDocument {
   const base = createDefaultMaterialDocument(group.name);
   const output = base.nodes.find((node) => node.type === "output.surface")!;
-  const nodes: MaterialGraphNode[] = [{ ...output, position: { x: 980, y: 0 } }];
+  const nodes: MaterialGraphNode[] = [{ ...output, position: { x: (group.maps.normal ? 3 : 2) * COLUMN, y: 0 } }];
   const edges: MaterialGraphEdge[] = [];
   if (!group.maps.baseColor) {
-    nodes.push(...base.nodes.filter((node) => node.id !== output.id));
+    nodes.push(...base.nodes.filter((node) => node.id !== output.id).map((node) => ({ ...node, position: { x: COLUMN, y: TOP } })));
     edges.push(...base.edges);
   }
-  const slots = (Object.keys(SLOT_WIRING) as Array<keyof typeof SLOT_WIRING>).filter((slot) => group.maps[slot]);
-  // Columns wide and rows tall enough that the Texture Sample nodes never overlap.
-  if (slots.length > 0) nodes.push({ id: "uv", type: "input.uv", position: { x: 0, y: -160 }, properties: {} });
-  slots.forEach((slot, index) => {
-    const y = index * 320;
+  const taken = new Set<string>();
+  const wiresOf = (Object.keys(SLOT_WIRING) as WiredMap[]).filter((slot) => group.maps[slot]).map((slot) => {
+    const wires = SLOT_WIRING[slot].wires.filter(([, input]) => !taken.has(input));
+    for (const [, input] of wires) taken.add(input);
+    return { slot, wires };
+  });
+  // A packed image whose every channel has a map of its own gives nothing, and is not sampled.
+  const slots = wiresOf.filter(({ wires }) => wires.length > 0);
+  if (slots.length > 0) nodes.push({ id: "uv", type: "input.uv", position: { x: 0, y: TOP }, properties: {} });
+  slots.forEach(({ slot, wires }, index) => {
+    const y = index * ROW;
     const param = `${slot}-texture`;
     const sample = `${slot}-sample`;
     nodes.push(
       { id: param, type: "param.texture", position: { x: 0, y }, properties: { textureGuid: group.maps[slot], name: SLOT_LABEL[slot] } },
-      { id: sample, type: "texture.sample", position: { x: 340, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
+      { id: sample, type: "texture.sample", position: { x: COLUMN, y }, properties: SLOT_WIRING[slot].data ? { colorSpace: "data" } : {} },
     );
     edges.push(
       { id: `e-${param}`, sourceNodeId: param, sourcePinId: "out", targetNodeId: sample, targetPinId: "texture" },
       { id: `e-${slot}-uv`, sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: sample, targetPinId: "uv" },
     );
-    const wiring = SLOT_WIRING[slot];
     if (slot === "normal") {
-      nodes.push({ id: "normal-map", type: "shading.normalMap", position: { x: 680, y }, properties: {} });
+      nodes.push({ id: "normal-map", type: "shading.normalMap", position: { x: 2 * COLUMN, y }, properties: {} });
       edges.push(
-        { id: "e-normal-packed", sourceNodeId: sample, sourcePinId: wiring.sample, targetNodeId: "normal-map", targetPinId: "packed" },
+        { id: "e-normal-packed", sourceNodeId: sample, sourcePinId: "rgb", targetNodeId: "normal-map", targetPinId: "packed" },
         { id: "e-normal-map-uv", sourceNodeId: "uv", sourcePinId: "uv", targetNodeId: "normal-map", targetPinId: "uv" },
-        { id: "e-normal-output", sourceNodeId: "normal-map", sourcePinId: "normal", targetNodeId: output.id, targetPinId: wiring.output },
+        { id: "e-normal-output", sourceNodeId: "normal-map", sourcePinId: "normal", targetNodeId: output.id, targetPinId: "normal" },
       );
       return;
     }
-    edges.push({ id: `e-${slot}-output`, sourceNodeId: sample, sourcePinId: wiring.sample, targetNodeId: output.id, targetPinId: wiring.output });
+    for (const [pin, input] of wires) edges.push({ id: `e-${slot}-${input}`, sourceNodeId: sample, sourcePinId: pin, targetNodeId: output.id, targetPinId: input });
   });
   return { ...base, nodes, edges };
 }

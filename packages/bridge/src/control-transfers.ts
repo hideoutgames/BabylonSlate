@@ -6,6 +6,7 @@ import type { ControlMessage } from "./channels";
  */
 export function controlTransferables(message: ControlMessage): ArrayBuffer[] | undefined {
   if (message.type === "loadNavMesh" && message.bytes) return [message.bytes];
+  if (message.type === "loadModelTriangles" && message.mesh) return [message.mesh.positions.buffer as ArrayBuffer, message.mesh.indices.buffer as ArrayBuffer];
   if (message.type === "animVisibility") return [message.visible.buffer as ArrayBuffer];
   if (message.type === "insideFrustum") return [message.inside.buffer as ArrayBuffer];
   return undefined;

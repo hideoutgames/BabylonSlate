@@ -377,6 +377,30 @@ describe("packedContentFromGame", () => {
     expect(await game.cookComplexCollision?.("rock-model")).toBe(cooked);
   });
 
+  it("ships the triangles of a Model that is ground for a Dynamic NavMesh, and reads them only when it asks", async () => {
+    const { buildBoxGlbFixture, cookComplexCollisionMesh, encodePackedModelAsset } = await import("@haptic/assets");
+    const payload = { importScale: 2, materialSlots: [], skeletonGuid: null, simpleColliders: [], autoLod: true }, glb = buildBoxGlbFixture(1);
+    const scene = createDefaultScene();
+    scene.actors.push(
+      createActor("nav", "NavMesh", { components: [{ id: "n", classId: "NavMeshComponent", properties: { type: "dynamic" } }] }),
+      createActor("rock", "Rock", { components: [{ id: "mesh", classId: "MeshComponent", properties: { assetGuid: "rock-model" } }] }));
+    const packed = await exportGame({
+      platform: "web", bundleDebugger: false, startupSceneGuid: "scene-1", renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS), scripts: [],
+      assets: [
+        { guid: "scene-1", type: "Scene", sceneGuid: "scene-1", bytes: encoder.encode(JSON.stringify(scene)) },
+        { guid: "rock-model", type: "Model", sceneGuid: "scene-1", name: "Rock", bytes: encodePackedModelAsset(payload, glb) },
+      ],
+    });
+    expect(packed.ok).toBe(true);
+    if (!packed.ok) return;
+    const game = await loadGameFromFiles(packed.value.files);
+    // Physics has no use for them, so they are not loaded with the Scene.
+    expect(packedContentFromGame(game).complexMeshes.size).toBe(0);
+    // The Model's own bytes are not parsed again.
+    game.modelBytes.delete("rock-model");
+    expect((await game.cookComplexCollision?.("rock-model"))?.positions).toEqual(cookComplexCollisionMesh(glb, payload)!.positions);
+  });
+
   it("resolves packed Animation Graph clips from Animation assets and maps clip guids", async () => {
     const graph = createDefaultAnimGraph("Hero");
     graph.stateMachine.states[0]!.stateGraph = createStateGraph("3d", { assetGuid: "hero-idle-anim", durationMs: 1000 });

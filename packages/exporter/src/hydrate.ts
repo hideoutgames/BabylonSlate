@@ -10,7 +10,7 @@ import {
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
 import {
-  materialParameterTextureAssetGuids,
+  materialParameterTextures,
   applyTexturePixelSizeToSprite,
   applyTexturePixelSizeToTileset,
   hydrateSpriteAnimations,
@@ -40,7 +40,6 @@ import {
   animationClipEvents,
   normalizeAnimationAdditive,
   normalizeAnimationRootMotion,
-  scaledAnimationRootMotion,
   spriteAnimationClipEvents,
   type AnimationPayload,
   type BlendSpacePayload,
@@ -398,10 +397,7 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       ...(payload.modelGuid ? { modelGuid: payload.modelGuid } : {}),
       ...((events) => (events.length > 0 ? { events } : {}))(animationClipEvents(payload.events)),
       ...((additive) => (additive ? { additive } : {}))(normalizeAnimationAdditive(payload.additive)),
-      // Root motion travels in the units of the Animation's own Model.
-      ...((rootMotion) => (rootMotion
-        ? { rootMotion: scaledAnimationRootMotion(rootMotion, game.modelPayloads.get(payload.modelGuid)?.importScale ?? 1) }
-        : {}))(normalizeAnimationRootMotion(payload.rootMotion)),
+      ...((rootMotion) => (rootMotion ? { rootMotion } : {}))(normalizeAnimationRootMotion(payload.rootMotion)),
     })),
     ...[...sizedSpriteAnimations.entries()].map(([guid, payload]) => ({
       guid,
@@ -425,12 +421,13 @@ export function packedContentFromGame(game: GameSourceContent): PackedGameConten
       name,
       blendSpace: { axes: payload.axes, samples: payload.samples, hysteresis: payload.hysteresis, keepTime: payload.keepTime },
     })),
-    // The closure's Models and their Skeletons: the runtime reports an Animation Graph whose Skeleton is not its actor's Model's.
+    // The closure's Models: the runtime reports an Animation Graph whose Skeleton is not its actor's Model's, and scales root motion by that Model.
     ...[...game.modelPayloads.entries()].map(([guid, payload]) => ({
       guid,
       type: "Model",
       name: (game.manifest.assets ?? []).find((entry) => entry.guid === guid)?.name?.trim() || guid,
       ...(payload.skeletonGuid ? { skeletonGuid: payload.skeletonGuid } : {}),
+      importScale: payload.importScale,
     })),
   ];
   const resolvedAnimGraphs = animGraphs.map((entry) => ({
@@ -603,7 +600,7 @@ export function packedSourceControls(game: GameSourceContent, content = packedCo
     dataAssets: content.dataAssets, curveAssets: content.curveAssets, cameraShakeAssets: content.cameraShakeAssets, globalParameterCatalog: content.globalParameterCatalog, timelineClipAssets: content.timelineClipAssets, audioAssetGuids: game.manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
     materialParameterCatalog: buildMaterialParameterCatalog(content.materialDocuments, content.materialFunctions),
     particleParameterCatalog: buildParticleParameterCatalog(content.particleLibrary),
-    materialTextureAssetGuids: materialParameterTextureAssetGuids(game.textureBytes, content.renderTargetTextures),
+    ...materialParameterTextures(game.textureBytes, content.renderTargetTextures),
     renderTargets: Object.fromEntries(content.renderTargets), renderTargetTextures: Object.fromEntries(content.renderTargetTextures),
     animClipCatalog: content.animClipCatalog,
   }, ...packedPlayControls(content).filter(control => control.type !== "loadNavMesh")];

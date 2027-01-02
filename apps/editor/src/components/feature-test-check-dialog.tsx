@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CollectionCounter } from "@haptic/debugger";
-import { markSessionTrail } from "@haptic/core";
+import { isEndedWait, markSessionTrail } from "@haptic/core";
 import { isEngineRenderLoop, isRenderingContextLost, observeFrameTasks, sceneHoldings, shaderHoldings, textureHoldings } from "@haptic/render";
 import { getHostDeviceState, getHostMemoryStats, holdScreenAwake, onHostDeviceStateChange, type HostMemoryStats } from "@haptic/vfs";
 import { NumberField } from "@haptic/editor-kit";
@@ -293,7 +293,7 @@ export function FeatureTestCheckDialog({ open, onOpenChange }: FeatureTestCheckD
     const pageErrors: string[] = [];
     const onError = (event: ErrorEvent) => { pageErrors.push(event.message || String(event.error)); };
     const onRejection = (event: PromiseRejectionEvent) => {
-      pageErrors.push(event.reason instanceof Error ? event.reason.message : String(event.reason));
+      if (!isEndedWait(event.reason)) pageErrors.push(event.reason instanceof Error ? event.reason.message : String(event.reason));
     };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);

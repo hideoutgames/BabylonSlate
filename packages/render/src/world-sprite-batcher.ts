@@ -1,8 +1,10 @@
+import type { Camera } from "@babylonjs/core/Cameras/camera";
 import "@babylonjs/core/Meshes/thinInstanceMesh";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
+import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -13,12 +15,14 @@ import { isWholeTextureUv, WHOLE_TEXTURE_UV, type TileUv } from "@haptic/assets"
 import { UNITS_PER_METRE, type SpriteLook, type SurfaceShadingMode } from "@haptic/core";
 import { assetByteFingerprint } from "./asset-byte-fingerprint";
 import { isDisposedGpuTexture } from "./gpu-resource-live";
+import { setMeshShadowFlags } from "./instance-pool";
 import { LayerImageAtlas, type LayerImageCell } from "./layer-image-atlas";
 import { onScene2DLightingChanged, scene2DLighting } from "./lights-2d";
 import { markMaterialOnlySprite } from "./overlay-empty-surface";
 import { applyAlbedoTexture, applySpriteVisibility, registerBatchedSpriteTextureHooks, type MeshAssetContext } from "./mesh-assets";
 import { markBoundsHoldInstances } from "./play-view-culling";
 import { cutoutLease } from "./nearest-textures";
+import { findSceneReflectionProbes } from "./reflection-probes";
 import { ALBEDO_2D_TEXTURE_SAMPLING, type ResourceLease } from "./resource-cache";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { sceneShadowController } from "./shadow-controller";
@@ -43,12 +47,16 @@ import {
   unregisterBatchedSpriteHandle,
   worldSpriteBounds,
   type BatchedSpriteHandle as BaseBatchedSpriteHandle,
+  type SpriteBounds,
   type SpriteLayerState as BaseSpriteLayerState,
 } from "./sprite-batch-handle";
+import { CoverInputs } from "./cover-inputs";
+import { drawAmongCutouts } from "./sorted-cutouts";
 import { populateSpriteQuadGeometry, setSpriteQuadFlip } from "./sprite-quad";
 import { setSpriteTint } from "./sprite-tint";
+import { isSorted2DVisual, setSceneCoverPlanner, SpriteCoverPlan, type CoverVisual, type DrawnCoverPlan } from "./sprite-cover-order";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
-import { UNLIT_TEXEL_WHOLE, unlitBinding, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
+import { UNLIT_TEXEL_WHOLE, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
 
 export { batchedSpriteOf, isBatchedSpriteRoot, worldSpriteBounds };
 export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
@@ -69,6 +77,11 @@ export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
  *   the picture.
  * - **Crossfades:** a layer whose weight is between 0 and 1 blends in the transparent queue, which sorts by distance:
  *   each such layer draws alone, with the bounds its quad would have, the primary before the overlay.
+ * - **See-through under opaque:** while a see-through visual in view lies under an opaque one of its plane
+ *   (`sprite-cover-order.ts`), the sprites that cover it draw once more after it, clipped to its rectangle on screen, from
+ *   batches of their own (`copies`). Their batches stay as they are, so nothing is sorted or written again as sprites
+ *   move. A batch that covers with all it has in view, all of it in that rectangle, draws after it itself, and no sprite
+ *   of it twice.
  * - **Shadows, picking, outlines:** a sprite that casts shadows never batches (the shadow depth pass draws a batch's
  *   raw unit quad); Simulation Edit and `worlddebug spritebatching off` eject every sprite (`setSceneWorldSpriteBatching`);
  *   Material overrides, Deformers and Outlines eject theirs (`ejectBatchedSprite`).
@@ -103,6 +116,8 @@ const LIGHTING_NONE = 0;
 const LIGHTING_2D = 1;
 const LIGHTING_3D = 2;
 type Lighting = typeof LIGHTING_NONE | typeof LIGHTING_2D | typeof LIGHTING_3D;
+/** A batch's part in shadows, by what its sprites receive. */
+const RECEIVES_SHADOWS = { castShadows: false, receiveShadows: true }, TAKES_NO_SHADOWS = { castShadows: false, receiveShadows: false };
 
 /** Instance buffers, in upload order: kind and floats per instance. */
 const KIND_MATRIX = 0;
@@ -133,6 +148,8 @@ export interface WorldSpriteBatchStats {
   bufferUploads: number;
   /** Instances those uploads carried, summed over buffers. */
   uploadedInstances: number;
+  /** How often a batch's bounds were made anew from the boxes of all its sprites since the batcher was made. */
+  boundsWalks: number;
 }
 
 export interface BatchedSpriteInit {
@@ -163,7 +180,7 @@ interface SpriteBatch {
   readonly dirtyHi: Int32Array;
   queued: boolean;
   buffersBound: boolean;
-  /** World bounds of every instance; recomputed when `boundsStale`, else grown by each written instance. */
+  /** World bounds of every instance: made anew when `boundsStale`, else grown by each written instance. */
   readonly bounds: Float64Array;
   boundsStale: boolean;
   boundsChanged: boolean;
@@ -171,11 +188,26 @@ interface SpriteBatch {
   anchorX: number;
   anchorY: number;
   anchorZ: number;
+  /** What its mesh draws with: one object, whose texture changes. */
+  readonly binding: UnlitBinding;
   boundTexture: BaseTexture | null;
   boundLighting: Lighting | -1;
   boundBlend: boolean | null;
   /** Re-partition pass that last claimed it. */
   claim: number;
+  /** Draws covering sprites once more: no pass lists it, the group's ending draws it (`covered-draws.ts`). */
+  copy: boolean;
+  /** Of a copy, each row's `Layer.written` when it was copied. */
+  readonly copied: number[];
+  /** Of a copy, the batch its sprites are in, whose bounds it has too. */
+  source: SpriteBatch | null;
+  /** While a plan takes its copies: the last plan's of this batch, and the next of the list a copy is in. */
+  firstCopy: SpriteBatch | null;
+  nextCopy: SpriteBatch | null;
+  /** How many of its sprites cover something, as of plan `coverPass`, and how many copies draw them. */
+  covering: number;
+  copyRuns: number;
+  coverPass: number;
 }
 
 /** Cutout sprite layers of one rendering group and `alphaIndex`, and the other meshes drawing among them. */
@@ -209,14 +241,25 @@ interface Layer extends BaseSpriteLayerState<SpriteBatch> {
   pendingMask: number;
   /** Its texture was not loaded when placed: placed again once it is (texel grid, atlas cell). */
   awaitingTexture: boolean;
+  /** The world box of the quad it draws, and how often its row was written. */
+  readonly bounds: SpriteBounds;
+  written: number;
+  /** The last plan it covered something in. */
+  coverPass: number;
 }
 
 /** White and unflipped: a sprite draws as without a look. */
 const DEFAULT_LOOK: SpriteLook = Object.freeze({ tint: [1, 1, 1, 1], flipX: false, flipY: false }) as SpriteLook;
 
+function sameBounds(a: SpriteBounds, b: SpriteBounds): boolean {
+  for (let index = 0; index < 6; index += 1) if (a[index] !== b[index]) return false;
+  return true;
+}
+
 const batchingEnabledScenes = new WeakSet<Scene>();
 const batchers = new WeakMap<Scene, WorldSpriteBatcher>();
 
+const scratchBox = createSpriteBounds();
 const scratchGrid = [0, 0];
 const scratchLocalMin = new Vector3();
 const scratchLocalMax = new Vector3();
@@ -224,6 +267,22 @@ const scratchMatrix = new Matrix();
 /** One instance's row per stride, for single-instance uploads that allocate nothing. */
 const scratchRows: Record<number, Float32Array> = { 16: new Float32Array(16), 4: new Float32Array(4) };
 const NO_SPLITTERS: AbstractMesh[] = [];
+/** The change of a batch's `binding`; null between changes. */
+const boundTexture: { texture: BaseTexture | null } = { texture: null };
+
+/**
+ * `BoundingInfo.reConstruct`, which has a function give its sphere the distance of the corners: an object for the number
+ * and one for its square, wherever V8 does not inline it, and each copy takes other bounds as covers come and go.
+ */
+function writeBoundingInfo({ boundingBox: box, boundingSphere: sphere }: BoundingInfo, min: Vector3, max: Vector3, world: Matrix): void {
+  box.reConstruct(min, max, world);
+  sphere.minimum.copyFrom(min);
+  sphere.maximum.copyFrom(max);
+  sphere.center.copyFrom(box.center);
+  const x = max.x - min.x, y = max.y - min.y, z = max.z - min.z;
+  sphere.radius = Math.sqrt(x * x + y * y + z * z) * 0.5;
+  sphere._update(world);
+}
 
 function keepsUvs(texture: BaseTexture): boolean {
   const matrix = texture.getTextureMatrix();
@@ -272,6 +331,30 @@ function layerName(layer: Layer): string {
   return layer.isOverlay ? layer.owner.overlayName : layer.owner.root.name;
 }
 
+/** Whether a sprite whose box was `was` and is `box` now held a side of `bounds` that it reaches no more. */
+function leavesSide(bounds: SpriteBounds, was: SpriteBounds, box: SpriteBounds): boolean {
+  for (let side = 0; side < 3; side += 1) {
+    if (was[side] === bounds[side] && box[side]! > was[side]!) return true;
+    if (was[side + 3] === bounds[side + 3] && box[side + 3]! < was[side + 3]!) return true;
+  }
+  return false;
+}
+
+function growBounds(bounds: SpriteBounds, by: SpriteBounds): void {
+  for (let side = 0; side < 3; side += 1) {
+    if (by[side]! < bounds[side]!) bounds[side] = by[side]!;
+    if (by[side + 3]! > bounds[side + 3]!) bounds[side + 3] = by[side + 3]!;
+  }
+}
+
+/** A batch sorts as `layer`, the first sprite it draws, would. */
+function sortBatchAs(batch: SpriteBatch, layer: Layer): void {
+  const metadata = batch.mesh.metadata as { sortingGroupId: string; sortingName: string; sortingUniqueId: number };
+  metadata.sortingGroupId = layer.owner.sortingGroupId;
+  metadata.sortingName = layerName(layer);
+  metadata.sortingUniqueId = layer.owner.root.uniqueId;
+}
+
 /** The cutout order of two sprite layers of one bucket (`compareAlphaTestDraws` past `alphaIndex`). */
 function compareLayers(a: Layer, b: Layer): number {
   return compareDrawIdentity(
@@ -294,18 +377,58 @@ function sameDraw(a: Layer, b: Layer): boolean {
     a.sampledTexture === b.sampledTexture;
 }
 
+/** Writes what names `layer` in the order of the sorted 2D visuals. */
+function describeLayer(visual: CoverVisual<Layer>, layer: Layer): void {
+  visual.sortGroup = layer.owner.sortingGroupId;
+  visual.sortLayer = 0;
+  visual.ordinal = 0;
+  visual.name = layerName(layer);
+  visual.id = layer.owner.root.uniqueId;
+}
+
+function draws(mesh: AbstractMesh): boolean {
+  return mesh.isVisible && mesh.visibility > 0 && mesh.isEnabled();
+}
+
+function blends(mesh: AbstractMesh): boolean {
+  return mesh.isVisible && mesh.visibility > 0 && mesh.material?.needAlphaBlendingForMesh(mesh) === true && mesh.isEnabled();
+}
+
 /**
  * Per-scene persistent thin-instanced sprite batcher.
  */
 export class WorldSpriteBatcher {
   readonly scene: Scene;
   private readonly handles: Handle[] = [];
-  private readonly queuedHandles: Handle[] = [];
+  /** What waits for the next flush or upload: the first `count` of each, so that a frame that empties it keeps its room. */
+  private readonly queuedHandles: (Handle | null)[] = [];
+  private queuedHandleCount = 0;
   private readonly buckets = new Map<number, Map<number, CutoutBucket>>();
   private readonly dirtyBuckets: CutoutBucket[] = [];
-  private readonly queuedBatches: SpriteBatch[] = [];
+  private readonly queuedBatches: (SpriteBatch | null)[] = [];
+  private queuedBatchCount = 0;
   private readonly freeNormal: SpriteBatch[] = [];
   private readonly freeMirrored: SpriteBatch[] = [];
+  /** See-through layers, each in a batch of its own. */
+  private readonly alone: Layer[] = [];
+  /** Sorted 2D meshes this batcher does not draw (tilemaps, ejected sprites), as the last scan found them. */
+  private readonly others: AbstractMesh[] = [];
+  private readonly cover = new SpriteCoverPlan<Layer>(describeLayer);
+  private coverPass = 0;
+  /** The camera of the frame last prepared, and whether a pass of it asked for the plan. */
+  private coverCamera: Camera | null = null;
+  private coverAsked = false;
+  /** What the plan was made of beside this batcher's own sprites, and whether one of those changed since. */
+  private readonly coverInputs = new CoverInputs();
+  private spritesChanged = true;
+  /** The batches that draw covering sprites once more, in the order they draw. */
+  private copies: SpriteBatch[] = [];
+  /** While a plan takes its copies: those of the last one, how many it took, and the first that any batch may have. */
+  private lastCopies: SpriteBatch[] = [];
+  private copiesTaken = 0;
+  private spareCopy: SpriteBatch | null = null;
+  /** Where each run of the plan's order ends, negative for one that its batch draws itself. */
+  private runEnds = new Int32Array(64);
   /** Every batch made, drawing or pooled. */
   private readonly allBatches: SpriteBatch[] = [];
   /** Scratch for a bucket's new batch list. */
@@ -327,6 +450,7 @@ export class WorldSpriteBatcher {
   private spriteCount = 0;
   private bufferUploads = 0;
   private uploadedInstances = 0;
+  private boundsWalks = 0;
   private disposed = false;
   private readonly beforeRenderObserver: Observer<Scene> | null;
   private readonly removedObserver: Observer<AbstractMesh> | null;
@@ -337,6 +461,7 @@ export class WorldSpriteBatcher {
   constructor(scene: Scene) {
     ensureBatchedSpriteTextureHooks();
     this.scene = scene;
+    setSceneCoverPlanner(scene, this.coverPlan);
     this.last2DLighting = scene2DLighting(scene);
     // Registered normally (after `insertFirst` observers like `LayerImageAtlas.flush()`, and after `animVisibility.flush()`).
     this.beforeRenderObserver = scene.onBeforeRenderObservable.add(() => this.flush());
@@ -368,6 +493,7 @@ export class WorldSpriteBatcher {
       atlasDrawn: atlasCounts.drawn,
       bufferUploads: this.bufferUploads,
       uploadedInstances: this.uploadedInstances,
+      boundsWalks: this.boundsWalks,
     };
   }
 
@@ -430,6 +556,9 @@ export class WorldSpriteBatcher {
       receiveShadows: false,
       pendingMask: 0,
       awaitingTexture: false,
+      bounds: createSpriteBounds(),
+      written: 0,
+      coverPass: 0,
     });
     const primary = layer(false);
     const secondary = layer(true);
@@ -606,6 +735,7 @@ export class WorldSpriteBatcher {
     root.alphaIndex = alphaIndex;
     const metadata = typeof root.metadata === "object" && root.metadata ? root.metadata : {};
     root.metadata = { ...metadata, sortingGroupId, sortingLayerKey: 0 };
+    drawAmongCutouts(root);
     root.isVisible = visible;
     root.isPickable = true;
     // Without a texture it draws no white placeholder: only a Material override (or a texture bound later) shows it.
@@ -658,6 +788,7 @@ export class WorldSpriteBatcher {
           if (handle.primary.batch) this.queueBatch(handle.primary.batch);
           if (handle.secondary.batch) this.queueBatch(handle.secondary.batch);
         }
+        for (const copy of this.copies) this.queueBatch(copy);
       }
     }
 
@@ -708,7 +839,8 @@ export class WorldSpriteBatcher {
     this.placeAll = false;
 
     const queued = this.queuedHandles;
-    for (let index = 0; index < queued.length; index += 1) {
+    this.spritesChanged ||= this.queuedHandleCount > 0;
+    for (let index = 0; index < this.queuedHandleCount; index += 1) {
       const handle = queued[index]!;
       if (handle.disposed || !handle.placementDirty) continue;
       handle.placementDirty = false;
@@ -726,21 +858,67 @@ export class WorldSpriteBatcher {
     }
 
     const dirtyBuckets = this.dirtyBuckets;
+    this.spritesChanged ||= dirtyBuckets.length > 0;
     for (let index = 0; index < dirtyBuckets.length; index += 1) this.partition(dirtyBuckets[index]!);
     dirtyBuckets.length = 0;
 
-    for (let index = 0; index < queued.length; index += 1) {
+    for (let index = 0; index < this.queuedHandleCount; index += 1) {
       const handle = queued[index]!;
+      queued[index] = null;
       handle.queued = false;
       if (handle.disposed) continue;
       this.writePending(handle.primary as Layer);
       this.writePending(handle.secondary as Layer);
     }
-    queued.length = 0;
+    this.queuedHandleCount = 0;
 
+    this.uploadQueued();
+    // Every row and box is this frame's now, and every bucket in order, for the pass that plans by them.
+    this.coverCamera = scene.activeCamera;
+    if (!this.coverAsked) this.forgetCovers();
+    this.coverAsked = false;
+  }
+
+  private uploadQueued(): void {
     const batches = this.queuedBatches;
-    for (let index = 0; index < batches.length; index += 1) this.upload(batches[index]!);
-    batches.length = 0;
+    for (let index = 0; index < this.queuedBatchCount; index += 1) {
+      this.upload(batches[index]!);
+      batches[index] = null;
+    }
+    this.queuedBatchCount = 0;
+  }
+
+  /**
+   * The plan of the Scene's own view, made as its pass draws, when nothing moves the camera any more; its copies hold for
+   * that view alone, so any other (a capture, a mirror) has none.
+   */
+  private readonly coverPlan = (camera: Camera): DrawnCoverPlan | null => {
+    if (this.disposed || camera !== this.coverCamera) return null;
+    this.coverAsked = true;
+    if (!this.hasSeeThrough()) this.forgetCovers();
+    else if (this.coversChanged(camera)) {
+      if (this.planCover(camera)) this.drawCovers();
+      else this.dropCopies();
+      this.uploadQueued();
+    }
+    return this.cover;
+  };
+
+  /** Whether anything the plan was made of is other than then: the view, a sprite, a Tilemap. */
+  private coversChanged(camera: Camera): boolean {
+    const { coverInputs: inputs, others } = this;
+    inputs.begin(camera);
+    for (let index = 0; index < others.length; index += 1) inputs.add(others[index]!, !draws(others[index]!) ? 0 : blends(others[index]!) ? 2 : 1);
+    const same = inputs.end() && !this.spritesChanged;
+    this.spritesChanged = false;
+    return !same;
+  }
+
+  /** No plan: nothing see-through, or no pass that asked. None of its copies draws, and it names no mesh. */
+  private forgetCovers(): void {
+    this.cover.clear();
+    this.coverInputs.forget();
+    this.dropCopies();
   }
 
   dispose(): void {
@@ -759,6 +937,12 @@ export class WorldSpriteBatcher {
     for (const batch of this.freeNormal) batch.mesh.dispose(false, false);
     for (const batch of this.freeMirrored) batch.mesh.dispose(false, false);
     this.buckets.clear();
+    this.alone.length = 0;
+    for (const batch of this.copies) batch.mesh.dispose(false, false);
+    this.copies.length = 0;
+    this.others.length = 0;
+    this.cover.clear();
+    setSceneCoverPlanner(this.scene, null);
     this.freeNormal.length = 0;
     this.freeMirrored.length = 0;
     this.atlas?.dispose();
@@ -770,7 +954,7 @@ export class WorldSpriteBatcher {
     handle.placementDirty = true;
     if (!handle.queued) {
       handle.queued = true;
-      this.queuedHandles.push(handle);
+      this.queuedHandles[this.queuedHandleCount++] = handle;
     }
   }
 
@@ -781,7 +965,7 @@ export class WorldSpriteBatcher {
     const handle = layer.owner;
     if (!handle.queued) {
       handle.queued = true;
-      this.queuedHandles.push(handle);
+      this.queuedHandles[this.queuedHandleCount++] = handle;
     }
   }
 
@@ -855,6 +1039,8 @@ export class WorldSpriteBatcher {
       batch.count = 1;
       layer.batch = batch;
       layer.slot = 0;
+      layer.bucketIndex = this.alone.length;
+      this.alone.push(layer);
       this.activeBatchCount += 1;
       this.spriteCount += 1;
     }
@@ -870,6 +1056,7 @@ export class WorldSpriteBatcher {
     batch.texture = layer.sampledTexture;
     batch.boundsStale = true;
     this.configureBatchMesh(batch, handle.renderingGroupId, handle.alphaIndex);
+    sortBatchAs(batch, layer);
     this.writeInstance(batch, 0, layer, MASK_ALL);
     layer.pendingMask = 0;
   }
@@ -891,6 +1078,13 @@ export class WorldSpriteBatcher {
   private releaseAlone(layer: Layer): void {
     const batch = layer.batch;
     if (!batch || batch.bucket) return;
+    this.spritesChanged = true;
+    const last = this.alone.pop()!;
+    if (last !== layer) {
+      this.alone[layer.bucketIndex] = last;
+      last.bucketIndex = layer.bucketIndex;
+    }
+    layer.bucketIndex = -1;
     layer.batch = null;
     layer.slot = -1;
     this.activeBatchCount -= 1;
@@ -939,13 +1133,204 @@ export class WorldSpriteBatcher {
     this.dirtyBuckets.push(bucket);
   }
 
+  /** Plans the draws of the see-through visuals in view that an opaque one covers; false when none is. */
+  private planCover(camera: Camera): boolean {
+    const { alone, cover, others } = this;
+    if (!cover.begin(camera)) {
+      cover.clear();
+      return false;
+    }
+    for (let index = 0; index < alone.length; index += 1) {
+      const layer = alone[index]!, { owner } = layer;
+      cover.addSeeThroughSprite(layer, layer.batch!.mesh, owner.renderingGroupId, layer.bounds);
+    }
+    for (let index = 0; index < others.length; index += 1) if (blends(others[index]!)) cover.addSeeThroughMesh(others[index]!);
+    if (cover.seal()) {
+      for (let index = 0; index < this.handles.length; index += 1) {
+        const handle = this.handles[index]!;
+        this.addOpaque(handle.primary as Layer);
+        this.addOpaque(handle.secondary as Layer);
+      }
+      for (let index = 0; index < others.length; index += 1) if (draws(others[index]!) && !blends(others[index]!)) cover.addOpaqueMesh(others[index]!);
+      if (cover.solve()) return true;
+    }
+    cover.clear();
+    return false;
+  }
+
+  private addOpaque(layer: Layer): void {
+    if (layer.batch && layer.bucket) this.cover.addOpaqueSprite(layer, layer.batch.mesh, layer.bucketIndex, layer.bounds);
+  }
+
+  private hasSeeThrough(): boolean {
+    if (this.alone.length > 0) return true;
+    for (let index = 0; index < this.others.length; index += 1) if (blends(this.others[index]!)) return true;
+    return false;
+  }
+
+  /**
+   * Says with what each visual of the plan draws: its mesh, or for sprites that cover a copy of them, clipped to their
+   * cut. Where a batch covers with every sprite it has in view, nothing see-through comes between them and the cut holds
+   * them whole, the batch itself draws then, and no sprite of it twice.
+   */
+  private drawCovers(): void {
+    const { cover } = this, { order, orderCount } = cover, pass = ++this.coverPass;
+    for (let index = 0; index < orderCount; index += 1) {
+      const layer = order[index]!.mesh ? null : order[index]!.sprite;
+      if (!layer) continue;
+      layer.coverPass = pass;
+      const batch = layer.batch!;
+      if (batch.coverPass !== pass) batch.covering = batch.copyRuns = 0;
+      batch.coverPass = pass;
+      batch.covering += 1;
+    }
+    if (this.runEnds.length < orderCount) this.runEnds = new Int32Array(Math.max(orderCount, this.runEnds.length * 2));
+    const { runEnds } = this;
+    let runs = 0;
+    for (let start = 0; start < orderCount; runs += 1) {
+      const visual = order[start]!, batch = visual.mesh ? null : visual.sprite!.batch!;
+      let end = start + 1, whole = false;
+      if (batch) {
+        let held = cover.cutHolds(visual);
+        for (; end < orderCount && !order[end]!.mesh && order[end]!.cut === visual.cut && order[end]!.sprite!.batch === batch; end += 1) held &&= cover.cutHolds(order[end]!);
+        whole = held && end - start === batch.covering && this.coversWhole(batch, pass);
+        if (!whole) batch.copyRuns += 1;
+      }
+      runEnds[runs] = whole ? -end : end;
+      start = end;
+    }
+    this.offerCopies(pass);
+    for (let run = 0, start = 0; run < runs; run += 1) {
+      const visual = order[start]!, end = Math.abs(runEnds[run]!);
+      if (visual.mesh) cover.draw(visual.mesh, visual);
+      else if (runEnds[run]! < 0) cover.draw(visual.sprite!.batch!.mesh, visual, false, true);
+      else cover.draw(this.copyRun(order, start, end).mesh, visual, true);
+      start = end;
+    }
+    this.endOffer();
+  }
+
+  /** Whether `batch` has nothing in view but sprites that cover something, as of plan `pass`. */
+  private coversWhole(batch: SpriteBatch, pass: number): boolean {
+    if (batch.covering === batch.count) return true;
+    for (let slot = 0; slot < batch.count; slot += 1) {
+      const layer = batch.members[slot]!;
+      if (layer.coverPass !== pass && this.cover.touchesView(layer.bounds)) return false;
+    }
+    return true;
+  }
+
+  /** Offers the last plan's copies to this one, `pass`: to their own batch as many as it takes, and the others to any. */
+  private offerCopies(pass: number): void {
+    const last = this.copies;
+    this.copies = this.lastCopies;
+    this.lastCopies = last;
+    this.copiesTaken = 0;
+    for (let index = last.length - 1; index >= 0; index -= 1) {
+      const copy = last[index]!, source = copy.source!;
+      if (source.coverPass === pass && source.copyRuns > 0) {
+        source.copyRuns -= 1;
+        copy.nextCopy = source.firstCopy;
+        source.firstCopy = copy;
+      } else {
+        copy.nextCopy = this.spareCopy;
+        this.spareCopy = copy;
+      }
+    }
+  }
+
+  /** Gives back the offered copies that no draw took: each batch took all of its own. */
+  private endOffer(): void {
+    while (this.spareCopy) {
+      const copy = this.spareCopy;
+      this.spareCopy = copy.nextCopy;
+      copy.nextCopy = null;
+      this.dropCopy(copy);
+    }
+    // The lists keep their room: one emptied for each plan would be made anew.
+    if (this.copies.length > this.copiesTaken) this.copies.length = this.copiesTaken;
+  }
+
+  /**
+   * A copy for sprites of `source`, its own of the last plan if it had one. One of another batch, or of the pool, is
+   * forgotten by the Reflection Probes: a mesh that changes the probe it is lit by has every mesh of the Scene asked anew
+   * whether it is ready, which inside the draw leaves the frame unshown.
+   */
+  private takeCopy(source: SpriteBatch): SpriteBatch {
+    let copy = source.firstCopy;
+    if (copy) source.firstCopy = copy.nextCopy;
+    else {
+      copy = this.spareCopy;
+      if (copy && copy.mirrored === source.mirrored) {
+        this.spareCopy = copy.nextCopy;
+        findSceneReflectionProbes(this.scene)?.forget(copy.mesh);
+      } else {
+        copy = this.acquireBatch(source.mirrored);
+        copy.copy = true;
+        // What its mesh has is of another use.
+        copy.boundsChanged = true;
+        this.activeBatchCount += 1;
+      }
+      copy.source = source;
+    }
+    copy.nextCopy = null;
+    this.copies[this.copiesTaken++] = copy;
+    return copy;
+  }
+
+  /** Copies `order[start, end)`, sprites of one batch, writing only rows that changed. */
+  private copyRun(order: readonly CoverVisual<Layer>[], start: number, end: number): SpriteBatch {
+    const first = order[start]!.sprite!, count = end - start, batch = this.takeCopy(first.batch!);
+    const { owner } = first;
+    if (batch.count === 0 || batch.lighting !== first.lighting || batch.receiveShadows !== first.receiveShadows || batch.texture !== first.sampledTexture ||
+      batch.mesh.renderingGroupId !== owner.renderingGroupId || batch.mesh.alphaIndex !== owner.alphaIndex) {
+      batch.blend = false;
+      batch.lighting = first.lighting;
+      batch.receiveShadows = first.receiveShadows;
+      batch.texture = first.sampledTexture;
+      this.configureBatchMesh(batch, owner.renderingGroupId, owner.alphaIndex);
+    }
+    if (count > batch.capacity) this.grow(batch, count);
+    if (batch.count !== count) {
+      batch.count = count;
+      this.queueBatch(batch);
+    }
+    for (let slot = 0; slot < count; slot += 1) {
+      const layer = order[start + slot]!.sprite!;
+      if (batch.members[slot] === layer && batch.copied[slot] === layer.written) continue;
+      batch.members[slot] = layer;
+      batch.copied[slot] = layer.written;
+      this.writeInstance(batch, slot, layer, MASK_ALL);
+    }
+    // The middle of a mesh's bounds tells which Reflection Probe lights it, and a cover looks as its batch does beside the
+    // cut. Values, not the batch's own object: Babylon rebuilds a mesh's bounds from its rows as the mesh moves.
+    const { bounds } = batch.source!;
+    if (batch.boundsChanged || !sameBounds(batch.bounds, bounds)) {
+      batch.bounds.set(bounds);
+      batch.boundsChanged = true;
+      this.queueBatch(batch);
+    }
+    return batch;
+  }
+
+  private dropCopies(): void {
+    while (this.copies.length > 0) this.dropCopy(this.copies.pop()!);
+    this.lastCopies.length = 0;
+  }
+
+  private dropCopy(batch: SpriteBatch): void {
+    batch.source = null;
+    this.activeBatchCount -= 1;
+    this.recycleBatch(batch);
+  }
+
   /** Finds each bucket's other meshes: anything with geometry in its rendering group and `alphaIndex`. */
   private scanSplitters(): void {
     const scene = this.scene;
     this.scannedMeshCount = scene.meshes.length;
     this.scannedSortingRevision = sceneSortingRevision(scene);
     this.meshRemoved = false;
-    if (this.buckets.size === 0) return;
+    this.others.length = 0;
     for (const byAlpha of this.buckets.values()) for (const bucket of byAlpha.values()) {
       bucket.splitters.length = 0;
       this.markBucketDirty(bucket);
@@ -953,9 +1338,10 @@ export class WorldSpriteBatcher {
     const meshes = scene.meshes;
     for (let index = 0; index < meshes.length; index += 1) {
       const mesh = meshes[index]!;
-      const bucket = this.buckets.get(mesh.renderingGroupId)?.get(mesh.alphaIndex);
-      if (!bucket || isWorldSpriteBatchMesh(mesh) || isBatchedSpriteRoot(mesh) || mesh.getTotalVertices() === 0) continue;
-      bucket.splitters.push(mesh);
+      const bucket = this.buckets.get(mesh.renderingGroupId)?.get(mesh.alphaIndex), sorted = isSorted2DVisual(mesh);
+      if ((!bucket && !sorted) || isWorldSpriteBatchMesh(mesh) || isBatchedSpriteRoot(mesh) || mesh.getTotalVertices() === 0) continue;
+      bucket?.splitters.push(mesh);
+      if (sorted) this.others.push(mesh);
     }
   }
 
@@ -1026,11 +1412,7 @@ export class WorldSpriteBatcher {
     batch.receiveShadows = first.receiveShadows;
     batch.texture = first.sampledTexture;
     this.configureBatchMesh(batch, bucket.renderingGroupId, bucket.alphaIndex);
-    // The batch sorts as its first sprite would.
-    const metadata = batch.mesh.metadata as { sortingGroupId: string; sortingName: string; sortingUniqueId: number };
-    metadata.sortingGroupId = first.owner.sortingGroupId;
-    metadata.sortingName = layerName(first);
-    metadata.sortingUniqueId = first.owner.root.uniqueId;
+    sortBatchAs(batch, first);
     if (count > batch.capacity) this.grow(batch, count);
     if (batch.count !== count) {
       this.spriteCount += count - batch.count;
@@ -1107,10 +1489,19 @@ export class WorldSpriteBatcher {
       anchorX: 0,
       anchorY: 0,
       anchorZ: 0,
+      binding: { texture: null, color: [1, 1, 1], alpha: 1, cutoff: 0.4, blend: false, textureAlpha: true },
       boundTexture: null,
       boundLighting: -1,
       boundBlend: null,
       claim: 0,
+      copy: false,
+      copied: [],
+      source: null,
+      firstCopy: null,
+      nextCopy: null,
+      covering: 0,
+      copyRuns: 0,
+      coverPass: 0,
     };
     this.allBatches.push(batch);
     return batch;
@@ -1124,28 +1515,29 @@ export class WorldSpriteBatcher {
     const visibility = batch.blend ? 0.5 : 1;
     if (mesh.visibility !== visibility) mesh.visibility = visibility;
     if (batch.boundTexture !== batch.texture || batch.boundLighting !== batch.lighting || batch.boundBlend !== batch.blend) {
-      const binding: UnlitBinding = {
-        texture: batch.texture,
-        color: [1, 1, 1],
-        alpha: 1,
-        cutoff: 0.4,
-        blend: false,
-        textureAlpha: true,
-      };
-      setUnlitMaterial(mesh, materialKeyFor(batch.lighting), binding);
+      if (batch.boundLighting !== batch.lighting) setUnlitMaterial(mesh, materialKeyFor(batch.lighting), batch.binding);
+      // Noted as a change of what the mesh draws, whatever it was.
+      boundTexture.texture = batch.texture;
+      updateUnlitBinding(batch.binding, boundTexture);
+      boundTexture.texture = null;
       batch.boundTexture = batch.texture;
       batch.boundLighting = batch.lighting;
       batch.boundBlend = batch.blend;
     }
     // A batch never casts: the shadow depth pass would draw its raw unit quad (casting sprites never batch).
-    sceneShadowController(this.scene).setParticipation(mesh, { castShadows: false, receiveShadows: batch.receiveShadows });
+    sceneShadowController(this.scene).setParticipation(mesh, batch.receiveShadows ? RECEIVES_SHADOWS : TAKES_NO_SHADOWS);
+    // The controller applies it before the next frame's passes; a copy, made within a pass, draws in this one.
+    if (batch.copy) setMeshShadowFlags(mesh, batch.receiveShadows, false);
     this.queueBatch(batch);
   }
 
   private recycleBatch(batch: SpriteBatch): void {
-    batch.members.length = 0;
+    // Emptied, not cut to no length: the list keeps its room, as the rows do. Copies come and go as covers move, and each
+    // would make it anew.
+    (batch.members as Array<Layer | null>).fill(null);
     batch.count = 0;
     batch.bucket = null;
+    batch.copy = false;
     batch.dirtyLo.fill(0x7fffffff);
     batch.dirtyHi.fill(-1);
     batch.boundsStale = true;
@@ -1154,18 +1546,19 @@ export class WorldSpriteBatcher {
     batch.mesh.isVisible = false;
     // A pooled batch holds no texture: its members' leases are gone, and the shared unlit Material's active textures
     // (what a scene load waits on) would otherwise keep naming a Texture its cache may dispose. Reuse rebinds.
-    if (batch.boundTexture) updateUnlitBinding(unlitBinding(batch.mesh), { texture: null });
+    if (batch.boundTexture) updateUnlitBinding(batch.binding, boundTexture);
     batch.texture = null;
     batch.boundTexture = null;
-    batch.boundLighting = -1;
+    // The mesh keeps its Material, which a next use of the same lighting draws with.
     batch.boundBlend = null;
+    findSceneReflectionProbes(this.scene)?.forget(batch.mesh);
     (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
   }
 
   private queueBatch(batch: SpriteBatch): void {
     if (batch.queued) return;
     batch.queued = true;
-    this.queuedBatches.push(batch);
+    this.queuedBatches[this.queuedBatchCount++] = batch;
   }
 
   private writePending(layer: Layer): void {
@@ -1234,10 +1627,19 @@ export class WorldSpriteBatcher {
       if (slot < batch.dirtyLo[kind]!) batch.dirtyLo[kind] = slot;
       if (slot > batch.dirtyHi[kind]!) batch.dirtyHi[kind] = slot;
     }
-    if (mask & (MASK_MATRIX | (1 << KIND_SIZE_PIVOT))) {
-      // Bounds hold every instance (frustum and occlusion culling trust them): grow by this one, exact on re-partition.
-      if (!batch.boundsStale) accumulateSpriteQuad(layer.width, layer.height, layer.pivotX, layer.pivotY, m, batch.bounds);
-      batch.boundsChanged = true;
+    if (!batch.copy) {
+      layer.written += 1;
+      if (mask & (MASK_MATRIX | (1 << KIND_SIZE_PIVOT))) {
+        const box = layer.bounds, { bounds } = batch;
+        scratchBox.set(box);
+        resetSpriteBounds(box);
+        accumulateSpriteQuad(layer.width, layer.height, layer.pivotX, layer.pivotY, m, box);
+        // Bounds hold every instance and no more: culling trusts them, and their middle tells which Reflection Probe lights the
+        // batch. They grow by this one, and are made anew once if it leaves a side that it may have held alone.
+        if (!batch.boundsStale && leavesSide(bounds, scratchBox, box)) batch.boundsStale = true;
+        if (!batch.boundsStale) growBounds(bounds, box);
+        batch.boundsChanged = true;
+      }
     }
     this.queueBatch(batch);
   }
@@ -1278,7 +1680,10 @@ export class WorldSpriteBatcher {
         if (lo > hi) continue;
         const stride = KIND_STRIDES[kind]!;
         const count = hi - lo + 1;
-        if (count === 1) {
+        if (batch.copy) {
+          // Whole, as it is small and its rows change together: a range of it would take a view each time.
+          mesh.thinInstancePartialBufferUpdate(KIND_NAMES[kind]!, batch.data[kind]!, 0);
+        } else if (count === 1) {
           // One row through a scratch copy: Babylon's ranged form allocates a view per upload.
           const row = scratchRows[stride]!;
           const source = batch.data[kind]!;
@@ -1292,27 +1697,27 @@ export class WorldSpriteBatcher {
       }
     }
     if (mesh.thinInstanceCount !== batch.count) mesh.thinInstanceCount = batch.count;
-    if (batch.boundsStale) {
+    if (batch.boundsStale && !batch.copy) {
       batch.boundsStale = false;
+      this.boundsWalks += 1;
       batch.boundsChanged = true;
       const bounds = batch.bounds;
       resetSpriteBounds(bounds);
-      for (let slot = 0; slot < batch.count; slot += 1) {
-        const layer = batch.members[slot]!;
-        accumulateSpriteQuad(layer.width, layer.height, layer.pivotX, layer.pivotY, layer.owner.worldMatrix.asArray(), bounds);
-      }
+      for (let slot = 0; slot < batch.count; slot += 1) growBounds(bounds, batch.members[slot]!.bounds);
     }
     if (batch.boundsChanged) {
       batch.boundsChanged = false;
       this.applyBounds(batch);
     }
+    // A copy is in no pass's list: it is never culled, and stays hidden.
+    if (batch.copy) return;
     if (!mesh.isEnabled()) mesh.setEnabled(true);
     if (!mesh.isVisible) mesh.isVisible = true;
   }
 
   private applyBounds(batch: SpriteBatch): void {
     const mesh = batch.mesh;
-    if (!batch.bucket) {
+    if (!batch.bucket && !batch.copy) {
       // Alone, the bounds its quad would have drawn one by one: the transparent queue sorts by their centre.
       const layer = batch.members[0]!;
       const left = Math.fround(-layer.pivotX * layer.width);
@@ -1320,7 +1725,7 @@ export class WorldSpriteBatcher {
       scratchLocalMin.set(left, Math.fround(layer.pivotY * layer.height - layer.height), 0);
       scratchLocalMax.set(Math.fround(-layer.pivotX * layer.width + layer.width), top, 0);
       scratchMatrix.copyFrom(layer.owner.worldMatrix);
-      mesh.getBoundingInfo().reConstruct(scratchLocalMin, scratchLocalMax, scratchMatrix);
+      writeBoundingInfo(mesh.getBoundingInfo(), scratchLocalMin, scratchLocalMax, scratchMatrix);
       return;
     }
     const bounds = batch.bounds;
@@ -1328,7 +1733,7 @@ export class WorldSpriteBatcher {
     // In mesh-local space (world minus the anchor) under the mesh's world matrix (the anchor).
     scratchLocalMin.set(bounds[0]! - batch.anchorX, bounds[1]! - batch.anchorY, bounds[2]! - batch.anchorZ);
     scratchLocalMax.set(bounds[3]! - batch.anchorX, bounds[4]! - batch.anchorY, bounds[5]! - batch.anchorZ);
-    mesh.getBoundingInfo().reConstruct(scratchLocalMin, scratchLocalMax, mesh.getWorldMatrix());
+    writeBoundingInfo(mesh.getBoundingInfo(), scratchLocalMin, scratchLocalMax, mesh.getWorldMatrix());
   }
 
   private bindLayerTexture(

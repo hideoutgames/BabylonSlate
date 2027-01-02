@@ -18,19 +18,25 @@ export interface TextureSampler {
   readonly mipmaps?: Exclude<TextureMipmaps, "auto">;
   /** Smooth Filtering: its texels blend, whatever a Texture Sample or the project asks for. */
   readonly smoothFiltering?: true;
+  /** Flip Green Channel: a normal map whose green points down, as DirectX has it, which Materials turn round as they read it. */
+  readonly flipGreenChannel?: true;
 }
 
 const wrapOf = (value: unknown) => value === "clamp" || value === "mirror" ? value : undefined;
 
-/** The sampler settings in a Texture's payload or a manifest's entry; null when all are the defaults. */
+/**
+ * The sampler settings in a Texture's payload or a manifest's entry; null when all are the defaults. A payload names its
+ * Usage: Flip Green Channel counts on a Normal alone, which its Inspector shows it for.
+ */
 export function textureSampler(stored: unknown): TextureSampler | null {
-  const { wrapU, wrapV, mipmaps, smoothFiltering } = (stored && typeof stored === "object" ? stored : {}) as Record<string, unknown>;
+  const { wrapU, wrapV, mipmaps, smoothFiltering, flipGreenChannel, usage = "normal" } = (stored && typeof stored === "object" ? stored : {}) as Record<string, unknown>;
   const u = wrapOf(wrapU), v = wrapOf(wrapV);
   const sampler: TextureSampler = {
     ...(u ? { wrapU: u } : {}),
     ...(v ? { wrapV: v } : {}),
     ...(mipmaps === "on" || mipmaps === "off" ? { mipmaps } : {}),
     ...(smoothFiltering === true ? { smoothFiltering } : {}),
+    ...(flipGreenChannel === true && usage === "normal" ? { flipGreenChannel } : {}),
   };
   return Object.keys(sampler).length > 0 ? sampler : null;
 }

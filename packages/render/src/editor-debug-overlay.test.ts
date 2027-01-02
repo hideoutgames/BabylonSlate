@@ -606,13 +606,13 @@ describe("EditorDebugOverlay", () => {
     const before = membership(scene);
     const overlay = new EditorDebugOverlay(scene, { now: () => 0 });
     // The light and lens guides (a root and one dashed mesh with its own material each) and
-    // the first audio guide (a root and an inner and a max mesh).
+    // the first audio guide (a root and an inner and a max mesh) and streaming bounds (a root and a mesh).
     const built = membership(scene);
     expect(built).toEqual({
       ...before,
-      meshes: before.meshes + 4,
-      transformNodes: before.transformNodes + 3,
-      materials: before.materials + 4,
+      meshes: before.meshes + 5,
+      transformNodes: before.transformNodes + 4,
+      materials: before.materials + 5,
     });
     const audio = createActor("speaker", "Speaker", {
       components: [{ id: "audio", classId: "AudioComponent", properties: { audioAssetGuid: "sound" } }],
@@ -734,6 +734,36 @@ describe("EditorDebugOverlay", () => {
     overlay.dispose();
     expect(root.isDisposed()).toBe(true);
     expect(scene.onBeforeRenderObservable.hasObservers()).toBe(hadObservers);
+  });
+
+  it("draws the bounds of a selected Scene Streaming actor with Auto Load on, where its Scene lands", () => {
+    const { scene } = createHandle();
+    const overlay = new EditorDebugOverlay(scene), baseline = membership(scene);
+    const area = (id: string, properties: Record<string, unknown>) => createActor(id, id, {
+      classId: "SceneStreamingActor", transform: { ...identitySerializedTransform(), position: [1000, 0, 0], scale: [2, 2, 2] },
+      components: [{ id: "stream", classId: "SceneStreamingComponent", transform: { ...identitySerializedTransform(), position: [0, 50, 0] },
+        properties: { autoLoad: true, boundsCenter: [10, 0, 0], boundsSize: [100, 200, 300], ...properties } }],
+    });
+    const sceneData = sceneWith([area("a", {}), area("b", { boundsSize: [20, 20, 20] }), area("off", { autoLoad: false })]);
+    const span = (id: string) => {
+      const points = frustumWorldPoints(scene.getTransformNodeByName(`debugStreaming:${id}:stream`)!);
+      return (["x", "y", "z"] as const).map((axis) => [Math.min(...points.map((point) => point[axis])), Math.max(...points.map((point) => point[axis]))].map(Math.round));
+    };
+    const shown = () => scene.meshes.filter((mesh) => mesh.name.startsWith("debugStreaming:") && mesh.isEnabled()).length;
+    overlay.sync({ sceneData, selectedActorIds: ["a"] });
+    expect(span("a")).toEqual([[920, 1120], [-100, 300], [-300, 300]]);
+    // A live drag moves the actor's mesh before the document.
+    const origin = MeshBuilder.CreateBox(editorMeshName("a"), {}, scene);
+    origin.position.x = 2000;
+    origin.scaling.setAll(2);
+    overlay.followLivePose();
+    expect(span("a")[0]).toEqual([1920, 2120]);
+    origin.dispose();
+    overlay.sync({ sceneData, selectedActorIds: ["b"] });
+    expect(span("b")).toEqual([[1000, 1040], [80, 120], [-20, 20]]);
+    expect(membership(scene)).toEqual(baseline);
+    for (const selectedActorIds of [["off"], []]) { overlay.sync({ sceneData, selectedActorIds }); expect(shown()).toBe(0); }
+    overlay.dispose();
   });
 
   it("still finds an emitter that arrives while other meshes leave, keeping the mesh count unchanged", () => {

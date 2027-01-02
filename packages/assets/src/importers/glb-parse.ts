@@ -23,6 +23,9 @@ import {
 export const MISSING_GLTF_BIN =
   "glTF import needs the matching .bin buffer. Select the .gltf file together with its .bin sidecar.";
 
+/** In the `asset.extras` of a GLB that a converter made: the format it was made from, whose files follow none of glTF's rules. */
+export const CONVERTED_FROM = "hapticConvertedFrom";
+
 export interface GlbBrowseImage {
   name: string;
   mime: string;
