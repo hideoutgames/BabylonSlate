@@ -170,6 +170,19 @@ function lineShiftX(
   return -lineWidth / 2;
 }
 
+/** A line's width, the sum of its advances, and its height, its tallest line box. */
+function lineWidthOf(line: readonly Pending[]): number {
+  let width = 0;
+  for (let index = 0; index < line.length; index += 1) width += line[index]!.advance;
+  return width;
+}
+
+function lineHeightOf(line: readonly Pending[]): number {
+  let height = 0;
+  for (let index = 0; index < line.length; index += 1) height = Math.max(height, line[index]!.lineHeight ?? line[index]!.height);
+  return height;
+}
+
 function flushLine(
   line: Pending[],
   cursorY: number,
@@ -179,15 +192,13 @@ function flushLine(
   items: Text2DLayoutItem[],
   separateUnderlines = false,
   lineIndex = 0,
-): { width: number; height: number } {
-  if (line.length === 0) {
-    return { width: 0, height: 0 };
-  }
-  const lineWidth = line.reduce((sum, entry) => sum + entry.advance, 0);
-  const lineHeight = Math.max(...line.map((entry) => entry.lineHeight ?? entry.height), 0);
+): void {
+  if (line.length === 0) return;
+  const lineWidth = lineWidthOf(line), lineHeight = lineHeightOf(line);
   let inkTop = -Infinity;
   let inkBottom = Infinity;
-  for (const entry of line) {
+  for (let index = 0; index < line.length; index += 1) {
+    const entry = line[index]!;
     if (entry.kind !== "glyph" || !entry.ch?.trim()) continue;
     inkTop = Math.max(inkTop, entry.bearingY + (entry.inkBounds?.top ?? entry.height / 2));
     inkBottom = Math.min(inkBottom, entry.bearingY + (entry.inkBounds?.bottom ?? -entry.height / 2));
@@ -196,10 +207,11 @@ function flushLine(
   const shift = lineShiftX(alignment, lineWidth, wrapWorld, blockWidth);
   let cursorX = shift;
   let pen = 0;
-  for (const entry of line) {
+  for (let index = 0; index < line.length; index += 1) {
+    const entry = line[index]!;
     const x = cursorX + entry.bearingX + entry.width / 2;
     const y = cursorY + (entry.kind === "image" ? imageCenterY : entry.bearingY);
-    items.push({
+    const item: Text2DLayoutItem = {
       kind: entry.kind,
       ch: entry.ch,
       guid: entry.guid,
@@ -220,8 +232,9 @@ function flushLine(
       // Summed as `lineWidth` is, so the last item's end is the line's width exactly.
       advanceEnd: pen += entry.advance,
       lineHeight: entry.lineHeight ?? entry.height,
-      ...(entry.baseline !== undefined ? { baseline: entry.baseline } : {}),
-    });
+    };
+    if (entry.baseline !== undefined) item.baseline = entry.baseline;
+    items.push(item);
     cursorX += entry.advance;
   }
   const underlineThickness = Math.max(lineHeight * 0.06, 0.004);
@@ -278,7 +291,6 @@ function flushLine(
     cursorX += entry.advance;
   }
   flushUnderline();
-  return { width: lineWidth, height: lineHeight };
 }
 
 /** How far past its wrap width a line may run before it breaks: a layout given a width equal to its own lines' (a Fill cell around natural text) never breaks over rounding. */
@@ -381,8 +393,7 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   const defaultLineHeight = input.size;
 
   const breakLine = () => {
-    const flushed = flushLine(line, 0, input.alignment, wrapWorld, 0, []);
-    lines.push({ pending: line, width: flushed.width, height: flushed.height || defaultLineHeight });
+    lines.push({ pending: line, width: lineWidthOf(line), height: lineHeightOf(line) || defaultLineHeight });
     line = [];
     lineAdvance = 0;
   };
@@ -421,7 +432,8 @@ export function layoutText2D(input: LayoutText2DInput): Text2DLayout {
   };
 
   const formatted = formattedFrom(input);
-  for (const span of formatted.units) {
+  for (let at = 0; at < formatted.units.length; at += 1) {
+    const span = formatted.units[at]!;
     if (span.kind === "lineBreak") {
       breakLine();
       skipSpaces = false;

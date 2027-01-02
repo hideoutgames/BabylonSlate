@@ -17,7 +17,7 @@ import { sceneOverlayPaintOrder } from "./overlay-paint-order";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { copyMaterialOf } from "./unlit-material";
 import { updateUnlitBinding } from "./unlit-material-blocks";
-import { createText2DMesh, text2DMeshLayout } from "./text2d-mesh";
+import { createText2DMesh, text2DMeshLayout, text2DRedraw } from "./text2d-mesh";
 import { VisualBundle } from "./visual-bundle";
 
 type Surface = { mesh: Mesh; role: "background" | "track" | "fill" | "thumb" | "indicator"; fallback: OverlayUnlitFallback };
@@ -51,6 +51,13 @@ export interface UIControl2DMesh {
   setEditing(text: string | null, start?: number, end?: number): void;
   textOffsetAt(x: number, y: number): number;
 }
+
+/** The options a list that is not open shows. */
+const NO_LIST: Readonly<UIControl2DList> = { first: 0, count: 0, up: false };
+
+/** A text of a control, and what it was last drawn with. */
+type LabelFit = "wrap" | "shrink" | "ellipsis";
+interface Label { mesh: Mesh; text: string; width: number; height: number; fontSize: number; textColor: string; fit: LabelFit }
 
 /** A control's background, at rest and with focus. */
 const BACKGROUND_HEX = "#272b35";
@@ -119,7 +126,7 @@ function setVector(vector: Vector3, x: number, y: number, z: number): void {
 export function createUIControl2DMesh(scene: Scene, name: string, source: UIControl2DSource, assets?: MeshAssetContext, componentId?: string): Mesh {
   const bundle = new VisualBundle();
   const surfaces: Surface[] = [];
-  const labels = new Map<string, { mesh: Mesh; key: string }>();
+  const labels = new Map<string, Label>();
   const surface = (role: Surface["role"], suffix: string, color: string, alpha = 1): Mesh => {
     const mesh = bundle.ownRenderUser(createEnginePlane(suffix, { size: 1 }, scene));
     const fallback = applyUserInterfaceFallback(mesh, Color3.FromHexString(color).asArray() as [number, number, number], alpha);
@@ -189,26 +196,37 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
      * asked again).
      */
     const shown = new FrameSet<Mesh>();
-    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: "wrap" | "shrink" | "ellipsis" = "wrap", z = lift(-0.02)) => {
-      const p = visual.properties;
-      const key = JSON.stringify([text, width, height, p.fontSize, p.textColor, fit]);
-      let entry = labels.get(id);
-      if (entry?.key !== key) {
-        entry?.mesh.dispose();
-        // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
-        const next = createText2DMesh(scene, `${name}:${id}`, {
-          text, renderer: "bitmap", size: p.fontSize, color: Color3.FromHexString(p.textColor).asArray(),
-          alignment: "center", verticalAlignment: "center", wrapWidth: fit === "shrink" ? 0 : width, wrapHeight: height, hitTest: "ignore",
-          ...(fit === "ellipsis" ? { overflowPolicy: "ellipsis", [TEXT2D_LINE_WRAP_KEY]: 0 } : {}),
-        }, assets, { parent: mesh });
-        for (const child of [next, ...next.getChildMeshes()]) {
-          child.isPickable = false;
-          child.metadata = { ...child.metadata, uiControl2DDecoration: true };
-          child.alphaIndex = 20;
-        }
-        entry = { mesh: next, key };
-        labels.set(id, entry);
+    const writeLabel = (id: string, held: Label | undefined, text: string, width: number, height: number, fit: LabelFit): Label => {
+      const { fontSize, textColor } = visual.properties;
+      // Font Size, the control's size and a 2D Text's Size and Wrap are all layer units (design pixels).
+      const properties = {
+        text, renderer: "bitmap", size: fontSize, color: Color3.FromHexString(textColor).asArray(),
+        alignment: "center", verticalAlignment: "center", wrapWidth: fit === "shrink" ? 0 : width, wrapHeight: height, hitTest: "ignore",
+        ...(fit === "ellipsis" ? { overflowPolicy: "ellipsis", [TEXT2D_LINE_WRAP_KEY]: 0 } : {}),
+      };
+      // With the meshes it has where it can, as a 2D Text that a game rewrites: one made anew has the layer ask each
+      // visual in it for its readiness again.
+      const redraw = held && text2DRedraw(held.mesh, properties, assets);
+      if (held && redraw) {
+        redraw.apply();
+        return Object.assign(held, { text, width, height, fontSize, textColor, fit });
       }
+      held?.mesh.dispose();
+      const next = createText2DMesh(scene, `${name}:${id}`, properties, assets, { parent: mesh });
+      for (const child of [next, ...next.getChildMeshes()]) {
+        child.isPickable = false;
+        child.metadata = { ...child.metadata, uiControl2DDecoration: true };
+        child.alphaIndex = 20;
+      }
+      const entry: Label = { mesh: next, text, width, height, fontSize, textColor, fit };
+      labels.set(id, entry);
+      return entry;
+    };
+    const label = (id: string, text: string, width: number, height: number, x = 0, y = 0, fit: LabelFit = "wrap", z = lift(-0.02)) => {
+      const p = visual.properties;
+      let entry = labels.get(id);
+      if (!entry || entry.text !== text || entry.width !== width || entry.height !== height || entry.fontSize !== p.fontSize || entry.textColor !== p.textColor || entry.fit !== fit)
+        entry = writeLabel(id, entry, text, width, height, fit);
       setVector(entry.mesh.position, x, y, z);
       const measured = text2DMeshLayout(entry.mesh);
       const scale = fit === "shrink" && measured && measured.width > width ? width / measured.width : 1;
@@ -220,6 +238,11 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       if (width > 0 && height > 0) shown.add(part);
       setVector(part.scaling, Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
       setVector(part.position, x, y, z);
+    };
+    /** Places a part `size` long and `thickness` wide, `offset` from the control's middle, along the way it runs. */
+    const placeAlong = (part: Mesh, vertical: boolean, size: number, thickness: number, offset = 0) => {
+      if (vertical) place(part, thickness, size, 0, offset);
+      else place(part, size, thickness, offset, 0);
     };
     const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption, listBar];
     const showPart = (part: Mesh) => { if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part)); };
@@ -238,15 +261,16 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const stampPick = () => {
       const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
-      mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
-        overlayHitTest: interactive ? button ?? "block" : "ignore", overlayHasButton: button !== undefined };
+      const overlayHitTest = interactive ? button ?? "block" : "ignore", overlayHasButton = button !== undefined, stamped = mesh.metadata;
+      if (stamped?.overlayControlMeshName !== name || stamped.overlayControlComponentId !== componentId || stamped.overlayHitTest !== overlayHitTest || stamped.overlayHasButton !== overlayHasButton)
+        mesh.metadata = { ...stamped, overlayControlMeshName: name, overlayControlComponentId: componentId, overlayHitTest, overlayHasButton };
       return interactive;
     };
     const render = () => {
       const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
-      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled);
+      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled, partAssets);
       const discBackground = radio && !backgroundMaterial && !backgroundTexture;
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
@@ -273,16 +297,13 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const cross = vertical ? p.width : p.height;
         const lower = kind === "2DRangeSliderComponent" ? uiControl2DFraction(p.lowerValue, p) : 0;
         const upper = uiControl2DFraction(kind === "2DRangeSliderComponent" ? p.upperValue : p.value, p);
-        const along = (part: Mesh, size: number, thickness: number, offset = 0) => place(part, vertical ? thickness : size, vertical ? size : thickness, vertical ? 0 : offset, vertical ? offset : 0);
-        along(track, length, cross * 0.24);
-        const slider = kind !== "2DProgressBarComponent", range = kind === "2DRangeSliderComponent";
-        const { size: thumbSize, travel } = uiControl2DThumb(p);
+        placeAlong(track, vertical, length, cross * 0.24);
+        const range = kind === "2DRangeSliderComponent", slid = kind === "2DProgressBarComponent" ? null : uiControl2DThumb(p);
         // A slider's fill ends under its thumb, whose center stops short of the track's ends.
-        const at = (fraction: number) => (fraction - 0.5) * (slider ? travel : length);
-        const from = range ? at(lower) : -length / 2, to = at(upper);
-        along(fill, to - from, cross * 0.24, (from + to) / 2);
-        if (slider) along(thumb, thumbSize, cross * 0.8, range ? from : to);
-        if (range) along(upperThumb, thumbSize, cross * 0.8, to);
+        const reach = slid ? slid.travel : length, to = (upper - 0.5) * reach, from = range ? (lower - 0.5) * reach : -length / 2;
+        placeAlong(fill, vertical, to - from, cross * 0.24, (from + to) / 2);
+        if (slid) placeAlong(thumb, vertical, slid.size, cross * 0.8, range ? from : to);
+        if (slid && range) placeAlong(upperThumb, vertical, slid.size, cross * 0.8, to);
       } else if (kind === "2DCheckboxComponent" || kind === "2DRadioButtonComponent") {
         if (p.checked) place(indicator, p.width * 0.6, p.height * 0.6);
       } else if (kind === "2DToggleComponent") {
@@ -327,7 +348,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
-      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = shownList();
+      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = open ? shownList() : NO_LIST;
       const nextMenuKey = open ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor, first, count, list.up]) : "";
       if (nextMenuKey !== menuKey) {
         for (const part of menu) part.dispose();

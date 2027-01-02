@@ -38,12 +38,7 @@ export class BitmapAllocationLimitError extends Error {
 
 type GlyphSize = { key: string; width: number; height: number };
 export type BitmapGlyphMeasurement = GlyphSize & { layoutWidth: number; layoutHeight: number };
-export type BitmapAtlasPlan = {
-  width: number;
-  height: number;
-  workingBytes: number;
-  placed: Array<GlyphSize & { x: number; y: number }>;
-};
+export type BitmapAtlasPlan = { width: number; height: number; workingBytes: number };
 
 function checkedCellBytes(width: number, height: number, limits: BitmapAllocationLimits): number {
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0 ||
@@ -57,21 +52,20 @@ function checkedCellBytes(width: number, height: number, limits: BitmapAllocatio
   return bytes;
 }
 
-/** Rows of cells left to right in an atlas `width` wide, a pixel apart and a pixel from its edges, and their extent. */
-function placeGlyphRows(cells: readonly GlyphSize[], width: number): { placed: BitmapAtlasPlan["placed"]; extent: number } {
+/** How high the cells stand as rows, left to right, in an atlas `width` wide: a pixel apart and a pixel from its edges. */
+function glyphRowsExtent(cells: readonly GlyphSize[], width: number): number {
   let x = 1, y = 1, rowHeight = 0;
-  const placed: BitmapAtlasPlan["placed"] = [];
-  for (const cell of cells) {
+  for (let index = 0; index < cells.length; index += 1) {
+    const cell = cells[index]!;
     if (x + cell.width + 1 > width) {
       x = 1;
       y += rowHeight + 1;
       rowHeight = 0;
     }
-    placed.push({ ...cell, x, y });
     x += cell.width + 1;
     rowHeight = Math.max(rowHeight, cell.height);
   }
-  return { placed, extent: y + rowHeight + 1 };
+  return y + rowHeight + 1;
 }
 
 /**
@@ -83,7 +77,15 @@ export function planBitmapGlyphAtlas(
   cells: readonly GlyphSize[],
   limits: BitmapAllocationLimits = defaultLimits,
 ): BitmapAtlasPlan | null {
-  if (!cells.length) return null;
+  return fitGlyphCells(cells, limits) ? { ...fitted } : null;
+}
+
+/** What `fitGlyphCells` found last: the smallest atlas that holds the cells. */
+const fitted: BitmapAtlasPlan = { width: 0, height: 0, workingBytes: 0 };
+
+/** Holds `cells` against `limits`, which throws for what they refuse; false for no cells. */
+function fitGlyphCells(cells: readonly GlyphSize[], limits: BitmapAllocationLimits): boolean {
+  if (!cells.length) return false;
   const retained = limits.retainedBytes ?? 0;
   if (!Number.isSafeInteger(limits.maxTextureSize) || limits.maxTextureSize < 8 ||
     !Number.isSafeInteger(limits.maxWorkingBytes) || limits.maxWorkingBytes <= 0 ||
@@ -93,8 +95,8 @@ export function planBitmapGlyphAtlas(
   let cellBytes = 0;
   let largestCell = 0;
   let minWidth = 8;
-  for (const cell of cells) {
-    const bytes = checkedCellBytes(cell.width, cell.height, limits);
+  for (let index = 0; index < cells.length; index += 1) {
+    const cell = cells[index]!, bytes = checkedCellBytes(cell.width, cell.height, limits);
     cellBytes += bytes;
     largestCell = Math.max(largestCell, bytes);
     minWidth = Math.max(minWidth, cell.width + 2);
@@ -102,27 +104,27 @@ export function planBitmapGlyphAtlas(
       throw new BitmapAllocationLimitError("unique glyph cells exceed the working-set budget.");
     }
   }
-  /** Unique cells + canvas/readback staging + CPU/GPU atlas + still-live old text; null when over the budget. */
-  const workingBytesFor = (width: number, height: number): number | null => {
-    const atlasBytes = width * height * 4;
-    if (!Number.isSafeInteger(atlasBytes) || atlasBytes > limits.maxWorkingBytes) return null;
-    const workingBytes = cellBytes + 2 * largestCell + 2 * atlasBytes + retained;
-    return Number.isSafeInteger(workingBytes) && workingBytes <= limits.maxWorkingBytes ? workingBytes : null;
-  };
-  let best: BitmapAtlasPlan | null = null;
+  let bestWidth = 0, bestHeight = 0, bestBytes = 0;
   for (let width = nextPowerOfTwo(minWidth); width <= limits.maxTextureSize; width *= 2) {
-    const { placed, extent } = placeGlyphRows(cells, width);
-    const height = nextPowerOfTwo(extent);
+    const height = nextPowerOfTwo(glyphRowsExtent(cells, width));
     if (height > limits.maxTextureSize) continue;
-    const workingBytes = workingBytesFor(width, height);
-    if (workingBytes === null) continue;
-    if (!best || width * height < best.width * best.height ||
-      (width * height === best.width * best.height && Math.abs(width - height) < Math.abs(best.width - best.height))) {
-      best = { width, height, placed, workingBytes };
+    const atlasBytes = width * height * 4;
+    if (!Number.isSafeInteger(atlasBytes) || atlasBytes > limits.maxWorkingBytes) continue;
+    // Unique cells + canvas/readback staging + CPU/GPU atlas + still-live old text.
+    const workingBytes = cellBytes + 2 * largestCell + 2 * atlasBytes + retained;
+    if (!Number.isSafeInteger(workingBytes) || workingBytes > limits.maxWorkingBytes) continue;
+    if (bestWidth === 0 || width * height < bestWidth * bestHeight ||
+      (width * height === bestWidth * bestHeight && Math.abs(width - height) < Math.abs(bestWidth - bestHeight))) {
+      bestWidth = width;
+      bestHeight = height;
+      bestBytes = workingBytes;
     }
   }
-  if (!best) throw new BitmapAllocationLimitError("single atlas cannot fit the texture dimensions and working-set budget.");
-  return best;
+  if (bestWidth === 0) throw new BitmapAllocationLimitError("single atlas cannot fit the texture dimensions and working-set budget.");
+  fitted.width = bestWidth;
+  fitted.height = bestHeight;
+  fitted.workingBytes = bestBytes;
+  return true;
 }
 
 const DEFAULT_TEXT2D_FONT_STACK = "sans-serif";
@@ -165,9 +167,39 @@ export function rasterizedGlyphGeneration(): number {
  */
 const RAW_GLYPH_ENTRIES = 16384;
 const rawGlyphs = new Map<string, unknown>();
-function rememberedRaw<T>(key: string, make: () => T | null): T | null {
+
+/** What raw measures are kept by but for the letter, with each letter's key: a text asks for them at every layout. */
+type RawFace = { kind: string; pixelSize: number; bold: boolean; italic: boolean; stack: string; keys: Map<string, string> };
+const RAW_FACES = 16;
+const rawFaces: RawFace[] = [];
+let nextRawFace = 0;
+function rawKey(kind: "raw" | "pxline" | "pxraw", pixelSize: number, bold: boolean, italic: boolean, stack: string, ch: string): string {
+  let face: RawFace | undefined;
+  for (let index = 0; !face && index < rawFaces.length; index += 1) {
+    const kept = rawFaces[index]!;
+    if (kept.kind === kind && kept.pixelSize === pixelSize && kept.bold === bold && kept.italic === italic && kept.stack === stack) face = kept;
+  }
+  if (!face) {
+    face = { kind, pixelSize, bold, italic, stack, keys: new Map() };
+    if (rawFaces.length < RAW_FACES) rawFaces.push(face);
+    else rawFaces[nextRawFace = (nextRawFace + 1) % RAW_FACES] = face;
+  }
+  let key = face.keys.get(ch);
+  if (key === undefined) {
+    if (face.keys.size >= LOOK_LETTERS) face.keys.clear();
+    face.keys.set(ch, key = `${kind}|${pixelSize}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}|${ch}`);
+  }
+  return key;
+}
+
+/** The raw measure kept for `key`, or null: asked first, so a kept one needs no function to make it. */
+function keptRaw<T>(key: string): T | null {
   watchGlyphHost();
-  if (rawGlyphs.has(key)) return rawGlyphs.get(key) as T;
+  return (rawGlyphs.get(key) as T | undefined) ?? null;
+}
+
+/** Makes and keeps a raw measure that `keptRaw` did not have; null is not kept. */
+function rememberedRaw<T>(key: string, make: () => T | null): T | null {
   const value = make();
   if (value === null) return null;
   if (rawGlyphs.size >= RAW_GLYPH_ENTRIES) rawGlyphs.delete(rawGlyphs.keys().next().value!);
@@ -202,6 +234,16 @@ export function glyphCellIdentity(cell: BitmapGlyphCell): string {
   return identity;
 }
 
+/** The cached value for `key`, most recently used from now on, or null: asked first, so a kept glyph needs no function to make it. */
+function keptGlyph<T>(key: string): T | null {
+  watchGlyphHost();
+  const hit = cachedGlyphs.get(key);
+  if (!hit) return null;
+  cachedGlyphs.delete(key);
+  cachedGlyphs.set(key, hit);
+  return hit.value as T;
+}
+
 /** The cached value for `key`, or `make()`'s, kept unless null and while the cache has room, the oldest going first. */
 function rememberedGlyph<T>(key: string, make: () => T, bytesOf?: (value: NonNullable<T>) => number): T {
   watchGlyphHost();
@@ -226,12 +268,89 @@ function rememberedGlyph<T>(key: string, make: () => T, bytesOf?: (value: NonNul
   return value;
 }
 
+/** Which of a glyph's keys: its cell in an atlas, its measurement, and its drawing in either ink weight. */
+type GlyphKeyKind = "atlas" | "measure" | "outline" | "platform";
+
+/** The most letters one look keeps the keys of: a text in another script than the last ones starts over. */
+const LOOK_LETTERS = 2048;
+
 /**
- * Everything a bitmap glyph's measurement and pixels depend on: its atlas key, and the exact size and outline that
- * key rounds.
+ * What the keys of a text's glyphs are made of but for the letter: a style's values in one font stack. A text asks for
+ * the keys of each of its letters several times whenever it changes, so each is made once and kept.
  */
-function glyphDrawingKey(ch: string, style: RichTextStyle, stack: string, scale: number): string {
-  return `${bitmapGlyphKey(ch, style, stack)}|${style.size}|${style.outline}|x${scale}`;
+class GlyphLook {
+  size = NaN;
+  outline = 0;
+  bold = false;
+  italic = false;
+  stack = "";
+  private readonly colors = [0, 0, 0, 0, 0, 0];
+  private tail = "";
+  /** By kind and, but for the atlas's, by texels a pixel: each letter's key. */
+  private readonly atlas = new Map<string, string>();
+  private readonly made = new Map<number, Map<string, string>>();
+
+  holds(size: number, outline: number, style: RichTextStyle, stack: string): boolean {
+    if (this.size !== size || this.outline !== outline || this.bold !== style.bold || this.italic !== style.italic || this.stack !== stack) return false;
+    const { colors } = this, { color, outlineColor } = style;
+    return colors[0] === color[0] && colors[1] === color[1] && colors[2] === color[2] &&
+      colors[3] === outlineColor[0] && colors[4] === outlineColor[1] && colors[5] === outlineColor[2];
+  }
+
+  take(size: number, outline: number, style: RichTextStyle, stack: string): void {
+    this.size = size;
+    this.outline = outline;
+    this.bold = style.bold;
+    this.italic = style.italic;
+    this.stack = stack;
+    for (let channel = 0; channel < 3; channel += 1) {
+      this.colors[channel] = style.color[channel]!;
+      this.colors[channel + 3] = style.outlineColor[channel]!;
+    }
+    this.tail = [
+      Math.round(size),
+      style.bold ? "1" : "0",
+      style.italic ? "1" : "0",
+      Math.round(outline * 10) / 10,
+      style.color.map((c) => Math.round(c * 255)).join(","),
+      style.outlineColor.map((c) => Math.round(c * 255)).join(","),
+      stack,
+    ].join("|");
+    this.atlas.clear();
+    this.made.clear();
+  }
+
+  key(kind: GlyphKeyKind, ch: string, scale: number): string {
+    let keys = this.atlas;
+    if (kind !== "atlas") {
+      const at = scale * 4 + (kind === "measure" ? 1 : kind === "outline" ? 2 : 3);
+      const kept = this.made.get(at);
+      if (kept) keys = kept;
+      else this.made.set(at, keys = new Map());
+    }
+    let key = keys.get(ch);
+    if (key === undefined) {
+      if (keys.size >= LOOK_LETTERS) keys.clear();
+      const atlas = `${ch}|${this.tail}`;
+      // Everything a glyph's measurement and pixels depend on: its atlas key, and the exact size and outline that rounds.
+      const drawing = `${atlas}|${this.size}|${this.outline}|x${scale}`;
+      key = kind === "atlas" ? atlas : kind === "measure" ? `measure|${drawing}` : `cell|${drawing}|${kind}`;
+      keys.set(ch, key);
+    }
+    return key;
+  }
+}
+
+/** The looks drawn last, each found by its values: a style is another object in every text that is laid out. */
+const LOOKS = 16;
+const glyphLooks: GlyphLook[] = [];
+let nextLook = 0;
+function glyphLook(size: number, outline: number, style: RichTextStyle, stack: string): GlyphLook {
+  for (let index = 0; index < glyphLooks.length; index += 1) if (glyphLooks[index]!.holds(size, outline, style, stack)) return glyphLooks[index]!;
+  const look = glyphLooks.length < LOOKS ? new GlyphLook() : glyphLooks[nextLook = (nextLook + 1) % LOOKS]!;
+  if (glyphLooks.length < LOOKS) glyphLooks.push(look);
+  look.take(size, outline, style, stack);
+  return look;
 }
 
 /** The most texels a bitmap glyph draws per text pixel from the device pixel ratio alone. */
@@ -332,16 +451,7 @@ export function bitmapGlyphKey(
   style: RichTextStyle,
   stack: string,
 ): string {
-  return [
-    ch,
-    Math.round(style.size),
-    style.bold ? "1" : "0",
-    style.italic ? "1" : "0",
-    Math.round(style.outline * 10) / 10,
-    style.color.map((c) => Math.round(c * 255)).join(","),
-    style.outlineColor.map((c) => Math.round(c * 255)).join(","),
-    stack,
-  ].join("|");
+  return glyphLook(style.size, style.outline, style, stack).key("atlas", ch, 1);
 }
 
 function cssRgb(color: [number, number, number]): string {
@@ -413,7 +523,12 @@ function canvasGlyphSize(ch: string, style: RichTextStyle, stack: string, scratc
  * lines of the two renderers drifted apart letter by letter.
  */
 export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean, stack: string, scratch?: BitmapCanvasScratch): Text2DRawGlyph | null {
-  return rememberedRaw(`raw|${ch}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}`, () => {
+  const key = rawKey("raw", 0, bold, italic, stack, ch);
+  return keptRaw<Text2DRawGlyph>(key) ?? measureNewRawBitmapGlyph(ch, bold, italic, stack, scratch, key);
+}
+
+function measureNewRawBitmapGlyph(ch: string, bold: boolean, italic: boolean, stack: string, scratch: BitmapCanvasScratch | undefined, key: string): Text2DRawGlyph | null {
+  return rememberedRaw(key, () => {
     const ctx = glyphCanvas(scratch)?.ctx;
     if (!ctx) return null;
     ctx.font = cssFontForText2D({ bold, italic, size: TEXT2D_REFERENCE_SIZE }, stack);
@@ -429,7 +544,12 @@ export function measureRawBitmapGlyph(ch: string, bold: boolean, italic: boolean
 
 /** A pixel font's line box at its native size; null without a 2D canvas. */
 export function measureRawPixelLine(stack: string, pixelSize: number, bold: boolean, italic: boolean, scratch?: BitmapCanvasScratch): Text2DRawPixelLine | null {
-  return rememberedRaw(`pxline|${pixelSize}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}`, () => {
+  const key = rawKey("pxline", pixelSize, bold, italic, stack, "");
+  return keptRaw<Text2DRawPixelLine>(key) ?? measureNewRawPixelLine(stack, pixelSize, bold, italic, scratch, key);
+}
+
+function measureNewRawPixelLine(stack: string, pixelSize: number, bold: boolean, italic: boolean, scratch: BitmapCanvasScratch | undefined, key: string): Text2DRawPixelLine | null {
+  return rememberedRaw(key, () => {
     const ctx = glyphCanvas(scratch)?.ctx;
     if (!ctx) return null;
     ctx.font = cssFontForText2D({ bold, italic, size: pixelSize }, stack);
@@ -440,7 +560,12 @@ export function measureRawPixelLine(stack: string, pixelSize: number, bold: bool
 
 /** A pixel-font glyph at its native size: its whole-pixel advance and ink left and right of the pen; null without a 2D canvas. */
 export function measureRawPixelGlyph(stack: string, pixelSize: number, ch: string, bold: boolean, italic: boolean, scratch?: BitmapCanvasScratch): Text2DRawPixelGlyph | null {
-  return rememberedRaw(`pxraw|${pixelSize}|${bold ? 1 : 0}${italic ? 1 : 0}|${stack}|${ch}`, () => {
+  const key = rawKey("pxraw", pixelSize, bold, italic, stack, ch);
+  return keptRaw<Text2DRawPixelGlyph>(key) ?? measureNewRawPixelGlyph(stack, pixelSize, ch, bold, italic, scratch, key);
+}
+
+function measureNewRawPixelGlyph(stack: string, pixelSize: number, ch: string, bold: boolean, italic: boolean, scratch: BitmapCanvasScratch | undefined, key: string): Text2DRawPixelGlyph | null {
+  return rememberedRaw(key, () => {
     const ctx = glyphCanvas(scratch)?.ctx;
     if (!ctx) return null;
     ctx.font = cssFontForText2D({ bold, italic, size: pixelSize }, stack);
@@ -528,7 +653,12 @@ export function measureBitmapGlyph(
   scratch?: BitmapCanvasScratch,
   scale = 1,
 ): BitmapGlyphMeasurement {
-  return rememberedGlyph(`measure|${glyphDrawingKey(ch, style, stack, scale)}`, () => {
+  const key = glyphLook(style.size, style.outline, style, stack).key("measure", ch, scale);
+  return keptGlyph<BitmapGlyphMeasurement>(key) ?? measureNewBitmapGlyph(ch, style, stack, scratch, scale, key);
+}
+
+function measureNewBitmapGlyph(ch: string, style: RichTextStyle, stack: string, scratch: BitmapCanvasScratch | undefined, scale: number, measure: string): BitmapGlyphMeasurement {
+  return rememberedGlyph(measure, () => {
     const software = softwareGlyphSize(style);
     const canvas = Boolean(glyphCanvas(scratch)?.ctx);
     const layout: { width: number; height: number } = canvas ? canvasGlyphSize(ch, style, stack, scratch) : software;
@@ -717,19 +847,28 @@ export function rasterizeBitmapGlyph(
 ): BitmapGlyphCell {
   const measured = measurement ?? measureBitmapGlyph(ch, style, stack, scratch, scale);
   // The limits are the caller's, so a cached glyph passes them again.
-  planBitmapGlyphAtlas([measured], limits);
-  const key = bitmapGlyphKey(ch, style, stack);
-  const drawing = `${glyphDrawingKey(ch, style, stack, scale)}|${weight}`;
-  const cell = rememberedGlyph(
-    `cell|${drawing}`,
-    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scale, weight, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
-    (drawn) => drawn.pixels.byteLength,
-  );
+  oneCell[0] = measured;
+  fitGlyphCells(oneCell, limits);
+  const drawing = glyphLook(style.size, style.outline, style, stack).key(weight, ch, scale);
+  const cell = keptGlyph<BitmapGlyphCell>(drawing) ?? drawBitmapGlyph(ch, style, stack, limits, measured, scratch, scale, weight, drawing);
   if (cell.width > measured.width || cell.height > measured.height) {
     throw new BitmapAllocationLimitError("font metrics changed after allocation preflight.");
   }
   if (!cellIdentities.has(cell)) cellIdentities.set(cell, `${glyphGeneration}|${drawing}`);
   return cell;
+}
+
+/** The one cell `rasterizeBitmapGlyph` holds against the limits. */
+const oneCell: GlyphSize[] = [];
+
+function drawBitmapGlyph(ch: string, style: RichTextStyle, stack: string, limits: BitmapAllocationLimits, measured: BitmapGlyphMeasurement,
+  scratch: BitmapCanvasScratch | undefined, scale: number, weight: BitmapInkWeight, drawing: string): BitmapGlyphCell {
+  const key = bitmapGlyphKey(ch, style, stack);
+  return rememberedGlyph(
+    drawing,
+    () => tryCanvasRasterize(ch, style, stack, key, limits, measured, scale, weight, scratch) ?? rasterizeSoftwareBitmapGlyph(ch, style, key),
+    (drawn) => drawn.pixels.byteLength,
+  );
 }
 
 /**
@@ -771,7 +910,7 @@ type PixelGlyphLayout = { width: number; height: number; originX: number; baseli
 
 /** The glyph cache key of a pixel-font glyph: its native size and colours, never its on-screen scale. */
 export function pixelGlyphKey(ch: string, style: RichTextStyle, stack: string, pixelSize: number): string {
-  return `px|${bitmapGlyphKey(ch, { ...style, size: pixelSize, outline: Math.max(0, Math.round(style.outline / pixelScaleOf(style, pixelSize))) }, stack)}`;
+  return `px|${glyphLook(pixelSize, Math.max(0, Math.round(style.outline / pixelScaleOf(style, pixelSize))), style, stack).key("atlas", ch, 1)}`;
 }
 
 /** A span's whole-number scale of a pixel font: its size in multiples of the native size, at least 1. */

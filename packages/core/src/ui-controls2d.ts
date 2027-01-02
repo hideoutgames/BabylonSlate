@@ -223,7 +223,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
     orientation: source.orientation === "vertical" ? "vertical" : "horizontal",
     checked: source.checked === true,
     group: typeof source.group === "string" ? source.group : "",
-    text: normalizeUIControl2DText(typeof source.text === "string" ? source.text : "", { maxLength, inputType }),
+    text: typeof source.text === "string" && source.text ? normalizeUIControl2DText(source.text, { maxLength, inputType }) : "",
     placeholder: typeof source.placeholder === "string" ? source.placeholder : "",
     maxLength,
     inputType,
