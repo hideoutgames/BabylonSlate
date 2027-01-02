@@ -38,6 +38,7 @@ export * from "./particle-basic-emitter";
 export * from "./particle-library";
 export * from "./particle-parameters";
 export * from "./model-payload";
+export * from "./imported-collision";
 export * from "./model-source-file";
 export type { FollowedModelFile, FollowModelFileOptions } from "./registry-model-source";
 export * from "./convex-hull";

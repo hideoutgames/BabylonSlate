@@ -10,7 +10,7 @@ import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, lowerMaterialDocument, type MaterialBlendMode } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
+import { beginManagedRenderAllocation, limitManagedRenderBytes, managedRenderReservations } from "./managed-render-resources";
 import { compileMaterialPlan } from "./material-compiler";
 import { releaseTargetSceneColor, shareTargetSceneColor, type TargetPicture } from "./target-scene-color";
 import { sceneColorForPass, waterSceneCopyForPass } from "./water-scene-copy";
@@ -33,11 +33,13 @@ async function host(picture?: TargetPicture) {
     return made;
   });
   const scene = new Scene(engine), events: string[] = [];
+  /** Where in the target the last copy was taken from. */
+  let from: number[] = [];
   const camera = new FreeCamera("camera", new Vector3(0, 0, -10), scene);
   scene.activeCamera = camera;
   // NullEngine has no context: one that only takes the copy stands in.
   Object.assign(engine, {
-    _gl: { TEXTURE_2D: 0x0de1, getExtension: () => null, copyTexSubImage2D: (...args: number[]) => { events.push(`copy ${args[6]}x${args[7]}`); } },
+    _gl: { TEXTURE_2D: 0x0de1, getExtension: () => null, copyTexSubImage2D: (...args: number[]) => { events.push(`copy ${args[6]}x${args[7]}${args[2] || args[3] ? ` at ${args[2]},${args[3]}` : ""}`); from = args.slice(4, 6); } },
     _bindTextureDirectly: () => true,
   });
   const material = async (name: string, blendMode: MaterialBlendMode, reads: boolean) => {
@@ -72,7 +74,7 @@ async function host(picture?: TargetPicture) {
     return [...events];
   };
   const held = () => managedRenderReservations(engine).categoryBytes.sceneColor ?? 0;
-  return { engine, scene, target, material, put, draw, held, entry: () => sceneColorForPass(scene, target.renderPassId)! };
+  return { engine, scene, target, material, put, draw, held, from: () => from, entry: () => sceneColorForPass(scene, target.renderPassId)! };
 }
 
 describe("Scene Color in a pass with a target of its own", () => {
@@ -118,18 +120,30 @@ describe("Scene Color in a pass with a target of its own", () => {
     expect(entry().invSize).toEqual([1 / 128, 1 / 64]);
   });
 
-  it("draws on without a picture where the ledger has no room", async () => {
+  it("draws on without a picture where the ledger has no room, says so once, and takes the picture as soon as there is room", async () => {
     const { engine, material, put, draw, scene, entry } = await host();
     const pane = put(MeshBuilder.CreatePlane("pane", {}, scene), await material("pane", "translucent", true), -4);
-    limitManagedRenderBytes(engine, managedRenderReservations(engine).resourceBytes);
-    expect(draw(pane)).toEqual(["pane"]);
-    expect(entry().texture.getInternalTexture()).toBeNull();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    limitManagedRenderBytes(engine, managedRenderReservations(engine).resourceBytes + 64 * 32 * 4);
+    for (const round of [1, 2]) {
+      // Something else of the Scene fills what is left.
+      const other = beginManagedRenderAllocation(engine, 64 * 32 * 4)!;
+      expect([draw(pane), draw(pane)]).toEqual([["pane"], ["pane"]]);
+      expect(entry().texture.getInternalTexture()).toBeNull();
+      expect(warn.mock.calls.map(([line]) => String(line))).toEqual(Array.from({ length: round }, () => expect.stringMatching(/Scene Color in Surface Materials in "target" \(needs 1 MiB, 0 MiB free\)/)));
+      other.release();
+      expect(draw(pane)).toEqual(["copy 64x32", "pane"]);
+      expect(entry().texture.getInternalTexture()).not.toBeNull();
+      releaseTargetSceneColor(scene.getTextureByName("target") as RenderTargetTexture);
+      await vi.waitFor(() => expect(managedRenderReservations(engine).categoryBytes.sceneColor).toBe(0));
+    }
   });
 
-  it("tells a Material the part its pass drew and whether that is display color", async () => {
-    const { material, put, draw, scene, entry } = await host({ drawnArea: { x: 16, y: 8, width: 32, height: 16 }, openAlpha: null });
+  it("copies only the part its pass drew, and tells a Material which that is and whether it is display color", async () => {
+    const { material, put, draw, scene, entry, from } = await host({ drawnArea: { x: 16, y: 8, width: 32, height: 16 }, openAlpha: null });
     const pane = put(MeshBuilder.CreatePlane("pane", {}, scene), await material("pane", "translucent", true), -4);
-    draw(pane);
+    expect(draw(pane)).toEqual(["copy 32x16 at 16,8", "pane"]);
+    expect(from()).toEqual([16, 8]);
     expect(entry()).toMatchObject({ own: { encoded: true, within: [16.5 / 64, 8.5 / 32, 47.5 / 64, 23.5 / 32] } });
     scene.imageProcessingConfiguration.applyByPostProcess = true;
     draw(pane);

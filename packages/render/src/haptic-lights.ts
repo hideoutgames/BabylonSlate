@@ -19,7 +19,7 @@ import { isIlluminatingLight, sortLightsByAdmission, type ForwardLightSelection 
 import { CLUSTER_BLOCK_WORDS, CLUSTER_COUNT, CLUSTER_HEADER_FLOATS, buildLightClusters, spotClusterSphere, type ClusterLight } from "./light-clusters";
 import { isReflectionCamera } from "./reflection-camera";
 import { AtlasCascadedShadowGenerator, AtlasShadowGenerator, shadowAtlasTexture, watchShadowDraws } from "./shadow-atlas";
-import { shadowViewTexelRatios } from "./shadow-filter";
+import { shadowCascadeSoftening, shadowViewTexelRatios } from "./shadow-filter";
 import { sceneRenderingSettings } from "./render-settings";
 import { sunTint } from "./sun-tint";
 
@@ -48,7 +48,8 @@ const SUN_SHADOW_VIEWS = 4;
  * filter: PCF's quality 0 low, 1 medium, 2 high, Contact Hardening's 3, 4, 5, 1 for a cascade, whose depth clamps, 1
  * for receiver-plane bias) and Contact Hardening's terms: a perspective view's (near, far, 0, light size), a cascade's
  * (width correction, height correction, depth correction, light size), the light size a share of the tile, and the filter's
- * texel ratio (ratio, 0, 0, 0: `shadowViewTexelRatios`).
+ * texel ratio (`shadowViewTexelRatios`), its atlas page, and for a cascade the width its filter widens to by its far end
+ * and the view depth it starts to widen at, negative where the next one is read for every pixel (`shadowCascadeSoftening`).
  */
 export const HAPTIC_SHADOW_VIEW_VEC4S = 8;
 
@@ -485,7 +486,7 @@ function sunShadowMap(scene: Scene, light: DirectionalLight): AtlasCascadedShado
   return shadow instanceof AtlasCascadedShadowGenerator ? shadow : null;
 }
 
-const viewRatios: number[] = [];
+const viewRatios: number[] = [], viewSoftening: number[] = [];
 /** Writes `shadow`'s views from `first` on (`writeShadowViews`), its tiles in pages of `edge` texels. */
 function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCascadedShadowGenerator, first: number, edge: number): void {
   const offset = state.origin;
@@ -494,6 +495,7 @@ function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCasc
   const size = shadow.contactHardeningLightSizeUVRatio;
   const cascaded = shadow instanceof AtlasCascadedShadowGenerator;
   const ratios = shadowViewTexelRatios(shadow, viewRatios);
+  const softening = cascaded ? shadowCascadeSoftening(shadow, ratios, viewSoftening) : null;
   const views = state.shadowViews;
   const tiles = shadow.tiles;
   const drawn = shadow.drawnViews;
@@ -525,8 +527,8 @@ function writeViews(state: SceneLights, shadow: AtlasShadowGenerator | AtlasCasc
     views[base + 27] = size;
     views[base + 28] = ratios[index]!;
     views[base + 29] = tile.layer;
-    views[base + 30] = 0;
-    views[base + 31] = 0;
+    views[base + 30] = softening ? softening[index * 2]! : 0;
+    views[base + 31] = softening ? softening[index * 2 + 1]! : 0;
   }
 }
 

@@ -210,7 +210,9 @@ export function meshCollisionFingerprint(
   const assetGuid =
     typeof properties.assetGuid === "string" ? properties.assetGuid.trim() : "";
   if (mode === "complex") {
-    return `complex:${assetGuid || (typeof properties.meshKind === "string" ? properties.meshKind : "box")}`;
+    return assetGuid
+      ? `complex:${assetGuid}:${normalizeModelImportScale(modelPayload?.importScale)}`
+      : `complex:${typeof properties.meshKind === "string" ? properties.meshKind : "box"}`;
   }
   if (assetGuid) {
     return `simple:${assetGuid}:${JSON.stringify(modelPayload?.simpleColliders ?? [])}`;

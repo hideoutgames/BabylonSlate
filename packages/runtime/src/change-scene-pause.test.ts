@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
-import { createActor, createDefaultScene, createSceneStreamingActor, type InputAssetDefinition, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, createSceneStreamingActor, type InputAssetDefinition, type SerializedScene } from "@haptic/core";
 import type { RawInputEvent } from "@haptic/input";
 import { createInProcessRuntime } from "./driver";
 import type { RuntimeDriverOptions } from "./driver-types";
@@ -107,6 +107,50 @@ describe("Change Scene while the game is paused", () => {
       await tick();
       expect(said()).toEqual(expect.arrayContaining(["Runner ticks", "Watcher ticks"]));
     } finally { runtime.stop(); }
+  });
+
+  it("runs a Scene Layer that stays over the change, and lets go of its sound and the Game Instance's that the pause held", async () => {
+    const hud = { ...createDefaultSceneLayer(), actors: [createActor("clock", "Clock", { classId: "Clock" })] };
+    const sings = (asset: string) => `ctx.playSound("${asset}");`;
+    const { runtime, commands, tick, said } = await play([...CAST.slice(0, 4), teller("Game", { parent: "GameInstance", begin: sings("song") }), teller("Clock", { parent: "SceneLayerActor", begin: sings("chime") })], { sceneLayerLibrary: { hud } });
+    try {
+      runtime.createSceneLayer("hud");
+      await tick();
+      const voice = (asset: string) => commands.flatMap((command) => command.type === "playSound" && command.assetGuid === asset ? [command.voiceId] : [])[0];
+      const held = (from: number) => commands.slice(from).flatMap((command) => command.type === "setVoicePaused" ? [[command.voiceId, command.paused]] : []).sort();
+      let from = commands.length;
+      runtime.setGamePaused(true);
+      await tick();
+      expect(held(from)).toEqual([[voice("song"), true], [voice("chime"), true]].sort());
+      said();
+      from = commands.length;
+      await runtime.changeSceneAsync("next");
+      await tick();
+      // The same Clock goes on: it does not begin again.
+      expect(said()).toEqual(["Clock ticks", "Game ticks", "Runner begins running", "Runner ticks", "Watcher begins running", "Watcher ticks"]);
+      expect(held(from)).toEqual([[voice("song"), false], [voice("chime"), false]].sort());
+      expect(commands.slice(from).filter((command) => command.type === "stopSound")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
+  it("leaves a game still that a time dilation of 0 froze, though the pause ends", async () => {
+    const { runtime, commands, tick, said } = await play([...CAST.filter(({ classId }) => classId !== "Runner"), teller("Runner", { tick: `globalThis.__dt = ctx.getDeltaSeconds();` })]);
+    try {
+      runtime.setTimeDilation(0);
+      runtime.setGamePaused(true);
+      await tick();
+      said();
+      const from = commands.length;
+      await runtime.changeSceneAsync("next");
+      await tick();
+      // Event Tick runs again, with no time in it.
+      expect(said()).toEqual(expect.arrayContaining(["Runner begins running", "Runner ticks"]));
+      expect((globalThis as { __dt?: number }).__dt).toBe(0);
+      expect(commands.slice(from).flatMap((command) => command.type === "setSimulationTimeScale" ? [command.scale] : []).every((scale) => scale === 0)).toBe(true);
+      runtime.setTimeDilation(1);
+      await tick();
+      expect((globalThis as { __dt?: number }).__dt).toBeCloseTo(0.1);
+    } finally { runtime.stop(); Reflect.deleteProperty(globalThis, "__dt"); }
   });
 
   it("stays paused as a level streams in and out", async () => {
