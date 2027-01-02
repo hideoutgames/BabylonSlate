@@ -1542,7 +1542,7 @@ describe("SettingsModal project authoring", () => {
   // Explanations are the label's tooltip and stay the control's screen-reader description;
   // live state (a missing requirement) stays visible.
   it.each([
-    ["general", "settings-infinite-loop-detection", /Stops runaway scripts/, "hint"],
+    ["general", "settings-infinite-loop-detection", /Ends the game at a runaway script loop/, "hint"],
     ["game", "settings-pixel-perfect", /Draws the 2D editor view at device pixels/, "hint"],
     ["game", "settings-nearest-textures", /nearest-neighbour filtering/, "hint"],
     ["game", "settings-nearest-textures", /Needs Pixel-Perfect Mode/, "status"],

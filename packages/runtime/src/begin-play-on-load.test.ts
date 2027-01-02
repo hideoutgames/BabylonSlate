@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultScene, type SaveGameStorage, type SerializedActor } from "@haptic/core";
 import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
+import type { RuntimeDriverOptions } from "./driver-types";
 import type { CompiledScript } from "./script-host";
 
 /** Every actor that Load Game makes runs Event Begin Play with its saved values, which are put back after it. */
@@ -24,12 +25,12 @@ function script(classId: string, begin: string, { parent = "Actor", event = "onB
 }
 const GAME = script("Game", say(`"Game " + ctx.isLoading()`), { parent: "GameInstance", event: "onGameLoaded" });
 
-async function play(actors: SerializedActor[], scripts: CompiledScript[], storage = new MemoryStorage()) {
+async function play(actors: SerializedActor[], scripts: CompiledScript[], storage = new MemoryStorage(), options: Partial<RuntimeDriverOptions> = {}, game = GAME) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, dt: 0.02, playSceneGuid: "level", playScene: { ...createDefaultScene(), actors },
-    sessionGeneration: 1, gameInstanceClass: "Game", onCommand: (command) => commands.push(command) });
+    sessionGeneration: 1, gameInstanceClass: "Game", onCommand: (command) => commands.push(command), ...options });
   const service = runtime.configureSaveGame({ projectId: "project", definition: { id: "progress", schemaVersion: 1, fields: [{ id: "f-made", name: "Made", type: "int", defaultValue: 0 }] }, storage });
-  await runtime.loadScripts([GAME, ...scripts]);
+  await runtime.loadScripts([game, ...scripts]);
   await runtime.realizePlayWorld();
   runtime.start();
   const tick = async (count = 3) => { for (let i = 0; i < count; i++) { runtime.tick(); for (let turn = 0; turn < 20; turn++) await Promise.resolve(); } };
@@ -38,7 +39,7 @@ async function play(actors: SerializedActor[], scripts: CompiledScript[], storag
   const problems = () => commands.flatMap((command) => command.type === "diagnostic" ? [command.message] : []);
   const all = (classId: string) => runtime.getWorld().getActors().filter((actor) => actor.classId === classId && !actor.destroyed);
   await tick();
-  return { runtime, service, tick, said, all, problems,
+  return { runtime, commands, service, tick, said, all, problems,
     load: async () => { expect(await service.loadGame()).toMatchObject({ ok: true }); }, save: async () => { expect(await service.saveGame()).toMatchObject({ ok: true }); } };
 }
 
@@ -176,6 +177,40 @@ describe("Begin Play on Load", () => {
       expect(game.said()).toEqual(["Enemy 3 true", "Game true"]);
       expect([game.all("Enemy").map(state), game.all("Camp")[0]!.getVariable("$enemies")]).toEqual([[[3, 4, "team 3", 50]], 1]);
     } finally { game.runtime.stop(); }
+  });
+
+  it.each(["the host holds the game", "a Begin Play of the load waits for a Class to load"])("runs On Game Loaded only once the saved values are back, when %s", async (why) => {
+    const held = why.startsWith("the host");
+    // What On Game Loaded sets stays, also in a saved variable and in a field, and so does the saved actor that it spawns.
+    const game = script("Game", `const camp = find("Camp"); ${say(`"Game finds " + camp.getVariable("$enemies") + " and " + ctx.getSaveField("f-made", "int", "single")`)}
+      camp.setVariable("$enemies", 50); ctx.setSaveField("f-made", 60, "int", "single"); ctx.spawnActor("Flag");`, { parent: "GameInstance", event: "onGameLoaded" });
+    const flag = script("Flag", "", { components: [saver()] } as never), bat = script("Bat", say(`"Bat"`));
+    const waits = { ...enemy(), ...(held ? {} : { source: enemy().source.replace("export function begin", "export async function begin").replace("find = (id) => ctx.getAllActorsOfClass(id)[0];", `$& if (ctx.isLoading()) ctx.spawnActorAsync("Bat");`) }) } as CompiledScript;
+    const scripts = [waits, CAMP, flag], storage = new MemoryStorage();
+    (await saved(scripts, storage)).runtime.stop();
+    const next = await play([camp()], scripts, storage, held ? {} : { classAssetGuids: { Bat: "Bat.class" } }, game);
+    try {
+      next.said();
+      const pause = (paused: boolean, requestId: number) => next.runtime.requestSessionBoundary({ sessionGeneration: 1, requestId, action: { kind: "pause", reason: "user", paused } });
+      const answer = (bats: boolean) => next.commands.forEach((command) => {
+        if (command.type === "assetPreload" && command.assetGuids.includes("Bat.class") === bats) next.runtime.notifyAssetPreloadResult({ preloadId: command.preloadId, success: true });
+      });
+      if (held) await pause(true, 1);
+      const loading = next.load();
+      // The Class of the saved Enemy comes at once, the Bat's only later.
+      await vi.waitFor(() => { answer(false); expect(next.commands.some((command) => command.type === "assetPreload" && command.assetGuids.includes("Bat.class"))).toBe(!held); });
+      await loading;
+      expect(next.said()).toEqual(held ? [] : ["Enemy 3 true"]);
+      if (held) await pause(false, 2);
+      else {
+        await next.runtime.loadScripts([game, ...scripts, bat]);
+        next.runtime.setAssetLoadStates([{ guid: "Flag.class", state: "ready" }]);
+        answer(true);
+      }
+      await next.tick();
+      expect(next.said().filter((line) => line !== "Bat")).toEqual(held ? ["Enemy 3 true", "Game finds 1 and 1"] : ["Game finds 1 and 1"]);
+      expect([next.all("Camp")[0]!.getVariable("$enemies"), next.service.getField("f-made"), next.all("Flag").length]).toEqual([50, 60, 1]);
+    } finally { next.runtime.stop(); }
   });
 
   it("does not run it for what New Game makes again", async () => {

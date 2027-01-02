@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { resetSessionTrail, sessionTrailEvents } from "@haptic/core";
+import { EndedWait, resetSessionTrail, sessionTrailEvents } from "@haptic/core";
 import { describeError, installPageErrorTrail, recordErrorScreen } from "./page-error-trail";
 
 let stop: (() => void) | undefined;
@@ -28,6 +28,7 @@ describe("the page's error trail", () => {
     fire();
     fire();
     target.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: "lost" }));
+    target.dispatchEvent(Object.assign(new Event("unhandledrejection"), { reason: new EndedWait("Play was stopped") }));
     expect(recorded()).toEqual([
       "uncaught error: TypeError: a is null | render@https://example.test/assets/a.js:1:10 | frame@https://example.test/assets/a.js:2:20 | loop@https://example.test/assets/a.js:3:30 | tick@https://example.test/assets/a.js:4:40 x2",
       "unhandled rejection: lost",

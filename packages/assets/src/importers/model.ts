@@ -7,6 +7,7 @@ import { normalizeAnimationPayload } from "../animation-payload";
 import { newAssetGuid } from "../guid";
 import { sniffSourceImageSize } from "../image-size";
 import { shouldCompressTexture } from "../texture-compression";
+import { textureMapName } from "../texture-map-name";
 import { TEXTURE_WRAP_LABELS } from "../texture-sampler";
 import { MATERIAL_PAYLOAD_VERSION } from "../migration";
 import { cookGeneratedCollisionFromTriangles, type ModelSimpleCollider } from "../simple-collision";
@@ -26,6 +27,7 @@ import { assertGltfFile, assertGltfParts } from "./gltf-validity";
 import { assertImageSizeWithinLimits, hasImageSignature } from "./image";
 import {
   assertGltfPrimitiveLimits,
+  CONVERTED_FROM,
   ingestGltfForImport,
   parseGlbForBrowse,
   encodeGlbJsonBin,
@@ -112,6 +114,7 @@ export async function importModel(
     source.colliders,
     options.skeletons,
     (repeated ?? 0) > GLTF_MAX_REPEATED_HULL_VERTICES,
+    typeof (file.json.asset as { extras?: Record<string, unknown> } | undefined)?.extras?.[CONVERTED_FROM] === "string",
   );
 }
 
@@ -136,8 +139,12 @@ function samplerSuffix({ nearest, settings }: GltfTextureSampler): string {
  * Gives a Texture its Materials sample only as Data the Usage of what it holds: Normal where one reads a normal map
  * from it, else Mask (occlusion, roughness, metalness, specular strength). One that any of them samples as Color stays
  * Albedo, and Pixel Art stays as it is.
+ *
+ * `imageNames`: the file each Texture came from, where the model was made from a file whose format does not say which way
+ * green points (FBX, OBJ). A normal map marked `dx` has Flip Green Channel on then, as one imported alone has; glTF wants
+ * green up whatever a name says. Returns the names of those Textures.
  */
-function giveDataUsages(results: readonly ImportResult[]): void {
+function giveDataUsages(results: readonly ImportResult[], imageNames: ReadonlyMap<string, string> | null): string[] {
   const usages = new Map<unknown, string>();
   for (const { type, payload } of results) {
     if (type !== "Material") continue;
@@ -150,9 +157,15 @@ function giveDataUsages(results: readonly ImportResult[]): void {
       usages.set(properties.textureGuid, known === "albedo" || (known === "normal" && usage === "orm") ? known : usage);
     }
   }
+  const turned: string[] = [];
   for (const result of results) {
-    if (result.type === "Texture" && result.payload.usage === "albedo") result.payload = { ...result.payload, usage: usages.get(result.guid) ?? "albedo" };
+    if (result.type !== "Texture" || result.payload.usage !== "albedo") continue;
+    const usage = usages.get(result.guid) ?? "albedo", image = usage === "normal" ? imageNames?.get(result.guid) : undefined;
+    const greenDown = image !== undefined && textureMapName(baseName(image))?.greenDown === true;
+    result.payload = { ...result.payload, usage, ...(greenDown ? { flipGreenChannel: true } : {}) };
+    if (greenDown) turned.push(result.name);
   }
+  return turned;
 }
 
 function importFromBrowse(
@@ -163,12 +176,14 @@ function importFromBrowse(
   fileColliders: readonly ModelSimpleCollider[],
   skeletons: ImportOptions["skeletons"] = [],
   tooManyCopies = false,
+  converted = false,
 ): ImportResult[] {
   const results: ImportResult[] = [];
   const usedNames: UsedImportNames = new Map();
   /** Per glTF texture: the Texture asset it became, or empty for one that no import reads. */
   const textureGuids = browse.textureImages.map(() => "");
   let firstTexture: string | undefined;
+  const imageNames = new Map<string, string>();
 
   for (const [index, image] of browse.images.entries()) {
     // One in a format no import reads (KTX2, AVIF) would be a Texture that shows nothing; a notice names it instead.
@@ -190,6 +205,7 @@ function importFromBrowse(
     for (const { sampler, readers } of ways.values()) {
       const guid = newAssetGuid();
       firstTexture ??= guid;
+      imageNames.set(guid, image.name);
       for (const texture of readers) textureGuids[texture] = guid;
       // A nearest-filtered image (a pixel-art palette) keeps its exact texels: no compression, mipmaps or LOD.
       const usage = sampler.nearest ? "pixelArt" : "albedo";
@@ -260,7 +276,7 @@ function importFromBrowse(
     }
   }
 
-  giveDataUsages(results);
+  const turned = giveDataUsages(results, converted ? imageNames : null);
 
   const modelGuid = newAssetGuid();
   // A skinned rig, or an animation library, joins a Skeleton with the same bones; a rigid node hierarchy keeps its own.
@@ -355,6 +371,9 @@ function importFromBrowse(
       : [];
   const notices = gltfLeftOutNotices(splitGlbJsonBin(bytes)!.json, browse, motion.clips, emptyMaterialSlots);
   if (read?.problem && fileColliders.length === 0) notices.push({ message: `Its Generated Collision is a box of the Model's size: ${read.problem}.` });
+  for (const texture of turned) {
+    notices.push({ message: `Its Texture ${texture} is a DirectX normal map (dx), whose green points down. Flip Green Channel is on in it, so its bumps look right.` });
+  }
   const occluder = triangles && !browse.animatesMeshes ? bakeOccluderFromMesh(packGltfTriangles(triangles)) : null;
 
   results.unshift({

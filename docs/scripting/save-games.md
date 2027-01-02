@@ -59,6 +59,8 @@ A saved variable that names an actor or component destroyed since is saved as em
 
 A save does not hold the bone an actor is attached to ([Attach to Bone](class/attach-to-bone.md)). An actor on a bone of an actor the save does not hold is saved at the place of that actor. One whose holder is saved keeps its parent, but after a load in a new session it stands at the holder's origin until you attach it again.
 
+A save does not hold what a script changed on one of the engine's own components either, such as a Light's **Intensity**, what a [Cable](../components/cable.md)'s **Set Attach End to** attached it to or the mesh from a [Deformer](../components/deformer.md)'s **Set Target Mesh**. On an actor that is still there, a load leaves these as they are at that moment. In a new session, and on a spawned actor that the load creates again, they start as you set them in the editor. Set them again from [Event On Game Loaded](class/event-on-game-loaded.md). A saved variable of the actor's Class can keep what you need for it, such as the actor the Cable was attached to.
+
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
 - A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the **Preview Session Report**.
@@ -101,7 +103,10 @@ Then the actor spawns it in the ordinary course of the game, and not in the Begi
 
 If the spawned actor has a [Save Game](../components/save-game.md) component, a load never leaves two of them, with **Is Loading** or without: the save holds that actor, so one that a Begin Play spawned, before the load or during it, is removed without its [Event On Actor Destroyed](class/event-on-actor-destroyed.md). Save the variable that names it too, and it names the one of the save.
 
-Without the component, the save does not know the spawned actor. An actor that the load makes spawns it again, which is what you want for a weapon that is the same each time: connect it to **True** as well, or leave **Is Loading** out.
+Without the component, the save does not know the spawned actor. An actor that the load makes spawns it again, which is what you want for a weapon that is the same each time: connect it to **True** as well, or leave **Is Loading** out. Two things to watch:
+
+- **Leave the variable that names it out of the save.** A save cannot name such an actor, so it stores the variable as empty. After a load that empty value replaces what **Event Begin Play** set: the weapon is there, but its owner no longer knows it. Untick the variable in the owner's Save Game component, and it keeps the new one.
+- **Spawn it at once.** What is spawned after a [Delay](class/delay.md), or only once its class has loaded, comes after the saved values are back. An actor with a Save Game component spawned that late stays beside the one of the save. Keep **Preload Class** on in **Spawn Actor**, and use **Is Loading** in front of a Delay.
 
 [New Game](class/new-game.md) removes the spawned actors with the component and runs no **Event Begin Play**, so spawn them again after it if your game needs them.
 

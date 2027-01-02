@@ -33,6 +33,16 @@ describe("deformer authoring", () => {
     expect(resized.offsets).toEqual(Array(192).fill(0));
   });
 
+  it("says on Bounds Max when the stored cage is not the one that deforms, and only then", () => {
+    const errors = (boundsMin: number[], boundsMax: number[]) => {
+      const cage: SerializedComponent = { id: "cage", classId: "DeformerComponent", properties: { ...defaultPropertiesFor("DeformerComponent"), fitToMesh: false, boundsMin, boundsMax } };
+      return componentPropertySections("owner", cage, vi.fn(), { sortingLayers: [], collisionLayers: [], assetLabel: () => undefined, physicsWorld: "3d", onPickAsset: () => {}, actorComponents: () => [cage] })
+        .own.flatMap((row) => row.error ? [[row.label, row.error]] : []);
+    };
+    expect(errors([-50, -50, -50], [50, 50, 50])).toEqual([]);
+    expect(errors([100, -50, -50], [50, 50, 50])).toEqual([["Bounds Max", "Not above Bounds Min on every axis: the default bounds count there."]]);
+  });
+
   it("names the components a Deformer and a Cable can target as scripts do, never by id", () => {
     const components: SerializedComponent[] = [createMeshComponent("4f1c-a"), { ...createMeshComponent("4f1c-b"), name: "Lid" }, createMeshComponent("4f1c-c"),
       { id: "4f1c-d", classId: "DeformerComponent", properties: {} }, { id: "4f1c-e", classId: "CableComponent", properties: {} }];

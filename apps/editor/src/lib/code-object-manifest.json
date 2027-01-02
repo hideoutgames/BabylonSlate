@@ -1,7 +1,13 @@
 [
   {"classId":"SaveGameComponent","name":"SaveGameComponent","component":true,"members":[]},
   {"classId":"SceneStreamingComponent","name":"SceneStreamingComponent","component":true,"members":[
-    {"title":"Target Scene","name":"targetScene","type":"Asset<Scene>"}
+    {"title":"Target Scene","name":"targetScene","type":"Asset<Scene>"},
+    {"title":"Auto Load","name":"autoLoad","type":"Bool"},
+    {"title":"Bounds Center","name":"boundsCenter","type":"Vector3"},
+    {"title":"Bounds Size","name":"boundsSize","type":"Vector3"},
+    {"title":"Load Distance","name":"loadDistance","type":"Float"},
+    {"title":"Unload Distance","name":"unloadDistance","type":"Float"},
+    {"title":"Unload Delay","name":"unloadDelay","type":"Float"}
   ]},
   {"classId":"LandscapeComponent","name":"LandscapeComponent","component":true,"members":[]},
   {"classId":"FoliageComponent","name":"FoliageComponent","component":true,"members":[]},
@@ -56,7 +62,10 @@
     {"title":"Max Substeps","name":"maxSubsteps","type":"Int"},
     {"title":"Collision Friction","name":"collisionFriction","type":"Float"},
     {"title":"Sleep Threshold","name":"sleepThreshold","type":"Float"},
-    {"title":"Sleep Delay","name":"sleepDelay","type":"Float"}
+    {"title":"Sleep Delay","name":"sleepDelay","type":"Float"},
+    {"title":"Set Attach End to","name":"setAttachEndTo","type":"void","params":[{"name":"actor","type":"Actor"},{"name":"component","type":"ActorComponent"},{"name":"endPosition","type":"Vector3"}]},
+    {"title":"Get Attached Actor","name":"getAttachedActor","type":"Actor","params":[]},
+    {"title":"Get Attached Component","name":"getAttachedComponent","type":"ActorComponent","params":[]}
   ]},
   {"classId":"SpriteComponent","name":"SpriteComponent","component":true,"members":[
     {"title":"Set Sprite Tint","name":"setSpriteTint","type":"void","params":[{"name":"tint","type":"Color","optional":true}]},
@@ -213,7 +222,9 @@
     {"title":"Bounds Min","name":"boundsMin","type":"Vector3"},
     {"title":"Bounds Max","name":"boundsMax","type":"Vector3"},
     {"title":"Set Control Point Offset","name":"setControlPointOffset","type":"Bool","params":[{"name":"index","type":"Int"},{"name":"offset","type":"Vector3"}]},
-    {"title":"Reset Control Points","name":"resetControlPoints","type":"void","params":[]}
+    {"title":"Reset Control Points","name":"resetControlPoints","type":"void","params":[]},
+    {"title":"Set Target Mesh","name":"setTargetMesh","type":"void","params":[{"name":"mesh","type":"MeshComponent"}]},
+    {"title":"Get Target Mesh","name":"getTargetMesh","type":"MeshComponent","params":[]}
   ]},
   {"classId":"HemisphericFillLightComponent","name":"HemisphericFillLightComponent","component":true,"members":[
     {"title":"Enabled","name":"enabled","type":"Bool"},

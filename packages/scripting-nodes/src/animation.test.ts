@@ -449,22 +449,22 @@ describe("animation nodes", () => {
   });
 });
 
-describe("Play Slot Animation's two exec outputs", () => {
+describe("Play Slot Animation's exec outputs", () => {
   const registry = createDefaultNodeRegistry();
   const edge = (source: string, sourcePin: string, target: string, targetPin: string) =>
     ({ id: `${source}.${sourcePin}>${target}`, sourceNodeId: source, sourcePinId: sourcePin, targetNodeId: target, targetPinId: targetPin });
-  /** Begin Play → Play Slot Animation; On Blend Out → Delay → log, On Completed → log. */
-  function play(graph: () => { destroyed?: boolean } | null) {
+  /** Begin Play → Play Slot Animation; On Blend Out → Delay → log, On Completed → log, On Interrupted → log. */
+  function play(graph: () => { destroyed?: boolean } | null, enabledState?: string) {
     const compiled = compileGraph({
       id: "g", kind: "event",
       nodes: [
         node(registry, "entry", "flow.event.beginPlay"), node(registry, "graph", "component.get", { "default:classId": "AnimationGraphComponent" }),
-        node(registry, "slot", "anim.actor.playSlotAnimation"), node(registry, "delay", "timers.delay"),
-        node(registry, "out", "debug.log", { category: "Blended" }), node(registry, "done", "debug.log", { category: "Completed" }),
+        node(registry, "slot", "anim.actor.playSlotAnimation", enabledState ? { enabledState } : {}), node(registry, "delay", "timers.delay"),
+        node(registry, "out", "debug.log", { category: "Blended" }), node(registry, "done", "debug.log", { category: "Completed" }), node(registry, "cut", "debug.log", { category: "Interrupted" }),
       ],
       edges: [
         edge("entry", "execOut", "slot", "execIn"), edge("graph", "out", "slot", "target"), edge("slot", "onBlendOut", "delay", "execIn"),
-        edge("delay", "execOut", "out", "execIn"), edge("slot", "onCompleted", "done", "execIn"),
+        edge("delay", "execOut", "out", "execIn"), edge("slot", "onCompleted", "done", "execIn"), edge("slot", "onInterrupted", "cut", "execIn"),
       ],
     }, { assetGuid: "a", registry });
     const onBeginPlay = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn onBeginPlay;`)() as (ctx: unknown) => unknown;
@@ -476,9 +476,9 @@ describe("Play Slot Animation's two exec outputs", () => {
     const entry = onBeginPlay({
       self: {}, getComponent: graph,
       nullAccess: () => logs.push("null"), destroyedAccess: () => logs.push("destroyed"),
-      playSlotAnimation: () => (plays += 1),
+      playSlotAnimation: (target: { destroyed?: boolean } | null) => target && !target.destroyed ? (plays += 1) : 0,
       waitSlotAnimation: (handle: number, phase: string) =>
-        handle > 0 ? { then: (resolve: (value: boolean) => void) => { waits.set(`${handle}:${phase}`, resolve); } } : false,
+        handle > 0 || phase === "completed" ? { then: (resolve: (value: boolean) => void) => { waits.set(`${handle}:${phase}`, resolve); } } : false,
       delay: () => ({ then: (resolve: () => void) => { delays.push(resolve); } }),
       formatValue: (value: unknown) => value,
       log: (_severity: string, category: string) => logs.push(category),
@@ -498,13 +498,40 @@ describe("Play Slot Animation's two exec outputs", () => {
     expect([logs, ended()]).toEqual([["Completed", "Blended"], true]);
   });
 
-  it("runs On Blend Out alone for a play that was stopped, and neither without a Target", () => {
+  it("runs On Interrupted for a play that was stopped, whatever On Blend Out still waits for, and alone without a Target", () => {
     const stopped = play(() => ({}));
     stopped.waits.get("1:blendOut")!(true);
-    stopped.delays[0]!();
     stopped.waits.get("1:completed")!(false);
-    expect([stopped.logs, stopped.ended()]).toEqual([["Blended"], true]);
-    const none = play(() => null);
-    expect([none.logs, none.plays(), none.ended()]).toEqual([["null"], 0, true]);
+    expect([stopped.logs, stopped.ended()]).toEqual([["Interrupted"], false]);
+    stopped.delays[0]!();
+    expect([stopped.logs, stopped.ended()]).toEqual([["Interrupted", "Blended"], true]);
+    for (const [target, report] of [[null, "null"], [{ destroyed: true }, "destroyed"]] as const) {
+      const none = play(() => target);
+      expect([none.logs, none.plays(), none.ended()]).toEqual([[report], 0, false]);
+      none.waits.get("0:completed")!(false);
+      expect([none.logs, none.ended()]).toEqual([[report, "Interrupted"], true]);
+    }
+  });
+
+  it("goes on through On Blend Out and then On Completed when it is skipped, as if it had played through", () => {
+    const { logs, delays, plays } = play(() => ({}), "disabled");
+    expect([logs, plays()]).toEqual([["Completed"], 0]);
+    delays[0]!();
+    expect(logs).toEqual(["Completed", "Blended"]);
+  });
+
+  it("writes what On Completed and On Interrupted both lead to once, however many plays follow each other", () => {
+    const size = (count: number) => {
+      const ids = Array.from({ length: count }, (_, index) => `slot${index}`);
+      return compileGraph({
+        id: "g", kind: "event",
+        nodes: [node(registry, "entry", "flow.event.beginPlay"), node(registry, "graph", "component.get", { "default:classId": "AnimationGraphComponent" }),
+          ...ids.map((id) => node(registry, id, "anim.actor.playSlotAnimation")), node(registry, "done", "debug.log", { category: "Done" })],
+        edges: [edge("entry", "execOut", "slot0", "execIn"), ...ids.flatMap((id, index) => [edge("graph", "out", id, "target"),
+          ...["onCompleted", "onInterrupted"].map((output) => edge(id, output, ids[index + 1] ?? "done", "execIn"))])],
+      }, { assetGuid: "a", registry }).source;
+    };
+    expect(size(12).split('"Done"').length).toBe(2);
+    expect(size(12).split("ctx.playSlotAnimation(").length).toBe(13);
   });
 });

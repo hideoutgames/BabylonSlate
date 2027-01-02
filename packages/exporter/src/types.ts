@@ -209,10 +209,9 @@ export type GameManifest = {
   /** Linked game modules of enabled gameplay Extensions, dependencies first; absent when there are none. */
   extensionLibraries?: import("@haptic/core").ExtensionGameLibrary[];
   assets: GameAssetIndexEntry[];
-  /** Present only when `bundleDebugger` is true. */
-  infiniteLoopDetection?: boolean;
-  /** Present only when `bundleDebugger` is true. */
-  loopCount?: number;
+  /** Project Settings' Infinite Loop Detection and Loop Count, in every build (`mayLoseItsWait` has the loops of a release). */
+  infiniteLoopDetection: boolean;
+  loopCount: number;
 };
 
 export type ExportGameOptions = {

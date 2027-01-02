@@ -640,6 +640,9 @@ export class SaveGameWorld {
     this.finishCommit(() => this.host.world.flushPending());
   }
 
+  /** The actors that the last load made, until `settle`. */
+  loadedActors(): readonly Actor[] { return this.unsettled ? [...this.unsettled.prepared.values()] : []; }
+
   /** Whether the actors of the last load begin play now, so that `settle` has to follow. */
   get settles(): boolean { return this.unsettled !== null; }
 

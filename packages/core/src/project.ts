@@ -260,8 +260,8 @@ export interface ProjectSettings {
   /** Recompile open graphs whenever the project is saved. */
   compileOnSave: boolean;
   /**
-   * Editor Play / Preview Build: abort compiled scripts that exceed
-   * `loopCount` iterations in one tick. Release exports omit this guard.
+   * Ends a game whose scripts exceed `loopCount` iterations in one tick. Every build follows it; a release export is
+   * compiled to count only loops that may have lost their wait (`mayLoseItsWait`).
    */
   infiniteLoopDetection: boolean;
   /** Iterations in one tick that count as infinite when detection is on. */
@@ -748,6 +748,10 @@ export const DEFAULT_SOURCE_CONTROL_PROJECT_SETTINGS: SourceControlProjectSettin
 
 export const DEFAULT_INFINITE_LOOP_DETECTION = true;
 export const DEFAULT_LOOP_COUNT = 1_000_000;
+
+export function normalizeLoopCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.round(value) : DEFAULT_LOOP_COUNT;
+}
 /** Garbage Collection Interval bounds, in real seconds. */
 export const GARBAGE_COLLECTION_INTERVAL_SECONDS = { min: 0.1, max: 60 } as const;
 export const DEFAULT_GARBAGE_COLLECTION_INTERVAL_SECONDS = 1;
@@ -1070,12 +1074,7 @@ export function normalizeProjectSettings(
     playFrameCap: normalizePlayFrameCap(settings?.playFrameCap),
     compileOnSave: settings?.compileOnSave !== false,
     infiniteLoopDetection: settings?.infiniteLoopDetection !== false,
-    loopCount:
-      typeof settings?.loopCount === "number" &&
-      Number.isFinite(settings.loopCount) &&
-      settings.loopCount >= 1
-        ? Math.round(settings.loopCount)
-        : DEFAULT_LOOP_COUNT,
+    loopCount: normalizeLoopCount(settings?.loopCount),
     garbageCollectionIntervalSeconds: normalizeGarbageCollectionIntervalSeconds(settings?.garbageCollectionIntervalSeconds),
     playPreview: normalizePlayPreview(settings?.playPreview),
     twoD: {
