@@ -985,6 +985,24 @@ describe("player startup and Stop ownership", () => {
     expect(load?.traceDebugDraw).toBe(traceDebugDraw);
   });
 
+  it.each([
+    ["a locked pixel size", { customResolution: true, width: 320, height: 180, blackBars: true, upscaling: "pixelated" }, "publishSceneLayerSize"],
+    ["a design size drawn no larger than it shows", { customResolution: true, width: 1920, height: 1080, blackBars: true, upscaling: "smooth" }, "setSize"],
+  ] as const)("fits the canvas to a resized window before it tells a game of %s", async (_name, render, tells) => {
+    const { game, canvas, handle } = await fixture();
+    Object.assign(game.manifest.render, render);
+    const resized: (() => void)[] = [];
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized.push(callback); } observe() {} disconnect() {} });
+    const order: string[] = [];
+    try {
+      sessions.push(startPlayer({ game, canvas, layOutCanvas: () => { order.push("fits"); } }));
+      order.length = 0;
+      handle[tells].mockImplementation(() => { order.push("tells"); });
+      for (const callback of resized) callback();
+      expect(order).toEqual(["fits", "tells"]);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("counts HUD ticks from the worker stats even when snapshots were dropped", async () => {
     const { game, canvas, handle } = await fixture();
     Object.assign(handle, { drawCalls: () => 0, accountedGeometryBytes: () => 0 });

@@ -157,10 +157,14 @@ export interface EngineCanvasPlacement {
   park(): void;
 }
 
-/** Styles of a placed Engine canvas: out of flow over its view, input passes through to the view canvas. */
+/**
+ * Styles of a placed Engine canvas: out of flow over its view, input passes through to the view canvas. On black, so
+ * where its image is see-through nothing of the view canvas below shows: an older image, or its focus ring.
+ */
 const PLACED_STYLE: Record<string, string> = {
   position: "absolute", left: "0px", top: "0px", margin: "0", padding: "0", border: "0",
   display: "block", pointerEvents: "none", transform: "none", visibility: "hidden",
+  backgroundColor: "#000",
 };
 
 export function createEngineCanvasPlacement(canvas: HTMLCanvasElement, isDisposed: () => boolean = () => false): EngineCanvasPlacement {

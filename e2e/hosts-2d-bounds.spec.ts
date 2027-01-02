@@ -62,6 +62,7 @@ for (const [look, settings] of [
 ] as [string, (settings: ProjectSettings) => void][]) {
   test(`a 2D Scene ${look} shows its Layer Camera's bounds alike in Play, a Preview Build and both packages, at every window size and as a script moves the camera`, async ({ page }, info) => {
     test.setTimeout(400_000);
+    // The window keeps a stage's last size, so each line after the first tells positions in a window resized since the start.
     const found = await inEveryHost(page, game(settings), (host) => showStages(host, STAGE_NAMES, { keys: ["start", "moved", "zoomed", "refused"], sizes: SIZES }));
     await expectSameShown(page, info, found);
     for (const [width, height] of SIZES) {

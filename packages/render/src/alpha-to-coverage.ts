@@ -5,6 +5,8 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { Material } from "@babylonjs/core/Materials/material";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
+import type { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
+import type { Scene } from "@babylonjs/core/scene";
 import { NodeMaterialBlock } from "@babylonjs/core/Materials/Node/nodeMaterialBlock";
 import { NodeMaterialBlockConnectionPointTypes as Types } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import { NodeMaterialBlockTargets as Targets } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockTargets";
@@ -21,6 +23,10 @@ import { RegisterEnginesExtensionsEngineAlphaToCoverage } from "@babylonjs/core/
  * draw, a full-screen pass after an objects pass) runs with it off and discards below the cutoff as before.
  *
  * The shader picks by the uniform `hapticAlphaCoverage` (1 under MSAA), so turning MSAA on or off compiles nothing.
+ *
+ * The coverage is no opacity: kept as a pixel's alpha, it would let what lies behind the canvas show through the smoothed
+ * edges. So a view cleared opaque masks the alpha of these draws (the GPU takes the coverage from the shader's alpha
+ * before the mask) and stays opaque; one cleared see-through would need the alpha and keeps it.
  */
 
 /** Uniform the coverage clip reads: x 1 while the draw writes coverage. */
@@ -30,6 +36,16 @@ type CoverageEngine = AbstractEngine & {
   setAlphaToCoverage?(enable: boolean): void;
   getAlphaToCoverage?(): boolean;
   readonly currentSampleCount?: number;
+  _gl?: WebGL2RenderingContext;
+  _colorWrite: boolean;
+  _colorWriteChanged: boolean;
+  _applyColorWriteState(): void;
+  /** Set by `guardAlphaToCoverage`, once per Engine. */
+  hapticCoverageGuard?: true;
+  /** A pass of a view cleared opaque draws now. */
+  hapticOpaquePass?: boolean;
+  /** Draws write their color and leave the target's alpha alone. */
+  hapticKeepsAlpha?: boolean;
 };
 
 /** Registered Materials, each with which of its meshes alpha-test (every mesh when omitted). */
@@ -105,6 +121,20 @@ export function coverageClip(state: NodeMaterialBuildState, value: string, cutof
 }
 
 /**
+ * Lets the draws of `renderer`, an objects pass of a view of `scene`, write coverage, which ends with the pass. A view
+ * cleared opaque keeps its alpha.
+ */
+export function drawAlphaCoverage(scene: Scene, renderer: ObjectRenderer): void {
+  const engine = scene.getEngine() as CoverageEngine;
+  guardAlphaToCoverage(engine);
+  renderer.onBeforeRenderingManagerRenderObservable.add(() => { engine.hapticOpaquePass = scene.clearColor.a >= 1; });
+  renderer.onFinishRenderingObservable.add(() => {
+    engine.hapticOpaquePass = false;
+    endAlphaToCoverage(engine);
+  });
+}
+
+/**
  * Turns alpha-to-coverage off on `engine`: after an objects pass (full-screen passes bind no Material) and before a
  * blended draw that binds none (sprites, particles), which set their own alpha mode.
  */
@@ -119,13 +149,26 @@ export function endAlphaToCoverage(engine: AbstractEngine): void {
 function setCoverage(engine: AbstractEngine, enable: boolean): void {
   const coverage = engine as CoverageEngine;
   if ((coverage.getAlphaToCoverage?.() ?? false) !== enable) coverage.setAlphaToCoverage?.(enable);
+  const keepsAlpha = enable && coverage.hapticOpaquePass === true;
+  if ((coverage.hapticKeepsAlpha ?? false) === keepsAlpha) return;
+  coverage.hapticKeepsAlpha = keepsAlpha;
+  coverage._colorWriteChanged = true;
+  coverage._applyColorWriteState();
 }
 
-/** Ends alpha-to-coverage whenever `engine` starts blending: a blended draw never also writes coverage. */
-export function guardAlphaToCoverageBlending(engine: AbstractEngine): void {
-  const guarded = engine as AbstractEngine & { hapticCoverageGuard?: true };
-  if (guarded.hapticCoverageGuard) return;
-  guarded.hapticCoverageGuard = true;
+/**
+ * Ends alpha-to-coverage whenever `engine` starts blending: a blended draw never also writes coverage. And gives its color
+ * mask the alpha of its own (`hapticKeepsAlpha`), which Babylon turns on and off with the color.
+ */
+function guardAlphaToCoverage(engine: CoverageEngine): void {
+  if (engine.hapticCoverageGuard) return;
+  engine.hapticCoverageGuard = true;
+  engine._applyColorWriteState = function (this: CoverageEngine) {
+    if (!this._colorWriteChanged) return;
+    this._colorWriteChanged = false;
+    const write = this._colorWrite;
+    this._gl?.colorMask(write, write, write, write && !this.hapticKeepsAlpha);
+  };
   const setAlphaMode = engine.setAlphaMode.bind(engine);
   engine.setAlphaMode = (mode, ...rest) => {
     if (mode !== Constants.ALPHA_DISABLE) endAlphaToCoverage(engine);

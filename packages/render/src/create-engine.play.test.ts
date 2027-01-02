@@ -3243,6 +3243,21 @@ describe("Play createEngine view", () => {
     }
   });
 
+  it.each([["a viewport", { editor: true }], ["Play", { playMode: true }]])("lays black behind the picture of %s from its first picture on, and leaves the page's color until then", async (_view, options) => {
+    const engine = sharedEngine();
+    const canvas = new FakeCanvas(), style = canvas.style as { backgroundColor?: string };
+    const behind: (string | undefined)[] = [];
+    vi.spyOn(canvas, "getContext").mockReturnValue({ clearRect() {}, drawImage: () => { behind.push(style.backgroundColor); } });
+    const handle = createEngine(canvas as unknown as HTMLCanvasElement, { sharedEngine: engine, ...options });
+    handles.push(handle);
+    await handle.prewarmSceneMaterials();
+    await vi.waitFor(() => {
+      engine.beginFrame(); renderViews(engine); engine.endFrame();
+      expect(behind.length).toBeGreaterThan(1);
+    });
+    expect([behind[0], behind[1]]).toEqual([undefined, "#000"]);
+  });
+
   it("draws an RTT preview once while every registered canvas retains its paused bitmap", async () => {
     const engine = sharedEngine();
     const nativeDispatch = engine._renderViews;

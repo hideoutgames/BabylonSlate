@@ -386,6 +386,24 @@ describe("direct view presentation", () => {
     } finally { play.release(); editor.release(); engine.dispose(); }
   });
 
+  it("hides the view canvas's older image behind black while it covers it", () => {
+    useFakeHeldImages();
+    const { engine, source, draw, view } = host();
+    const play = view(), editor = view();
+    setRegisteredViewEnabled(editor.view, false);
+    try {
+      draw(0xff8040);
+      // A breakpoint shows the editor's view: the game keeps its last image in its own canvas, and then goes on.
+      setRegisteredViewEnabled(play.view, false);
+      setRegisteredViewEnabled(editor.view, true);
+      draw(0x0000ff);
+      setRegisteredViewEnabled(editor.view, false);
+      setRegisteredViewEnabled(play.view, true);
+      draw(0x40a0ff);
+      expect([source.parentNode, play.target.pixel, source.style.backgroundColor]).toEqual([play.panel, 0xff8040, "#000"]);
+    } finally { play.release(); editor.release(); engine.dispose(); }
+  });
+
   it("hands a departing view its held image at the image's own size when the next view already shrank the Engine", () => {
     useFakeHeldImages();
     const { engine, source, draw } = host();
