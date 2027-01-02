@@ -347,7 +347,7 @@ This page is generated from the engine's nodes, so it always matches the engine.
 | `bindTouch(handlers: any)` | `() => void` | Runs began, moved and ended on this object as Event On Touch Began, Moved and Ended do; returns the function that unbinds them. In graphs: [Event On Touch Began](class/event-on-touch-began.md), [Event On Touch Moved](class/event-on-touch-moved.md) and [Event On Touch Ended](class/event-on-touch-ended.md). |
 | `getActionValue(action: String \| InputType)` | `{ value: Bool, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Action's state this tick: its value, whether it started, is held or was released, and its held seconds. Code only: no node. |
 | `getAxisValue(axis: String \| InputType)` | `{ value: Float \| Vector2, started: Bool, held: Bool, released: Bool, heldSeconds: Float, lastHeldSeconds: Float }` | An Input Axis's state this tick: its value (a number, or X and Y), whether it started, is held or was released, and its held seconds. Code only: no node. |
-| `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button or stick direction is held this tick. Code only: no node. |
+| `isKeyDown(key: Key)` | `Bool` | Whether a key, mouse button, gamepad button, trigger or stick direction is held this tick. Code only: no node. |
 | `getPressedKeys()` | `Key[]` | The keys, buttons and stick directions newly pressed this tick, in the order they were pressed. Code only: no node. |
 
 ## Interfaces

@@ -244,7 +244,7 @@ export const NODE_API_INPUT: readonly NodeApiFunction[] = [
   }),
   input({
     title: "Is Key Down", name: "isKeyDown", params: [{ name: "key", type: "Key", optional: false }], returns: "Bool",
-    description: "Whether a key, mouse button, gamepad button or stick direction is held this tick.",
+    description: "Whether a key, mouse button, gamepad button, trigger or stick direction is held this tick.",
     source: IS_KEY_DOWN_SOURCE,
     declaration: "isKeyDown(key: HapticKey): boolean;",
   }),
