@@ -55,7 +55,14 @@ export function useNavigationPreview(scene: SerializedScene | null, onError: (er
       const built = await host.current.build({ scene, tilemaps, tilesets, sprites, pixelsPerUnit }, revisions);
       if (current && built) setBytes(built);
     };
-    const timer = setTimeout(() => { build().catch((error: unknown) => { if (current) latest.current.onError(error); }); }, PREVIEW_DELAY_MS);
+    const timer = setTimeout(() => {
+      build().catch((error: unknown) => {
+        // A worker that failed answers nothing more: the next edit starts another.
+        host.current?.terminate();
+        host.current = null;
+        if (current) latest.current.onError(error);
+      });
+    }, PREVIEW_DELAY_MS);
     return () => {
       current = false;
       clearTimeout(timer);
