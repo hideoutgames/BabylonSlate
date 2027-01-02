@@ -50,7 +50,6 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
       Player: { guid: guid(7), graph: onEvent("flow.event.tick", PLAYER), dependencies: [...MOVE, ...FIRE] },
       Reader: { guid: guid(8), graph: onEvent("flow.event.tick", READER) },
     },
-    trusts: ["Player", "Reader"],
     actors: [createActor("one", "One", { classId: "Player" }), createActor("two", "Two", { classId: "Player" }), createActor("reader", "Reader", { classId: "Reader" })],
     scene: (scene) => { scene.settings.sceneLayers = [{ assetGuid: LIST, zOrder: 0, enabled: true }]; },
     files: async (versions) => {
