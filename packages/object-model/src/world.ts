@@ -1004,9 +1004,10 @@ export class World {
     this.announceSceneActor(actor);
     // A Spawned hook may have destroyed it already; it then never begins play.
     if (actor.destroyed) return;
-    actor.callOnCreation();
-    // A copy: a Begin Play may remove its component. One added there began play as it was attached.
-    for (const component of [...actor.components]) component.callOnCreation();
+    // Its components begin play before it does, as in Unreal Engine. A copy: a Begin Play may remove a component. One
+    // added there began play as it was attached.
+    for (const component of [...actor.components]) if (!component.destroyed) component.callOnCreation();
+    if (!actor.destroyed) actor.callOnCreation();
   }
 
   /**

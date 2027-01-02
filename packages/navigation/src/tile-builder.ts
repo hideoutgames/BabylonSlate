@@ -18,6 +18,7 @@ export type BuiltTile = NavTileData | null | "polygons";
  */
 export class NavTileBuilder {
   private readonly config: NavMeshRecastConfig;
+  private readonly start: number;
   private readonly cells: number;
   private readonly maxPolys: number;
   private readonly border: number;
@@ -27,12 +28,14 @@ export class NavTileBuilder {
   private readonly positions = new FloatArray();
   private readonly indices = new IntArray();
   private readonly areas = new UnsignedCharArray();
+  private readonly outline = new FloatArray();
   private readonly params = new Raw.Module.dtNavMeshCreateParams();
   private readonly min = [0, 0, 0];
   private readonly max = [0, 0, 0];
 
-  constructor(config: NavMeshRecastConfig, cells: number, maxPolys: number) {
+  constructor(config: NavMeshRecastConfig, start: number, cells: number, maxPolys: number) {
     this.config = config;
+    this.start = start;
     this.cells = cells;
     this.maxPolys = maxPolys;
     this.border = tileBorderCells(config);
@@ -40,15 +43,15 @@ export class NavTileBuilder {
     this.context.enableTimer(false);
   }
 
-  /** Builds tile (`x`, `z`) of the grid that starts at the origin from `input`, whose triangles lie between `low` and `high`. */
+  /** Builds tile (`x`, `z`) of the grid from `input`, whose triangles lie between `low` and `high`. */
   build(input: NavTileInput, x: number, z: number, low: number, high: number): BuiltTile {
     if (input.triangleCount === 0) return null;
     this.upload(input);
     const { config, context: raw, border, min, max } = this;
     const { cs, ch } = config;
     const side = this.cells * cs;
-    min[0] = x * side - border * cs; min[2] = z * side - border * cs;
-    max[0] = (x + 1) * side + border * cs; max[2] = (z + 1) * side + border * cs;
+    min[0] = this.start + x * side - border * cs; min[2] = this.start + z * side - border * cs;
+    max[0] = this.start + (x + 1) * side + border * cs; max[2] = this.start + (z + 1) * side + border * cs;
     // Whole cell heights from 0, so neighbours with other ground under them round their shared edge alike.
     min[1] = Math.floor(low / ch) * ch;
     max[1] = (Math.ceil(high / ch) + 1) * ch;
@@ -64,11 +67,17 @@ export class NavTileBuilder {
       const triangles = input.triangleCount;
       if (!recast.createHeightfield(raw, solid, width, width, min, max, cs, ch)) throw stepFailed("heightfield");
       recast.markWalkableTriangles(raw, config.walkableSlopeAngle, positions.raw, input.vertexCount, indices.raw, triangles, areas.raw);
+      if (input.flagged) {
+        const at = areas.raw.getDataPointer(), heap = Raw.Module.HEAPU8;
+        for (let triangle = 0; triangle < triangles; triangle++) if (input.flags[triangle]) heap[at + triangle] = input.flags[triangle] === 1 ? Recast.RC_WALKABLE_AREA : 0;
+      }
       if (!recast.rasterizeTriangles(raw, positions.raw, input.vertexCount, indices.raw, areas.raw, triangles, solid, config.walkableClimb)) throw stepFailed("triangles");
       recast.filterLowHangingWalkableObstacles(raw, config.walkableClimb, solid);
       recast.filterLedgeSpans(raw, config.walkableHeight, config.walkableClimb, solid);
       recast.filterWalkableLowHeightSpans(raw, config.walkableHeight, solid);
       if (!recast.buildCompactHeightfield(raw, config.walkableHeight, config.walkableClimb, solid, open)) throw stepFailed("open space");
+      // Before the agents' radius is taken off, which then keeps them clear of what is closed.
+      this.mark(input, open);
       if (!recast.erodeWalkableArea(raw, config.walkableRadius, open)) throw stepFailed("radius");
       if (!recast.buildDistanceField(raw, open)) throw stepFailed("distances");
       if (!recast.buildRegions(raw, open, border, config.minRegionArea ** 2, config.mergeRegionArea ** 2)) throw stepFailed("regions");
@@ -79,7 +88,8 @@ export class NavTileBuilder {
       if (polys > this.maxPolys) return "polygons";
       if (!recast.buildPolyMeshDetail(raw, mesh, open, cs * config.detailSampleDist, ch * config.detailSampleMaxError, detail)) throw stepFailed("detail");
       for (let poly = 0; poly < polys; poly++) {
-        mesh.set_areas(poly, 0);
+        // Ground that a volume prices keeps that volume's area.
+        if (mesh.get_areas(poly) === Recast.RC_WALKABLE_AREA) mesh.set_areas(poly, 0);
         mesh.set_flags(poly, 1);
       }
       return this.pack(mesh, detail, x, z);
@@ -105,6 +115,17 @@ export class NavTileBuilder {
     module.HEAPU8.fill(0, areas, areas + triangleCount);
   }
 
+  /** Marks the ground inside the tile's volumes: the dearest last but for those that close it, which win. */
+  private mark({ marks }: NavTileInput, open: InstanceType<typeof Raw.Module.rcCompactHeightfield>): void {
+    if (marks.length === 0) return;
+    marks.sort((a, b) => a.rank === b.rank ? 0 : a.rank - b.rank);
+    for (const { outline, bottom, top, area } of marks) {
+      if (this.outline.size < outline.length) this.outline.resize(outline.length);
+      Raw.Module.HEAPF32.set(outline, this.outline.raw.getDataPointer() >> 2);
+      Raw.Recast.markConvexPolyArea(this.context, this.outline.raw, outline.length / 3, bottom, top, area, open);
+    }
+  }
+
   private pack(mesh: InstanceType<typeof Raw.Module.rcPolyMesh>, detail: InstanceType<typeof Raw.Module.rcPolyMeshDetail>, x: number, z: number): NavTileData {
     const { params, config } = this, builder = Raw.DetourNavMeshBuilder;
     builder.setPolyMeshCreateParams(params, mesh);
@@ -128,6 +149,7 @@ export class NavTileBuilder {
     this.positions.destroy();
     this.indices.destroy();
     this.areas.destroy();
+    this.outline.destroy();
     Raw.destroy(this.params);
     Raw.destroy(this.context);
     Raw.destroy(this.listener);

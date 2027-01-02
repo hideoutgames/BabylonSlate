@@ -652,6 +652,20 @@ describe("exportProjectGameArtifact with a plugin its preset disables", () => {
       (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual(expected);
   });
 
+  it.each<[string, Record<string, unknown> | undefined, string | null, string | string[]]>([
+    ["names the Texture and its plugin for a Scene's own LUT that the project's switch shows", { lutTextureGuid: "wood" }, null,
+      'Scene "Arena" requires Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export could not pack: its plugin "Tools" is disabled.'],
+    ["names the setting for the project's LUT", undefined, "wood",
+      'Project Settings > LUT Texture names Texture "Wood" (plugins/tools/assets/Wood.hasset), which the export leaves out: its plugin "Tools" is disabled.'],
+    ["is not stopped by the project's LUT when the only Scene turns Color Grading off", { enabled: false }, "wood", []],
+    ["is not stopped by the project's LUT when the only Scene chose none", { lutTextureGuid: null }, "wood", []],
+  ])("with the project's Color Grading on, %s", async (_what, colorGrading, lutTextureGuid, expected) => {
+    const scene = createDefaultScene("3d");
+    if (colorGrading) scene.settings.effectsOverrides = { colorGrading };
+    const { dependencies, requiredDependencies } = collectAssetDependencyMetadata("Scene", scene as never);
+    expect(await exportArena({ dependencies, requiredDependencies }, (settings) => { settings.render.effects!.colorGrading = { enabled: true, lutTextureGuid }; }, [], [], scene)).toEqual(expected);
+  });
+
   it("warns of a project LUT nothing shows when something else uses its Texture and the game would miss it", async () => {
     const scene = createDefaultScene("3d");
     expect(await exportArena({ dependencies: ["wood"] }, (settings) => { settings.render.effects!.colorGrading = { enabled: false, lutTextureGuid: "wood" }; }, [], [], scene)).toEqual([

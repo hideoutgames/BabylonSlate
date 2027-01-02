@@ -292,7 +292,7 @@ describe("AnimationEditor root motion", () => {
     fireEvent.click(within(screen.getByTestId("property-row-rootMotion")).getByRole("checkbox").parentElement!.querySelector("input")!);
   beforeEach(() => {
     documents.assets = [
-      { path: "assets/General.model.hasset", header: { guid: "general", name: "General", type: "Model", payload: {} } },
+      { path: "assets/General.model.hasset", header: { guid: "general", name: "General", type: "Model", payload: { importScale: 100 } } },
       { path: "assets/Rig.skeleton.hasset", header: { guid: "rig", name: "Rig", type: "Skeleton", payload: { bones: [{ name: "root", parent: -1 }, { name: "hips", parent: 0 }] } } },
     ];
   });
@@ -309,6 +309,10 @@ describe("AnimationEditor root motion", () => {
     expect(written.rootMotion.bone).toBe("hips");
     rerender(<AnimationEditor payload={{ ...fall, rootMotion: written.rootMotion }} onChange={onChange} />);
     expect(screen.getByTestId("property-row-rootMotionBone").textContent).toContain("Moves 0.45 m and turns 0° each pass");
+    // Its Model at half the size moves half as far.
+    documents.assets = documents.assets.map((asset) => asset.header.type === "Model" ? { ...asset, header: { ...asset.header, payload: { importScale: 50 } } } : asset);
+    rerender(<AnimationEditor payload={{ ...fall, rootMotion: { ...written.rootMotion } }} onChange={onChange} />);
+    expect(screen.getByTestId("property-row-rootMotionBone").textContent).toContain("Moves 0.22 m and turns 0° each pass");
     toggle();
     await waitFor(() => expect(onChange.mock.calls.at(-1)![0]).not.toHaveProperty("rootMotion"));
   });
