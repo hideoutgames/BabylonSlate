@@ -169,6 +169,21 @@ describe("Emit Light in a Scene", () => {
     expect(jump(0)).toBe(0);
   });
 
+  it("looks for a Material's objects once a frame, however often its parameters are written", async () => {
+    const scene = world("load"), own = await compile(scene, lamp()), other = await compile(scene, lamp());
+    await prepareEmissiveLight(scene, true);
+    const meshes = [box(scene, own.material), box(scene, other.material, 300)];
+    frame(scene);
+    const { work } = frame(scene);
+    let looked = 0;
+    for (const mesh of meshes) { const { material } = mesh; Object.defineProperty(mesh, "material", { configurable: true, get: () => { looked++; return material; } }); }
+    for (let write = 1; write <= 100; write++) own.setParameter("Glow", { kind: "color", value: [write / 100, 0, 1, 1] });
+    expect(looked).toBe(0);
+    expect(frame(scene).work).toBeGreaterThan(work);
+    expect(looked).toBeLessThan(12);
+    for (const mesh of meshes) Reflect.deleteProperty(mesh, "material");
+  });
+
   it("counts the reading of every object that moves, far ones too, within a frame's share, and comes to each", async () => {
     const scene = world("load"), { material } = await compile(scene, lamp());
     await prepareEmissiveLight(scene, true);

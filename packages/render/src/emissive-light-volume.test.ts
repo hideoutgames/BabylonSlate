@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMISSIVE_CELL_SIZE, EMISSIVE_CELLS, EMISSIVE_FADE, EMISSIVE_FRAME_WORK, EMISSIVE_REACH, EMISSIVE_TEXTURE_DEPTH, EmissiveLightVolume, type EmissiveSource } from "./emissive-light-volume";
 
 const [GX, GY, GZ] = EMISSIVE_CELLS, LAYERS = GZ + 2, M = EMISSIVE_CELL_SIZE;
@@ -183,6 +183,46 @@ describe("the light volume of glowing Materials", () => {
     expect(made.data).toEqual(fresh.made.data);
   });
 
+  it("works overlapping lights out together: the light of eight pulsing lamps of a long range follows them closely", () => {
+    const { made, at } = volume(), eye = { x: 0, y: 1.5 * M, z: -10 * M }, forward = { x: 0, y: 0, z: 1 };
+    const place = (index: number): [number, number, number] => [index % 2 ? 3.5 : -2.5, 2.5, index * 4 - 15.5];
+    const pulse = (frame: number) => { for (let index = 0; index < 8; index++) { const now = 1 + 0.5 * Math.sin(frame / 6 + index); made.set(index, source(place(index), { range: 10 * M, color: [2 * now, now, now / 2] })); } };
+    pulse(0);
+    made.update(eye, forward);
+    const seen = Array.from({ length: 8 }, () => ({ light: 0, since: 0, longest: 0 }));
+    for (let frame = 1; frame <= 240; frame++) {
+      pulse(frame);
+      const before = made.work;
+      made.update(eye, forward);
+      expect(made.work - before).toBeLessThan(EMISSIVE_FRAME_WORK * 1.5);
+      // The first seconds hold no falloff yet.
+      for (const [index, lamp] of seen.entries()) {
+        const [light] = at(...place(index)).light;
+        lamp.since = light === lamp.light ? lamp.since + 1 : 0;
+        if (frame >= 60) lamp.longest = Math.max(lamp.longest, lamp.since);
+        lamp.light = light;
+      }
+    }
+    for (const { longest } of seen) expect(longest).toBeLessThanOrEqual(8);
+  });
+
+  it("holds the same texels after many passes with kept falloffs as a volume built at once", () => {
+    const moved = volume(), colour = (index: number, step: number): EmissiveSource => ({ ...lamps[index]!, range: (4 + index % 5) * M, color: [1 + (index + step) % 3, 1, 0.5] });
+    const eye = { x: 0, y: 0, z: 0 };
+    for (let step = 0; step < 40; step++) {
+      // Some pulse, one wanders among them, and the rest stand still.
+      for (const index of lamps.keys()) if (step === 0 || index % 2) moved.made.set(index, colour(index, step));
+      moved.made.set("walker", source([step / 8 - 2, 1, 2]));
+      moved.made.update(eye, ahead);
+    }
+    settle(moved.made, eye);
+    const fresh = volume();
+    for (const index of lamps.keys()) fresh.made.set(index, colour(index, index % 2 ? 39 : 0));
+    fresh.made.set("walker", source([39 / 8 - 2, 1, 2]));
+    fresh.made.update(eye, ahead);
+    expect(moved.texture).toEqual(fresh.texture);
+  });
+
   it("gives a far light its turn while a near one never rests", () => {
     const { made, at } = volume();
     const near = (step: number) => source([2 + step % 2, 1, 2], { range: 15 * M });
@@ -242,5 +282,26 @@ describe("the light volume of glowing Materials", () => {
     expect(texture).toEqual(made.data);
     made.update({ x: 900 * M, y: 0, z: 0 }, ahead);
     expect(made.strength).toBe(0);
+  });
+});
+
+describe("without half floats of the engine's own", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+  it("writes the same light, to the last bit but one", async () => {
+    const lit = async () => {
+      vi.resetModules();
+      const { EmissiveLightVolume: Volume } = await import("./emissive-light-volume");
+      const made = new Volume(() => {});
+      for (const [index, lamp] of lamps.entries()) made.set(index, lamp);
+      made.update({ x: 0, y: 0, z: 0 }, ahead);
+      return made.data;
+    };
+    const own = await lit();
+    vi.stubGlobal("Float16Array", undefined);
+    const written = await lit();
+    expect(written.some((held) => held > 0)).toBe(true);
+    let apart = 0;
+    for (let index = 0; index < own.length; index++) apart = Math.max(apart, Math.abs(unhalf(own[index]!) - unhalf(written[index]!)));
+    expect(apart).toBeLessThan(0.002);
   });
 });

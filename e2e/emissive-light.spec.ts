@@ -41,7 +41,7 @@ function darkRoom(light: Partial<MaterialEmitLight> | null, { script = "say(\"re
 }
 
 type Seen = { near: number[]; far: number[]; lamp: number[]; mirrored: number[] };
-/** The picture's mean red, green and blue at the lamp, on the floor beside it, on the floor far from it, and where a Mirror behind the lamp shows the floor at the lamp's foot. */
+/** The picture's mean red, green and blue at the lamp, on the floor beside it, on the floor far from it, and where a low Mirror shows the floor under a lamp that hangs above its view. */
 async function look({ page, canvas }: GameHost): Promise<Seen> {
   return page.evaluate(async (data) => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
@@ -52,7 +52,7 @@ async function look({ page, canvas }: GameHost): Promise<Seen> {
       for (let at = 0; at < pixels.length; at++) if (at % 4 < 3) sum[at % 4]! += pixels[at]! / 144;
       return sum.map(Math.round);
     };
-    return { near: mean(0.3, 0.54), far: mean(0.8, 0.55), lamp: mean(0.32, 0.42), mirrored: mean(0.405, 0.336) };
+    return { near: mean(0.3, 0.54), far: mean(0.8, 0.55), lamp: mean(0.32, 0.42), mirrored: mean(0.409, 0.325) };
   }, (await canvas.screenshot()).toString("base64"));
 }
 /** Waits until the game is `ready`, shows what `wanted` says and holds still, and returns what it shows then. */
@@ -100,12 +100,13 @@ test("the light follows the parameter its color comes from, and goes with the qu
   await inPlay(page, darkRoom({}, { script: "await ctx.executeConsoleCommandAsync(\"quality lighting low\");\nsay(\"ready\", \"yes\");" }), shows(unlit));
 });
 
-test("a still Mirror shows the light as it is now", async ({ page }) => {
+test("a still Mirror shows the light as it is now, though nothing else in its picture changed", async ({ page }) => {
   test.setTimeout(120_000);
   const room = darkRoom({}, { script: `await ctx.delay(2);${RECOLOR}\nsay("ready", "yes");` });
-  const wall = createActor("mirror", "Mirror", { transform: { position: [0, 130, 900], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
-    { id: "mirror-surface", classId: "MirrorComponent", parentId: null, properties: { ...parseMirrorProperties({ width: 1200, height: 400 }) } } as SerializedActor["components"][number],
+  const wall = createActor("mirror", "Mirror", { transform: { position: [0, 0, 900], rotation: [0, 0, 0, 1], scale: [1, 1, 1] }, components: [
+    { id: "mirror-surface", classId: "MirrorComponent", parentId: null, properties: { ...parseMirrorProperties({ width: 1200, height: 120 }) } } as SerializedActor["components"][number],
   ] });
-  // Below the lamp's own reflection, so what is red there is the floor.
-  await inPlay(page, { ...room, actors: [...room.actors, wall] }, shows(({ mirrored }) => mirrored[RED]! > 60 && mirrored[RED]! < 220 && mirrored[GREEN]! < 30));
+  // The Mirror is too low to show the lamp, so nothing in its picture changed but the light on the floor.
+  const actors = [...room.actors.filter(({ id }) => id !== "lamp"), box("lamp", [-3, 1.6, 5], [0.8, 0.8, 0.8], LAMP), wall];
+  await inPlay(page, { ...room, actors }, shows(({ mirrored }) => mirrored[RED]! > 40 && mirrored[GREEN]! < 15));
 });

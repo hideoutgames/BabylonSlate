@@ -98,7 +98,7 @@ Emit Light cannot read any other Emissive: one with a texture, Time or UV in it,
 - Where shadows, highlights or a sharp pool of light matter, place a [Light](../components/light.md) at the object instead, or as well.
 - **Around the camera only:** it reaches about 38 m ahead of the camera, 22 m behind it and 30 m to its sides, and 14 m above and below it, and fades out over the last 4 m. A camera more than about 20 m above the ground sees objects glow without lighting it. Mirrors, Portals, Reflection Probes and Render Targets show the same light, so what they see far from the camera stays dark, such as a distant room behind a Portal.
 - Meshes and Models give off light. Foliage, particles, Sprites, Tilemaps, Landscapes, water, decals and Scene Layers do not. Every lit surface in the world receives it, in PBR and in CEL.
-- Objects that move, or change their light, are updated nearest first. When very many do so at once, the far ones follow some frames later.
+- **In steps when many change at once:** each frame has a fixed amount of work for lights that move or change their color, near ones first. Up to about 25 such objects at the default **Light Range** follow smoothly. With a longer range it is fewer: at 10 m the light of 8 pulsing objects changes about every third frame, and that of 25 or more, or of 8 that move, in visible steps. Objects that stay as they are cost nothing, however many.
 - After the camera jumps far, or goes through a Portal to a distant place, the light is dark for a moment and then comes up.
 
 ### When a Scene has it

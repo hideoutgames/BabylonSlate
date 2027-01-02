@@ -34,15 +34,22 @@ const SOFTNESS = (EMISSIVE_CELL_SIZE / 2) ** 2;
 /** An object that moved less than this (world units), or changed its light by less than this share, is left as it is. */
 const MOVED = EMISSIVE_CELL_SIZE / 20, CHANGED = 0.01;
 /**
- * What a frame may spend on following the camera and on lights that moved or changed: one unit is a cell written, and a
- * cell one light reaches counts `REACHED` more. Work, not time: WebKit's clock has steps of a millisecond. A unit took
- * about 6 ns in Node on a fast desktop, so a full share 0.1 ms there; a tablet is some times slower.
+ * What a frame may spend on following the camera and on lights that moved or changed: one unit is a cell written. A cell
+ * one light reaches counts `WORKED_OUT` more where its falloff is worked out there, and `KEPT` where it is still held from
+ * the last time. Work, not time: WebKit's clock has steps of a millisecond. A unit took 8 to 12 ns in Node on a fast
+ * desktop, so a full share about 0.15 ms there; a tablet is some times slower.
  */
 export const EMISSIVE_FRAME_WORK = 15_000;
-const REACHED = 1;
-/** What reading one object that moved or changed counts, and the share of a frame's work that goes to reading them. */
-const READ = 40, READ_SHARE = 0.5;
-/** What looking at one waiting light counts, for the nearest to be picked. */
+const WORKED_OUT = 1, KEPT = 0.3;
+/** What finding one light's cells in one row counts. */
+const SPANNED = 1;
+/** How many frames' shares one pass over the cells of several changed lights may take, before a further light waits for the next pass. */
+const PASS_SHARES = 8;
+/** Numbers of kept falloffs (`Falloff`), 4 bytes each. */
+const KEPT_NUMBERS = 3_000_000;
+/** What reading one object that moved or changed counts, what finding out its Material's light again, and the share of a frame's work that goes to both. */
+const READ = 70, GIVEN = 150, READ_SHARE = 0.5;
+/** What looking at one light counts, to pick the nearest or to see whether it reaches a layer. */
 const LOOKED = 0.5;
 /** How far from `EmissiveLightVolume.centre` the light reaches, in world units: to the window's sides, less its lag and the half cell the sampler blends over. */
 export const EMISSIVE_REACH = EMISSIVE_CELLS.map((count) => (count / 2 - LAG - 0.5) * EMISSIVE_CELL_SIZE) as [number, number, number];
@@ -58,12 +65,32 @@ export interface EmissiveSource {
   color: readonly [number, number, number];
   range: number;
 }
-type Held = EmissiveSource & { radius: number; luminance: number; low: readonly number[]; high: readonly number[] };
+/**
+ * How much of a light reaches each cell of the box `low` to `high`, and from where: four numbers a cell, filled row by row
+ * as they are needed. Kept for a light that stands still while it, or one beside it, changes its color.
+ */
+type Falloff = { numbers: Float32Array; rows: Uint8Array };
+type Held = EmissiveSource & {
+  radius: number; luminance: number; low: readonly number[]; high: readonly number[];
+  /** The radius of a ball around the box and its range. */
+  reach: number;
+  /** In how many passes it took part where it stands. */
+  passes: number;
+  /** The pass that is about it now (`Job.changed`), and whether it is only what the light was before. */
+  pass: Held[] | null;
+  gone: boolean;
+  falloff: Falloff | null;
+};
 type Emitter = { now: Held | null; next: Held | null; waited: number };
 type Box = { at: [number, number, number]; size: [number, number, number] };
-type Job = Box & { done: number; whole: boolean };
+/** `changed`: what the lights of this pass were and are, whose cells alone are worked out; null for every cell of the box. */
+type Job = Box & { done: number; whole: boolean; changed: Held[] | null };
 type Point = { x: number; y: number; z: number };
 
+/** `Float16Array`, which TypeScript's library for this target does not know. */
+const HalfFloats = (globalThis as { Float16Array?: new (buffer: ArrayBufferLike) => { [index: number]: number } }).Float16Array;
+/** The most a half float holds. */
+const MOST = 65_504;
 /** A 32-bit float, given by its bits, as a half float; too small a one is 0. */
 function half(held: number): number {
   const sign = (held >> 16) & 0x8000, exponent = ((held >> 23) & 255) - 112;
@@ -82,7 +109,8 @@ function hold(source: EmissiveSource): Held {
     high.push(Math.ceil((box[axis]! + reach) / EMISSIVE_CELL_SIZE));
   }
   const [r, g, b] = source.color;
-  return { ...source, low, high, radius: Math.sqrt((hx * hy + hy * hz + hx * hz) * 2 / Math.PI), luminance: r * 0.2126 + g * 0.7152 + b * 0.0722 };
+  return { ...source, low, high, radius: Math.sqrt((hx * hy + hy * hz + hx * hz) * 2 / Math.PI), luminance: r * 0.2126 + g * 0.7152 + b * 0.0722,
+    reach: range + Math.hypot(hx, hy, hz), passes: 0, pass: null, gone: false, falloff: null };
 }
 
 function differs(a: Held | null, b: Held | null): boolean {
@@ -90,6 +118,18 @@ function differs(a: Held | null, b: Held | null): boolean {
   if (Math.abs(a.range - b.range) > MOVED || a.box.some((value, index) => Math.abs(value - b.box[index]!) > (index >= 3 && index < 12 ? CHANGED : MOVED))) return true;
   const most = Math.max(...a.color, ...b.color);
   return a.color.some((value, index) => Math.abs(value - b.color[index]!) > most * CHANGED);
+}
+
+/** About how many cells a light reaches. */
+const cellsOf = ({ reach }: Held): number => 4.2 * (reach / EMISSIVE_CELL_SIZE) ** 3;
+/** Whether the cells of two lights may overlap. */
+const touches = (a: Held, b: Held): boolean =>
+  (a.box[0]! - b.box[0]!) ** 2 + (a.box[1]! - b.box[1]!) ** 2 + (a.box[2]! - b.box[2]!) ** 2 < (a.reach + b.reach) ** 2;
+/** Whether both stand in the same place with the same range, so that one's falloff is the other's. */
+function sameFalloff(a: Held, b: Held): boolean {
+  if (a.range !== b.range) return false;
+  for (let index = 0; index < 15; index++) if (a.box[index] !== b.box[index]) return false;
+  return true;
 }
 
 /**
@@ -100,9 +140,20 @@ function differs(a: Held | null, b: Held | null): boolean {
 export class EmissiveLightVolume {
   /** The texels, in half floats. */
   readonly data = new Uint16Array(GX * GY * EMISSIVE_TEXTURE_DEPTH * 4);
-  private readonly sums = new Float32Array(GX * GY * GZ * SUMS);
+  /** The same texels as numbers, where the engine makes half floats itself, which is several times faster (every current browser; Node from 24 on). */
+  private readonly halves = HalfFloats ? new HalfFloats(this.data.buffer) : null;
+  /** One row of cells, as it is summed up, and the same in 32 bits. */
+  private readonly sums = new Float64Array(GX * SUMS);
+  private readonly rounded = new Float32Array(GX * SUMS);
   /** The same numbers by their bits, as a half float is made from them. */
-  private readonly bits = new Int32Array(this.sums.buffer);
+  private readonly bits = new Int32Array(this.rounded.buffer);
+  /** One light's falloff along a row, where it is not kept. */
+  private readonly row = new Float32Array(GX * 4);
+  private kept = 0;
+  /** The lights of the layer being worked out: what those of a pass were, then every light there is. */
+  private readonly near: Held[] = [];
+  /** For each of them the first cell of the row it reaches, and the one after the last (`span`). */
+  private spans = new Int32Array(64);
   private readonly emitters = new Map<unknown, Emitter>();
   private readonly pending = new Set<Emitter>();
   /** Lights that are gone, with their keys: dropped once the volume no longer holds them. */
@@ -147,6 +198,7 @@ export class EmissiveLightVolume {
     if (!this.reaches(emitter.now) && !this.reaches(lit)) {
       this.pending.delete(emitter);
       this.leaving.delete(emitter);
+      if (emitter.now) this.release(emitter.now, lit);
       emitter.now = emitter.next = lit;
       if (!lit) this.emitters.delete(key);
       return;
@@ -220,7 +272,7 @@ export class EmissiveLightVolume {
       const at: Box["at"] = [...origin], size: Box["size"] = [...GRID];
       if (behind > 0) at[axis] = origin[axis]! + GRID[axis]! - 1;
       size[axis] = 1;
-      this.fill(at, size, 0, size[2]);
+      this.fill({ at, size, changed: null }, 0, size[2]);
       this.send({ at, size });
     }
     // The light that shows ends inside the window, also while the window is still on its way.
@@ -230,10 +282,11 @@ export class EmissiveLightVolume {
   private startWhole(): void {
     for (const emitter of this.pending) this.take(emitter);
     this.pending.clear();
-    this.job = { at: [...this.origin], size: [...GRID], done: 0, whole: true };
+    this.job = { at: [...this.origin], size: [...GRID], done: 0, whole: true, changed: null };
   }
 
   private take(emitter: Emitter): void {
+    if (emitter.now && emitter.now !== emitter.next) this.release(emitter.now, emitter.next);
     emitter.now = emitter.next;
     emitter.waited = 0;
     if (emitter.now || !this.leaving.has(emitter)) return;
@@ -247,7 +300,7 @@ export class EmissiveLightVolume {
       if (!job) return;
       const from = this.work;
       // Whole layers of it until the frame's share is spent; its texels go up once all are worked out.
-      do this.fill(job.at, job.size, job.done, ++job.done);
+      do this.fill(job, job.done, ++job.done);
       while (job.done < job.size[2] && this.work - from < budget);
       budget -= this.work - from;
       if (job.done < job.size[2]) return;
@@ -256,92 +309,183 @@ export class EmissiveLightVolume {
     }
   }
 
-  /** The cells of the changed light to draw next: the nearest one, the longer one waited the sooner. */
-  private nextJob(eye: { x: number; y: number; z: number } | undefined): Job | null {
-    for (;;) {
-      let next: Emitter | null = null, rank = Infinity;
-      for (const emitter of this.pending) {
-        const { box } = (emitter.next ?? emitter.now)!;
-        // The window may have left it behind since it changed.
-        if (!this.reaches(emitter.now) && !this.reaches(emitter.next)) { this.pending.delete(emitter); this.take(emitter); continue; }
-        const away = eye ? (box[0]! - eye.x) ** 2 + (box[1]! - eye.y) ** 2 + (box[2]! - eye.z) ** 2 : 0;
-        const own = away / (1 + emitter.waited) ** 2;
-        if (own < rank) { rank = own; next = emitter; }
-      }
-      this.work += this.pending.size * LOOKED;
-      if (!next) return null;
-      const at: number[] = [], size: number[] = [];
-      for (let axis = 0; axis < 3; axis++) {
-        const low = Math.min(next.now?.low[axis] ?? Infinity, next.next?.low[axis] ?? Infinity), high = Math.max(next.now?.high[axis] ?? -Infinity, next.next?.high[axis] ?? -Infinity);
-        at.push(Math.max(low, this.origin[axis]!));
-        size.push(Math.min(high, this.origin[axis]! + GRID[axis]!) - at[axis]!);
-      }
-      this.pending.delete(next);
-      this.take(next);
-      if (size.every((count) => count > 0)) return { at: at as Box["at"], size: size as Box["size"], done: 0, whole: false };
-    }
+  /** Hands what is kept for `held` to `next` where that stands in the same place, and lets go of it otherwise. */
+  private release(held: Held, next: Held | null): void {
+    if (next && sameFalloff(held, next)) { next.falloff = held.falloff; next.passes = held.passes; return; }
+    if (!held.falloff) return;
+    this.kept -= held.falloff.numbers.length;
+    held.falloff = null;
   }
 
-  /** Works out the layers `from` to `to` of a box of cells from every light, as far as the window still holds them. */
-  private fill(at: Box["at"], size: Box["size"], from: number, to: number): void {
-    const low = [0, 0, 0], high = [0, 0, 0];
-    for (let axis = 0; axis < 3; axis++) {
-      low[axis] = Math.max(at[axis]! + (axis === 2 ? from : 0), this.origin[axis]!);
-      high[axis] = Math.min(axis === 2 ? at[2] + to : at[axis]! + size[axis]!, this.origin[axis]! + GRID[axis]!);
-      if (high[axis]! <= low[axis]!) { this.work++; return; }
+  /**
+   * One pass for the changed light that is nearest, the longer it waited the sooner, and for those waiting whose cells
+   * touch its own or one another's: lights that overlap are worked out together, once for all of them.
+   */
+  private nextJob(eye: Point | undefined): Job | null {
+    const { pending, origin } = this;
+    let first: Emitter | null = null, rank = Infinity;
+    for (const emitter of pending) {
+      const { box } = (emitter.next ?? emitter.now)!;
+      // The window may have left it behind since it changed.
+      if (!this.reaches(emitter.now) && !this.reaches(emitter.next)) { pending.delete(emitter); this.take(emitter); continue; }
+      const away = eye ? (box[0]! - eye.x) ** 2 + (box[1]! - eye.y) ** 2 + (box[2]! - eye.z) ** 2 : 0;
+      const own = away / (1 + emitter.waited) ** 2;
+      if (own < rank) { rank = own; first = emitter; }
     }
-    const [x0, y0, z0] = low as Box["at"], w = high[0]! - x0, h = high[1]! - y0, d = high[2]! - z0;
-    this.sums.fill(0, 0, w * h * d * SUMS);
-    this.work += w * h * d;
-    for (const { now } of this.emitters.values()) if (now) this.add(now, x0, y0, z0, w, h, d);
-    this.write(x0, y0, z0, w, h, d);
-  }
-
-  private add({ box, color, range, radius, luminance, low, high }: Held, x0: number, y0: number, z0: number, w: number, h: number, d: number): void {
-    const ax = Math.max(x0, low[0]!), bx = Math.min(x0 + w, high[0]!), ay = Math.max(y0, low[1]!), by = Math.min(y0 + h, high[1]!);
-    const az = Math.max(z0, low[2]!), bz = Math.min(z0 + d, high[2]!);
-    if (ax >= bx || ay >= by || az >= bz) return;
-    const { sums } = this, [red, green, blue] = color, own = radius * radius, least = Math.min(box[12]!, box[13]!, box[14]!);
-    this.work += (bx - ax) * (by - ay) * (bz - az) * REACHED;
-    const px = box[0]!, py = box[1]!, pz = box[2]!, ux = box[3]!, uy = box[4]!, uz = box[5]!, vx = box[6]!, vy = box[7]!, vz = box[8]!, wx = box[9]!, wy = box[10]!, wz = box[11]!;
-    const hu = box[12]!, hv = box[13]!, hw = box[14]!, iu = hu - least, iv = hv - least, iw = hw - least, reach = range * range, step = EMISSIVE_CELL_SIZE;
-    for (let z = az; z < bz; z++) for (let y = ay; y < by; y++) {
-      let index = (((z - z0) * h + (y - y0)) * w + (ax - x0)) * SUMS;
-      const dy = (y + 0.5) * step - py, dz = (z + 0.5) * step - pz;
-      for (let x = ax; x < bx; x++, index += SUMS) {
-        // How far the box is, and where its light comes from: the nearest point of its core, which is the middle of a cube
-        // and the line through a tube. So the floor a lamp stands on is lit from above, and beside a tube all along it.
-        const dx = (x + 0.5) * step - px, u = dx * ux + dy * uy + dz * uz, v = dx * vx + dy * vy + dz * vz, t = dx * wx + dy * wy + dz * wz;
-        const pu = u > hu ? u - hu : u < -hu ? u + hu : 0, pv = v > hv ? v - hv : v < -hv ? v + hv : 0, pw = t > hw ? t - hw : t < -hw ? t + hw : 0;
-        const squared = pu * pu + pv * pv + pw * pw;
-        if (squared >= reach) continue;
-        const cu = u > iu ? u - iu : u < -iu ? u + iu : 0, cv = v > iv ? v - iv : v < -iv ? v + iv : 0, cw = t > iw ? t - iw : t < -iw ? t + iw : 0;
-        const share = squared / reach, window = 1 - share * share, from = radius + Math.sqrt(squared);
-        const strength = window * window * own / (from * from + SOFTNESS), toward = -strength * luminance / (Math.sqrt(cu * cu + cv * cv + cw * cw) + 1);
-        sums[index]! += red * strength; sums[index + 1]! += green * strength; sums[index + 2]! += blue * strength;
-        sums[index + 3]! += (cu * ux + cv * vx + cw * wx) * toward;
-        sums[index + 4]! += (cu * uy + cv * vy + cw * wy) * toward;
-        sums[index + 5]! += (cu * uz + cv * vz + cw * wz) * toward;
+    if (!first) return null;
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity], changed: Held[] = [];
+    let cost = 0;
+    const join = (emitter: Emitter): void => {
+      pending.delete(emitter);
+      for (const held of [emitter.now, emitter.next]) {
+        if (!held || (held === emitter.now && emitter.next && sameFalloff(held, emitter.next))) continue;
+        changed.push(held);
+        held.pass = changed;
+        held.gone = held !== emitter.next;
+        cost += cellsOf(held) * (1 + ((held.falloff ?? emitter.now?.falloff) ? KEPT : WORKED_OUT));
+        for (let axis = 0; axis < 3; axis++) { low[axis] = Math.min(low[axis]!, held.low[axis]!); high[axis] = Math.max(high[axis]!, held.high[axis]!); }
+      }
+      this.take(emitter);
+    };
+    join(first);
+    // Whatever touches a light of the pass joins it, until none does or the pass is long enough.
+    for (let index = 0; index < changed.length && pending.size && cost < PASS_SHARES * EMISSIVE_FRAME_WORK; index++) {
+      const other = changed[index]!;
+      this.work += pending.size * LOOKED;
+      for (const emitter of pending) {
+        if (cost >= PASS_SHARES * EMISSIVE_FRAME_WORK) break;
+        if (touches((emitter.next ?? emitter.now)!, other)) join(emitter);
       }
     }
+    const at = low.map((value, axis) => Math.max(value, origin[axis]!)) as Box["at"];
+    const size = high.map((value, axis) => Math.min(value, origin[axis]! + GRID[axis]!) - at[axis]!) as Box["size"];
+    return { at, size, done: 0, whole: false, changed };
   }
 
-  private write(x0: number, y0: number, z0: number, w: number, h: number, d: number): void {
-    const { bits, data } = this, directions = LAYERS * GY * GX * 4, first = wrap(x0, GX);
-    let index = 0;
-    for (let z = 0; z < d; z++) {
-      const layer = wrap(z0 + z, GZ), copy = layer === 0 ? LAYERS - 1 : layer === GZ - 1 ? 0 : -1;
-      for (let y = 0; y < h; y++) {
-        const row = ((layer + 1) * GY + wrap(y0 + y, GY)) * GX, copied = copy < 0 ? -1 : (copy * GY + wrap(y0 + y, GY)) * GX;
-        for (let x = 0, column = first; x < w; x++, index += SUMS, column = column + 1 === GX ? 0 : column + 1) {
-          const texel = (row + column) * 4, toward = texel + directions;
-          data[texel] = half(bits[index]!); data[texel + 1] = half(bits[index + 1]!); data[texel + 2] = half(bits[index + 2]!);
-          data[toward] = half(bits[index + 3]!); data[toward + 1] = half(bits[index + 4]!); data[toward + 2] = half(bits[index + 5]!);
-          if (copied < 0) continue;
-          const other = (copied + column) * 4;
-          for (let part = 0; part < 3; part++) { data[other + part] = data[texel + part]!; data[other + directions + part] = data[toward + part]!; }
+  /** Works out the layers `from` to `to` of a pass from every light, as far as the window still holds them. */
+  private fill({ at, size, changed }: Pick<Job, "at" | "size" | "changed">, from: number, to: number): void {
+    const { origin, near, sums, rounded } = this;
+    const x0 = Math.max(at[0], origin[0]), x1 = Math.min(at[0] + size[0], origin[0] + GX), y0 = Math.max(at[1], origin[1]), y1 = Math.min(at[1] + size[1], origin[1] + GY);
+    this.work++;
+    if (x0 >= x1 || y0 >= y1) return;
+    if (changed && from === 0) this.work += this.emitters.size * LOOKED;
+    if (changed && from === 0) for (const { now } of this.emitters.values()) if (now && changed.some((other) => touches(now, other))) this.keep(now);
+    const meets = (held: Held, z: number) => held.low[2]! <= z && held.high[2]! > z && held.low[0]! < x1 && held.high[0]! > x0 && held.low[1]! < y1 && held.high[1]! > y0;
+    for (let z = Math.max(at[2] + from, origin[2]); z < Math.min(at[2] + to, origin[2] + GZ); z++) {
+      near.length = 0;
+      this.work += this.emitters.size * LOOKED;
+      // What a light was decides which cells are worked out, and adds nothing to them. The others always in one order, so that
+      // the same lights give the same bits.
+      if (changed) for (const held of changed) if (held.gone && meets(held, z)) near.push(held);
+      for (const { now } of this.emitters.values()) if (now && meets(now, z)) near.push(now);
+      if (this.spans.length < near.length * 2) this.spans = new Int32Array(near.length * 4);
+      const { spans } = this, count = near.length;
+      for (let y = y0; y < y1; y++) {
+        let first = changed ? x1 : x0, last = changed ? x0 : x1;
+        for (let index = 0; index < count; index++) {
+          this.span(near[index]!, y, z, index * 2);
+          // From the first to the last cell of the row that a changed light reached or reaches.
+          if (changed && near[index]!.pass === changed && spans[index * 2]! < spans[index * 2 + 1]!) { if (spans[index * 2]! < first) first = spans[index * 2]!; if (spans[index * 2 + 1]! > last) last = spans[index * 2 + 1]!; }
         }
+        this.work += count * SPANNED;
+        if (first < x0) first = x0;
+        if (last > x1) last = x1;
+        if (first >= last) continue;
+        const cells = last - first;
+        sums.fill(0, 0, cells * SUMS);
+        for (let index = 0; index < count; index++) {
+          const a = spans[index * 2]!, b = spans[index * 2 + 1]!, held = near[index]!;
+          if (!held.gone) this.add(held, y, z, a > first ? a : first, b < last ? b : last, first, a, b);
+        }
+        if (!this.halves) for (let index = 0; index < cells * SUMS; index++) rounded[index] = sums[index]!;
+        this.write(first, y, z, cells);
+        this.work += cells;
       }
+    }
+  }
+
+  /** Keeps the falloff of a light that a second pass finds where it was, as far as there is room. */
+  private keep(held: Held): void {
+    held.passes++;
+    if (held.falloff || held.passes < 2) return;
+    const [w, h, d] = [0, 1, 2].map((axis) => held.high[axis]! - held.low[axis]!) as [number, number, number], count = w * h * d * 4;
+    if (this.kept + count > KEPT_NUMBERS) return;
+    this.kept += count;
+    held.falloff = { numbers: new Float32Array(count), rows: new Uint8Array(h * d) };
+  }
+
+  /** Finds the cells of a row within the ball around a light and its range, into `spans` at `slot`; none where the first is not below the last. */
+  private span({ box, reach, low, high }: Held, y: number, z: number, slot: number): void {
+    const { spans } = this, dy = (y + 0.5) * EMISSIVE_CELL_SIZE - box[1]!, dz = (z + 0.5) * EMISSIVE_CELL_SIZE - box[2]!, left = reach * reach - dy * dy - dz * dz;
+    spans[slot] = spans[slot + 1] = 0;
+    if (left <= 0 || y < low[1]! || y >= high[1]!) return;
+    const half = Math.sqrt(left) / EMISSIVE_CELL_SIZE, middle = box[0]! / EMISSIVE_CELL_SIZE - 0.5;
+    spans[slot] = Math.max(low[0]!, Math.ceil(middle - half));
+    spans[slot + 1] = Math.min(high[0]!, Math.floor(middle + half) + 1);
+  }
+
+  /** Adds a light to the cells `x0` to `x1` of a row whose sums begin at cell `first`; it reaches the cells `a` to `b` of the row. */
+  private add(held: Held, y: number, z: number, x0: number, x1: number, first: number, a: number, b: number): void {
+    if (x0 >= x1) return;
+    const { sums } = this, { falloff, low, high, luminance } = held, red = held.color[0], green = held.color[1], blue = held.color[2];
+    let numbers: Float32Array = this.row, at = 0;
+    if (falloff) {
+      const w = high[0]! - low[0]!, line = (z - low[2]!) * (high[1]! - low[1]!) + y - low[1]!, start = line * w * 4;
+      numbers = falloff.numbers;
+      // The whole row at once: another pass may ask for other cells of it.
+      if (falloff.rows[line]) this.work += (x1 - x0) * KEPT;
+      else { this.workOut(held, y, z, a, b, numbers, start + (a - low[0]!) * 4); falloff.rows[line] = 1; }
+      at = start + (x0 - low[0]!) * 4;
+    } else this.workOut(held, y, z, x0, x1, numbers, 0);
+    for (let index = (x0 - first) * SUMS, end = (x1 - first) * SUMS; index < end; index += SUMS, at += 4) {
+      const strength = numbers[at]!;
+      if (strength === 0) continue;
+      sums[index] = sums[index]! + red * strength; sums[index + 1] = sums[index + 1]! + green * strength; sums[index + 2] = sums[index + 2]! + blue * strength;
+      sums[index + 3] = sums[index + 3]! + numbers[at + 1]! * luminance; sums[index + 4] = sums[index + 4]! + numbers[at + 2]! * luminance; sums[index + 5] = sums[index + 5]! + numbers[at + 3]! * luminance;
+    }
+  }
+
+  /** How much of a light reaches the cells `x0` to `x1` of a row, and from where, into `numbers` from `at` on. */
+  private workOut({ box, range, radius }: Held, y: number, z: number, x0: number, x1: number, numbers: Float32Array, at: number): void {
+    this.work += (x1 - x0) * WORKED_OUT;
+    const own = radius * radius, px = box[0]!, ux = box[3]!, uy = box[4]!, uz = box[5]!, vx = box[6]!, vy = box[7]!, vz = box[8]!, wx = box[9]!, wy = box[10]!, wz = box[11]!;
+    const hu = box[12]!, hv = box[13]!, hw = box[14]!, least = Math.min(hu, hv, hw), iu = hu - least, iv = hv - least, iw = hw - least, reach = range * range, step = EMISSIVE_CELL_SIZE;
+    const dy = (y + 0.5) * step - box[1]!, dz = (z + 0.5) * step - box[2]!;
+    for (let x = x0; x < x1; x++, at += 4) {
+      // How far the box is, and where its light comes from: the nearest point of its core, which is the middle of a cube
+      // and the line through a tube. So the floor a lamp stands on is lit from above, and beside a tube all along it.
+      const dx = (x + 0.5) * step - px, u = dx * ux + dy * uy + dz * uz, v = dx * vx + dy * vy + dz * vz, t = dx * wx + dy * wy + dz * wz;
+      const pu = u > hu ? u - hu : u < -hu ? u + hu : 0, pv = v > hv ? v - hv : v < -hv ? v + hv : 0, pw = t > hw ? t - hw : t < -hw ? t + hw : 0;
+      const squared = pu * pu + pv * pv + pw * pw;
+      if (squared >= reach) { numbers[at] = 0; continue; }
+      const cu = u > iu ? u - iu : u < -iu ? u + iu : 0, cv = v > iv ? v - iv : v < -iv ? v + iv : 0, cw = t > iw ? t - iw : t < -iw ? t + iw : 0;
+      const share = squared / reach, window = 1 - share * share, from = radius + Math.sqrt(squared);
+      const strength = window * window * own / (from * from + SOFTNESS), toward = -strength / (Math.sqrt(cu * cu + cv * cv + cw * cw) + 1);
+      numbers[at] = strength;
+      numbers[at + 1] = (cu * ux + cv * vx + cw * wx) * toward;
+      numbers[at + 2] = (cu * uy + cv * vy + cw * wy) * toward;
+      numbers[at + 3] = (cu * uz + cv * vz + cw * wz) * toward;
+    }
+  }
+
+  /** The row's sums as texels, with its copy beyond an end of the texture. */
+  private write(x0: number, y: number, z: number, w: number): void {
+    const { bits, data, halves, sums } = this, directions = LAYERS * GY * GX * 4;
+    const layer = wrap(z, GZ), copy = layer === 0 ? LAYERS - 1 : layer === GZ - 1 ? 0 : -1, line = wrap(y, GY);
+    const row = ((layer + 1) * GY + line) * GX, copied = copy < 0 ? -1 : (copy * GY + line) * GX;
+    for (let x = 0, index = 0, column = wrap(x0, GX); x < w; x++, index += SUMS, column = column + 1 === GX ? 0 : column + 1) {
+      const texel = (row + column) * 4, toward = texel + directions;
+      if (halves) {
+        const red = sums[index]!, green = sums[index + 1]!, blue = sums[index + 2]!;
+        halves[texel] = red < MOST ? red : MOST; halves[texel + 1] = green < MOST ? green : MOST; halves[texel + 2] = blue < MOST ? blue : MOST;
+        halves[toward] = sums[index + 3]!; halves[toward + 1] = sums[index + 4]!; halves[toward + 2] = sums[index + 5]!;
+      } else {
+        data[texel] = half(bits[index]!); data[texel + 1] = half(bits[index + 1]!); data[texel + 2] = half(bits[index + 2]!);
+        data[toward] = half(bits[index + 3]!); data[toward + 1] = half(bits[index + 4]!); data[toward + 2] = half(bits[index + 5]!);
+      }
+      if (copied < 0) continue;
+      const other = (copied + column) * 4;
+      for (let part = 0; part < 3; part++) { data[other + part] = data[texel + part]!; data[other + directions + part] = data[toward + part]!; }
     }
   }
 
@@ -389,6 +533,10 @@ export class EmissiveLight {
   private readonly scene: Scene;
   private readonly reader: ReturnType<EmissiveLightHost["openReader"]>;
   private readonly touched = new Set<AbstractMesh>();
+  /** Materials with a parameter written since the last frame, however often. */
+  private readonly changed = new Set<Material>();
+  /** What each Material gives off, until one of its parameters is written. */
+  private readonly given = new WeakMap<Material, Pick<EmissiveSource, "color" | "range">>();
   /** Each glowing mesh with how many lights it has: one a part that glows. */
   private readonly lit = new Map<AbstractMesh, number>();
   private readonly keys = new WeakMap<AbstractMesh, object[]>();
@@ -427,7 +575,8 @@ export class EmissiveLight {
 
   /** A Material's light changed: its color, by a parameter. */
   materialChanged(material: Material): void {
-    for (const mesh of this.lit.keys()) if (this.materials(mesh).includes(material)) this.touched.add(mesh);
+    this.changed.add(material);
+    this.given.delete(material);
   }
 
   /** The next frame builds the whole volume at once, for a Scene that loads. */
@@ -439,6 +588,11 @@ export class EmissiveLight {
   update(camera: Camera): void {
     const { touched, volume, eye, forward } = this, before = volume.work;
     if (!this.reader.drain(this.note)) for (const mesh of this.scene.meshes) touched.add(mesh);
+    if (this.changed.size) {
+      for (const mesh of this.lit.keys()) if (this.wears(mesh.material)) touched.add(mesh);
+      volume.work += this.lit.size * LOOKED;
+      this.changed.clear();
+    }
     if (touched.size) {
       // Each in its turn: one that moves every frame goes to the end of the list.
       const until = volume.hidden ? Infinity : before + EMISSIVE_FRAME_WORK * READ_SHARE;
@@ -473,6 +627,24 @@ export class EmissiveLight {
     this.reader.dispose();
   }
 
+  private lightOf(material: Material, source: NonNullable<ReturnType<EmissiveLightHost["sourceOf"]>>): Pick<EmissiveSource, "color" | "range"> {
+    let light = this.given.get(material);
+    if (!light) {
+      this.given.set(material, light = lightOf(source));
+      this.volume.work += GIVEN;
+    }
+    return light;
+  }
+
+  /** Whether `material`, or a part of it, was written to. */
+  private wears(material: Material | null): boolean {
+    if (!material) return false;
+    if (this.changed.has(material)) return true;
+    const parts = (material as MultiMaterial).subMaterials;
+    if (parts) for (const part of parts) if (part && this.changed.has(part)) return true;
+    return false;
+  }
+
   private materials(mesh: AbstractMesh): (Material | null)[] {
     const material = mesh.material as MultiMaterial | null;
     return material?.subMaterials ?? [material];
@@ -494,22 +666,22 @@ export class EmissiveLight {
     const parts = material.subMaterials ? mesh.subMeshes : [null];
     for (let index = 0; index < Math.max(parts.length, keys.length); index++) {
       const part = parts[index], own = part === undefined ? null : part ? part.getMaterial() : material, source = own && host.sourceOf(own);
-      this.volume.set(keys[index] ??= {}, source ? { box: boxOf(mesh, (part ?? mesh).getBoundingInfo().boundingBox), ...lightOf(source) } : null);
+      this.volume.set(keys[index] ??= {}, source ? { box: boxOf(mesh, (part ?? mesh).getBoundingInfo().boundingBox), ...this.lightOf(own!, source) } : null);
     }
     this.lit.set(mesh, keys.length);
   }
 }
 
 /** A local box as the mesh places it: the middle, three unit axes and the half sizes along them. */
-function boxOf(mesh: AbstractMesh, { center, extendSize }: { center: { x: number; y: number; z: number }; extendSize: { x: number; y: number; z: number } }): number[] {
-  const { m } = mesh.getWorldMatrix(), half = [extendSize.x, extendSize.y, extendSize.z], axes: number[] = [], sizes: number[] = [];
+function boxOf(mesh: AbstractMesh, { center: { x, y, z }, extendSize }: { center: { x: number; y: number; z: number }; extendSize: { x: number; y: number; z: number } }): number[] {
+  const { m } = mesh.getWorldMatrix(), box = new Array<number>(15);
   for (let axis = 0; axis < 3; axis++) {
-    const x = m[axis * 4]!, y = m[axis * 4 + 1]!, z = m[axis * 4 + 2]!, length = Math.hypot(x, y, z) || 1;
-    axes.push(x / length, y / length, z / length);
-    sizes.push(half[axis]! * length);
+    const at = axis * 4, along = axis * 3 + 3, length = Math.hypot(m[at]!, m[at + 1]!, m[at + 2]!) || 1;
+    box[axis] = x * m[axis]! + y * m[4 + axis]! + z * m[8 + axis]! + m[12 + axis]!;
+    box[along] = m[at]! / length; box[along + 1] = m[at + 1]! / length; box[along + 2] = m[at + 2]! / length;
+    box[12 + axis] = (axis === 0 ? extendSize.x : axis === 1 ? extendSize.y : extendSize.z) * length;
   }
-  const middle = [0, 1, 2].map((axis) => center.x * m[axis]! + center.y * m[4 + axis]! + center.z * m[8 + axis]! + m[12 + axis]!);
-  return [...middle, ...axes, ...sizes];
+  return box;
 }
 
 /** What a Material gives off now. An Emissive that only the GPU works out gives no light: the Inspector asks for a Custom color. */
