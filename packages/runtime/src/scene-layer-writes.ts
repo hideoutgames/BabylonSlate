@@ -33,18 +33,22 @@ export class SceneLayerWrites {
 
   /** Whether one of the actors given another pose since, by anything but physics, is one that `matters`; the others are forgotten. */
   anyPosed(matters: (actor: Actor) => boolean): boolean {
-    for (const actor of this.posed) {
+    if (this.posed.size > 0) for (const actor of this.posed) {
       if (!actor.destroyed && matters(actor)) return true;
       this.posed.delete(actor);
     }
     return false;
   }
 
+  private readonly forgetPose = (actor: Actor): void => { this.posed.delete(actor); };
+
   /** The layer's actors as they are now are known: only later writes count. Before the first call none are noted. */
   take(layerId: string): void {
     const written = this.byLayer.get(layerId);
     if (written) {
-      for (const actor of written) this.posed.delete(actor);
+      // Asked for each layer in every tick, most of which were written nothing.
+      if (written.size === 0) return;
+      written.forEach(this.forgetPose);
       written.clear();
     }
     else this.byLayer.set(layerId, new Set());

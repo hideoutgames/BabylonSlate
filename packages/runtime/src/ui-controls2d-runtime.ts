@@ -31,6 +31,11 @@ const numericClasses = new Set(["2DSliderComponent", "2DNumericInputComponent", 
 const checkedClasses = new Set(["2DCheckboxComponent", "2DRadioButtonComponent", "2DToggleComponent"]);
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
+/** Every property of a control, in the order it is stored in: what `parseUIControl2DProperties` reads, it answers under the same name. */
+const PROPERTY_KEYS = Object.keys(parseUIControl2DProperties("2DSliderComponent")) as readonly (keyof UIControl2DProperties)[];
+/** What a control is parsed from, written over for each: nothing of it is kept in what it is parsed into. */
+const source: Record<string, unknown> = {};
+
 /** Component state is authoritative; render hosts only propose input values. */
 export class UIControls2DRuntime {
   private readonly previous = new WeakMap<ActorComponent, UIControl2DProperties>();
@@ -77,7 +82,9 @@ export class UIControls2DRuntime {
   }
 
   private read(component: ActorComponent): UIControl2DProperties {
-    return parseUIControl2DProperties(component.classId, Object.fromEntries(component.variables));
+    // By name from the live variables: a value that a script moves is read anew several times at each write.
+    for (let index = 0; index < PROPERTY_KEYS.length; index += 1) source[PROPERTY_KEYS[index]!] = component.variables.get(PROPERTY_KEYS[index]!);
+    return parseUIControl2DProperties(component.classId, source);
   }
 
   /** Normalize persisted values so graph getters and the displayed values agree. */
@@ -102,7 +109,10 @@ export class UIControls2DRuntime {
     // Array values (`options`, `tint`) are copied so a script editing the variable in place cannot reach the properties already emitted.
     // Min and Max stay as they were set: a graph sets them one after the other, and in between Min may be above Max.
     const range = authoredUIControl2DRange(component.classId, { min: component.getVariable("min"), max: component.getVariable("max") });
-    for (const [key, value] of Object.entries({ ...properties, ...range })) component.setVariable(key, Array.isArray(value) ? [...value] : value);
+    for (let index = 0; index < PROPERTY_KEYS.length; index += 1) {
+      const key = PROPERTY_KEYS[index]!, value: unknown = key === "min" ? range.min : key === "max" ? range.max : properties[key];
+      component.setVariable(key, Array.isArray(value) ? [...value] : value);
+    }
     this.previous.set(component, properties);
   }
 

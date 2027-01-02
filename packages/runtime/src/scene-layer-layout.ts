@@ -109,6 +109,9 @@ const sameValue = (a: unknown, b: unknown): boolean => a === b || (a !== a && b 
 const sameTraits = (a: OverlayLayoutTraits | null, b: OverlayLayoutTraits): boolean =>
   !!a && a.layout === b.layout && a.canvas === b.canvas && (a.layout || a.canvas || a.visibility === b.visibility);
 
+/** Those of `actors` that are in the layer. */
+const actorsOf = (layerId: string, actors: readonly Actor[]): Actor[] => actors.filter((actor) => actor.sceneLayerId === layerId && !actor.destroyed);
+
 /**
  * Lays Scene Layers out. Retains design poses while arranging; script transform edits replace the design pose.
  *
@@ -342,65 +345,104 @@ export class SceneLayerLayout {
    */
   update(layerId: string, actors: readonly Actor[], texturePixelSizes: Readonly<Record<string, { width: number; height: number }>> = {}, safeAreaInsets: Partial<OverlaySafeAreaInsets> = {}, text?: SceneLayerLayoutText, canvas?: OverlayLayoutCanvas): { entries: ReadonlyMap<string, OverlayLayoutEntry> } | null {
     const inputs = text?.inputs;
-    const safeArea = [safeAreaInsets.left, safeAreaInsets.right, safeAreaInsets.top, safeAreaInsets.bottom];
     let state = this.layers.get(layerId);
     if (!state) this.layers.set(layerId, state = createState());
     // Written again only for another object: each tick hands on the canvas it had.
     if (state.canvasSeen !== canvas) { state.canvasSeen = canvas; state.canvasSeenKey = canvas ? JSON.stringify(canvas) : ""; }
-    const canvasKey = state.canvasSeenKey;
-    const { textures } = state;
     // A layout that threw half way: everything is read, laid out and sent again.
-    const retry = state.incomplete;
-    let all = state.traits === null || retry || state.fontsRevision !== inputs?.fontsRevision || state.canvas !== canvasKey ||
-      safeArea.some((inset, side) => !sameValue(inset, state.safeArea[side]));
+    const retry = state.incomplete, { safeArea } = state;
+    const all = state.traits === null || retry || state.fontsRevision !== inputs?.fontsRevision || state.canvas !== state.canvasSeenKey ||
+      !sameValue(safeAreaInsets.left, safeArea[0]) || !sameValue(safeAreaInsets.right, safeArea[1]) ||
+      !sameValue(safeAreaInsets.top, safeArea[2]) || !sameValue(safeAreaInsets.bottom, safeArea[3]);
     // Some text revealed letters or draws another text: only the Rich Texts can tell which.
     const revealed = state.revealRevision !== inputs?.revealRevision && state.richText;
     const written = retry ? undefined : this.writes?.written(layerId);
-    const changed: SceneLayerActorRecord[] = [], added: Actor[] = [], left: SceneLayerActorRecord[] = [];
-    const inLayer = (actor: Actor) => actor.sceneLayerId === layerId && !actor.destroyed;
+    // The check below runs for every layer in every tick, and in most finds nothing: it makes no list and no function then,
+    // which is why what follows a change stands in a function of its own.
+    const changes = this.changes;
+    changes.changed.length = changes.added.length = changes.left.length = 0;
+    changes.all = all;
     let listed: Actor[] | null = null;
     if (written && state.list === actors) {
-      const check = (record: SceneLayerActorRecord) => { if (!record.holds(inputs, revealed)) changed.push(record); };
-      for (const actor of written) {
-        const record = state.records.get(actor.guid);
-        if (record?.actor !== actor) continue;
-        if (!inLayer(actor)) { listed = actors.filter(inLayer); break; }
-        check(record);
+      if (written.size > 0) {
+        const check = this.checking;
+        check.state = state; check.layerId = layerId; check.inputs = inputs; check.revealed = revealed; check.elsewhere = false;
+        written.forEach(this.checkWritten);
+        if (check.elsewhere) listed = actorsOf(layerId, actors);
       }
-      if (revealed && !listed) for (const record of state.records.values()) if (record.richText && !written.has(record.actor)) check(record);
-    } else listed = actors.filter(inLayer);
-    if (listed) {
-      changed.length = 0;
-      let before = -1, kept = 0;
-      for (const actor of listed) {
-        const record = state.records.get(actor.guid);
-        if (record?.actor !== actor) { added.push(actor); continue; }
-        kept++;
-        // List order is layout order: actors that changed places lay out again in theirs.
-        if (record.index < before) all = true;
-        before = record.index;
-        // After a layout that threw, what it read of an actor may never have been laid out, or have been put back since.
-        if (retry || (!written || written.has(actor) || revealed && record.richText) && !record.holds(inputs, revealed)) changed.push(record);
-      }
-      if (kept < state.records.size) {
-        const live = new Set(listed);
-        for (const record of state.records.values()) if (!live.has(record.actor)) left.push(record);
-      }
-    }
-    const measured = new Set<string>();
-    for (const [guid, size] of textures) {
-      const now = texturePixelSizes[guid];
-      if (sameValue(now?.width, size.width) && sameValue(now?.height, size.height)) continue;
-      measured.add(guid);
-      textures.set(guid, { width: now?.width, height: now?.height });
-    }
-    this.unchanged = !all && !measured.size && !changed.length && !added.length && !left.length;
+      if (revealed && !listed) for (const record of state.records.values()) if (record.richText && !written.has(record.actor) && !record.holds(inputs, revealed)) changes.changed.push(record);
+    } else listed = actorsOf(layerId, actors);
+    if (listed) this.listChanges(state, listed, written, inputs, revealed, retry);
+    this.unchanged = !changes.all && !this.texturesChanged(state, texturePixelSizes) && !changes.changed.length && !changes.added.length && !changes.left.length;
     if (this.unchanged) {
       // Whatever was written is not read by the layout: only later writes count.
       state.list = actors;
       state.revealRevision = inputs?.revealRevision;
       this.writes?.take(layerId);
       return null;
+    }
+    return this.layOut(layerId, state, actors, listed, texturePixelSizes, safeAreaInsets, text, canvas, retry);
+  }
+
+  /** What `update` found changed in the layer under way. Lists of its own: nothing of them is kept past it. */
+  private readonly changes = { changed: [] as SceneLayerActorRecord[], added: [] as Actor[], left: [] as SceneLayerActorRecord[], all: false };
+  /** What `checkWritten` checks against, and whether an actor that was written is in the layer no more. */
+  private readonly checking: { state: LayerState | null; layerId: string; inputs: SceneLayerTextInputs | undefined; revealed: boolean; elsewhere: boolean } =
+    { state: null, layerId: "", inputs: undefined, revealed: false, elsewhere: false };
+  private readonly checkWritten = (actor: Actor): void => {
+    const check = this.checking, record = check.elsewhere ? undefined : check.state!.records.get(actor.guid);
+    if (record?.actor !== actor) return;
+    if (actor.sceneLayerId !== check.layerId || actor.destroyed) check.elsewhere = true;
+    else if (!record.holds(check.inputs, check.revealed)) this.changes.changed.push(record);
+  };
+
+  /** Finds, among the actors a layer lists now, those that changed, came or left. */
+  private listChanges(state: LayerState, listed: readonly Actor[], written: ReadonlySet<Actor> | undefined, inputs: SceneLayerTextInputs | undefined, revealed: boolean, retry: boolean): void {
+    const { changed, added, left } = this.changes;
+    changed.length = 0;
+    let before = -1, kept = 0;
+    for (const actor of listed) {
+      const record = state.records.get(actor.guid);
+      if (record?.actor !== actor) { added.push(actor); continue; }
+      kept++;
+      // List order is layout order: actors that changed places lay out again in theirs.
+      if (record.index < before) this.changes.all = true;
+      before = record.index;
+      // After a layout that threw, what it read of an actor may never have been laid out, or have been put back since.
+      if (retry || (!written || written.has(actor) || revealed && record.richText) && !record.holds(inputs, revealed)) changed.push(record);
+    }
+    if (kept < state.records.size) {
+      const live = new Set(listed);
+      for (const record of state.records.values()) if (!live.has(record.actor)) left.push(record);
+    }
+  }
+
+  /** Whether an image the layout measured has another size now. */
+  private texturesChanged({ textures }: LayerState, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>): boolean {
+    if (textures.size === 0) return false;
+    this.sizesNow = texturePixelSizes;
+    this.sizeChanged = false;
+    textures.forEach(this.checkSize);
+    return this.sizeChanged;
+  }
+  private sizesNow: Readonly<Record<string, { width: number; height: number }>> = {};
+  private sizeChanged = false;
+  private readonly checkSize = (size: { width: unknown; height: unknown }, guid: string): void => {
+    const now = this.sizesNow[guid];
+    if (!sameValue(now?.width, size.width) || !sameValue(now?.height, size.height)) this.sizeChanged = true;
+  };
+
+  /** Lays out what `changes` says changed. */
+  private layOut(layerId: string, state: LayerState, actors: readonly Actor[], listed: readonly Actor[] | null, texturePixelSizes: Readonly<Record<string, { width: number; height: number }>>,
+    safeAreaInsets: Partial<OverlaySafeAreaInsets>, text: SceneLayerLayoutText | undefined, canvas: OverlayLayoutCanvas | undefined, retry: boolean): { entries: ReadonlyMap<string, OverlayLayoutEntry> } | null {
+    const inputs = text?.inputs, { changed, added, left } = this.changes, { textures } = state;
+    let { all } = this.changes;
+    const measured = new Set<string>();
+    for (const [guid, size] of textures) {
+      const now = texturePixelSizes[guid];
+      if (sameValue(now?.width, size.width) && sameValue(now?.height, size.height)) continue;
+      measured.add(guid);
+      textures.set(guid, { width: now?.width, height: now?.height });
     }
     state.incomplete = true;
     state.texturePixelSizes = texturePixelSizes;
@@ -561,8 +603,8 @@ export class SceneLayerLayout {
       record.take(inputs);
     }
     state.traits = traits;
-    state.safeArea = safeArea;
-    state.canvas = canvasKey;
+    state.safeArea = [safeAreaInsets.left, safeAreaInsets.right, safeAreaInsets.top, safeAreaInsets.bottom];
+    state.canvas = state.canvasSeenKey;
     state.fontsRevision = inputs?.fontsRevision;
     state.revealRevision = inputs?.revealRevision;
     state.richText = false;

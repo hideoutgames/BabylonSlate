@@ -21,12 +21,14 @@ export function actorWorldTransform(
   actor: Actor,
   actorsByGuid: Pick<ReadonlyMap<string, Actor>, "get">,
 ): Transform | null {
-  const chain = [actor.transform];
   let parentId = actorParentGuid(actor);
-  const visited = new Set([actor.guid]);
+  // Asked for every focus target in every tick, most of which stand in their layer alone.
+  if (!parentId) return actor.transform;
+  const chain = [actor.transform];
+  const visited = [actor.guid];
   while (parentId) {
-    if (visited.has(parentId)) return null;
-    visited.add(parentId);
+    if (visited.includes(parentId)) return null;
+    visited.push(parentId);
     const parent = actorsByGuid.get(parentId);
     if (!parent) break;
     if (parent.destroyed) return null;

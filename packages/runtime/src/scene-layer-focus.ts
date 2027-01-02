@@ -264,12 +264,12 @@ export class SceneLayerFocusNavigation {
     // A Not Hit-Testable actor's own components take no focus; nor does anything a Self and All Children one holds.
     if (!available(actor) || !takesFocus(actor) || !this.host.canRun(actor)) return;
     const byGuid = this.actors;
-    const visited = new Set<string>([actor.guid]);
     let parentId = actorParentGuid(actor), child = actor;
+    const visited: Set<string> | null = parentId ? new Set([actor.guid]) : null;
     while (parentId) {
       const parent = byGuid.get(parentId);
-      if (!parent || visited.has(parentId) || !available(parent) || !layerParentHoldsInput(parent, child) || parent.sceneLayerId !== actor.sceneLayerId) return;
-      visited.add(parentId);
+      if (!parent || visited!.has(parentId) || !available(parent) || !layerParentHoldsInput(parent, child) || parent.sceneLayerId !== actor.sceneLayerId) return;
+      visited!.add(parentId);
       child = parent;
       parentId = actorParentGuid(parent);
     }
@@ -282,13 +282,13 @@ export class SceneLayerFocusNavigation {
       if (component.getVariable("focused") === undefined) component.setVariable("focused", false);
       if (!result) continue;
       const chain = [component.transform];
-      const seen = new Set([component.guid]);
       let attachment = component.parentId;
+      const seen: Set<string> | null = attachment ? new Set([component.guid]) : null;
       let eligible = true;
       while (attachment) {
         const parent = actor.components.find((entry) => entry.guid === attachment || entry.sourceId === attachment);
-        if (!parent || seen.has(parent.guid) || !available(parent) || !holdsFocus(parent)) { eligible = false; break; }
-        seen.add(parent.guid);
+        if (!parent || seen!.has(parent.guid) || !available(parent) || !holdsFocus(parent)) { eligible = false; break; }
+        seen!.add(parent.guid);
         chain.unshift(parent.transform);
         attachment = parent.parentId;
       }

@@ -198,7 +198,7 @@ export class RuntimePropertyWrites {
     if ((propertyName === "opacity" || propertyName === "tint") && supportsOverlayVisualStyle(component.classId)) {
       const slotId = this.host.renderSlots().recordedSlot(owner);
       if (slotId !== undefined) this.host.emit({ type: "setOverlayVisualStyle", slotId, componentId: component.guid,
-        style: parseOverlayVisualStyle(Object.fromEntries(component.variables)) });
+        style: parseOverlayVisualStyle({ opacity: component.variables.get("opacity"), tint: component.variables.get("tint") }) });
       return;
     }
     // A Sprite's Tint and flips change only how its quad draws: no rebuild, no collider change.

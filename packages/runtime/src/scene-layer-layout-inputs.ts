@@ -68,7 +68,8 @@ export function layoutProperties(component: ActorComponent, text?: SceneLayerTex
 /** Whether `layoutProperties(component, text)` would equal `recorded`, without building it. */
 export function sameLayoutProperties(component: ActorComponent, recorded: Readonly<Record<string, unknown>>, text?: SceneLayerTextInputs): boolean {
   const rich = !!text && component.classId === "2DRichTextComponent";
-  for (const key of LAYOUT_PROPERTY_KEYS) {
+  for (let index = 0; index < LAYOUT_PROPERTY_KEYS.length; index += 1) {
+    const key = LAYOUT_PROPERTY_KEYS[index]!;
     if (rich && key === "text") continue;
     const value = component.getVariable(key);
     // A recorded value is never undefined, so an unset key compares as undefined on both sides.
@@ -79,16 +80,16 @@ export function sameLayoutProperties(component: ActorComponent, recorded: Readon
     if ((typeof drawn === "string" ? drawn : isLayoutValue(component.getVariable("text")) ? component.getVariable("text") : undefined) !== recorded.text) return false;
     if (text!.revealedUnits(component) !== recorded[OVERLAY_LAYOUT_REVEALED_KEY]) return false;
   }
-  for (const key of OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS) {
-    const value = component.getVariable(key), read = recorded[key];
+  for (let index = 0; index < OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS.length; index += 1) {
+    const key = OVERLAY_PANEL_BOX_LAYOUT_LIST_KEYS[index]!, value = component.getVariable(key), read = recorded[key];
     if (!Array.isArray(value)) { if (read !== undefined) return false; continue; }
     if (!Array.isArray(read) || !sameGridFill(value, read)) return false;
   }
-  const blocks = componentLayoutBlocks(component);
-  return sameLayoutBlock(blocks.layoutSlot, recorded.layoutSlot as object | undefined) &&
-    sameLayoutBlock(blocks.layoutContainer, recorded.layoutContainer as object | undefined) &&
-    sameLayoutBlock(blocks.layoutSize, recorded.layoutSize as object | undefined);
+  return sameLayoutBlock(normalizeOverlayLayoutSlot(component.getVariable("layoutSlot")), recorded.layoutSlot as object | undefined) &&
+    sameLayoutBlock(normalizeOverlayLayoutContainer(component.getVariable("layoutContainer")), recorded.layoutContainer as object | undefined) &&
+    sameLayoutBlock(normalizeOverlayLayoutSize(component.getVariable("layoutSize")), recorded.layoutSize as object | undefined);
 }
+
 
 /** Whether a live list reads as the recorded Column Fill or Row Fill (`parseOverlayGridFill`), without building it. */
 function sameGridFill(value: readonly unknown[], read: readonly unknown[]): boolean {
