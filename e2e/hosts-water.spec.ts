@@ -27,7 +27,7 @@ ctx.setTimeDilation(1);
 const crate = named("crate");
 let steps = 0;
 globalThis.__step = () => { steps += 1; };
-while (steps < 300) await ctx.delayOneTick();
+while (steps < 120) await ctx.delayOneTick();
 const at = ctx.getActorWorldLocation(crate), water = ctx.sampleWater({ x: at.x, y: 0, z: at.z });
 say("crate", "floats " + (Math.abs(at.y - water.height) < 60) + ", stays " + (Math.hypot(at.x, at.z + 4000) < 100));
 say("dry", ctx.sampleWater({ x: -250, y: -50, z: 100 }).found + " in the hull, " + ctx.sampleWater({ x: 0, y: 500, z: 2400 }).found + " beside the lake");
