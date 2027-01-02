@@ -1,8 +1,8 @@
 # Animation, Behaviour Trees and Timelines at run time, compared in the four hosts
 
-**Code branch:** `agent/hosts-animation-ai-s15as`, head `5bdcbecf3f`, on main at `93c5fb3b24`. It holds three new tests and no change to the engine.
+**Code branch:** `agent/hosts-animation-ai-s15as`, head `fb7af59a9e`, on main. It holds three new tests and one fix.
 
-**Result: no difference.** Play, a Preview Build, a package with the debugger and a package do the same in the same tick, to the last digit compared. There was nothing to fix. There is one question for the owner.
+**Result: no difference.** Play, a Preview Build, a package with the debugger and a package do the same in the same tick, to the last digit compared. One thing was wrong in all four alike and is fixed: the Move to task of a Behaviour Tree.
 
 ## How it was measured
 
@@ -30,6 +30,8 @@ Each test gives every frame of the game exactly 1/60 of a second and keeps what 
 | Move To: Success, Aborted, Failed | At ticks 122, 60 and 90, and 267 |
 | Where four characters are | The same to a millimetre in every tick |
 
+**Fixed:** when no way led to its destination, the task kept running for good and the tree never went on. It now fails once the character has stopped, as the graph's Move To does. It measures by its own Accept Radius, height included, so a destination on a floor above fails as well. Three tests failed first: another island, a floor above, and a point just off the edge. In the browser test the tree now fails at tick 721, rests half a second under its Time Limit and patrols again. The page says so.
+
 ## 3. Timeline: 400 ticks
 
 Play, Reverse, Pause, Reverse from End, a Play Rate of 2, Set Position with and without events, Loop, Ping Pong, Auto Play and Stop: values and events are the same in every tick. An event runs after its frame has written its values, as Unreal Engine's Sequencer does by default.
@@ -46,12 +48,6 @@ The engine has none: no sight, hearing or other perception. There was nothing to
 
 ## Checks
 
-Tooling passed 316 of 316, and types, eslint and public hygiene are clean. Each of the three tests passed on its own. Of the five runs in a row, three have passed so far with all three tests. A fourth was stopped by my own time limit while it still waited for another run, before any test began; it is being run again.
-
-## Question for the owner
-
-1. **Should the Behaviour Tree's Move to fail when no way leads to its destination?** Now the character walks as close as it can and the task keeps running for good, so the tree never goes on. In the test it stood at the edge of the floor from tick 720 to the end. The page says so, but the graph's own Move To answers Failed half a second after the character stops, and as far as I know the task of Unreal Engine ends as well.
-   - *Recommended:* yes, in the same way and at the same moment as the graph's Move To.
-   - No: keep it, and use a Time Limit where a tree must go on.
+All tests of navigation, Behaviour Trees and Move To passed after the fix: 296. Tooling passed 316 of 316, and types, eslint and public hygiene are clean. Before the fix, five runs in a row passed with all three browser tests, apart from two starts that my own time limit had stopped before any test began. Five runs at the new head are queued.
 
 Skills used: writing-tests, wait-efficiently.
