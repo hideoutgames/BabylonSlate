@@ -14,7 +14,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { readActorSlotInto } from "@haptic/bridge";
-import { FrameMap, FrameSet, KeptRotation, KeptVector } from "@haptic/core";
+import { FrameMap, FrameSet, KeptRotation, KeptVector, type RenderTransform2D } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { createDynamicRuntimeMesh, hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { compileMaterialPlan } from "./material-compiler";
@@ -23,6 +23,7 @@ import { overlayClipPixels, PassClipPixels } from "./overlay-layout-render";
 import { memberLevel } from "./model-lod";
 import { mayReflectNow } from "./reflective-materials";
 import { journalFollows } from "./render-change-journal";
+import { setNodeRenderTransform, syncSceneRenderTransforms } from "./render-transform";
 import { screenShadowsPlaceholder } from "./screen-shadows";
 import { hasStockVertexStage, registerCacheableShadowMaterial } from "./shadow-material-policy";
 import { unlitMaterial } from "./unlit-material";
@@ -167,6 +168,24 @@ it("reads a snapshot's rows into places of their own shape, so no literal elsewh
   // A row's ten numbers are 120 bytes when each is allocated.
   expect(allocatedBytesPerCall(() => { readActorSlotInto(buffer, at % 300, rows[at % 300]!); at += 1; })).toBeLessThan(40);
   expect(others).toHaveLength(2);
+});
+
+it("finds a texture's matrix again and leaves a Scene's cameras unset without allocating, as every frame asks", () => {
+  const scene = sceneOf(), texture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene);
+  texture.uScale = 2;
+  texture.getTextureMatrix();
+  expect(allocatedBytesPerCall(() => { texture.getTextureMatrix(); })).toBeLessThan(4);
+  expect(allocatedBytesPerCall(() => { scene.activeCameras = null; })).toBeLessThan(4);
+});
+
+it("turns and scales a node by its render transform in every frame without an object for it", () => {
+  const scene = sceneOf(), node = MeshBuilder.CreatePlane("turned", { size: 2 }, scene), part = MeshBuilder.CreatePlane("part", {}, scene), gone = MeshBuilder.CreatePlane("gone", {}, scene);
+  part.parent = node;
+  gone.dispose();
+  const sources = [part, gone], transform = { translation: [3, 4], rotation: 30, scale: [2, 1], shear: [5, 0], pivot: [0.25, 0.5] } satisfies RenderTransform2D;
+  setNodeRenderTransform(node, { actor: transform, component: { ...transform, rotation: -10 }, actorRectSources: () => sources });
+  // The lists, rectangle and affine it once made took 584 bytes.
+  expect(allocatedBytesPerCall(() => { syncSceneRenderTransforms(scene); })).toBeLessThan(16);
 });
 
 it("binds a draw batch's textures and measures a clip a pass without allocating", () => {

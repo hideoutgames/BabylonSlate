@@ -1,5 +1,4 @@
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
-import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -36,7 +35,6 @@ describe("what a Scene Layer's frame makes anew", () => {
     ({ scene } = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(SCENE_LAYER_HUD_CANVAS.width, SCENE_LAYER_HUD_CANVAS.height) }));
     const textures = new Map<string, RawTexture>();
     buildSceneLayerHud(scene, {
-      panelMaterial: new StandardMaterial("overlay", scene),
       texture: (guid) => {
         const texture = textures.get(guid) ?? RawTexture.CreateRGBATexture(new Uint8Array(64 * 64 * 4).fill(255), 64, 64, scene);
         textures.set(guid, texture);
@@ -52,12 +50,12 @@ describe("what a Scene Layer's frame makes anew", () => {
     engine.beginFrame();
     try { compositor.beforeWorld(); compositor.render(); } finally { engine.endFrame(); }
   };
-  /** What each of `files` makes in a frame after `change`, once a run of such frames has settled. */
-  const made = (files: readonly string[], change: () => void = () => {}) => {
+  /** What each of `files` (all without) makes in a frame after `change`, once a run of such frames has settled. */
+  const made = (files: readonly string[] | null, change: () => void = () => {}) => {
     const run = () => { for (let index = 0; index < FRAMES; index += 1) { step += 1; change(); frame(); } };
     run();
     // An upload of a part of an array hands over a view of it, which the engine asks for.
-    return [...countMade(run).sites].filter(([site]) => !site.startsWith("subarray") && files.some((file) => site.endsWith(`(${file})`))).map(([site, count]) => `${site}: ${count / FRAMES}`);
+    return [...countMade(run).sites].filter(([site]) => !site.startsWith("subarray") && (!files || files.some((file) => site.endsWith(`(${file})`)))).map(([site, count]) => `${site}: ${count / FRAMES}`);
   };
   /** Every second Actor moves, as the widgets of a running HUD do. */
   const move = () => {
@@ -107,6 +105,10 @@ describe("what a Scene Layer's frame makes anew", () => {
       }
       expect(answers.mock.results[0]!.value).toEqual({ path: "frameGraph", drewOutput: true, rendered: true, readyForPresentation: false });
     } finally { for (const spy of [answers, admissions, draws]) spy.mockRestore(); }
+  });
+
+  it.each(WHEN)("makes none in a whole frame, in Babylon's own loops (the patched ones) as in Haptic's %s", (_when, change) => {
+    expect(made(null, change)).toEqual([]);
   });
 
   it.each(WHEN)("fills its lists again in the room they have %s", (_when, change) => {

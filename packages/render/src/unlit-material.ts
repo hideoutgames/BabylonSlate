@@ -363,8 +363,8 @@ function rebindPerMesh(material: NodeMaterial, blocks: readonly NodeMaterialBloc
     if (!material.isFrozen) return;
     const effect = material.getEffect();
     if (!effect) return;
-    for (const block of perMesh) block.bind(effect, material, mesh as Mesh);
-    for (const block of lighting) block.bindReceiver(effect, mesh);
+    for (let index = 0; index < perMesh.length; index += 1) perMesh[index]!.bind(effect, material, mesh as Mesh);
+    for (let index = 0; index < lighting.length; index += 1) lighting[index]!.bindReceiver(effect, mesh);
   });
 }
 
@@ -381,7 +381,7 @@ function pinAttributeDefines(material: NodeMaterial, textured: boolean, normals 
       changed = pinDefine(defines, "TANGENT", false) || changed;
       changed = pinDefine(defines, "VERTEXCOLOR_NME", mesh.useVertexColors && mesh.isVerticesDataPresent(VertexBuffer.ColorKind)) || changed;
       changed = pinDefine(defines, "UV1", textured && mesh.isVerticesDataPresent(VertexBuffer.UVKind)) || changed;
-      for (const name of UNREAD_UV_DEFINES) changed = pinDefine(defines, name, false) || changed;
+      for (let index = 0; index < UNREAD_UV_DEFINES.length; index += 1) changed = pinDefine(defines, UNREAD_UV_DEFINES[index]!, false) || changed;
       // As Babylon's own: the geometry pass's defines.
       const oit = material.needAlphaBlendingForMesh(mesh) && scene.useOrderIndependentTransparency;
       PrepareDefinesForPrePass(scene, defines, !oit);
