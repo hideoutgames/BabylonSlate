@@ -5,6 +5,7 @@ import { RawTexture3D } from "@babylonjs/core/Materials/Textures/rawTexture3D";
 import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import type { Scene } from "@babylonjs/core/scene";
 import type { MeshAssetContext } from "./mesh-assets";
+import { markTableTexture } from "./table-textures";
 
 /**
  * Convert an RGBA strip of `size` square slices side by side (width =
@@ -99,6 +100,7 @@ export class ColorGradingSource {
         Texture.BILINEAR_SAMPLINGMODE,
       );
       texture.name = `Color Grading LUT ${guid}`;
+      markTableTexture(texture);
       texture.wrapU = texture.wrapV = texture.wrapR = Texture.CLAMP_ADDRESSMODE;
       this.replace(texture);
     }, (error: unknown) => {

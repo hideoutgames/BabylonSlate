@@ -78,6 +78,7 @@ import { layerDrawableMeshes } from "./layer-drawable-meshes";
 import { attachLayerDrawList, type LayerDrawList } from "./layer-draw-list";
 import { findSceneShadowController } from "./shadow-controller";
 import { mirrorDiagnostics } from "./mirrors";
+import { emissiveLightStats } from "./emissive-light";
 import { lightClusterDiagnostics } from "./haptic-lights";
 import { sceneLightingSettledWithoutLights, syncSceneLighting } from "./scene-lighting";
 import { compileAheadBudget, DriverCompileWatch } from "./driver-compile";
@@ -586,6 +587,7 @@ export class ForwardSceneFrameGraph {
     const captureLists = captureActorListDiagnostics(this.scene);
     const leanPreparation = leanPreparationDiagnostics(this.scene);
     const lightClusters = lightClusterDiagnostics(this.scene);
+    const emissiveLight = emissiveLightStats(this.scene);
     return {
       ...(captureLists ? { captureActorLists: { ...captureLists } } : {}),
       ...(shadowJournal ? { shadowJournal } : {}),
@@ -593,6 +595,7 @@ export class ForwardSceneFrameGraph {
       ...(mirrors ? { mirrorCrop: { checks: mirrors.cropChecks, misses: mirrors.cropMisses } } : {}),
       ...(mirrors ? { mirrorCulls: { checks: mirrors.cullChecks, mismatches: mirrors.cullMismatches, culls: mirrors.culls, walks: mirrors.candidateWalks, draws: mirrors.draws } } : {}),
       ...(lightClusters ? { lightClusters } : {}),
+      ...(emissiveLight ? { emissiveLight } : {}),
       ...(this.outlineView ? { outlineCull: this.outlineView.cullDiagnostics() } : {}),
       ...(leanPreparation ? { leanPreparation } : {}),
       ...(this.frustumCull ? { frustumCull: { ...this.frustumCull.work } } : {}),

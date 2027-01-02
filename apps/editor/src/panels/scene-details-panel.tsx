@@ -634,6 +634,12 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       : undefined,
     [scene, selectedComponentOwners],
   );
+  // A NavMesh says whether it reaches the Scenes they bring; asked only while one is selected.
+  const sceneStreams = useMemo(
+    () => scene !== null && selectedComponentOwners.some((entry) => entry.components.some(({ classId }) => classId === "NavMeshComponent")) &&
+      scene.actors.some((entry) => entry.components.some(({ classId }) => classId === "SceneStreamingComponent")),
+    [scene, selectedComponentOwners],
+  );
   const focusTargetsCacheRef = useRef<{
     actorDisplayNames: ReadonlyMap<string, string>;
     actors: readonly SerializedActor[];
@@ -691,6 +697,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         : [{ owner: primaryOwner, component }];
     const componentContext = (owner: ComponentOwner): ComponentPropertyContext => ({
       sceneHasCamera,
+      sceneStreams,
       sortingLayers,
       collisionLayers,
       collisionPresets,
@@ -851,7 +858,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
         const extraLabels = component.classId === "2DDropdownComponent" ? "Options Items Select Dropdown" :
           component.classId === "2DGridPanelComponent" ? "Column Fill Row Fill" :
           component.classId === "SceneStreamingComponent" ? "Fit Bounds to Target Scene" :
-          component.classId === "NavMeshComponent"
+          component.classId === "NavMeshComponent" && component.properties.type !== "dynamic"
             ? "Bake NavMesh"
             : component.classId === "2DRichTextComponent"
               ? "Text Appear Modes Fade Scale Slide Instant Off"
@@ -901,6 +908,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       );
   }, [
     sceneHasCamera,
+    sceneStreams,
     classLabel,
     valueRowEditors,
     pickEachValue,

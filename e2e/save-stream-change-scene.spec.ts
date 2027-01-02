@@ -48,7 +48,7 @@ const FLOW: SerializedGraph = {
     script("flow.event.firstSceneLoaded", `${SAY}
 ctx.setGlobalVolume(0.5);
 ctx.setChannelVolume(ctx.getVariableFrom(game, "Songs"), 0.4);
-ctx.setVariableOn(game, "Playing", ctx.playSound(ctx.getVariableFrom(game, "Music"), 1).Id);
+ctx.setVariableOn(game, "Playing", ctx.playSound2D(ctx.getVariableFrom(game, "Music"), 1).Id);
 const loaded = await ctx.loadGame();
 if (loaded.ok) {
   say("found a save with " + ctx.getSaveData().coins + " coins, actors restored " + loaded.value.actorsRestored);

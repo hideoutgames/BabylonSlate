@@ -255,6 +255,8 @@ export const POST_PROCESSING_EFFECT_FIELDS: readonly PostProcessingEffectField[]
 export interface LightingQuality extends QualitySelection {
   localLightMode: "auto" | "manual";
   maxLocalLights: number;
+  /** Whether the light of Materials with Emit Light draws; off, their surfaces only glow. */
+  emissiveLight: boolean;
 }
 export interface RenderingQuality {
   resolution: ResolutionQuality;
@@ -287,7 +289,7 @@ export const QUALITY_TARGET_LABELS: Record<QualityLevel, string> = {
 };
 export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
   low: {
-    lighting: { localLightMode: "auto", maxLocalLights: 6 },
+    lighting: { localLightMode: "auto", maxLocalLights: 6, emissiveLight: false },
     resolution: { scale: 0.75, pixelArtSamples: 2 },
     textures: { lodBias: 0, anisotropy: 4, byteBudget: 384 * MIB },
     materials: { qualitySwitch: "low" },
@@ -305,7 +307,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     },
   },
   medium: {
-    lighting: { localLightMode: "auto", maxLocalLights: 32 },
+    lighting: { localLightMode: "auto", maxLocalLights: 32, emissiveLight: true },
     resolution: { scale: 0.85, pixelArtSamples: 3 },
     textures: { lodBias: 0, anisotropy: 8, byteBudget: 768 * MIB },
     materials: { qualitySwitch: "medium" },
@@ -325,7 +327,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     },
   },
   high: {
-    lighting: { localLightMode: "auto", maxLocalLights: 64 },
+    lighting: { localLightMode: "auto", maxLocalLights: 64, emissiveLight: true },
     resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 1024 * MIB },
     materials: { qualitySwitch: "high" },
@@ -343,7 +345,7 @@ export const RENDER_QUALITY_PROFILES: Record<QualityLevel, RenderingQuality> = {
     },
   },
   ultra: {
-    lighting: { localLightMode: "auto", maxLocalLights: 256 },
+    lighting: { localLightMode: "auto", maxLocalLights: 256, emissiveLight: true },
     resolution: { scale: 1, pixelArtSamples: 4 },
     textures: { lodBias: 0, anisotropy: 16, byteBudget: 2048 * MIB },
     materials: { qualitySwitch: "ultra" },
@@ -458,6 +460,9 @@ export function normalizeRenderingQuality(value: unknown): RenderingQuality {
       maxLocalLights: Math.floor(
         finite(source.lighting?.maxLocalLights, 16, 0, Number.MAX_SAFE_INTEGER),
       ),
+      emissiveLight: typeof source.lighting?.emissiveLight === "boolean"
+        ? source.lighting.emissiveLight
+        : RENDER_QUALITY_PROFILES[isQualityLevel(source.lighting?.profile) ? source.lighting.profile : "medium"].lighting.emissiveLight,
     },
   };
   for (const group of [
@@ -777,6 +782,8 @@ export class RenderingQualitySession {
             ...(value === "auto" ? {} : { maxLocalLights: numeric }),
           },
         };
+      else if (group === "lighting" && choice === "emissive" && flag !== undefined)
+        this.overrides = { ...this.overrides, lighting: { ...this.overrides.lighting, emissiveLight: flag } };
       else if (group === "shadows" && choice === "budget" && value === "auto")
         this.overrides = {
           ...this.overrides,

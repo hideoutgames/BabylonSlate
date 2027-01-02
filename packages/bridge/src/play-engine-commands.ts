@@ -46,6 +46,7 @@ const PLAY_ENGINE_COMMAND_TYPES = [
   "stopSound",
   "setVoiceGain",
   "setVoicePitch",
+  "setVoiceOffset",
   "setVoicePaused",
   "setChannelVolume",
   "setGlobalVolume",

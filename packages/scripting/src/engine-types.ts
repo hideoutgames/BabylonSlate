@@ -19,7 +19,9 @@ import {
 export { ENGINE_CURVE_EXTRAPOLATION_ENUM_ID, ENGINE_CURVE_INTERPOLATION_ENUM_ID } from "@haptic/core";
 import { ENGINE_TIMELINE_LOOP_MODE_ENUM_ID, TIMELINE_LOOP_MODE_LABELS, TIMELINE_LOOP_MODES } from "@haptic/core";
 import { ANIMATION_TICK_MODE_LABELS, ANIMATION_TICK_MODES, ENGINE_ANIMATION_TICK_MODE_ENUM_ID } from "@haptic/core";
+import { ATTACH_LOCATION_TYPES, ENGINE_ATTACH_LOCATION_TYPE_ENUM_ID } from "@haptic/core";
 export { ENGINE_ANIMATION_TICK_MODE_ENUM_ID } from "@haptic/core";
+export { ENGINE_ATTACH_LOCATION_TYPE_ENUM_ID } from "@haptic/core";
 import { ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID, PARTICLES_FINISHED_REASONS } from "@haptic/core";
 export { ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID } from "@haptic/core";
 export { ENGINE_TIMELINE_LOOP_MODE_ENUM_ID } from "@haptic/core";
@@ -65,7 +67,7 @@ export const ENGINE_DATE_STRUCT_ID = "engine:Date";
 export const ENGINE_SEED_STRUCT_ID = "engine:Seed";
 /** Set Timer by Event's handle: the timer's id, 0 for none (`ScriptTimers` in runtime). */
 export const ENGINE_TIMER_HANDLE_STRUCT_ID = "engine:TimerHandle";
-/** Play Sound's handle: the voice's number (`script:<Id>` in runtime), 0 for none. */
+/** The handle that Play Sound Attached, Play Sound 2D and Play Sound at Location return: the voice's number (`script:<Id>` in runtime), 0 for none. */
 export const ENGINE_SOUND_HANDLE_STRUCT_ID = "engine:SoundHandle";
 /** Play Camera Shake's handle: the shake's id (`CameraShakes` in runtime), 0 for none. */
 export const ENGINE_CAMERA_SHAKE_HANDLE_STRUCT_ID = "engine:CameraShakeHandle";
@@ -271,6 +273,11 @@ export const ENGINE_ENUMS: readonly EngineEnum[] = [
     id: ENGINE_ANIMATION_TICK_MODE_ENUM_ID,
     name: "Animation Tick Mode",
     members: ANIMATION_TICK_MODES.map((mode, value) => ({ name: ANIMATION_TICK_MODE_LABELS[mode], value })),
+  },
+  {
+    id: ENGINE_ATTACH_LOCATION_TYPE_ENUM_ID,
+    name: "Attach Location Type",
+    members: ATTACH_LOCATION_TYPES.map((name, value) => ({ name, value })),
   },
   {
     id: ENGINE_PARTICLES_FINISHED_REASON_ENUM_ID,

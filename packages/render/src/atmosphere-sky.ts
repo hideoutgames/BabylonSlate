@@ -36,6 +36,7 @@ import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal } 
 import { drawSkyAfterOpaque } from "./sky-draw-order";
 import { SKY_CAPTURE_SHADER, SKY_HAZE_UNIFORMS, SKY_SAMPLERS, SKY_SHADER, SKY_UNIFORMS, skyNeutral } from "./sky-shader";
 import { setSunTint, type SkyOwner } from "./sun-tint";
+import { markTableTexture } from "./table-textures";
 import { environmentPlaceholder } from "./haptic-lighting-block";
 import { variantSwapsTolerated } from "./variant-swaps";
 import { sceneFogGlowShare } from "./scene-fog-block";
@@ -219,8 +220,7 @@ export class AtmosphereSky implements SkyOwner {
     this.tableTexture = new RawTexture(this.tableData, SKY_TABLE_WIDTH, SKY_TABLE_HEIGHT * 2, Constants.TEXTUREFORMAT_RGBA, scene, false, false,
       Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
     this.tableTexture.name = "Atmosphere sky table";
-    // Numbers to interpolate, not a picture seen at a slope.
-    this.tableTexture.anisotropicFilteringLevel = 1;
+    markTableTexture(this.tableTexture);
     this.tableTexture.wrapU = this.tableTexture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;
     const material = new ShaderMaterial(`${name}:atmosphere`, scene, { vertex: SKY_SHADER, fragment: SKY_SHADER }, {
       shaderLanguage: ShaderLanguage.GLSL,
