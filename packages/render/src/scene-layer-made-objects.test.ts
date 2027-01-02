@@ -12,6 +12,8 @@ import { LayerDrawList } from "./layer-draw-list";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
+import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
+import { SceneRenderCoordinator } from "./scene-render-coordinator";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 
 /** How often a layer compares what it kept with a full read: never, unless a test wants that too. */
@@ -92,6 +94,19 @@ describe("what a Scene Layer's frame makes anew", () => {
     const first = handed.size;
     for (let index = 0; index < 4; index += 1) { step += 1; change(); draws(); }
     expect({ first, after: handed.size }).toEqual({ first: 2, after: 2 });
+  });
+
+  it.each(WHEN)("runs the steps of a Scene with no light, particle or lattice without an object for them %s", (_when, change) => {
+    expect(made(["framegraph-managed-shadows.ts", "particle-system-factory.ts", "lattice-deformer.ts", "scene-render-coordinator.ts", "scene-stream-admission.ts"], change)).toEqual([]);
+    const answers = vi.spyOn(SceneRenderCoordinator.prototype, "render"), admissions = vi.spyOn(ForwardSceneFrameGraph.prototype, "readiness"), draws = vi.spyOn(ForwardSceneFrameGraph.prototype, "render");
+    try {
+      for (let index = 0; index < 4; index += 1) { step += 1; change(); frame(); }
+      for (const { mock: { results } } of [answers, admissions, draws]) {
+        expect(results).toHaveLength(4);
+        expect(new Set(results.map(({ value }) => value)).size).toBe(1);
+      }
+      expect(answers.mock.results[0]!.value).toEqual({ path: "frameGraph", drewOutput: true, rendered: true, readyForPresentation: false });
+    } finally { for (const spy of [answers, admissions, draws]) spy.mockRestore(); }
   });
 
   it.each(WHEN)("fills its lists again in the room they have %s", (_when, change) => {
