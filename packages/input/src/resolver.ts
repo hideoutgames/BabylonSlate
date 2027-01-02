@@ -350,6 +350,7 @@ export class InputResolver {
   readonly bindings: InputBindingProfile;
   /** The resolver whose mappings, tilt calibration and view size this one follows (`follower`). */
   private source: InputResolver | null = null;
+  private only: ReadonlySet<string> | null = null;
 
   constructor(mappings: InputMappings) {
     this.mappings = structuredClone(mappings);
@@ -360,12 +361,19 @@ export class InputResolver {
 
   /**
    * A resolver for one side of an input boundary, fed its own events: it reads `source`'s bindings (rebinding
-   * included), tilt calibration and view size as of each tick it resolves, and keeps its own control state.
+   * included), tilt calibration and view size as of each tick it resolves, and keeps its own control state. With `only`,
+   * the keys of some actions and axes (`inputMappingKey`), it resolves those and leaves every other out of its answer.
    */
-  static follower(source: InputResolver): InputResolver {
+  static follower(source: InputResolver, only?: readonly string[]): InputResolver {
     const follower = new InputResolver(source.mappings);
     follower.source = source;
+    if (only) follower.only = new Set(only);
     return follower;
+  }
+
+  /** Whether this resolver leaves `mapping` out (`follower`'s `only`): a tick makes an object or more for each it resolves. */
+  private leavesOut(mapping: ActionMapping | AxisMapping): boolean {
+    return this.only !== null && !this.only.has(inputMappingKey(mapping));
   }
 
   /**
@@ -513,6 +521,7 @@ export class InputResolver {
       heldModifiers = modifierMask(this.state.modifiers);
       heldByName.clear();
       for (const mapping of this.mappings.actions) {
+        if (this.leavesOut(mapping)) continue;
         let held = false;
         for (const binding of mapping.bindings) {
           if (!yields(binding) && actionBindingHeld(binding, this.state)) {
@@ -535,6 +544,7 @@ export class InputResolver {
         else heldNow.delete(name);
       }
       this.mappings.axes.forEach((mapping, index) => {
+        if (this.leavesOut(mapping)) return;
         const twoD = mapping.kind === "2d";
         const pairs = this.pairs[index]!;
         let x = 0;
@@ -770,6 +780,7 @@ export class InputResolver {
     const sums2D = new Map<string, Axis2DValue>();
     const movements = new Map<string, Axis2DValue>();
     this.mappings.axes.forEach((mapping, index) => {
+      if (this.leavesOut(mapping)) return;
       const value = axisValues[index]!;
       const moved = axisMovements[index]!;
       if (moved.x !== 0 || moved.y !== 0) {

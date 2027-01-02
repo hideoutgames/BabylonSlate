@@ -34,6 +34,36 @@ describe("InputResolver event transitions", () => {
     expect(resolver.resolve([key(2, right, "up")]).actions.Modified).toEqual({ held: false, pressed: false, released: true });
   });
 
+  it("resolves only the inputs a follower names, each as a follower of all of them does, whatever shares their keys and modifiers", () => {
+    const action = (id: string, name: string, ...bindings: ActionBinding[]) => ({ id, name, bindings });
+    const device = new InputResolver({
+      actions: [
+        action("activate", "Use", { device: "key", code: "Enter" }, { device: "gamepadButton", code: "0:0" }), action("jump", "Jump", { device: "key", code: "Space" }, { device: "gamepadButton", code: "0:0" }),
+        action("other-use", "Use", { device: "key", code: "KeyE" }), action("save", "Save", { device: "key", code: "Enter", modifiers: { ctrl: true } }),
+      ],
+      axes: [
+        { id: "navigate", name: "Menu", kind: "2d", bindings: [{ device: "key", code: "ArrowLeft", digitalValue: -1 }, { device: "gamepadAxis", code: "0:0", component: "x" }, { device: "gamepadAxis", code: "0:1", component: "y" }] },
+        { id: "walk", name: "Walk", kind: "2d", bindings: [{ device: "key", code: "ArrowLeft", digitalValue: -1 }, { device: "mouseAxis", code: "x", component: "x" }] },
+        { id: "zoom", name: "Zoom", kind: "1d", bindings: [{ device: "key", code: "KeyQ" }] },
+      ],
+    });
+    const all = InputResolver.follower(device), named = InputResolver.follower(device, ["navigate", "activate"]);
+    const codes = ["Enter", "Space", "KeyE", "ArrowLeft", "KeyQ", "ControlLeft"], seen = new Set<string>();
+    let at = 7;
+    const next = (below: number) => { at = (at * 16807) % 2147483647; return at % below; };
+    for (let tick = 0; tick < 400; tick += 1) {
+      const events: RawInputEvent[] = Array.from({ length: next(4) }, () => next(4) ? key(tick, codes[next(codes.length)]!, next(2) ? "down" : "up")
+        : { kind: "gamepad", tick, gamepadIndex: 0, buttons: [next(2)], axes: [next(3) - 1, next(3) - 1] });
+      const whole = all.resolve(events, 0.1), part = named.resolve(events, 0.1);
+      expect(part.inputs, `tick ${tick}`).toEqual({ activate: whole.inputs.activate, navigate: whole.inputs.navigate });
+      expect(part.pressedKeys).toEqual(whole.pressedKeys);
+      for (const state of Object.values(part.inputs)) seen.add(`${state.valueType} ${state.held} ${state.started} ${state.released}`);
+    }
+    expect(seen.size).toBeGreaterThan(8);
+    expect(Object.keys(named.resolve([]).actions)).toEqual(["Use"]);
+    expect(Object.keys(named.resolve([]).axes)).toEqual(["Menu"]);
+  });
+
   it("preserves a released axis tap direction for navigation without keeping it active next tick", () => {
     const resolver = new InputResolver({ actions: [], axes: [{ id: "nav", name: "Menu", kind: "2d", bindings: [{ device: "key", code: "ArrowLeft", digitalValue: -1 }] }] });
     const state = resolver.resolve([key(0, "ArrowLeft", "down"), key(0, "ArrowLeft", "up")]).inputs.nav;
