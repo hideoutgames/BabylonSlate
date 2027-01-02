@@ -271,6 +271,8 @@ export interface RuntimeDriver {
   actorSlot(actor: Actor): number | undefined;
   /** The renderer's Inside Frustum report (`insideFrustum` control); the runtime owns `inside` from now on. */
   applyInsideFrustum(inside: Uint32Array, serial: number): void;
+  /** The Portals into Scenes with Auto Load that Play's view sees (`portalsInView` control). */
+  applyPortalsInView(portals: readonly (readonly [key: string, size: number])[]): void;
   readonly snapshotCapacity: number;
   readonly snapshotGeneration: number;
   /**

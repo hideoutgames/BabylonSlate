@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene, identitySerializedTransform, type SerializedActor, type SerializedScene } from "@haptic/core";
+import { createActor, createDefaultScene, identitySerializedTransform, parsePortalProperties, type SerializedActor, type SerializedScene } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import type { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
@@ -48,7 +48,7 @@ async function start(actors: SerializedActor[], scenes: Record<string, Serialize
     for (const entry of world.getActors()) if (entry.classId === "SceneStreamingActor" && ["Loading", "Unloading"].includes(runtime.getSceneState(entry))) throw new Error("still loading");
   });
   return {
-    runtime, rt, world, actor, state, began,
+    runtime, rt, world, actor, state, began, commands,
     /** The streaming actors whose Scene began to load, in order. */
     loads: () => commands.flatMap((command) => command.type === "sceneStreamLoading" ? [command.actorGuid] : []),
     unloads: () => commands.flatMap((command) => command.type === "sceneStreamRemoved" ? [command.actorGuid] : []),
@@ -363,5 +363,278 @@ describe("what keeps a Scene loaded however far the player is from its bounds", 
       expect(state("a")).toBe("Unloaded");
       expect(inner.destroyed).toBe(true);
     }, { room: sceneOf([closet]), shelf: sceneOf([]) });
+  });
+});
+
+describe("Auto Load through Portals", () => {
+  /** A Portal 200 wide facing -Z at `x`, on an actor named `id`. */
+  const portal = (id: string, x: number, link: string | null, parentId?: string): SerializedActor => createActor(id, id, {
+    transform: at([x, 0, 0]), ...(parentId ? { parentId } : {}),
+    components: [{ id: `${id}-surface`, classId: "PortalComponent", properties: {
+      ...parsePortalProperties({ width: 200, height: 300 }), linkTo: link && { $sceneValue: "reference", actorId: link, componentId: `${link}-surface` },
+    } }],
+  });
+  const sees = (session: Awaited<ReturnType<typeof start>>, ...doors: [id: string, size: number][]) =>
+    session.runtime.applyPortalsInView(doors.map(([id, size]) => [`${id}/${id}-surface`, size]));
+  const streamed = (command: CommandMessage) => command.type === "portalLinks" ? [command.streamed ?? null] : [];
+
+  it("loads a Scene while the player is near a Portal that leads into it, and unloads it after", async () => {
+    await play([player(-5000), portal("door", -1000, "exit"), portal("exit", 9000, null), stream("a", 9000)], async ({ run, move, state, loads }) => {
+      // 201 from the opening's edge, then 199.
+      move(-1301); await run(2);
+      expect(loads()).toEqual([]);
+      move(-1299); await run(1);
+      expect(state("a")).toBe("Loaded");
+      move(-1399); await run(20);
+      expect(state("a")).toBe("Loaded");
+      move(-1401); await run(12);
+      expect(state("a")).toBe("Unloaded");
+    });
+  });
+
+  it("loads a Scene while a Portal that leads into it is in view, however far, and keeps it that long", async () => {
+    await play([player(-5000), portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000)], async (session) => {
+      const { run, state, loads } = session;
+      await run(3);
+      expect(loads()).toEqual([]);
+      sees(session, ["door", 64]); await run(1);
+      expect(state("a")).toBe("Loaded");
+      await run(20);
+      expect(state("a")).toBe("Loaded");
+      sees(session); await run(9);
+      expect(state("a")).toBe("Loaded");
+      await run(2);
+      expect(state("a")).toBe("Unloaded");
+    });
+  });
+
+  it("loads the near ones first, then those in view, the largest first", async () => {
+    const doors = ["small", "large", "near"].flatMap((id, index) => [portal(`${id}-door`, 2000 * index, `${id}-exit`), portal(`${id}-exit`, 20_000 + 2000 * index, null), stream(id, 20_000 + 2000 * index)]);
+    await play([player(-9000), ...doors], async (session) => {
+      session.move(3850);
+      sees(session, ["small-door", 64], ["large-door", 4096]);
+      await session.run(4);
+      expect(session.loads()).toEqual(["near", "large", "small"]);
+    });
+  });
+
+  it("does not load what a script unloaded while its Portal stays in view, and does when it comes into view again", async () => {
+    await play([player(-5000), portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000)], async (session) => {
+      const { run, state, runtime, actor } = session;
+      sees(session, ["door", 64]); await run(1);
+      await runtime.unloadSceneStream(actor("a"));
+      await run(5);
+      expect(state("a")).toBe("Unloaded");
+      sees(session); await run(1);
+      sees(session, ["door", 64]); await run(1);
+      expect(state("a")).toBe("Loaded");
+    });
+  });
+
+  it("loads nothing for a Portal in view while no player is known", async () => {
+    await play([player(-5000), portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000)], async (session) => {
+      await session.run(1);
+      session.world.destroyActor("player");
+      sees(session, ["door", 64]); await session.run(5);
+      expect(session.loads()).toEqual([]);
+    });
+  });
+
+  it("keeps the way closed until the Scene is there, and opens it with the Scene's first frame", async () => {
+    const walkers = ["early", "late"].map((id) => createActor(id, id, { transform: at([0, 0, -10]) }));
+    await play([player(-5000), ...walkers, portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000)], async (session) => {
+      const { run, actor, commands } = session;
+      const walk = async (id: string) => { await run(1); actor(id).transform.position.z = 10; await run(1); return actor(id).transform.position.x; };
+      expect(await walk("early")).toBeCloseTo(0);
+      sees(session, ["door", 64]); await run(3);
+      expect(await walk("late")).toBeCloseTo(9000);
+      sees(session); await run(15);
+      const told = commands.filter(({ type }) => ["portalLinks", "sceneStreamBegan", "sceneStreamRemoved"].includes(type));
+      expect(told.map((command) => streamed(command)[0] ?? command.type)).toEqual([
+        [["door/door-surface", false]], [["door/door-surface", true]], "sceneStreamBegan", [["door/door-surface", false]], "sceneStreamRemoved",
+      ]);
+    });
+  });
+
+  it("follows a script's Link Portal, into the Scene's box and into its own copy", async () => {
+    await play([player(-5000), portal("door", 0, "home"), portal("home", 3000, null), portal("exit", 9000, null), stream("a", 9000)], async (session) => {
+      const { run, state, world, actor } = session;
+      sees(session, ["door", 64]); await run(3);
+      expect(state("a")).toBe("Unloaded");
+      actor("door").components[0]!.setVariable("linkTo", actor("exit").components[0]!);
+      await run(1);
+      expect(state("a")).toBe("Loaded");
+      // The copy's own Portal stands outside the box.
+      const inner = world.getActors().find((entry) => entry.getVariable("name") === "inner")!;
+      actor("door").components[0]!.setVariable("linkTo", inner.components[0]!);
+      await run(20);
+      expect(state("a")).toBe("Loaded");
+    }, { room: sceneOf([portal("inner", 4000, null)]) });
+  });
+
+  it("says nothing of streamed Scenes to the view of a game without Auto Load", async () => {
+    await play([player(0), portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000, { autoLoad: false })], async ({ run, commands }) => {
+      await run(5);
+      expect(commands.flatMap(streamed)).toEqual([null]);
+    });
+  });
+
+  it("has the room behind a Portal near the start camera loaded before the game begins", async () => {
+    await play([player(-250), portal("door", 0, "exit"), portal("exit", 9000, null), stream("a", 9000)], async ({ state, loads }) => {
+      expect([state("a"), loads()]).toEqual(["Loaded", ["a"]]);
+    });
+  });
+});
+
+describe("a Portal that a script links into a streamed copy", () => {
+  const portal = (id: string, x: number, link: string | null = null, properties = {}): SerializedActor => createActor(id, id, {
+    transform: at([x, 0, 0]), components: [{ id: `${id}-surface`, classId: "PortalComponent", properties: {
+      ...parsePortalProperties({ width: 200, height: 300, ...properties }), linkTo: link && { $sceneValue: "reference", actorId: link, componentId: `${link}-surface` },
+    } }],
+  });
+  type Session = Awaited<ReturnType<typeof start>>;
+  const surface = (actor: Actor) => actor.components[0]!;
+  const ids = (actor: Actor) => actor.guid.startsWith("scene-stream:") ? (JSON.parse(actor.guid.slice("scene-stream:".length)) as string[])[1] : actor.guid;
+  /** The actor `id` of the copy that `holder` streams, undefined while it is away. */
+  const inCopy = ({ world, rt }: Session, holder: Actor, id: string) => world.getActors().find((entry) => ids(entry) === id && rt.streams.actorInstance(entry)?.actor === holder)!;
+  const link = ({ rt }: Session, from: Actor, to: Actor | null) =>
+    rt.scriptHost.createContext(from, 0.1, 0).callComponentFunction(surface(from), "linkPortal", { linkTo: to && surface(to) });
+  const sees = (session: Session, ...doors: string[]) => session.runtime.applyPortalsInView(doors.map((id) => [`${id}/${id}-surface`, 1]));
+  /** What the view was told last: where each door of the parent Scene leads, and whether its Scene is there. */
+  const told = ({ commands }: Session, door: string) => {
+    const last = commands.filter((command) => command.type === "portalLinks").at(-1)!, key = `${door}/${door}-surface`;
+    return [new Map(last.links).get(key) ?? null, new Map(last.streamed).get(key)];
+  };
+  const keyOf = (actor: Actor) => `${actor.guid}/${surface(actor).guid}`;
+  const room = () => sceneOf([portal("inner", 0)]);
+  /** Loads the Scene of `holder` by script once, links `door` into it, and lets Auto Load have it. */
+  const linked = async (session: Session, door = "door", holder = "a") => {
+    const actor = session.actor(holder);
+    sees(session, door);
+    await session.runtime.loadSceneStream(actor);
+    await session.run(1);
+    link(session, session.actor(door), inCopy(session, actor, "inner"));
+    await session.run(1);
+    await session.runtime.unloadSceneStream(actor);
+    sees(session);
+    await session.run(2);
+    expect(session.state(holder)).toBe("Unloaded");
+  };
+
+  it("brings the Scene back in view, and leads to the new copy's Portal, every time", async () => {
+    await play([player(-5000), portal("door", 0), stream("a", 90_000)], async (session) => {
+      await linked(session);
+      for (let visit = 0; visit < 2; visit++) {
+        expect(told(session, "door")).toEqual([null, false]);
+        sees(session, "door"); await session.run(2);
+        expect(session.state("a")).toBe("Loaded");
+        const inner = inCopy(session, session.actor("a"), "inner");
+        expect(surface(session.actor("door")).getVariable("linkTo")).toBe(surface(inner));
+        expect(told(session, "door")).toEqual([keyOf(inner), true]);
+        sees(session); await session.run(13);
+        expect(session.state("a")).toBe("Unloaded");
+      }
+    }, { room: room() });
+  });
+
+  it("brings the Scene back as the player comes near, and an actor goes through only once it is there", async () => {
+    const walker = createActor("walker", "walker", { transform: at([0, 0, -10]) });
+    await play([player(-5000), walker, portal("door", 0), stream("a", 90_000)], async (session) => {
+      await linked(session);
+      const { actor, run, move, state } = session, step = async (z: number) => { actor("walker").transform.position.z = z; await run(1); };
+      await step(10);
+      expect(actor("walker").transform.position.x).toBeCloseTo(0);
+      await step(-10);
+      move(-301); await run(2);
+      expect(state("a")).toBe("Unloaded");
+      move(-299); await run(2);
+      expect(state("a")).toBe("Loaded");
+      await step(10);
+      expect(actor("walker").transform.position.x).toBeCloseTo(90_000);
+    }, { room: room() });
+  });
+
+  it("remembers the way back that a script gave the copy's own Portal, unless Begin Play links it itself", async () => {
+    await play([player(-5000), portal("door", 0), portal("other", 500), stream("a", 90_000)], async (session) => {
+      const { actor, run, runtime } = session, holder = actor("a");
+      sees(session, "door");
+      await runtime.loadSceneStream(holder); await run(1);
+      link(session, actor("door"), inCopy(session, holder, "inner"));
+      link(session, inCopy(session, holder, "inner"), actor("door"));
+      for (let visit = 0; visit < 2; visit++) {
+        await run(1);
+        await runtime.unloadSceneStream(holder);
+        sees(session); await run(1);
+        sees(session, "door"); await run(2);
+        expect(surface(inCopy(session, holder, "inner")).getVariable("linkTo")).toBe(surface(actor("door")));
+      }
+      link(session, inCopy(session, holder, "inner"), null);
+      await runtime.unloadSceneStream(holder);
+      sees(session); await run(1);
+      sees(session, "door"); await run(2);
+      expect(surface(inCopy(session, holder, "inner")).getVariable("linkTo")).toBeNull();
+    }, { room: room() });
+  });
+
+  it("keeps two copies of one Scene apart", async () => {
+    await play([player(-5000), portal("door", 0), portal("gate", 1000), stream("a", 90_000), stream("b", 95_000)], async (session) => {
+      await linked(session, "door", "a");
+      await linked(session, "gate", "b");
+      sees(session, "gate"); await session.run(2);
+      expect([session.state("a"), session.state("b")]).toEqual(["Unloaded", "Loaded"]);
+      expect(told(session, "gate")).toEqual([keyOf(inCopy(session, session.actor("b"), "inner")), true]);
+      expect(told(session, "door")).toEqual([null, false]);
+    }, { room: room() });
+  });
+
+  it("finds its way through a Scene inside a Scene, one after the other", async () => {
+    await play([player(-5000), portal("door", 0), stream("a", 90_000, { sceneGuid: "hall" })], async (session) => {
+      const { actor, run, runtime, state } = session, outer = actor("a");
+      sees(session, "door");
+      await runtime.loadSceneStream(outer); await run(1);
+      const nested = () => inCopy(session, outer, "nested");
+      await runtime.loadSceneStream(nested()); await run(1);
+      link(session, actor("door"), inCopy(session, nested(), "inner")); await run(1);
+      await runtime.unloadSceneStream(outer);
+      sees(session); await run(2);
+      sees(session, "door"); await run(4);
+      expect(state("a")).toBe("Loaded");
+      expect(told(session, "door")).toEqual([keyOf(inCopy(session, nested(), "inner")), true]);
+    }, { room: room(), hall: sceneOf([stream("nested", 0)]) });
+  });
+
+  it.each([
+    ["a script unlinks it", (session: Session) => link(session, session.actor("door"), null)],
+    ["the Scene Streaming actor is gone", ({ world }: Session) => world.destroyActor("a")],
+    ["that streams another Scene", ({ actor }: Session) => actor("a").components[0]!.setVariable("sceneGuid", "elsewhere")],
+  ])("leads nowhere once %s", async (_when, change) => {
+    await play([player(-5000), portal("door", 0), stream("a", 90_000)], async (session) => {
+      await linked(session);
+      change(session);
+      sees(session, "door"); await session.run(3);
+      expect(told(session, "door")).toEqual([null, undefined]);
+      expect(session.loads()).toHaveLength(1);
+    }, { room: room(), elsewhere: room() });
+  });
+
+  it("stays closed, and says so once, when its Scene no longer has the Portal", async () => {
+    const changing = room();
+    await play([player(-5000), portal("door", 0), stream("a", 90_000)], async (session) => {
+      await linked(session);
+      changing.actors = [];
+      sees(session, "door"); await session.run(5);
+      expect(told(session, "door")).toEqual([null, undefined]);
+      expect(session.commands.filter((command) => command.type === "log" && command.category === "Portal")).toHaveLength(1);
+    }, { room: changing });
+  });
+
+  it("waits for its own Scene only, also where it stands in a neighbour's box", async () => {
+    // The rooms stand wall to wall, and the door in the wall between them.
+    await play([player(-5000), portal("door", 0), stream("a", 90_000), stream("b", 90_100)], async (session) => {
+      await linked(session);
+      sees(session, "door"); await session.run(3);
+      expect(told(session, "door")).toEqual([keyOf(inCopy(session, session.actor("a"), "inner")), true]);
+      expect([session.state("a"), session.state("b")]).toEqual(["Loaded", "Unloaded"]);
+    }, { room: sceneOf([portal("inner", 50)]) });
   });
 });

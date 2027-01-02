@@ -276,7 +276,7 @@ describe("Make Array of assets into Get Array Item at a random index", () => {
         // Random Int in Range picks the index.
         node("random", "range.randomInt", { "default:min": 0, "default:max": 3 }),
         node("get", "array.get"),
-        consumer === "play" ? node("use", "audio.playAtLocation") : node("use", "debug.print"),
+        consumer === "play" ? node("use", "audio.play2D") : node("use", "debug.print"),
       ],
       edges: [
         wire("begin", "execOut", "use", "execIn"),

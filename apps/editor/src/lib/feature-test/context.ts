@@ -78,6 +78,9 @@ type FeatureTestMaterialKey =
   | "surfaceInstance"
   /** Time-animated emissive surface. */
   | "emissive"
+  /** Emit Light on: a warm lamp, and a blue Instance of it. */
+  | "lamp"
+  | "lampInstance"
   /** Alpha-blended surface. */
   | "translucent"
   /** Particle domain, alpha blended. */

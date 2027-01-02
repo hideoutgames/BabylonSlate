@@ -86,7 +86,7 @@ describe("filterInspectorPinPickerAssets", () => {
     ["scene-layer.unregisterPostProcess", ["bloom"]],
     ["decals.spawn", ["stain", "stain-red"]],
     ["material.setMaterialInstance", ["rock"]],
-    ["audio.play", ["bloom", "rock", "stain", "stain-red"]],
+    ["audio.playAttached", ["bloom", "rock", "stain", "stain-red"]],
   ])("offers %s's Material pin %j", (nodeType, guids) => {
     expect(filterInspectorPinPickerAssets(picker, assets, [], { nodeType }).map((entry) => entry.guid)).toEqual(guids);
   });

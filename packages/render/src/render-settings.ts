@@ -111,6 +111,9 @@ type SceneRendering = {
   /** Full quality whatever the tier (`pinFullRenderQuality`): a Scene Layer's, in Play or its editor tab. */
   fullQuality: boolean;
   localLightBudget: number;
+  /** Whether the level draws the light of glowing Materials, and whether the Scene holds what it takes (`emissive-light.ts`). */
+  emissiveLight: boolean;
+  emissiveLightLoaded: boolean;
   cel: CelShadingSettings;
   project: RenderShadingSettings;
   overrides: CelShadingOverrides;
@@ -257,6 +260,8 @@ function createSceneRendering(scene: Scene): SceneRendering {
     followers: new Set(),
     fullQuality: false,
     localLightBudget: resolveLocalLightBudget(quality.lighting),
+    emissiveLight: quality.lighting.emissiveLight,
+    emissiveLightLoaded: false,
     cel: normalizeCelShadingSettings(undefined),
     project: {},
     overrides: {},
@@ -296,7 +301,7 @@ function createSceneRendering(scene: Scene): SceneRendering {
     effectsPlan: planSceneEffects(effects, "pbr", true),
     plainEffectsPlan: planSceneEffects(effects, "pbr", true),
     fsrOutputAtView: true,
-    lightingDefines: "pbr|false|false",
+    lightingDefines: "pbr|false|false|false",
     screenShadowsSupported: null,
     maxSamples: 1,
     listeners: new Set(),
@@ -350,6 +355,7 @@ export function updateSceneRenderingSettings(
     quality.postprocessing.antiAliasingQuality, pixelated);
   readMultisampleLimit(scene, state);
   state.localLightBudget = resolveLocalLightBudget(quality.lighting);
+  state.emissiveLight = quality.lighting.emissiveLight;
   state.textureLodBias = quality.textures.lodBias;
   state.autoLod = quality.geometry.autoLod;
   state.lodDistanceScale = quality.geometry.lodDistanceScale;
@@ -424,7 +430,7 @@ function replanSceneEffects(state: SceneRendering): void {
   // The light block's scene-level defines: the render mode, Screen-Space Shadows support, and Contact Hardening (PCSS)
   // in PBR mode. The filter is the project's (or a Scene's or the session's), never a quality tier's, so a tier switch
   // never recompiles lit programs.
-  const lightingDefines = `${state.mode}|${readsScreenShadows(state)}|${state.mode !== "cel" && state.shadows.filter === "pcss"}`;
+  const lightingDefines = `${state.mode}|${readsScreenShadows(state)}|${state.mode !== "cel" && state.shadows.filter === "pcss"}|${state.emissiveLight && state.emissiveLightLoaded}`;
   if (lightingDefines === state.lightingDefines) return;
   state.lightingDefines = lightingDefines;
   for (const listener of state.listeners) listener(state.mode);
@@ -653,6 +659,14 @@ export function setSceneReflectiveMaterials(scene: Scene): void {
   if (state.reflectiveMaterials) return;
   state.reflectiveMaterials = true;
   replanSceneEffects(state);
+}
+
+/** `scene` holds the light volume of its glowing Materials: its lit programs read it while the level draws it. */
+export function setSceneEmissiveLight(scene: Scene): void {
+  const state = sceneRenderingSettings(scene);
+  state.emissiveLightLoaded = true;
+  replanSceneEffects(state);
+  markSceneReadinessDirty(scene, "renderSettings");
 }
 
 /**

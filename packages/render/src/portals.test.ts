@@ -12,11 +12,12 @@ import { Scene } from "@babylonjs/core/scene";
 import { parsePortalProperties, portalFrame, portalLocalPoint, type PortalProperties } from "@haptic/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installPlayViewCulling, settlePlayViewCulling } from "./play-view-culling";
+import { availableManagedRenderBytes, beginManagedRenderAllocation, limitManagedRenderBytes } from "./managed-render-resources";
 import { writeViewOpening } from "./portal-openings";
 import { portalEyes, portalSurfaceBinding, portalViewDrawer, SCENE_VIEWER } from "./portal-surface-state";
 import {
   authoredPortalSurface, configurePortalSurface, createPortalSurfaceMesh, PORTAL_VIEWS_PER_VIEWER, portalDiagnostics, portalViewsPreparing,
-  scenePortalOpenings, setPortalLinks,
+  scenePortalOpenings, setPortalLinks, setPortalSightReporter,
 } from "./portals";
 import { drawSceneAuxiliaryViews } from "./scene-auxiliary-views";
 import { sceneShadowController, type ViewShadows } from "./shadow-controller";
@@ -391,5 +392,221 @@ describe("openings occlusion leaves out", () => {
     }
     // Seen edge-on it covers nothing.
     expect(writeViewOpening([0, 0, 50], [0, 75, 0], [0, 0, 300], rows, 0)).toBe(false);
+  });
+});
+
+describe("a portal into a Scene that streams in", () => {
+  const sight = (scene: Scene) => {
+    const reports: [string, number][][] = [], ignored = new Set<Camera>();
+    setPortalSightReporter(scene, { counts: (camera) => !ignored.has(camera), report: (portals) => { reports.push(portals); } });
+    return { reports, ignored };
+  };
+  const links = new Map([["a", "b"], ["b", null]]);
+
+  it("is black until its Scene was there once, and keeps its last image while that is away", () => {
+    const { portal, frame, scene } = host();
+    const binding = portalSurfaceBinding(portal("a", "b", [0, 0, 0]))!;
+    portal("b", null, [5000, 0, 0]);
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    expect(frame().stats).toMatchObject({ views: 0, culled: { closed: 2 } });
+    expect(binding.last).toBeNull();
+    expect(scenePortalOpenings(scene)!.openings[0]!.link).toBe(-1);
+    setPortalLinks(scene, links, new Map([["a", true]]));
+    expect(frame().stats.views).toBe(1);
+    const last = binding.last;
+    expect(last).not.toBeNull();
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    for (let render = 0; render < 130; render++) expect(frame().stats.views).toBe(0);
+    expect(binding.last).not.toBeNull();
+    // The same view from the same eye, and smaller.
+    expect(binding.last!.viewProjection.equals(last!.viewProjection)).toBe(true);
+    expect(binding.last!.texture.getSize()).toEqual({ width: 200, height: 150 });
+  });
+
+  it("keeps small images for many closed doors, and frees each once its Scene is back or the door is gone", () => {
+    const { portal, frame, scene, camera } = host(), doors = Array.from({ length: 20 }, (_, index) => `door${index}`);
+    portal("exit", null, [90_000, 0, 0]);
+    const meshes = doors.map((key, index) => portal(key, "exit", [index * 3000, 0, 0]));
+    const all = new Map<string, string | null>([...doors.map((key): [string, string] => [key, "exit"]), ["exit", null]]);
+    const there = new Map(doors.map((key) => [key, true]));
+    setPortalLinks(scene, all, there);
+    // Past each door in turn, whose room goes once it is behind.
+    doors.forEach((key, index) => {
+      camera.position.x = index * 3000;
+      frame();
+      setPortalLinks(scene, all, there.set(key, false));
+      frame();
+    });
+    camera.rotation.y = Math.PI;
+    for (let render = 0; render < 130; render++) frame();
+    expect(frame().stats).toMatchObject({ waiting: 20, pictures: 20 });
+    expect(frame().stats.pictureBytes).toBeLessThan(800 * 600 * 4 * 1.5);
+    meshes[0]!.dispose();
+    setPortalLinks(scene, all, there.set("door1", true));
+    frame();
+    expect(frame().stats.waiting).toBe(18);
+    for (let render = 0; render < 130; render++) frame();
+    expect(frame().stats.pictures).toBe(18);
+  });
+
+  describe("and many more doors than the budget for rendering has room for", () => {
+    /** Passes `count` doors in turn, each of whose rooms goes once it is behind, with room for 32 MB. */
+    const passed = (count: number) => {
+      const view = host(), doors = Array.from({ length: count }, (_, index) => `door${index}`);
+      limitManagedRenderBytes(view.engine, 32 * 1000 * 1000);
+      view.portal("exit", null, [900_000, 0, 0]);
+      const meshes = doors.map((key, index) => view.portal(key, "exit", [index * 3000, 0, 0]));
+      const all = new Map<string, string | null>([...doors.map((key): [string, string] => [key, "exit"]), ["exit", null]]), there = new Map(doors.map((key) => [key, true]));
+      setPortalLinks(view.scene, all, there);
+      doors.forEach((key, index) => {
+        view.camera.position.x = index * 3000;
+        view.frame();
+        setPortalLinks(view.scene, all, there.set(key, false));
+        view.frame();
+      });
+      return { ...view, all, there, kept: () => meshes.map((mesh) => portalSurfaceBinding(mesh)!.last !== null) };
+    };
+
+    it("keeps the last images seen latest in a sixteenth of it, and turns the other doors black", () => {
+      const { frame, kept } = passed(40);
+      // 2 MB hold 16 images of 200 by 150.
+      expect(frame().stats.waiting).toBe(16);
+      expect(kept()).toEqual(Array.from({ length: 40 }, (_, index) => index >= 24));
+    });
+
+    it("gives them up for a view that finds no memory", () => {
+      const { engine, frame, camera, scene, portal, all, there } = passed(16);
+      camera.rotation.y = Math.PI;
+      for (let render = 0; render < 130; render++) frame();
+      expect(frame().stats).toMatchObject({ waiting: 16, pictures: 16 });
+      // Everything else of the game takes what is left.
+      beginManagedRenderAllocation(engine, availableManagedRenderBytes(engine));
+      portal("open", "exit", [0, 0, -1000], {}).rotation.y = Math.PI;
+      camera.position.x = 0;
+      setPortalLinks(scene, new Map([...all, ["open", "exit"]]), there);
+      // One full picture is as large as the 16 small ones.
+      expect(frame().stats).toMatchObject({ views: 1, waiting: 0 });
+    });
+  });
+
+  it("shows its small image until a view of the Scene that is back has drawn", () => {
+    const { portal, frame, scene } = host();
+    const binding = portalSurfaceBinding(portal("a", "b", [0, 0, 0]))!;
+    portal("b", null, [5000, 0, 0]);
+    const there = (ready: boolean) => setPortalLinks(scene, links, new Map([["a", ready]]));
+    there(true); frame();
+    there(false); frame();
+    const small = binding.last;
+    there(true);
+    drawn.ready = false;
+    frame();
+    expect(binding.last).toBe(small);
+    drawn.ready = true;
+    expect(frame().stats.waiting).toBe(0);
+    expect(binding.last!.texture.getSize()).toEqual({ width: 800, height: 600 });
+  });
+
+  it("asks for its Scene from a ten-thousandth of the picture on, and keeps it down to half of that", () => {
+    const { portal, frame, scene } = host([0, 0, -500]), { reports } = sight(scene), shown = () => reports.at(-1)?.map(([key]) => key) ?? [];
+    const a = portal("a", "b", [0, 0, 0]);
+    portal("b", null, [5000, 0, 0]);
+    const at = (share: number, ready: boolean) => {
+      // What it covers grows with the square of its scale.
+      a.scaling.setAll(1);
+      a.scaling.setAll(Math.sqrt(share / full));
+      setPortalLinks(scene, links, new Map([["a", ready]]));
+      const { stats } = frame();
+      return [shown(), stats.views];
+    };
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    frame();
+    const f = 1 / Math.tan(scene.activeCamera!.fov / 2), full = (200 / 500 * f / 2) * (300 / 500 * f / 2) * (600 / 800);
+    expect(at(0.8e-4, false)).toEqual([[], 0]);
+    expect(at(1.3e-4, false)).toEqual([["a"], 0]);
+    expect(at(0.7e-4, true)).toEqual([["a"], 1]);
+    // It still shows its view: only its Scene is no longer asked for.
+    expect(at(0.4e-4, true)).toEqual([[], 1]);
+  });
+
+  it("is reported as it comes into view and leaves it, by Max View Distance too, whether its Scene is there or not", () => {
+    const { portal, frame, scene, camera } = host();
+    const a = portal("a", "b", [0, 0, 0]), { reports } = sight(scene);
+    portal("b", null, [5000, 0, 0]);
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    frame(); frame();
+    expect(reports).toEqual([[["a", expect.any(Number)]]]);
+    expect(Number.isInteger(Math.log2(reports[0]![0]![1]))).toBe(true);
+    // Its Scene arrives: the same is in view, said once more as the links may be a new Scene's.
+    setPortalLinks(scene, links, new Map([["a", true]]));
+    frame(); frame();
+    expect(reports).toHaveLength(2);
+    camera.rotation.y = Math.PI;
+    frame();
+    expect(reports.at(-1)).toEqual([]);
+    camera.rotation.y = 0;
+    configurePortalSurface(a, { properties: parsePortalProperties({ maxViewDistance: 400 }) });
+    frame();
+    expect(reports).toHaveLength(3);
+    camera.position.z = -390;
+    frame();
+    expect(reports).toHaveLength(4);
+    frame(new Set([a]));
+    expect(reports.at(-1)).toEqual([]);
+  });
+
+  it("is reported through other portals as deep as their Max Recursion says, and takes its place among the views", () => {
+    const seen = (maxRecursion: number) => {
+      const { portal, frame, scene } = host(), { reports } = sight(scene);
+      portal("a", "b", [0, 0, 0], { maxRecursion });
+      portal("b", null, [5000, 0, 0]);
+      portal("c", "d", [5000, 0, -600]).rotationQuaternion = Quaternion.RotationAxis(Vector3.UpReadOnly, Math.PI);
+      portal("d", null, [10_000, 0, 0]);
+      setPortalLinks(scene, new Map([["a", "b"], ["b", null], ["c", "d"], ["d", null]]), new Map([["c", false]]));
+      const { stats } = frame();
+      return [stats.views, reports.at(-1)?.map(([key]) => key) ?? []];
+    };
+    expect(seen(1)).toEqual([1, ["c"]]);
+    expect(seen(0)).toEqual([1, []]);
+
+    const { portal, frame, scene } = host([0, 0, -2500]), { reports } = sight(scene), keys: string[] = [];
+    portal("exit", null, [90_000, 0, 0]);
+    for (let index = 0; index < PORTAL_VIEWS_PER_VIEWER + 3; index++) {
+      keys.push(`p${index}`);
+      portal(`p${index}`, "exit", [(index - 5) * 210, 0, index * 5], { width: 40 + index * 10 });
+    }
+    setPortalLinks(scene, new Map(keys.map((key) => [key, "exit"])), new Map(keys.map((key) => [key, key === "p0"])));
+    expect(frame().stats).toMatchObject({ views: 0, held: 3 });
+    expect(reports.at(-1)!.map(([key]) => key)).toEqual(keys.slice(3).sort());
+  });
+
+  it("is brought by the game's own view alone: a capture and a free camera change no report", () => {
+    const { portal, frame, scene, camera } = host(), { reports, ignored } = sight(scene);
+    portal("a", "b", [0, 0, 0]);
+    portal("b", null, [5000, 0, 0]);
+    setPortalLinks(scene, links, new Map([["a", false]]));
+    camera.rotation.y = Math.PI;
+    frame();
+    expect(reports).toEqual([[]]);
+    const eye = new FreeCamera("monitor", new Vector3(80, 0, -300), scene);
+    eye.getViewMatrix(true);
+    scene.onBeforeRenderObservable.notifyObservers(scene);
+    portalViewDrawer(scene)!({}, eye, 256, 256);
+    scene.onAfterRenderObservable.notifyObservers(scene);
+    camera.rotation.y = 0;
+    ignored.add(camera);
+    frame();
+    expect(reports).toEqual([[]]);
+    ignored.clear();
+    frame();
+    expect(reports).toHaveLength(2);
+  });
+
+  it("reports nothing in a game without such Scenes", () => {
+    const { portal, frame, scene } = host(), { reports } = sight(scene);
+    portal("a", "b", [0, 0, 0]);
+    portal("b", null, [5000, 0, 0]);
+    setPortalLinks(scene, links);
+    frame();
+    expect(reports).toEqual([]);
   });
 });

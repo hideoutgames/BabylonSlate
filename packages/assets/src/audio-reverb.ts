@@ -68,6 +68,8 @@ export type AudioReverbOccupancy = {
    * stops and those that pass below its eaves. All 0 in the slanted cells past `AUDIO_MAX_FINE_VOXELS`.
    */
   fine: Uint8Array;
+  /** One layer that holds every depth's walls, for a 2D Scene (`flattenAudioReverbField`). Never stored. */
+  flat?: true;
 };
 
 const [FINE_X, FINE_Y, FINE_Z] = AUDIO_FINE_CELLS;
@@ -1074,7 +1076,40 @@ const OPENING_FADE = 2.5;
  */
 const WIDEST_FINE_ROOF = 1.5 * UNITS_PER_METRE;
 
-/** How closed in the listener is, 0..1: 1 in a closed room, with something overhead and hardly a way around them to the open. */
+/** The ways a listener looks for the open in a 2D Scene: as many, all around on X and Y. */
+const FLAT_LOOK_WAYS: readonly (readonly [number, number, number])[] = Array.from(LOOK_WAYS, (_, index) => {
+  const around = 0.1 + (index * 2 * Math.PI) / LOOK_WAYS.length;
+  return [Math.cos(around), Math.sin(around), 0] as const;
+});
+
+/**
+ * A baked field as a 2D Scene hears it: on X and Y alone. Every wall counts whatever its depth, a surface that faces
+ * along Z (a backdrop) stops nothing, and the probes lie on the plane. Listeners and sounds are then at Z 0.
+ */
+export function flattenAudioReverbField(field: AudioReverbField): AudioReverbField {
+  const probes = field.probes.map((probe) => ({ ...probe, z: 0 }));
+  const deep = field.occupancy;
+  if (!deep) return { ...field, probes };
+  const { sizeX, sizeY, sizeZ } = deep, cells = sizeX * sizeY;
+  const bits = new Uint8Array(occupancyBitCount(sizeX, sizeY, 1)), faces = new Uint8Array(cells * 3), fine = new Uint8Array(cells * FINE_BYTES);
+  const column = FINE_X * FINE_Y;
+  for (let cell = 0; cell < cells; cell += 1) for (let layer = 0; layer < sizeZ; layer += 1) {
+    const from = cell + cells * layer;
+    if (isSlanted(deep.bits, from)) bits[cell >> 3]! |= 1 << (cell & 7);
+    for (let axis = 0; axis < 2; axis += 1) faces[cell * 3 + axis] ||= deep.faces[from * 3 + axis]!;
+    for (let small = 0; small < column * FINE_Z; small += 1) {
+      if (!(((deep.fine[from * FINE_BYTES + (small >> 3)] ?? 0) >> (small & 7)) & 1)) continue;
+      for (let depth = small % column; depth < column * FINE_Z; depth += column) fine[cell * FINE_BYTES + (depth >> 3)]! |= 1 << (depth & 7);
+    }
+  }
+  const voxelZ = Math.min(deep.voxelX, deep.voxelY);
+  return { ...field, probes, occupancy: { ...deep, originZ: -voxelZ / 2, voxelZ, sizeZ: 1, bits, faces, fine, flat: true } };
+}
+
+/**
+ * How closed in the listener is, 0..1: 1 in a closed room, with something overhead and hardly a way around them to the
+ * open. In a 2D Scene nothing is overhead, or above is a way like the others: only the ways around count.
+ */
 function listenerEnclosure(listener: { x: number; y: number; z: number }, occupancy: AudioReverbOccupancy): number {
   const { sizeX, sizeY, sizeZ, voxelX, voxelY, voxelZ, originX, originY, originZ } = occupancy;
   const reach = sizeX * voxelX + sizeY * voxelY + sizeZ * voxelZ +
@@ -1083,10 +1118,10 @@ function listenerEnclosure(listener: { x: number; y: number; z: number }, occupa
   // surfaces are looked at closely: a cell with a roof in it also holds the listener below and the gap under its eaves.
   const isOpen = (lookX: number, lookY: number, lookZ: number, slants: Slants = "closely") =>
     wallsMet({ x: listener.x + lookX * reach, y: listener.y + lookY * reach, z: listener.z + lookZ * reach }, listener, occupancy, 1, slants) === 0;
-  if (isOpen(0, 1, 0, Math.max(voxelX / FINE_X, voxelZ / FINE_Z) > WIDEST_FINE_ROOF ? "ignored" : "closely")) return 0;
+  if (!occupancy.flat && isOpen(0, 1, 0, Math.max(voxelX / FINE_X, voxelZ / FINE_Z) > WIDEST_FINE_ROOF ? "ignored" : "closely")) return 0;
   const open = CLOSED_ROOM_OPENINGS + OPENING_FADE;
   let openings = 0;
-  for (const [lookX, lookY, lookZ] of LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings >= open) return 0;
+  for (const [lookX, lookY, lookZ] of occupancy.flat ? FLAT_LOOK_WAYS : LOOK_WAYS) if (isOpen(lookX, lookY, lookZ) && ++openings >= open) return 0;
   return Math.min(1, (open - openings) / OPENING_FADE);
 }
 
