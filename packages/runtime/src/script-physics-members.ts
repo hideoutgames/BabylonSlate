@@ -6,7 +6,7 @@ import { asActor, finiteVector } from "./script-host-helpers";
 import type { ScriptHostServices } from "./script-host-services";
 
 type PhysicsMemberKey =
-  | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType"
+  | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "getMovementBase"
   | "setActorCollisionEnabled" | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks";
 
 const DEGREES = 180 / Math.PI;
@@ -106,6 +106,10 @@ export function createPhysicsMembers(services: ScriptHostServices): Pick<HostCon
       // As physics reads it: a Rigid Body without the setting is Dynamic.
       const value = parseRigidBodyProperties({ motionType: body.getVariable("motionType") }).motionType;
       return Object.keys(MOTION_TYPES).find((member) => MOTION_TYPES[member] === value) ?? "Static";
+    },
+    getMovementBase: (actor) => {
+      const target = liveActor(actor);
+      return (target && services.movementBase?.(target)) ?? { actor: null, component: null };
     },
     setAxisLocks: (actor, group, x, y, z) => {
       const body = liveActor(actor)?.components.find((component) => component.classId === "RigidBodyComponent" && !component.destroyed);

@@ -1,5 +1,6 @@
 import type {
   CharacterControllerDesc,
+  CharacterRide,
   CharacterOpening,
   CharacterMovementResult,
   BodyVelocity,
@@ -180,11 +181,20 @@ export interface PhysicsBackend {
    * overlap, or a moving ground's carry, moves it without being speed, and
    * leaving the ground turns no slope into a launch or a drop. Free
    * controllers report their whole motion.
+   *
+   * `ride` first takes the character along with the body it stands on, as far as nothing else is in the way; that is
+   * its lift, and never its velocity. With null the caller looks after what carries it, and nothing does in this move.
+   * Left out, a 2D kinematic ground carries it sideways by its own speed.
    */
   moveCharacter(
     id: string,
     translation: Vec3,
     dt: number,
     startPose?: PhysicsTransform,
+    ride?: CharacterRide | null,
   ): CharacterMovementResult | null;
+  /** The body a character stood on as its last move ended, and the collider of it; null in the air. */
+  characterSupport(id: string): { bodyId: string; colliderId: string | null } | null;
+  /** The character leaves its ground: its next move does not stay on it, though it goes down, as a jump from a fast sinking lift does. */
+  leaveGround(id: string): void;
 }

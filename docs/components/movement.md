@@ -20,7 +20,7 @@ When the actor has exactly one capsule [Collider](collider.md), the new Movement
 | Max Speed | Top speed from input, in units per second (cm/s in 3D). Default 500. |
 | Acceleration | How quickly it reaches that speed, in units per second squared. Default 3000. |
 | Braking | How quickly it slows when input stops, in units per second squared. Default 4000. |
-| Jump Speed | Upward speed at the start of a jump, in units per second. [Slopes and lifts](../physics/movement.md#jumps-from-slopes-and-lifts) add to it. Default 600. Unused without gravity. |
+| Jump Speed | Upward speed at the start of a jump, in units per second. [Slopes and lifts](../physics/movement.md#jumps-from-slopes-and-lifts) change it. Default 600. Unused without gravity. |
 | Gravity Scale | Multiplies the scene's gravity. Default 1. 0 moves freely in every direction ([without gravity](#without-gravity)). Ignored beside a dynamic Rigid Body, which uses its own Gravity Scale. |
 | Air Control | Steering while airborne, 0 to 1. 0 keeps momentum. Default 0.35. Without gravity, steering is always full. |
 | Max Fall Speed | Top downward speed, in units per second. Default 4000. Unused without gravity. |
@@ -35,6 +35,8 @@ When the actor has exactly one capsule [Collider](collider.md), the new Movement
 | Ground Snap Distance | Stays attached to ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. Default 10. |
 | Coyote Time | Allows a jump briefly after walking off an edge, in seconds. Default 0.1. |
 | Jump Buffer Time | Remembers a jump pressed right before landing, in seconds. Default 0.1. |
+| Keep Base Velocity | The actor keeps the speed of the [moving ground](../physics/movement.md#moving-ground) it jumps or walks off. Default on. |
+| Turn With Base | 3D only. Ground that turns under the actor turns the actor too. Default on. |
 
 ## Use a Collider as the capsule
 
@@ -79,7 +81,7 @@ With a Dynamic Rigid Body:
 - Gravity Scale on Movement does nothing. Set **Gravity Scale** on the Rigid Body instead; 0 there moves the actor freely.
 - The actor keeps the shape of its [Colliders](collider.md) or Mesh collision, so choosing one of them as Movement's **Collider** changes nothing. With no solid shape, Movement adds its capsule.
 - The actor stays upright: collisions and impulses never tip it over. Set its facing from a graph.
-- Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity.
+- Is Grounded, Is in Air, Landed and Left Ground follow a short check below the actor, using Max Slope Angle and Ground Snap Distance. Velocity, Speed and Is Moving read the body's velocity, on [moving ground](../physics/movement.md#moving-ground) without that of the ground.
 - [Add Impulse](../scripting/class/add-impulse.md) pushes the body, and Movement slows the push down at its Braking rate. Give the Collider a Friction of 0 so the actor does not stick to walls.
 
 With no Rigid Body, or a Kinematic one, Add Impulse adds the impulse divided by the actor's mass (1 without a Rigid Body) to Movement's velocity, so a launch pad can launch a walker.
@@ -101,7 +103,7 @@ A character can walk with Movement and go limp with a [Ragdoll](ragdoll.md) on t
 - The actor covers the same distance across the ground uphill and downhill as on a flat floor. See [Slopes](../physics/movement.md#slopes).
 - A capsule from Radius and Height is a fixed size: actor scale does not resize it. A capsule taken from a Collider follows that Collider and the actor's scale. Without a Rigid Body, or with a Kinematic one, Mesh collision and Colliders add no shapes while Movement owns the actor: the chosen Collider only describes Movement's capsule.
 - Use one Movement per actor. A Nav Agent, Water Buoyancy, second Movement or Static Rigid Body on the same actor stops it. Compiler Results reports this.
-- Moving platforms are not guaranteed to carry the character.
+- Ground that moves or turns carries the actor with it. See [Moving ground](../physics/movement.md#moving-ground).
 - Without a Rigid Body, or with a Kinematic one, walking into a wall or standing on the floor runs no [Event On Hit](../scripting/class/event-on-hit.md) on either actor: Movement stops the capsule just short of every surface. To react when the character reaches something, give it a trigger Collider slightly larger than its solid shape and use [Event On Begin Overlap](../scripting/class/event-on-begin-overlap.md). With a Dynamic Rigid Body, hits run as for any body. See [Collision](../physics/collision.md#hits-and-overlaps).
 
 ## Related

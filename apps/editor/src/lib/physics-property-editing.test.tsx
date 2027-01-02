@@ -79,6 +79,9 @@ describe("physics Details authoring", () => {
   it("keeps 2D Movement planar and capsule dimensions valid while editing", () => {
     const editor = physicsEditor("MovementComponent", {}, "2d");
     expect(editor.queryByTestId("property-actor-physics-inputYaw")).toBeNull();
+    // Ground has no turn about world Y in 2D, but moves there too.
+    expect(editor.queryByTestId("property-actor-physics-turnWithBase")).toBeNull();
+    expect(editor.queryByTestId("property-actor-physics-keepBaseVelocity")).not.toBeNull();
     expect(editor.queryByTestId("property-actor-physics-inputSpace")).toBeNull();
     editor.edit("height", "10");
     expect(editor.current().height).toBe(80);

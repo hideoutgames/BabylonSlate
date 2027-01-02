@@ -95,6 +95,30 @@ describe("additive scene streaming", () => {
     } finally { runtime.stop(); }
   });
 
+  it("drops a Movement character that stands on a platform of a Scene that unloads", async () => {
+    const child = { ...createDefaultScene(), name: "Child", actors: [createActor("lift", "Lift", { components: [
+      { id: "body", classId: "RigidBodyComponent", properties: { motionType: "kinematic" } },
+      { id: "collider", classId: "ColliderComponent", properties: { shape: { kind: "box", halfExtents: { x: 200, y: 20, z: 200 } } } }] })] };
+    const { runtime, commands, world, left } = await setup({ child });
+    try {
+      const loading = runtime.loadSceneStream(left);
+      acknowledge(runtime, await realized(commands, "left"));
+      await loading;
+      const at = left.transform.position;
+      const rider = world.findActor("authored")!;
+      rider.transform.position = { x: at.x, y: at.y + 180, z: at.z };
+      const motor = world.createComponent({ classId: "MovementComponent", variables: {} });
+      rider.attachComponent(motor);
+      for (let tick = 0; tick < 60; tick++) runtime.tick();
+      expect(motor.getVariable("isGrounded")).toBe(true);
+      const stood = rider.transform.position.y;
+      await runtime.unloadSceneStream(left);
+      for (let tick = 0; tick < 20; tick++) runtime.tick();
+      expect(motor.getVariable("isGrounded")).toBe(false);
+      expect(rider.transform.position.y).toBeLessThan(stood - 20);
+    } finally { runtime.stop(); }
+  });
+
   it("keeps an unloaded Scene's sources until an actor spawned from a Class they made ready holds it itself", async () => {
     const release = vi.fn();
     const spawner: CompiledScript = { classId: "Spawner", parentClassId: "Actor", assetGuid: "Spawner-script", anchors: [],

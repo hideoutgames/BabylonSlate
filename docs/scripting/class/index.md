@@ -763,6 +763,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Capsule Overlap Actors](capsule-overlap-actors.md) | Returns the actors whose colliders overlap a capsule at a given point. |
 | [Capsule Trace](capsule-trace.md) | Sweeps a capsule from a start point to an end point and reports the first hit. |
 | [Get Actor Enable Collision](get-actor-enable-collision.md) | Returns whether an actor's collision is on. |
+| [Get Movement Base](get-movement-base.md) | Returns the actor and the component that an actor with Movement stands on. |
 | [Get Physics Angular Velocity in Degrees](get-physics-angular-velocity-in-degrees.md) | Returns how fast an actor's Rigid Body is spinning. |
 | [Get Physics Linear Velocity](get-physics-linear-velocity.md) | Returns how fast an actor's Rigid Body is moving. |
 | [Line Trace](line-trace.md) | Casts a ray from a start point to an end point and reports the first thing it hits. |

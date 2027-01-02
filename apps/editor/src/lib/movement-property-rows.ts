@@ -82,5 +82,16 @@ export function movementPropertyRows(
     lengthRow(number("groundSnapDistance", "Ground Snap Distance", "Stay attached to nearby ground when walking down shallow changes in height. With a dynamic Rigid Body, how far below the actor still counts as ground.")),
     number("coyoteTime", "Coyote Time", "Allow a jump briefly after walking off an edge.", "s"),
     number("jumpBufferTime", "Jump Buffer Time", "Remember a jump pressed just before landing.", "s"),
+    {
+      kind: "boolean", id: id("keepBaseVelocity"), label: "Keep Base Velocity", value: properties.keepBaseVelocity, defaultValue: defaults.keepBaseVelocity,
+      description: "Jumping or walking off moving ground adds its velocity.",
+      onChange: (value) => update("keepBaseVelocity", value),
+    },
+    // Ground turns an actor about world Y, which a 2D world has no turn about.
+    ...(context.physicsWorld === "3d" ? [{
+      kind: "boolean" as const, id: id("turnWithBase"), label: "Turn With Base", value: properties.turnWithBase, defaultValue: defaults.turnWithBase,
+      description: "Ground that turns under the actor turns its facing too.",
+      onChange: (value: boolean) => update("turnWithBase", value),
+    }] : []),
   ];
 }

@@ -273,6 +273,17 @@ export type CharacterMovementResult = PhysicsTransform & {
   climb: number;
   /** How fast ground that rises, such as a lift, raises the character. Zero for ground that sinks and in the air. */
   lift: number;
+  /** The body it stands on; null in the air, and between steep surfaces that hold it. */
+  supportBody: string | null;
+  /** Something in its way kept it from going all of `ride` with what carries it. */
+  rideHeld: boolean;
+};
+
+/** How far the body that a character stands on carries it in this step, before its own move (`PhysicsBackend.moveCharacter`). */
+export type CharacterRide = Vec3 & {
+  bodyId: string;
+  /** How far the step itself takes that body, from where it is now: the character goes as far after its own move. */
+  ahead?: Vec3 | null;
 };
 
 type PhysicsContactPair = {

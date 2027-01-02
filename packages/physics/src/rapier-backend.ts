@@ -12,6 +12,7 @@ import type {
 import type { PhysicsBackend } from "./backend";
 import type {
   CharacterControllerDesc,
+  CharacterRide,
   CharacterMovementResult,
   BodyVelocity,
   ConstraintDesc,
@@ -275,6 +276,8 @@ type ColliderRecord = {
 };
 
 type CharacterRecord = {
+  supportBody: string | null;
+  supportHandle: number | null;
   desc: CharacterControllerDesc;
   limits: CharacterLimits;
   footing: CharacterFooting;
@@ -1202,6 +1205,8 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       limits: characterLimits(desc, 2),
       footing: keptFooting(this.characters.get(desc.id), desc),
       position: { x: at.x, y: at.y },
+      supportBody: null,
+      supportHandle: null,
     });
   }
 
@@ -1214,6 +1219,7 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     translation: Vec3,
     dt: number,
     startPose?: PhysicsTransform,
+    ride?: CharacterRide | null,
   ): CharacterMovementResult | null {
     if (!Number.isFinite(dt) || dt < 0) return null;
     // Collision resolution takes a displacement, including events outside a tick.
@@ -1239,15 +1245,19 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const rotation = start ? quatToPlanarAngle(start.rotation) : body.rotation();
     const { carried } = this;
     bodiesCarriedBy(bodyRecord.desc.id, this.constraints, this.isDynamicId, carried);
-    this.characterQueries.begin(collider.collider, self.shape, body, rotation, dt, (candidate) => {
+    this.characterQueries.begin(collider.collider, self.shape, body, rotation, dt, ride === undefined, (candidate) => {
       const other = this.colliders.get(this.colliderIdByHandle.get(candidate.handle) ?? "")?.desc;
       return other && other.bodyId !== bodyRecord.desc.id && !other.isTrigger && !carried.has(other.bodyId) && other.shape.kind !== "inside" &&
         (other.layer & self.mask) !== 0 && (self.layer & other.mask) !== 0 ? other : null;
     });
-    const solver = this.characterSolver;
-    solver.move(this.characterQueries, character.limits, character.footing, position, { x: translation.x, y: translation.y, z: 0 });
+    const solver = this.characterSolver, at = { x: position.x, y: position.y, z: 0 };
+    if (ride) solver.ride(this.characterQueries, character.limits, at, { x: ride.x, y: ride.y, z: 0 }, ride.bodyId);
+    solver.move(this.characterQueries, character.limits, character.footing, at, { x: translation.x, y: translation.y, z: 0 });
+    if (ride?.ahead) solver.goAhead(this.characterQueries, character.limits, ride.ahead, ride.bodyId);
     character.position.x = solver.x;
     character.position.y = solver.y;
+    character.supportBody = solver.grounded ? solver.supportBody as string | null : null;
+    character.supportHandle = solver.grounded ? solver.supportShape as number | null : null;
     // The solve keeps the start pose's rotation (including any tilt out of the plane).
     const pose: PhysicsTransform = {
       position: { x: solver.x, y: solver.y, z: 0 },
@@ -1265,8 +1275,21 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       velocity: { x: solver.own.x * inverseDt, y: solver.own.y * inverseDt, z: 0 },
       grounded: solver.grounded,
       climb: solver.climb * inverseDt,
-      lift: solver.lift * inverseDt,
+      lift: (ride && solver.grounded ? Math.max(solver.lift, at.y - position.y + (ride.ahead?.y ?? 0)) : solver.lift) * inverseDt,
+      supportBody: character.supportBody,
+      rideHeld: ride ? solver.rideHeld : false,
     };
+  }
+
+  leaveGround(id: string): void {
+    const character = this.characters.get(id);
+    if (character) character.footing.grounded = false;
+  }
+
+  characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
+    const { supportBody: bodyId = null, supportHandle = null } = this.characters.get(id) ?? {};
+    if (bodyId === null || !this.bodies.has(bodyId)) return null;
+    return { bodyId, colliderId: supportHandle === null ? null : this.colliderIdByHandle.get(supportHandle) ?? null };
   }
 
   private toColliderDesc(desc: ColliderDesc) {

@@ -491,6 +491,8 @@ export interface ScriptContext {
   addTorque(actor: unknown, torque: unknown, deltaSeconds: unknown): void;
   /** Set Motion Type: the actor's first Rigid Body's Motion Type, from a Motion Type enum member. */
   setMotionType(actor: unknown, motionType: unknown): void;
+  /** Get Movement Base: what the actor's Movement stands on; null for both in the air and without Movement. */
+  getMovementBase(actor: unknown): { actor: Actor | null; component: ActorComponent | null };
   /** Get Motion Type: the actor's first Rigid Body's Motion Type as an enum member; Static without one. */
   getMotionType(actor: unknown): string;
   /**
@@ -1169,7 +1171,7 @@ export type HostContextKey =
   | "setCameraShakePaused" | "setCameraShakeScale" | "isCameraShakePlaying" | "isCameraShakePaused"
   | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying" | "getSoundVolume"
   | "getSoundPitch" | "pauseSound" | "resumeSound" | "isSoundPaused" | "getChannelVolume" | "getGlobalVolume"
-  | "easeAlpha" | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setActorCollisionEnabled"
+  | "easeAlpha" | "physicsVelocity" | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "getMovementBase" | "setActorCollisionEnabled"
   | "isActorCollisionEnabled" | "setAxisLocks" | "getAxisLocks"
   | "clearTimer" | "setTimerPaused" | "timerExists" | "isTimerActive" | "isTimerPaused" | "timerRemaining" | "timerElapsed" | "clampToRange" | "isInRange" | "lerpFloatRange"
   | "mapFloatRange" | "evaluateCurve" | "curveTimeRange" | "floatCurveValueRange" | "getCurveObject"

@@ -456,6 +456,19 @@ export const physicsNodes: NodeDefinition[] = [
     codegen: (ctx) => ({ out: `ctx.getMotionType(${ctx.input("target")})` }),
   },
   {
+    id: "physics.getMovementBase",
+    title: "Get Movement Base",
+    category: "physics",
+    pure: true,
+    searchAliases: ["standing on", "moving platform", "floor", "ground actor"],
+    pins: () => [selfActorPin("target", "Target"), pin("actor", "Actor", "out", objectRef("Actor")), pin("component", "Component", "out", objectRef("ActorComponent"))],
+    codegen: (ctx) => {
+      const read = `ctx.getMovementBase(${ctx.input("target")})`;
+      const base = ctx.shared?.(read) ?? read;
+      return { actor: `${base}.actor`, component: `${base}.component` };
+    },
+  },
+  {
     id: "physics.setMotionType",
     title: "Set Motion Type",
     category: "physics",

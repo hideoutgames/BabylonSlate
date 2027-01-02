@@ -163,6 +163,8 @@ export class RapierCharacterQueries implements CharacterQueries {
   private half: Point = { x: 0, y: 0 };
   private obstacle: (collider: RapierCharacterCollider) => ColliderDesc | null = () => null;
   private dt = 0;
+  /** Whether a kinematic ground carries the character by its speed. */
+  private carries = true;
 
   constructor(world: RapierCharacterWorld, round: RapierRoundShapes, contact: ShapeContact) {
     this.world = world;
@@ -175,7 +177,7 @@ export class RapierCharacterQueries implements CharacterQueries {
    * description of a collider that the character collides with, and null for any other.
    */
   begin(
-    collider: RapierCharacterCollider, shape: BodyColliderShape, body: RapierCharacterBody, rotation: number, dt: number,
+    collider: RapierCharacterCollider, shape: BodyColliderShape, body: RapierCharacterBody, rotation: number, dt: number, carries: boolean,
     obstacle: (collider: RapierCharacterCollider) => ColliderDesc | null,
   ): void {
     const at = collider.translation(), origin = body.translation();
@@ -199,6 +201,7 @@ export class RapierCharacterQueries implements CharacterQueries {
     capsule.radius = 2 * this.inset;
     this.obstacle = obstacle;
     this.dt = dt;
+    this.carries = carries;
   }
 
   /** Dynamic bodies are left out: they only stop a character's casts, and never push it. */
@@ -215,7 +218,7 @@ export class RapierCharacterQueries implements CharacterQueries {
       if (desc.shape.kind === "chain" && this.halfCore >= 0) count = this.nearChain(count, collider, desc.shape, at, reach);
       else if (collider.contactShape(this.core, at, this.angle, reach + inset, contact)) {
         const { normal1: normal, point1: point } = contact;
-        this.keep(count++, normal, contact.distance - inset, body, point);
+        this.keep(count++, normal, contact.distance - inset, collider, point);
         if (desc.shape.kind === "chain") continue;
         const face = (this.faces[this.met.length] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0 });
         face.nx = normal.x;
@@ -352,7 +355,7 @@ export class RapierCharacterQueries implements CharacterQueries {
   private keepLocal(index: number, collider: RapierCharacterCollider, distance: number, length: number): void {
     const { nearest: { x, y, dx, dy }, local: { c, s } } = this;
     const origin = collider.translation();
-    this.keep(index, { x: (c * dx - s * dy) / length, y: (s * dx + c * dy) / length }, distance, collider.parent(),
+    this.keep(index, { x: (c * dx - s * dy) / length, y: (s * dx + c * dy) / length }, distance, collider,
       { x: origin.x + c * x - s * y, y: origin.y + s * x + c * y });
   }
 
@@ -389,7 +392,7 @@ export class RapierCharacterQueries implements CharacterQueries {
         if (near && reach > 0 && Math.abs(near.distance - reach) < BEFORE_CONTACT / 10) ({ normal1: normal, point1: point } = near);
       }
       if (-(normal.x * dx + normal.y * dy) > GRAZING * length) {
-        this.keep(count, normal, travel, collider.parent(), point);
+        this.keep(count, normal, travel, collider, point);
         const face = this.faces[this.met.indexOf(collider.handle)];
         if (!convex || !(known?.(this.surfaces[count]!) || (face && known?.(face, true)))) {
           count++;
@@ -404,17 +407,20 @@ export class RapierCharacterQueries implements CharacterQueries {
 
   carry(index: number, out: Vec3): void {
     const body = this.bodies[index];
-    out.x = body?.isKinematic() ? (body.linvel().x - body.angvel() * (this.surfaces[index]!.py - body.worldCom().y)) * this.dt : 0;
+    out.x = this.carries && body?.isKinematic() ? (body.linvel().x - body.angvel() * (this.surfaces[index]!.py - body.worldCom().y)) * this.dt : 0;
   }
 
-  private keep(index: number, normal: Point, distance: number, body: RapierCharacterBody | null, point: Point): void {
-    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false });
+  private keep(index: number, normal: Point, distance: number, collider: RapierCharacterCollider, point: Point): void {
+    const body = collider.parent();
+    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false, body: null, shape: null });
     surface.nx = normal.x;
     surface.ny = normal.y;
     surface.px = point.x;
     surface.py = point.y;
     surface.distance = distance;
     surface.dynamic = body?.isDynamic() === true;
+    surface.body = this.obstacle(collider)?.bodyId ?? null;
+    surface.shape = collider.handle;
     this.bodies[index] = body;
   }
 }

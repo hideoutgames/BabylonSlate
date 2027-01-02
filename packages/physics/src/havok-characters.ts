@@ -9,7 +9,7 @@ import type {
 import { UNITS_PER_METRE } from "@haptic/core";
 import {
   DEFAULT_CHARACTER_HEIGHT, DEFAULT_CHARACTER_RADIUS,
-  type CharacterControllerDesc, type CharacterMovementResult, type CharacterOpening, type ConstraintDesc, type PhysicsTransform, type Vec3,
+  type CharacterControllerDesc, type CharacterMovementResult, type CharacterRide, type CharacterOpening, type ConstraintDesc, type PhysicsTransform, type Vec3,
 } from "./types";
 import { normalizedPhysicsPose } from "./collider-validation";
 import { rotateQuatVec } from "./collider-bake";
@@ -50,6 +50,9 @@ type CharacterRecord = {
   halfSegment: number;
   limits: CharacterLimits;
   footing: CharacterFooting;
+  /** The body its last move ended on, and the shape of it. */
+  supportBody: string | null;
+  supportShape: HP_ShapeId | null;
   /** Where its last move ended, or a teleport put it. */
   position: Vec3;
   filterLayer: number;
@@ -199,6 +202,8 @@ export class HavokCharacters implements CharacterQueries {
       halfSegment,
       limits: characterLimits(desc),
       footing,
+      supportBody: null,
+      supportShape: null,
       position: { ...record.pose.position },
       filterLayer: -1,
       filterMask: -1,
@@ -217,6 +222,7 @@ export class HavokCharacters implements CharacterQueries {
     translation: Vec3,
     dt: number,
     startPose?: PhysicsTransform,
+    ride?: CharacterRide | null,
   ): CharacterMovementResult | null {
     this.host.assertUsable();
     const character = this.characters.get(id);
@@ -270,6 +276,7 @@ export class HavokCharacters implements CharacterQueries {
     origin.x = character.position.x + center.x;
     origin.y = character.position.y + center.y;
     origin.z = character.position.z + center.z;
+    const startY = origin.y;
 
     // Filter the controller's capsule using the actor's own solid collider layer & mask (cached to skip redundant WASM calls).
     let layer = 0xffffffff;
@@ -311,7 +318,11 @@ export class HavokCharacters implements CharacterQueries {
       bodiesCarriedBy(character.desc.bodyId, this.host.constraints, this.isDynamic, this.carried);
       for (const id of this.carried) this.hideShapes(this.host.bodies.get(id)!);
 
+      // What it rides on brings it to where its own move starts.
+      if (ride) solver.ride(this, character.limits, origin, ride, ride.bodyId);
+
       solver.move(this, character.limits, character.footing, origin, translation);
+      if (ride?.ahead) solver.goAhead(this, character.limits, ride.ahead, ride.bodyId);
 
       if (touched.length) {
         // The requested velocity; a discrete move (dt 0) pushes as if it took one fixed physics step.
@@ -329,7 +340,10 @@ export class HavokCharacters implements CharacterQueries {
       }
     }
 
-    const { own, climb, lift, grounded } = solver;
+    const { own, climb, grounded } = solver;
+    const lift = ride && grounded ? Math.max(solver.lift, origin.y - startY + (ride.ahead?.y ?? 0)) : solver.lift;
+    character.supportBody = grounded ? solver.supportBody as string | null : null;
+    character.supportShape = grounded ? solver.supportShape as HP_ShapeId | null : null;
     const x = solver.x - center.x, y = solver.y - center.y, z = solver.z - center.z;
     character.position.x = x;
     character.position.y = y;
@@ -348,7 +362,24 @@ export class HavokCharacters implements CharacterQueries {
       grounded,
       climb: dt > 0 ? climb / dt : 0,
       lift: dt > 0 ? lift / dt : 0,
+      supportBody: character.supportBody,
+      rideHeld: ride ? solver.rideHeld : false,
     };
+  }
+
+  leaveGround(id: string): void {
+    const character = this.characters.get(id);
+    if (character) character.footing.grounded = false;
+  }
+
+  characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
+    const character = this.characters.get(id), { supportBody: bodyId = null, supportShape = null } = character ?? {};
+    const body = bodyId === null ? undefined : this.host.bodies.get(bodyId);
+    if (!body || bodyId === null) return null;
+    for (const [colliderId, { shape, proxy }] of body.colliders) {
+      if (supportShape && (shape[0] === supportShape[0] || proxy?.[0] === supportShape[0])) return { bodyId, colliderId };
+    }
+    return { bodyId, colliderId: body.colliders.size === 1 ? [...body.colliders.keys()][0]! : null };
   }
 
   /** Takes a body's shapes out of this move's queries. The container that holds several, or a tilted one, has no filter of its own. */
@@ -467,7 +498,7 @@ export class HavokCharacters implements CharacterQueries {
 
   private keep(index: number, point: ContactPoint, distance: number): void {
     // A collector can return more hits than it was created for.
-    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false });
+    const surface = (this.surfaces[index] ??= { nx: 0, ny: 0, nz: 0, px: 0, py: 0, pz: 0, distance: 0, dynamic: false, body: null, shape: null });
     surface.nx = point[4][0];
     surface.ny = point[4][1];
     surface.nz = point[4][2];
@@ -477,6 +508,8 @@ export class HavokCharacters implements CharacterQueries {
     surface.distance = distance;
     const bodyId = this.host.bodyIdByHpId.get(Number(point[0][0]));
     surface.dynamic = bodyId !== undefined && this.host.bodies.get(bodyId)?.desc.motionType === "dynamic";
+    surface.body = bodyId ?? null;
+    surface.shape = point[1];
     this.points[index] = point;
   }
 
