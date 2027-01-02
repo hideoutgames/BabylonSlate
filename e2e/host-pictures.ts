@@ -8,8 +8,8 @@ import { HOSTS, type GameHost, type HostName } from "./four-hosts";
  * quality(request)` changes the rendering and waits until the view draws with it.
  */
 export const STAGES = `
-const stage = async (name) => { say("stage", name); while (!ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); while (ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); };
-const frozenAt = async (seconds) => { for (let left; (left = seconds - ctx.getGameTimeSeconds()) > 1e-6; await ctx.delayOneTick()) ctx.setTimeDilation(Math.min(1, left / 0.1)); ctx.setTimeDilation(0); };
+const stage = async (name) => { say("stage", name); while (!ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); say("stage", name + " taken"); while (ctx.isKeyDown("KeyN")) await ctx.delayOneTick(); };
+const frozenAt = async (seconds) => { for (let left; (left = seconds - ctx.getGameTimeSeconds()) > 1e-9; await ctx.delayOneTick()) ctx.setTimeDilation(Math.min(1, left / 0.1)); ctx.setTimeDilation(0); };
 const quality = async (request) => { const { status, message, revision } = ctx.requestScalability(request); if (status === "failed" || status === "unsupported") say("refused", message); do await ctx.delayOneTick(); while (!(ctx.getScalability().appliedRevision >= revision)); };
 const named = (name) => ctx.getAllActorsOfClass("Actor").find((actor) => actor.getVariable("name") === name);
 `;
@@ -22,6 +22,14 @@ export async function settledPicture(host: GameHost): Promise<Buffer> {
   let last: Buffer = Buffer.alloc(0);
   await expect.poll(async () => { const now = await shot(host), same = now.equals(last); last = now; return same; }, { timeout: 60_000, intervals: [250] }).toBe(true);
   return last;
+}
+
+/** Lets the script go on from stage `name`. The key is down until the game has seen it: a frame can take longer than a short press. */
+export async function nextStage(host: GameHost, name: string): Promise<void> {
+  await host.canvas.focus();
+  await host.page.keyboard.down("n");
+  await expect(host.said("stage")).toHaveText(`stage: ${name} taken`, { timeout: 60_000 });
+  await host.page.keyboard.up("n");
 }
 
 /** What one host showed: a picture for each stage, and the lines that the game and the engine printed. */
@@ -40,8 +48,7 @@ export async function showStages(host: GameHost, stages: readonly string[], { ke
         pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host);
       }
       await page.setViewportSize({ width: 1280, height: 720 });
-      await host.canvas.focus();
-      await page.keyboard.press("n", { delay: 120 });
+      await nextStage(host, name);
     }
     await expect(host.said("stage")).toHaveText("stage: done", { timeout: 90_000 });
     const lines: string[] = [];

@@ -1,10 +1,12 @@
 import { packRawRgbaTexture } from "@haptic/assets";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import { InternalTexture, InternalTextureSource } from "@babylonjs/core/Materials/Textures/internalTexture";
 import { Scene } from "@babylonjs/core/scene";
 import { expect, it, vi } from "vitest";
 import { ColorGradingSource, lutStripToVolume } from "./color-grading";
 import { installTextureBytes } from "./mesh-assets";
+import { expectNoAnisotropyAtAnyLevel } from "./test-support/table-anisotropy";
 
 it("reorders a LUT strip into red, green, blue volume order", () => {
   // A 4x2 strip: two 2x2 slices. Each texel stores its own (r, g, b) index.
@@ -60,6 +62,7 @@ it.each([
     const [data, width, height, depth] = create3dSpy.mock.calls[0]!;
     expect([width, height, depth]).toEqual([2, 2, 2]);
     expect((data as Uint8Array).byteLength).toBe(2 * 2 * 2 * 4);
+    expectNoAnisotropyAtAnyLevel(scene, () => published as unknown as BaseTexture);
   } finally {
     create3dSpy.mockRestore();
     scene.dispose();

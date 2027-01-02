@@ -2,19 +2,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Scene } from "@babylonjs/core/scene";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { computeSkyTable, parseSkyboxProperties, RENDER_QUALITY_PROFILES, SKY_TABLE_HEIGHT, type SkyTable } from "@haptic/core";
+import { computeSkyTable, parseSkyboxProperties, SKY_TABLE_HEIGHT, type SkyTable } from "@haptic/core";
 import { atmosphereSkyOf } from "./atmosphere-sky";
 import { setAuthoredLightOrder, syncDirectionalLightPolicy } from "./light-policy";
 import { ReflectedContent } from "./reflected-content";
-import { setSceneRenderSettings } from "./scene-render-mode";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { setSceneFogColor, skyFogGlow, skyHaze, skyHazeAmount, withoutSkyHaze } from "./sky-fog";
 import { sunTint } from "./sun-tint";
+import { expectNoAnisotropyAtAnyLevel } from "./test-support/table-anisotropy";
 import { createTestEngine } from "./test-support/test-engine";
 import { probeVariantSwaps } from "./variant-swaps";
 import { createWorldLayerCamera } from "./world-layer-camera";
@@ -56,14 +55,8 @@ const lift = (sun: DirectionalLight, degrees: number) =>
   sun.direction.set(0, -Math.sin(degrees * Math.PI / 180), Math.cos(degrees * Math.PI / 180));
 
 it("is drawn the same whether its quality level is applied before it is made or after: its table is no picture, and takes no anisotropy", () => {
-  const { engine, scene } = skyScene();
-  Object.assign(engine.getCaps(), { maxAnisotropy: 16 });
-  const picture = RawTexture.CreateRGBATexture(new Uint8Array(4), 1, 1, scene);
-  const table = () => scene.textures.find(({ name }) => name === "Atmosphere sky table")!.anisotropicFilteringLevel;
-  for (const level of ["low", "ultra", "medium"] as const) {
-    setSceneRenderSettings(scene, { mode: "pbr", quality: RENDER_QUALITY_PROFILES[level] });
-    expect([picture.anisotropicFilteringLevel, table()], level).toEqual([RENDER_QUALITY_PROFILES[level].textures.anisotropy, 1]);
-  }
+  const { scene } = skyScene();
+  expectNoAnisotropyAtAnyLevel(scene, () => scene.textures.find(({ name }) => name === "Atmosphere sky table")!);
   // Another sky of the same Scene, made once the level stands.
   const later = createSkyboxMeshFor(scene, "later", parseSkyboxProperties({ clouds: 0 })) as Mesh;
   expect(atmosphereSkyOf(later)).toBeTruthy();
