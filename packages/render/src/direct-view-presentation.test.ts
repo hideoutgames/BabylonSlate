@@ -386,6 +386,32 @@ describe("direct view presentation", () => {
     } finally { play.release(); editor.release(); engine.dispose(); }
   });
 
+  it("leaves no older image below the one it shows, and leaves that older one until then", () => {
+    useFakeHeldImages();
+    const { engine, source, draw, view } = host();
+    const play = view(), editor = view();
+    setRegisteredViewEnabled(editor.view, false);
+    try {
+      draw(0xff8040);
+      // A breakpoint shows the editor's view: the game keeps its last image in its own canvas.
+      setRegisteredViewEnabled(play.view, false);
+      setRegisteredViewEnabled(editor.view, true);
+      draw(0x0000ff);
+      expect([source.parentNode, play.target.pixel]).toEqual([editor.panel, 0xff8040]);
+      setRegisteredViewEnabled(editor.view, false);
+      setRegisteredViewEnabled(play.view, true);
+      draw(0x40a0ff);
+      expect([source.parentNode, source.pixel, play.target.pixel, editor.target.pixel]).toEqual([play.panel, 0x40a0ff, 0, 0x0000ff]);
+      // The same after both were copied side by side.
+      setRegisteredViewEnabled(editor.view, true);
+      draw(0x00ff00);
+      expect([play.target.pixel, editor.target.pixel]).toEqual([0x00ff00, 0x00ff00]);
+      setRegisteredViewEnabled(editor.view, false);
+      draw(0x112233);
+      expect([source.pixel, play.target.pixel]).toEqual([0x112233, 0]);
+    } finally { play.release(); editor.release(); engine.dispose(); }
+  });
+
   it("hands a departing view its held image at the image's own size when the next view already shrank the Engine", () => {
     useFakeHeldImages();
     const { engine, source, draw } = host();
