@@ -50,10 +50,11 @@ Agents steer around each other and face the direction they move. A scene holds u
 
 | Node | Use |
 | --- | --- |
-| [Move to](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success** within 75 units of the point seen from above, **Failed** or **Aborted**. |
+| [Move to](../scripting/class/move-to.md) | Walks an agent to a point. The graph continues at once; **On Finished** runs when the move ends, with its **Result**: **Success** within 75 units of the point seen from above, **Failed** or **Aborted** (also when the agent is destroyed on its way). |
 | [Stop Movement](../scripting/class/stop-movement.md) | Stops the agent and clears its destination. |
 | [Find Path to](../scripting/class/find-path-to.md) | Returns the corner points of a route, or an empty array. |
 | [Is Path Valid](../scripting/class/is-path-valid.md) | Checks whether a route exists. |
+| [Is Navigation Being Built](../scripting/class/is-navigation-being-built.md) | Tells whether a mesh that is built while the game runs is still incomplete. |
 | [Get Closest Navigable Point](../scripting/class/get-closest-navigable-point.md) | Snaps a position onto the NavMesh. |
 | [Get Random Point in Radius](../scripting/class/get-random-point-in-radius.md) | Picks a walkable point, for wandering. |
 

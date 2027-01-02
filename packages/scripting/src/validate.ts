@@ -264,7 +264,7 @@ function validateStructural(
     return cycle(undefined) && (options.callWaits ? cycle(options.callWaits) : cycle(undefined));
   };
   const execCycle = cycleNode(false);
-  // Only an export leaves Development Only nodes out: a loop that waits at nothing else runs in Play and has no end there.
+  // Only an export leaves Development Only nodes out: a loop that nothing else interrupts runs in Play and has no end there.
   const exportCycle = execCycle || !graph.nodes.some((node) => nodeEnabledState(node) === "developmentOnly") ? null : cycleNode(true);
   if (execCycle) {
     out.push(diagnostic({ severity: "warning", code: "exec.cycle",
@@ -272,7 +272,7 @@ function validateStructural(
       assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: execCycle }));
   } else if (exportCycle) {
     out.push(diagnostic({ severity: "warning", code: "exec.cycle",
-      message: `${nodeTitle(findNode(graph, exportCycle)!, registry)} is in an execution loop that waits only at Development Only nodes. An exported game without Bundle Debugger leaves them out, and the loop then never ends. Add a Branch that leaves the loop, or a Delay that is not Development Only.`,
+      message: `${nodeTitle(findNode(graph, exportCycle)!, registry)} is in an execution loop that only Development Only nodes interrupt. An exported game without Bundle Debugger leaves them out, and the loop then never ends. Add a Branch that leaves the loop, or a Delay that is not Development Only.`,
       assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: exportCycle }));
   }
   for (const node of graph.nodes) {

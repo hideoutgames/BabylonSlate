@@ -59,6 +59,8 @@ A saved variable that names an actor or component destroyed since is saved as em
 
 A save does not hold the bone an actor is attached to ([Attach to Bone](class/attach-to-bone.md)). An actor on a bone of an actor the save does not hold is saved at the place of that actor. One whose holder is saved keeps its parent, but after a load in a new session it stands at the holder's origin until you attach it again.
 
+A save does not hold what a script changed on one of the engine's own components either, such as a Light's **Intensity**, what a [Cable](../components/cable.md)'s **Set Attach End to** attached it to or the mesh from a [Deformer](../components/deformer.md)'s **Set Target Mesh**. On an actor that is still there, a load leaves these as they are at that moment. In a new session, and on a spawned actor that the load creates again, they start as you set them in the editor. Set them again from [Event On Game Loaded](class/event-on-game-loaded.md). A saved variable of the actor's Class can keep what you need for it, such as the actor the Cable was attached to.
+
 Saved games keep an actor's variable values when you rename the variable in its Class. When you change the Class after saving:
 
 - A saved value whose variable you deleted is ignored. The load succeeds and reports it once as a warning in the **Preview Session Report**.
@@ -73,11 +75,11 @@ A save also loads after you change the level it was made in. The load restores t
 - A saved variable or an Actor Reference field that names a deleted actor is empty, and so is a saved variable that names a deleted component. In an array or a Map only that entry is empty.
 - An actor that was attached to a deleted actor has no parent. It stands where it stood when that parent's place is in the save too, and otherwise where the Scene has it.
 - With **Save Transform** turned off since, the saved position is ignored.
+- An actor that a script had spawned is left out when the game no longer has its Class: you deleted it, or nothing in the game refers to it any more, so an [exported game](../publishing/index.md) would not contain it. **Play** counts such a Class as gone too. One warning counts the actors of each Class.
+- An actor placed in the Scene keeps its current state when it is of another Class than in the save. If the game has destroyed it before the load, it stays destroyed. A saved variable of a Class that the actor no longer is becomes empty, in an array, a Map and the fields of a Structure too; one of type Actor still names it.
+- An actor whose saved parent is attached to it now keeps the parent and the place it has.
 
-Two changes to your Classes still stop a save from loading, with the error `incompatible`. Nothing is restored then, and the game stays as it is:
-
-- You deleted the Class of an actor that the save holds as spawned by a script.
-- An actor placed in the Scene is of another Class than in the save. If the game has destroyed it before the load, it is left out instead, as a deleted one is.
+Classes that have not loaded yet are no problem: **Load Game** loads what the spawned actors of the save need before it restores them. Only a Class that the game has and cannot load or spawn, for example because its code has an error, stops the load with `incompatible`. The error message names the Class and the reason. Nothing is restored then, and the game stays as it is.
 
 ## Games with several levels
 

@@ -113,10 +113,10 @@ describe("optional Actor pins that read Self", () => {
     expect(missing).toEqual([]);
   });
 
-  it.each(CASES.filter((testCase) => !("noneIsInput" in testCase)))("$typeId does nothing and reports the null access when its wired reference is empty", (testCase) => {
+  it.each(CASES.filter((testCase) => !("noneIsInput" in testCase)))("$typeId reaches no actor and reports the null access when its wired reference is empty", (testCase) => {
     const { calls, logged, printed } = runBeginPlay(registry, testCase, true);
-    // A wired empty reference never becomes Self: the node is skipped.
-    expect(calls).toEqual([]);
+    // A wired empty reference never becomes Self: the node is skipped, or hands on the empty one it copes with.
+    expect(calls.map((call) => call[0])).toEqual(registry.get(testCase.typeId)?.runsWithoutSubject ? [null] : []);
     expect(logged).toEqual([`Hero: "${testCase.label}" on ${testCase.title} is empty, so the node did nothing. Connect an object that exists, or check it with Is Valid first.`]);
     // A pure node still yields its output default.
     if (testCase.pure) expect(printed).toEqual([testCase.typeId === "component.has" ? false : null]);

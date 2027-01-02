@@ -73,6 +73,8 @@ if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.se
     Object.assign(window, { __lightLoopProof: runLightLoopProof, __lightCullingParity: runLightCullingParity }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("hapticContactShadowProof")) {
   void import("./testing/haptic-contact-shadow-proof").then(({ runHapticContactShadowProof }) => Object.assign(window, { __hapticContactShadowProof: runHapticContactShadowProof }));
+} else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("cascadeBorderProof")) {
+  void import("./testing/shadow-cascade-border-proof").then(({ runCascadeBorderProof, runCascadeReadsProof }) => Object.assign(window, { __cascadeBorderProof: runCascadeBorderProof, __cascadeReadsProof: runCascadeReadsProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("cascadeShimmerProof")) {
   void import("./testing/cascade-shimmer-proof").then(({ runCascadeShimmerProof }) => Object.assign(window, { __cascadeShimmerProof: runCascadeShimmerProof }));
 } else if (import.meta.env.VITE_TEST_MODE === "true" && new URLSearchParams(location.search).has("occlusionCullingProof")) {

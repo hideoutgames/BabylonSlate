@@ -1,4 +1,4 @@
-import { createDefaultScene, parsePortalProperties, type PortalLink, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createDefaultScene, createSceneStreamingActor, parsePortalProperties, type PortalLink, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { actor, comp, instanceComponents, meshComp, SCENE_SAVE_ORDER, tfm, type FeatureTestContext, type Vec3 } from "./context";
@@ -14,8 +14,12 @@ import { m } from "./layout";
  * (Teleport Enabled off) to a Portal of another size, drawn by a Portal Material that fades seen from the side and ends
  * at a height in the world, a ball that falls from a floor Portal to one in the ceiling for
  * ever, and a Portal whose script closes, opens and links it anew with every Portal node.
+ *
+ * Rooms Two and Three each stream in a column with Auto Load: it arrives as the character comes into the room, and goes
+ * once it has left.
  */
 const PORTAL_SCENE = "FT_Portals";
+const COLUMN_SCENE = "FT_PortalColumn";
 const FOLDER = "Portals";
 /** Metres between the rooms' middles, and a room's width, depth and height. */
 const ROOM_SPACING = 30, ROOM_WIDTH = 14, ROOM_DEPTH = 9, ROOM_HEIGHT = 4;
@@ -251,6 +255,22 @@ async function saveSwitch(ctx: FeatureTestContext): Promise<{ classId: string; c
   return { classId: ref.classId, components };
 }
 
+/** `FT_PortalColumn`: one column that says so when it arrives. */
+async function saveColumn(ctx: FeatureTestContext, materialGuid: string): Promise<string> {
+  const components = [meshComp("prefab-mesh", "cylinder", { collision: "simple", materialGuid })];
+  const ref = await ctx.saveClass({ folder: FOLDER, name: "FT_PortalArrival", parentClass: "Actor", graph: classGraph({
+    components,
+    nodes: [gNode("begin", "flow.event.beginPlay", 0, 0), printString("arrived", 280, 0, "FT_PortalColumn arrived by Auto Load")],
+    edges: [gExec("begin", "arrived")],
+  }) });
+  const scene = createDefaultScene("3d");
+  scene.name = COLUMN_SCENE;
+  scene.actors = [];
+  scene.settings.defaultCameraActorId = null;
+  ctx.addActor(actor("ft-portal-column", "Column", tfm([0, 1.5, 0], { scale: [0.8, 2, 0.8] }), instanceComponents("ft-portal-column", components), { classId: ref.classId }), { scene });
+  return (await ctx.addSceneDocument({ kind: "scene", folder: "Scenes", name: COLUMN_SCENE, content: scene, order: SCENE_SAVE_ORDER.subScene })).guid;
+}
+
 export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<void> {
   const save = async (name: string, doc: MaterialDocument) =>
     (await ctx.createAsset("Material", FOLDER, name, { payload: doc as unknown as Record<string, unknown> })).guid;
@@ -295,6 +315,13 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
   add(actor("ft-portal-switch", "Switched Portal", tfm([middle(0) + 4, half, -0.02]), instanceComponents("ft-portal-switch", toggled.components), {
     classId: toggled.classId, variables: { [SWITCH_VAR.first]: linkTo("ft-portal-two"), [SWITCH_VAR.second]: linkTo("ft-portal-three") },
   }));
+  const column = await saveColumn(ctx, colors.torso!);
+  for (const [index, name] of [[1, "two"], [2, "three"]] as const) {
+    const streaming = createSceneStreamingActor(`ft-portal-stream-${name}`, column, COLUMN_SCENE, tfm([middle(index) - 5.5, 0, -7.5]));
+    // The rooms are 30 m apart: only the one the character is in is near enough.
+    Object.assign(streaming.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(1.5), 0], boundsSize: [m(1), m(3), m(1)], loadDistance: m(12), unloadDistance: m(16), unloadDelay: 1 });
+    add({ ...streaming, name: `Column Stream ${name === "two" ? "Two" : "Three"}` });
+  }
   add(actor("ft-portal-walker", "Portal Walker", tfm([middle(0), 0.95, -5]), instanceComponents("ft-portal-walker", walker.components), { classId: walker.classId }));
   scene.settings.defaultCameraActorId = "ft-portal-walker";
 

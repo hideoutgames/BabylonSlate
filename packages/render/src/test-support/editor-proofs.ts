@@ -74,6 +74,7 @@ export { findSceneShadowController, sceneShadowController, SceneShadowController
 export { ShadowMapRefresh } from "../shadow-map-refresh";
 export { type ShadowParticipation } from "../shadow-mesh-policy";
 export { type RetainedShadowDiagnostics, setRetainedShadowCasters } from "../shadow-retained-casters";
+export { setSceneStaticMeshes } from "../scene-static-meshes";
 export { createSkyboxMesh, resolveSkyboxCubeTexture } from "../skybox";
 export { applyAssignMesh, applySnapshotToScene, createSnapshotSceneBinding, disposeSnapshotBinding } from "../snapshot-apply";
 export { skinnedRig, skinnedStrip } from "../skinned-test-fixtures";
@@ -100,6 +101,6 @@ export { SHARED_OUTLINE_TILES_SHADER } from "../shared-outline-shaders";
 
 /** Has the Scene's batcher make its next batches anew, as in a game in which it gave none back yet. */
 export function dropPooledSpriteBatches(scene: Scene): void {
-  const batcher = findWorldSpriteBatcher(scene) as unknown as { freeNormal: unknown[]; freeMirrored: unknown[] } | undefined;
-  if (batcher) batcher.freeNormal.length = batcher.freeMirrored.length = 0;
+  const batcher = findWorldSpriteBatcher(scene) as unknown as Record<"freeNormal" | "freeMirrored", { take(): unknown }> | undefined;
+  if (batcher) for (const pool of [batcher.freeNormal, batcher.freeMirrored]) while (pool.take());
 }

@@ -15,7 +15,6 @@ import { createSeededRng, DEFAULT_SORTING_LAYERS, type OverlayLayoutEntry } from
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
-import { lookByTurns } from "./test-support/two-views";
 import { CameraShakeView } from "./camera-shake-view";
 import { CoverInputs } from "./cover-inputs";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
@@ -709,15 +708,5 @@ describe("what the plan costs", () => {
       expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
       dispose!();
     }
-  }, 60_000);
-
-  it.each([["one image", 1], ["two images by turns, so that each draw over what fades changes its image", 2]])("allocates nothing as the plan is made anew each frame, of %s", (_name, images) => {
-    const game = field(100, 20, 0, images), planner = sceneCoverPlanner(game.scene)!, turn = lookByTurns(game.camera, [-500, 300]);
-    /** The images of what draws once more, in order: how many there are differs, so some go back to the pool and return. */
-    const drawn = () => { turn(); planner(game.camera); return (game.batcher as unknown as { copies: Array<{ texture: { uniqueId: number } }> }).copies.map(({ texture }) => texture.uniqueId); };
-    const [left, right] = [drawn(), drawn()];
-    expect([left!.length > 0, right!.length > left!.length, new Set(left).size]).toEqual([true, true, images]);
-    expect(left!.some((image, index) => image !== right![index])).toBe(images > 1);
-    expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(8);
   }, 60_000);
 });

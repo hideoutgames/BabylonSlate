@@ -1,11 +1,11 @@
-import { classVariableNameOf, SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type Transform } from "@haptic/core";
+import { classVariableNameOf, SaveGameError, newGuid, setOwnValue, type SaveGameDefinition, type SaveGameStateReport, type SaveGameValue, type SerializedActor, type Transform } from "@haptic/core";
 import {
   Actor, ActorComponent, EngineObject, classVariableValuesByKey, hydrateClassVariableValue, isLockedEngineClassId, variableKey,
   type VariableDef, type World,
 } from "@haptic/object-model";
 import { actorDisplayName, composeActorWorldTransforms, composeParentChildTransform } from "./actor-world-transform";
 import type { PhysicsPose } from "./physics-interpolation";
-import { typedValuesFromSaved, typedValuesToSaved, type SavedValueSchemas } from "./save-game-typed-values";
+import { typedValuesFromSaved, typedValuesToSaved, withoutOtherClasses, type SavedValueSchemas } from "./save-game-typed-values";
 
 interface SavedActor {
   id: string;
@@ -34,7 +34,7 @@ interface Selection {
 }
 /** What a load writes to one object: saved values by the variable names they resolve to, and retyped variables' defaults. */
 interface StagedValues {
-  values: Array<[name: string, value: SaveGameValue]>;
+  values: Array<[name: string, value: SaveGameValue, def?: VariableDef]>;
   defaults: Array<[name: string, def: VariableDef]>;
 }
 interface StagedActor extends StagedValues {
@@ -69,7 +69,12 @@ export interface SaveGameWorldHost {
   eligible(actor: Actor): boolean;
   isSpawned(actor: Actor): boolean;
   classAssetGuid(classId: string): string | undefined;
+  /** The Class the game has for a saved one, null when it has none: one that a package would not hold counts as none. */
   resolveClass(classId: string, assetGuid: string | undefined): string | null;
+  /** Why no actor of a Class that the game has can be made, as the end of a sentence. */
+  classProblem(classId: string, assetGuid: string | undefined): string;
+  /** The actor the current Scene places under this id, whether or not it is in the game. */
+  placed(id: string): Pick<SerializedActor, "name" | "classId"> | undefined;
   prepare(id: string, classId: string, spawned: boolean): Actor | null;
   realize(actor: Actor): void;
   remove(actor: Actor): void;
@@ -93,11 +98,20 @@ export interface SaveGameWorldHost {
 
 /** An actor as a report names it: its name, and its Class unless that says the same. */
 function reportName(actor: Actor): string {
-  const name = actorDisplayName(actor);
-  return name === actor.classId ? name : `${name} (${actor.classId})`;
+  return placedName({ name: actorDisplayName(actor), classId: actor.classId });
+}
+
+function placedName({ name, classId }: Pick<SerializedActor, "name" | "classId">): string {
+  return name === classId ? name : `${name} (${classId})`;
 }
 
 const reserved = new Set(["__proto__", "prototype", "constructor"]);
+/** What a saved reference names in `targets`; undefined when that is gone. */
+function referenced(reference: Record<string, unknown>, targets: ReadonlyMap<string, Actor>): Actor | ActorComponent | undefined {
+  const actor = typeof reference.actor === "string" ? targets.get(reference.actor) : undefined;
+  if (!actor || actor.destroyed) return undefined;
+  return reference.$saveReference === "component" && typeof reference.component === "string" ? findComponent(actor, reference.component) : actor;
+}
 /** `value` with each reference to an actor or component that is not in `targets` as null; the same object when it has none. */
 function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>): SaveGameValue {
   if (Array.isArray(value)) {
@@ -106,9 +120,7 @@ function withoutGone(value: SaveGameValue, targets: ReadonlyMap<string, Actor>):
   }
   if (!record(value)) return value;
   if ((value.$saveReference === "actor" || value.$saveReference === "component") && typeof value.actor === "string") {
-    const actor = targets.get(value.actor), gone = !actor || actor.destroyed ||
-      (value.$saveReference === "component" && typeof value.component === "string" && !findComponent(actor, value.component));
-    return gone ? null : value;
+    return referenced(value, targets) ? value : null;
   }
   let kept: Record<string, SaveGameValue> | null = null;
   for (const [key, child] of Object.entries(value)) {
@@ -593,13 +605,21 @@ export class SaveGameWorld {
         visited.add(id);
         const row = byId.get(id);
         if (row?.parent !== undefined) id = row.parent;
-        else {
-          const parentGuid: unknown = targets.get(id)?.getVariable("parentId");
-          const parent: Actor | undefined = typeof parentGuid === "string" ? this.host.world.findActor(parentGuid) : undefined;
-          id = parent && this.nameable(parent) ? this.persistentId(parent) : null;
-        }
+        else id = this.presentParent(targets.get(id));
       }
     }
+  }
+
+  /** The Class assets whose actors `stage` has to make, in the order they come. */
+  classesToMake(value: SaveGameValue): string[] {
+    if (!record(value) || value.sceneId !== this.host.sceneId() || !Array.isArray(value.actors)) return [];
+    const guids = new Set<string>(), live = this.liveTargets();
+    for (const saved of value.actors as unknown[]) {
+      if (!record(saved) || saved.spawned !== true || saved.destroyed !== false || typeof saved.id !== "string" || live.has(saved.id)) continue;
+      if (typeof saved.classId !== "string" || typeof saved.classAssetGuid !== "string") continue;
+      if (this.host.resolveClass(saved.classId, saved.classAssetGuid)) guids.add(saved.classAssetGuid);
+    }
+    return [...guids];
   }
 
   stage(value: SaveGameValue): StagedWorldSave {
@@ -619,6 +639,12 @@ export class SaveGameWorld {
       skipped.add(saved.id);
       if (why) problems.push(`${why}; its saved state is ignored.`);
     };
+    /** A spawned actor's id says nothing to the player's developer: one sentence for all of a Class. */
+    const deleted = new Map<string, number>(), replaced = new Map<string, number>();
+    const count = (counts: Map<string, number>, saved: SavedActor) => {
+      skip(saved, null);
+      if (!saved.destroyed) counts.set(saved.classId, (counts.get(saved.classId) ?? 0) + 1);
+    };
     for (const saved of snapshot.actors) {
       if (!record(saved) || typeof saved.id !== "string" || !saved.id || reserved.has(saved.id) || ids.has(saved.id) ||
         typeof saved.classId !== "string" || (saved.classAssetGuid !== undefined && typeof saved.classAssetGuid !== "string") || typeof saved.spawned !== "boolean" || typeof saved.destroyed !== "boolean" ||
@@ -627,20 +653,35 @@ export class SaveGameWorld {
         throw new SaveGameError("corrupt", "Invalid or duplicate saved actor.");
       }
       ids.add(saved.id);
-      const classId = this.host.resolveClass(saved.classId, saved.classAssetGuid);
-      if (!classId && !saved.spawned && !targets.has(saved.id)) {
-        // Its Class went with it. One that was destroyed anyway is as the save has it.
-        skip(saved, saved.destroyed ? null : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
+      const live = targets.get(saved.id);
+      const classId = live && saved.classAssetGuid && this.host.classAssetGuid(live.classId) === saved.classAssetGuid ? live.classId
+        : this.host.resolveClass(saved.classId, saved.classAssetGuid);
+      const placed = saved.spawned ? undefined : this.host.placed(saved.id);
+      const now = live?.classId ?? placed?.classId;
+      if (now !== undefined && now !== classId) {
+        if (saved.spawned) {
+          count(replaced, saved);
+          continue;
+        }
+        // What the game destroyed is destroyed in both.
+        const name = live ? reportName(live) : placedName(placed!);
+        skip(saved, saved.destroyed && !live ? null : now === saved.classId
+          ? `${name} is of another Class than in the save, which had the same name` : `${name} is of another Class than in the save (${saved.classId})`);
         continue;
       }
-      if (!classId) throw new SaveGameError("incompatible", `Saved actor class asset is unavailable: ${saved.classAssetGuid ?? saved.classId}`);
+      if (!classId) {
+        // One that was destroyed anyway is as the save has it.
+        if (saved.spawned) count(deleted, saved);
+        else skip(saved, saved.destroyed ? null : `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
+        continue;
+      }
       if (saved.destroyed) {
         const candidate = targets.get(saved.id) ?? this.host.prepare(saved.id, classId, saved.spawned);
         if (!candidate && !saved.spawned) {
           skip(saved, null);
           continue;
         }
-        if (!candidate || candidate.classId !== classId || !this.host.eligible(candidate)) {
+        if (!candidate || !this.host.eligible(candidate)) {
           throw new SaveGameError("incompatible", `Saved destruction cannot be restored: ${saved.id}`);
         }
         if (!selection(candidate)?.destruction) {
@@ -653,7 +694,7 @@ export class SaveGameWorld {
         continue;
       }
       let actor = targets.get(saved.id);
-      if (actor && (actor.classId !== classId || !this.host.eligible(actor))) throw new SaveGameError("incompatible", `Actor definition changed: ${saved.id}`);
+      if (actor && !this.host.eligible(actor)) throw new SaveGameError("incompatible", `Actor definition changed: ${saved.id}`);
       if (!actor) {
         // The recreated actor's guid is its saved id; it never joins a live actor holding it.
         this.assertIdentityFree(saved.id, null);
@@ -662,7 +703,7 @@ export class SaveGameWorld {
           skip(saved, `The Scene no longer has the actor ${saved.id} (${saved.classId})`);
           continue;
         }
-        if (!actor) throw new SaveGameError("incompatible", `Actor definition is unavailable: ${saved.classId}`);
+        if (!actor) throw new SaveGameError("incompatible", `The save needs the Class ${saved.classId}, which ${this.host.classProblem(saved.classId, saved.classAssetGuid)}`);
       }
       const selected = selection(actor);
       if (!selected) {
@@ -693,12 +734,17 @@ export class SaveGameWorld {
       }
       plans.set(saved.id, plan);
     }
+    for (const [classId, n] of deleted) problems.push(`${n} actor${n === 1 ? "" : "s"} of the deleted Class ${classId} ${n === 1 ? "is" : "are"} left out.`);
+    for (const [classId, n] of replaced) {
+      problems.push(`${n} spawned actor${n === 1 ? "" : "s"} of the Class ${classId} ${n === 1 ? "shares its identity with an actor" : "share their identities with actors"} of another Class now and ${n === 1 ? "is" : "are"} left out.`);
+    }
     // Spawned actors absent from this checkpoint must not survive loading it.
     for (const entry of this.tracked.values()) if (entry.spawned && !ids.has(entry.id)) targets.delete(entry.id);
     for (const saved of snapshot.actors) if (saved.destroyed && !skipped.has(saved.id)) targets.delete(saved.id);
     const rows = new Map(snapshot.actors.map((saved) => [saved.id, saved]));
     snapshot.actors = snapshot.actors.filter((saved) => !skipped.has(saved.id));
     for (const saved of snapshot.actors) if (!saved.destroyed) this.releaseGone(saved, plans.get(saved.id)!, targets, rows, problems);
+    this.keepPresentParents(snapshot, targets, skipped, problems);
     this.validateReferences(snapshot, targets);
     return { snapshot, restores: true, prepared, targets, plans, problems, skipped };
   }
@@ -708,9 +754,15 @@ export class SaveGameWorld {
    * empty, and without its parent it stands where it stood, as far as the save knows where that parent was.
    */
   private releaseGone(saved: SavedActor, plan: StagedActor, targets: ReadonlyMap<string, Actor>, rows: ReadonlyMap<string, SavedActor>, problems: string[]): void {
+    const { classRegistry } = this.host.world;
     const release = (label: string, staged: StagedValues, values: Record<string, SaveGameValue>) => {
       for (const entry of staged.values) {
-        const kept = withoutGone(entry[1], targets);
+        let kept = withoutGone(entry[1], targets);
+        // An actor may be of another Class now than the variable, or a field of its Structure, names.
+        if (entry[2]) kept = withoutOtherClasses(variableSlot(entry[2]), kept, this.savedValueSchemas().game?.structs ?? {}, (reference, classId) => {
+          const object = reference.$saveReference === "map" ? undefined : referenced(reference, targets);
+          return !object || classRegistry.isA(object.classId, classId);
+        });
         if (kept === entry[1]) continue;
         entry[1] = kept;
         problems.push(`${label}'s ${classVariableNameOf(entry[0]) ?? entry[0]} named an actor or component the Scene no longer has; it is empty there.`);
@@ -731,6 +783,36 @@ export class SaveGameWorld {
       delete saved.transform;
       delete saved.parent;
     }
+  }
+
+  /**
+   * An actor that is skipped stays attached where it is now. Where that leads back to an actor the save attached to it,
+   * the saved parent cannot come back: that actor keeps the parent and the place it has.
+   */
+  private keepPresentParents(snapshot: WorldSave, targets: ReadonlyMap<string, Actor>, skipped: ReadonlySet<string>, problems: string[]): void {
+    if (!skipped.size) return;
+    const rows = new Map(snapshot.actors.map((saved) => [saved.id, saved]));
+    for (const saved of snapshot.actors) {
+      if (!saved.parent || !skipped.has(saved.parent)) continue;
+      const seen = new Set<string>();
+      let id: string | null | undefined = saved.parent;
+      while (id && id !== saved.id && !seen.has(id)) {
+        seen.add(id);
+        const row = rows.get(id);
+        id = row?.parent !== undefined ? row.parent : this.presentParent(targets.get(id));
+      }
+      if (id !== saved.id) continue;
+      delete saved.parent;
+      delete saved.transform;
+      problems.push(`${reportName(targets.get(saved.id)!)} was attached to an actor that is attached to it now; it keeps its present parent and place.`);
+    }
+  }
+
+  /** The identity of the actor that `actor` is attached to now. */
+  private presentParent(actor: Actor | undefined): string | null {
+    const guid: unknown = actor?.getVariable("parentId");
+    const parent = typeof guid === "string" ? this.host.world.findActor(guid) : undefined;
+    return parent && this.nameable(parent) ? this.persistentId(parent) : null;
   }
 
   /** Where an actor stood in the world when it was saved, through the saved places of its parents; null when one is not in the save. */
@@ -790,7 +872,7 @@ export class SaveGameWorld {
       if (loaded.misfitFields.length) {
         problems.push(`${label}'s ${resolved.name} saved value has fields that no longer take their saved values (${loaded.misfitFields.join(", ")}); they use their defaults.`);
       }
-      staged.values.push([resolved.key, loaded.value as SaveGameValue]);
+      staged.values.push([resolved.key, loaded.value as SaveGameValue, resolved.def]);
     }
     return staged;
   }

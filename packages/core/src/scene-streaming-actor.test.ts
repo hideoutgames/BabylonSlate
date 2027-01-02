@@ -9,13 +9,13 @@ describe("scene streaming target authoring", () => {
     const unrelated = createText3DComponent("dialogue");
     const before = [...actor.components, unrelated];
     const after = setSceneStreamingTarget(before, "stream-scene-streaming", "forest", "Forest");
-    expect(after[0]?.properties).toEqual({ sceneGuid: "forest", sceneName: "Forest" });
+    expect(after[0]?.properties).toEqual({ ...before[0]!.properties, sceneGuid: "forest", sceneName: "Forest" });
     expect(after[0]?.transform).toBe(origin);
     expect(after[1]?.properties.text).toBe("Forest");
     expect(after[2]).toBe(unrelated);
     expect(before[0]?.properties.sceneGuid).toBe("cave");
     const cleared = setSceneStreamingTarget(after, "stream-scene-streaming", null, "Forest");
-    expect(cleared[0]?.properties).toEqual({ sceneGuid: "", sceneName: "" });
+    expect(cleared[0]?.properties).toEqual({ ...before[0]!.properties, sceneGuid: "", sceneName: "" });
     expect(cleared[1]?.properties.text).toBe("Unassigned Scene");
   });
 });

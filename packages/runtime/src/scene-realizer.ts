@@ -87,6 +87,8 @@ interface SceneRealizerHost {
   heldByUser(): boolean;
   /** Tells the renderer where the Scene's Portals lead, before it prepares and shows its first frame. */
   announcePortals(): void;
+  /** Streams in the Scenes whose Auto Load wants them from the start, while `active`; null when there are none. */
+  loadNearScenes(active: () => boolean): Promise<void> | null;
   /** Remove an actor instance the way the driver removes any owned actor. */
   removeActor(actor: Actor): void;
   removeSceneLayer(layerGuid: string): void;
@@ -131,6 +133,8 @@ export class SceneRealizer implements RuntimeSubsystem {
     guid: string;
     sceneLoadId: number;
     presented: boolean;
+    /** Scenes near the start camera are streamed in before the game begins: under way, or done. */
+    nearScenes?: "loading" | "loaded";
   } | null = null;
   /** The realization Stop cancelled; its departing sources release with the session's. */
   private retiring: SceneRealization | null = null;
@@ -310,7 +314,7 @@ export class SceneRealizer implements RuntimeSubsystem {
           this.host.physics().installScene(backend, () => this.checkRealization(work));
         }
         if (initializeNavigation) {
-          await waitForSceneWork(this.host.navigation().initialize(work.guid), work.controller.signal);
+          await waitForSceneWork(this.host.navigation().initialize(work.guid, work.scene, (expire) => this.host.loadingDeadline(expire)), work.controller.signal);
         }
         this.prepareSceneBackends(work);
         await runSceneRealizationWork(steps, work.controller.signal, this.host.cooperativeLoading() ?? {});
@@ -678,7 +682,7 @@ export class SceneRealizer implements RuntimeSubsystem {
   tryCompleteSceneLoad(): void {
     const pending = this.pendingSceneFinish;
     if (this.host.stopped() || this.host.bootLoading() || this.bootLayersReleasing ||
-      !pending?.presented || !this.host.layers().ownedReady(pending.guid)) return;
+      !pending?.presented || !this.host.layers().ownedReady(pending.guid) || this.awaitsNearScenes(pending)) return;
     this.sceneLoadingProgress = 1;
     this.sceneWorkBlocked = false;
     this.pendingSceneFinish = null;
@@ -686,6 +690,22 @@ export class SceneRealizer implements RuntimeSubsystem {
     this.completing = true;
     try { this.completeSceneLoad(pending); } finally { this.completing = false; }
     if (this.host.heldByUser()) this.announceHeld();
+  }
+
+  /** Whether the Scene waits, behind its loading screen, for the Scenes its Auto Load streams in from the start. */
+  private awaitsNearScenes(pending: NonNullable<SceneRealizer["pendingSceneFinish"]>): boolean {
+    if (pending.nearScenes) return pending.nearScenes === "loading";
+    const loading = this.host.loadNearScenes(() => this.pendingSceneFinish === pending);
+    pending.nearScenes = loading ? "loading" : "loaded";
+    const hold = (held: boolean) => this.host.emit({ type: "sceneBeginHeld", sceneLoadId: pending.sceneLoadId, held });
+    if (loading) hold(true);
+    void loading?.then(() => {
+      pending.nearScenes = "loaded";
+      if (this.pendingSceneFinish !== pending) return;
+      hold(false);
+      this.tryCompleteSceneLoad();
+    }).catch((error: unknown) => this.host.reportError(error));
+    return loading !== null;
   }
 
   private completeSceneLoad(pending: { name: string; sceneLoadId: number }): void {

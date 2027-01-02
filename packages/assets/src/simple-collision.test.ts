@@ -200,6 +200,15 @@ describe("the placeholder Generated Collision of geometry that cannot be read", 
 });
 
 describe("simpleColliderToPhysicsShape", () => {
+  it("is never thinner than a millimetre, whatever a Model's shape holds", () => {
+    const [box, ball, capsule, cylinder] = normalizeModelSimpleColliders([
+      { kind: "box", halfExtents: { x: 0.001, y: 5, z: 0.001 } }, { kind: "sphere", radius: 0.001 }, { kind: "capsule", radius: 0.001, halfHeight: 0.001 }, { kind: "cylinder", radius: 0.001, height: 0.001 },
+    ]).map(simpleColliderToPhysicsShape);
+    expect([box, ball, capsule, cylinder]).toEqual([
+      { kind: "box", halfExtents: { x: 0.1, y: 5, z: 0.1 } }, { kind: "sphere", radius: 0.1 }, { kind: "capsule", radius: 0.1, halfHeight: 0.1 }, { kind: "cylinder", radius: 0.1, height: 0.1 },
+    ]);
+  });
+
   it("bakes cone to a convex prism and keeps cylinder as a cylinder", () => {
     const cone = simpleColliderToPhysicsShape({
       id: "c",

@@ -27,7 +27,7 @@ import { drawBorrowedTarget } from "./framegraph-borrowed-draw";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment, type FilteredEnvironmentTarget } from "./environment-prefilter";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
-import { markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
+import { compilesForCube, markMeshEnvironmentChanged, noteMeshEnvironmentDrawn, setMeshEnvironmentResolver } from "./mesh-environment";
 import { drawOutsideSceneView } from "./render-target-capture";
 import { withDrawPass } from "./draw-passes";
 import { borrowSunMaps } from "./shadow-caster-reach";
@@ -40,6 +40,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isSkyboxMesh } from "./skybox";
+import { shareTargetSceneColor } from "./target-scene-color";
 import { withoutSkyHaze } from "./sky-fog";
 import { existingSceneInstancePool, groupReflectionProbe } from "./instance-pool";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
@@ -321,7 +322,9 @@ export class ReflectionProbes {
     const cached = this.assignments.get(mesh);
     if (cached && cached.generation === this.generation && cached.x === center.x && cached.y === center.y && cached.z === center.z) return cached.view;
     const view = this.around(center)?.target?.view ?? null;
-    if (cached && cached.view !== view) this.invalidateMesh(mesh);
+    // Found as the mesh is drawn: a mark then leaves the frame unshown, so only where its program is another one.
+    const own = this.scene.environmentTexture;
+    if (cached && cached.view !== view && compilesForCube(mesh.material, cached.view ?? own, view ?? own)) this.invalidateMesh(mesh);
     // A moving mesh asks every frame: its record is rewritten in place (only this method reads it).
     if (!cached) this.assignments.set(mesh, { x: center.x, y: center.y, z: center.z, generation: this.generation, view });
     else {
@@ -394,7 +397,7 @@ export class ReflectionProbes {
     if (group.probe !== probe?.key) pool.update(member, { probe: probe?.key });
   };
 
-  /** A mesh that changes cube may need other defines (format, box projection): rebuild its material's. */
+  /** A mesh whose new cube needs other defines (format, box projection, none at all): rebuild its material's. */
   private invalidateMesh(mesh: AbstractMesh): void {
     const material = mesh.material;
     if (!material) return;
@@ -552,6 +555,7 @@ export class ReflectionProbes {
         generateMipMaps: false, doNotChangeAspectRatio: true, type, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       });
       face.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+      shareTargetSceneColor(face);
       lease.commit([
         { handle: texture.getInternalTexture()!, bytes: cubeBytes(size), category: "environment" },
         { handle: face.getInternalTexture()!, bytes: faceBytes(size), category: "environment" },

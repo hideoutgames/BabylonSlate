@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ControlMessage } from "@haptic/bridge";
+import { controlTransferables, type ControlMessage } from "@haptic/bridge";
 import type { Text2DGlyphRequest } from "@haptic/core";
 import type { CommandSourceLoader, EngineHandle } from "@haptic/render";
 import type { GameWorkerHost } from "./game-worker-host";
@@ -60,6 +60,22 @@ describe("Play source tracker: 2D Text glyph requests", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(measured.requests).toEqual([]);
     expect(stopped.posted).toEqual([]);
+  });
+});
+
+describe("Play source tracker: the triangles of Models that are ground for a Dynamic NavMesh", () => {
+  it("hands over copies, so that the next Play finds the cooked mesh whole, and null for a Model without any", async () => {
+    const cooked = { positions: new Float32Array([0, 1, 2]), indices: new Uint16Array([0]) };
+    const { sources, posted } = tracker({ cookComplexCollision: async (guid) => guid === "rock" ? cooked : null });
+    expect(sources.receive({ type: "requestModelTriangles", assetGuid: "rock" })).toBe(true);
+    expect(posted).toEqual([]);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    sources.receive({ type: "requestModelTriangles", assetGuid: "sand" });
+    await vi.waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted).toEqual([{ type: "loadModelTriangles", assetGuid: "rock", mesh: cooked }, { type: "loadModelTriangles", assetGuid: "sand", mesh: null }]);
+    const buffers = controlTransferables(posted[0]!)!;
+    expect(buffers).toHaveLength(2);
+    expect(buffers.some((buffer) => buffer === cooked.positions.buffer || buffer === cooked.indices.buffer)).toBe(false);
   });
 });
 

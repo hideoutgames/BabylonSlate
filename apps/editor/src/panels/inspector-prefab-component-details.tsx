@@ -74,6 +74,7 @@ import {
   SCENE_LAYER_DOCUMENT_KINDS,
 } from "../lib/use-open-documents-of-kinds";
 import { RagdollBoneNamesEditor } from "../components/ragdoll-bone-names-editor";
+import { SceneStreamingBoundsField } from "../components/scene-streaming-bounds-field";
 import { ComponentSectionRows } from "../components/component-section-rows";
 import { ComponentTextField } from "../components/component-text-field";
 import { ClassCaptureActorsField } from "../components/class-capture-actors-field";
@@ -386,6 +387,10 @@ export function PrefabComponentDetails({
             ) }] : []),
             ...(component.classId === "2DPanelComponent" ? [{ after: "nineSliceMargin", node: (
               <NineSlicePreview key="nine-slice" {...parseOverlayPanelProperties(component.properties)} />
+            ) }] : []),
+            ...(component.classId === "SceneStreamingComponent" ? [{ after: "boundsSize", node: (
+              <SceneStreamingBoundsField key={`stream-bounds-${component.id}`} componentId={component.id} properties={component.properties}
+                onFit={(bounds) => onUpdate("boundsSize", bounds.boundsSize, bounds)} />
             ) }] : []),
             ...(component.classId === OVERLAY_GRID_PANEL_CLASS_ID ? [{ node: (
               <GridPanelFillFields key="grid-fill" properties={component.properties} onChange={onUpdate} data-testid={`grid-panel-fill-${component.id}`}

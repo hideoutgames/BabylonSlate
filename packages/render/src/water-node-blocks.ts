@@ -31,6 +31,7 @@ import {
   sceneWaterBodyLight, WATER_BLEND_ATTRIBUTE_CONDITION, WATER_BLEND_DEFINE, WATER_CLOCK_UNIFORM, WATER_FAR_ROUGHNESS, WATER_GLINT_SLOPE_SHARE, WATER_GLOSS_FALLOFF, WATER_GPU_WAVES_DEFINE, WATER_LOST_SLOPE_SHARE,
   WATER_NODE_BLEND_DEFINE, WATER_ORIGIN_UNIFORM as ORIGIN_UNIFORM, WATER_REMOVAL_BOUNDS_UNIFORMS, WATER_REMOVAL_SHAPE_UNIFORMS, WATER_REMOVAL_SLOTS, WATER_REMOVAL_UNIFORMS, waterRemovalBounds, type WaterRemovalCandidate,
 } from "./water-material";
+import type { CompilesForEnvironment } from "./mesh-environment";
 import { waterPlanarReflectionForCamera } from "./water-planar-reflection";
 import { bindWaterPattern, declareWaterPattern, emitWaterPattern } from "./water-pattern";
 import { waterRemovalShapeVector } from "./water-removal-mesh";
@@ -819,7 +820,8 @@ RegisterClass("BABYLON.WaterSceneColorBlock", WaterSceneColorBlock);
  * so the water never mirrors more water, and the Normal output is the half vector toward the lifted ray, so the
  * Material's lighting (the sun's highlight) follows the reflection as built-in water's does.
  */
-export class WaterReflectionBlock extends WaterNodeBlock {
+export class WaterReflectionBlock extends WaterNodeBlock implements CompilesForEnvironment {
+  readonly compilesForEnvironment = true;
   constructor(name: string) {
     super(name);
     this.registerInput("worldPosition", Types.Vector4);

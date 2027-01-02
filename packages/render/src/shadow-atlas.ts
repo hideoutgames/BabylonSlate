@@ -1187,6 +1187,24 @@ export class AtlasCascadedShadowGenerator extends CascadedShadowGenerator implem
     else if (this.clampsInRasteriser()) applyRasterDepthClamp(defines);
   }
 
+  /**
+   * Splits the view as Babylon does for the values set, then has the first cascade end at `firstEnd` in view depth and the
+   * second start there, where one is given (`cascadeSplit`). Called as the map binds, before Babylon fits the cascades.
+   */
+  splitView(firstEnd: number | null): void {
+    const csm = this as unknown as {
+      _splitFrustum(): void; _cascades: { prevBreakDistance: number; breakDistance: number }[]; _viewSpaceFrustumsZ: number[]; _frustumLengths: number[];
+    };
+    csm._splitFrustum();
+    const camera = this._getCamera(), [first, second] = csm._cascades;
+    if (firstEnd === null || !camera || !first || !second) return;
+    const near = camera.minZ, range = (camera.maxZ || this.shadowMaxZ) - near;
+    first.breakDistance = second.prevBreakDistance = (firstEnd - near) / range;
+    csm._viewSpaceFrustumsZ[0] = firstEnd;
+    csm._frustumLengths[0] = (first.breakDistance - first.prevBreakDistance) * range;
+    csm._frustumLengths[1] = (second.breakDistance - second.prevBreakDistance) * range;
+  }
+
   protected override _initializeGenerator(): void {
     // Built with its count: Babylon's default of four would take four tiles before the count could be lowered.
     (this as unknown as { _numCascades?: number })._numCascades ??= placing!.tiles.length;

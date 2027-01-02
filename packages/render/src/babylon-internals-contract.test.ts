@@ -17,6 +17,7 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AlphaState } from "@babylonjs/core/States/alphaCullingState";
 import { Animation } from "@babylonjs/core/Animations/animation";
 import { RuntimeAnimation } from "@babylonjs/core/Animations/runtimeAnimation";
 import { TextureBlock } from "@babylonjs/core/Materials/Node/Blocks/Dual/textureBlock";
@@ -136,6 +137,7 @@ const OWNERS = {
   AbstractMesh: { cls: AbstractMesh, make: ({ box }) => box },
   /** `AbstractMesh._internalAbstractMeshDataInfo`, whose class Babylon does not export. */
   AbstractMeshDataInfo: { cls: Object, make: ({ box }) => (box as unknown as { _internalAbstractMeshDataInfo: object })._internalAbstractMeshDataInfo },
+  AlphaState: { cls: AlphaState, make: () => new AlphaState(false) },
   Animation: { cls: Animation },
   AxisDragGizmo: { cls: AxisDragGizmo },
   AxisScaleGizmo: { cls: AxisScaleGizmo },
@@ -537,7 +539,6 @@ const INVENTORY: Record<string, Row[]> = {
     field("DrawWrapper", "_wasPreviouslyUsingInstances"), field("DrawWrapper", "_forceRebindOnNextCall", "boolean"),
   ],
   "mesh-file-axes.ts": [field("AbstractMesh", "_masterMesh", "null")],
-  "mirrors.ts": [field("Engine", "_alphaState", "object")],
   "model-container.ts": [field("Node", "_internalMetadata")],
   "model-lod.ts": [
     referenced("InstancedMesh", "_currentLOD"), field("TransformNode", "_worldMatrix"),
@@ -567,6 +568,7 @@ const INVENTORY: Record<string, Row[]> = {
     referenced("NodeMaterial", "_buildId"), referenced("NodeMaterial", "_vertexCompilationState"), referenced("NodeMaterial", "_fragmentCompilationState"),
     field("SubMesh", "_drawWrappers", "array"),
   ],
+  "open-alpha.ts": [field("Engine", "_alphaState", "object"), field("AlphaState", "_blendFunctionParameters", "array")],
   "overlay-draw-batcher.ts": [
     field("Scene", "_blockEntityCollection", "boolean"), method("Mesh", "_getInstancesRenderList"), field("SubMesh", "_id", "number"),
     field("Mesh", "_instanceDataStorage", "object"), field("AbstractMesh", "_internalAbstractMeshDataInfo", "object"),
@@ -720,6 +722,7 @@ const INVENTORY: Record<string, Row[]> = {
     method("TransformNode", "_isSynchronized", 0), referenced("TransformNode", "worldMatrixCamera"), field("Scene", "_activeMeshesFrozen", "boolean"),
   ],
   "shadow-atlas.ts": [
+    method("CascadedShadowGenerator", "_splitFrustum"), referenced("CascadedShadowGenerator", "_cascades"),
     method("ShadowGenerator", "_applyFilterValues", 0), method("RenderTargetTexture", "_bindFrameBuffer"), method("RenderTargetTexture", "_unbindFrameBuffer"),
     method("Engine", "_bindUnboundFramebuffer"), field("Scene", "_blockEntityCollection", "boolean"),
     field("ShadowGenerator", "_cachedDirection", "object"), field("ShadowGenerator", "_cachedPosition", "object"),
@@ -791,6 +794,9 @@ const INVENTORY: Record<string, Row[]> = {
     // Texture Sample LOD: the sample call carries the LOD; written again after it, it declared a second variable.
     patched("TextureBlock", "_writeTextureRead", "the LOD is passed once, inside the sample call", ["_generateTextureSample"], ["_samplerLodSuffix"]),
     patched("TextureBlock", "_generateTextureLookup", "the LOD is passed once, inside the sample call", ["_generateTextureSample"], ["_samplerLodSuffix"]),
+  ],
+  "target-scene-color.ts": [
+    referenced("Engine", "_gl"), method("Engine", "_bindTextureDirectly"), field("RenderTargetTexture", "_objectRenderer", "object"), field("RenderingGroup", "_renderTransparent", "function"),
   ],
   "transparent-depth-pre-pass.ts": [
     statics("RenderingGroup", "_RenderSorted", "function", 6), field("Scene", "_activeMeshesFrozenButKeepClipping", "boolean"),

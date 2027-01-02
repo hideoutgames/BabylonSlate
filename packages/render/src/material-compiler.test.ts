@@ -64,7 +64,8 @@ import { MultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/multiplyBlo
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { ColorEncodingBlock } from "./color-encoding-block";
-import { fragmentCanDiscard } from "./test-support/preprocessed-glsl";
+import { updateSceneRenderingSettings } from "./render-settings";
+import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preprocessed-glsl";
 
 vi.mock("@haptic/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@haptic/core")>();
@@ -514,6 +515,34 @@ it.each(["surface", "decal"] as const)("compiles Ambient Occlusion into a lit %s
     expect(defines.HAPTIC_MATERIAL_OCCLUSION).toBe(reads);
     result.dispose();
   }
+});
+
+it.each([["surface", "pbr"], ["surface", "cel"], ["decal", "pbr"]] as const)("compiles a %s in %s without Ambient Occlusion to the very program it has where there is no such input", async (domain, mode) => {
+  const scene = host();
+  updateSceneRenderingSettings(scene, { mode });
+  const program = async (value: number | null) => {
+    const doc = createDefaultMaterialDocument("plain", domain), plan = (doc.nodes.find((node) => node.type === `output.${domain}`)!.properties[materialPinDefaultPropertyKey("ambientOcclusion")] = [value ?? 1], planFor(doc));
+    if (value === null) {
+      // As the plans were before the input.
+      delete plan.outputs.ambientOcclusion;
+      delete (plan.outputFlags as Partial<typeof plan.outputFlags>).ambientOcclusionOne;
+    }
+    const result = compileMaterialPlan(plan, { scene, name: "plain" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    expect(await result.ready).toEqual([]);
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
+    mesh.material = result.material;
+    await result.material.forceCompilationAsync(mesh);
+    expect(result.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!)).toBe(true);
+    const text = preprocessedFragment(mesh.subMeshes[0]!.effect!);
+    mesh.dispose();
+    result.dispose();
+    return text;
+  };
+  const plain = await program(1), before = await program(null);
+  expect(plain).toBe(before);
+  expect(plain).not.toMatch(/ambientOcclusion|hapticOpenness|hapticOccluded/);
+  expect(await program(0.4)).toMatch(/hapticOpenness = clamp\(/);
 });
 
 it("gives the light block a Specular other than the default, constant or not", async () => {
