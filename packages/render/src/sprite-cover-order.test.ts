@@ -718,6 +718,8 @@ describe("what the plan costs", () => {
     const [left, right] = [drawn(), drawn()];
     expect([left!.length > 0, right!.length > left!.length, new Set(left).size]).toEqual([true, true, images]);
     expect(left!.some((image, index) => image !== right![index])).toBe(images > 1);
-    expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(8);
+    // A coverage run leaves parts of this path unoptimised in some runs and not in others, and unoptimised code makes an
+    // object of each fraction it reads: the same code read 0, 32 and 608 bytes there. Every other run holds the bytes.
+    if (process.env.VITEST_COVERAGE !== "1") expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(8);
   }, 60_000);
 });

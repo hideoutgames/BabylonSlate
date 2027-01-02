@@ -917,6 +917,9 @@ Class: `CableComponent`. See [Cable](../components/cable.md).
 | Collision Friction | `collisionFriction` | `Float` |
 | Sleep Threshold | `sleepThreshold` | `Float` |
 | Sleep Delay | `sleepDelay` | `Float` |
+| Set Attach End to | `setAttachEndTo(actor: Actor, component: ActorComponent, endPosition: Vector3)` | `void` |
+| Get Attached Actor | `getAttachedActor()` | `Actor` |
+| Get Attached Component | `getAttachedComponent()` | `ActorComponent` |
 
 ## Camera
 
@@ -989,6 +992,8 @@ Class: `DeformerComponent`. See [Deformer](../components/deformer.md).
 | Bounds Max | `boundsMax` | `Vector3` |
 | Set Control Point Offset | `setControlPointOffset(index: Int, offset: Vector3)` | `Bool` |
 | Reset Control Points | `resetControlPoints()` | `void` |
+| Set Target Mesh | `setTargetMesh(mesh: MeshComponent)` | `void` |
+| Get Target Mesh | `getTargetMesh()` | `MeshComponent` |
 
 ## Dynamic Runtime Mesh
 
@@ -1394,6 +1399,12 @@ Class: `SceneStreamingComponent`. See [Scene Streaming](../components/scene-stre
 | In graphs | In code | Type |
 | --- | --- | --- |
 | Target Scene | `targetScene` | `Asset<Scene>` |
+| Auto Load | `autoLoad` | `Bool` |
+| Bounds Center | `boundsCenter` | `Vector3` |
+| Bounds Size | `boundsSize` | `Vector3` |
+| Load Distance | `loadDistance` | `Float` |
+| Unload Distance | `unloadDistance` | `Float` |
+| Unload Delay | `unloadDelay` | `Float` |
 
 ## Skybox
 

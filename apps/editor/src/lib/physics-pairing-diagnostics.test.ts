@@ -51,7 +51,7 @@ it("warns about each component an actor does not use, naming the one it does", (
   expect(rows.map(({ code, componentId, message }) => [code, componentId, message])).toEqual([
     ["component.only_first_used", "eye-2", "Render Target Capture 2 does nothing: an actor uses one Render Target Capture, here Render Target Capture. Remove this one, or put it on a child actor."],
     ["component.only_first_used", "body-2", "Rigid Body 2 does nothing: an actor uses one Rigid Body, here Rigid Body. Remove this one, or put it on a child actor."],
-    ["component.only_first_used", "door-2", "Scene Streaming 2 does nothing: an actor uses one Scene Streaming, here Scene Streaming. Remove this one, or put it on a child actor."],
+    ["component.only_first_used", "door-2", "Scene Streaming 2 does nothing: an actor uses one Scene Streaming, here Scene Streaming. Remove this one, or place another Scene Streaming actor for it."],
   ]);
 });
 

@@ -477,7 +477,7 @@ describe("componentPropertyRows", () => {
 
   it("selects only Scene assets for streaming targets and keeps the cached name out of editable properties", () => {
     const { rows, onPickAsset, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", sceneName: "Cave" } }, { assetLabel: () => "Cave", assetType: () => "Scene" });
-    expect(rows).toHaveLength(1);
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load"]);
     const target = rows[0];
     if (target?.kind !== "asset") throw new Error("Missing Target Scene picker");
     expect(target.displayLabel).toBe("Cave");
@@ -485,6 +485,30 @@ describe("componentPropertyRows", () => {
     expect(onPickAsset).toHaveBeenCalledWith({ componentId: "stream", property: "sceneGuid", allowedTypes: ["Scene"], title: "Pick Target Scene" });
     target.onChange?.(null);
     expect(update).toHaveBeenCalledWith("sceneGuid", null);
+  });
+
+  it("shows a streaming actor's bounds and distances with Auto Load on, and holds them to valid numbers", () => {
+    const { rows, update } = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave", autoLoad: true, loadDistance: 500, unloadDistance: 100 } }, {});
+    expect(rows.map((row) => row.label)).toEqual(["Target Scene", "Auto Load", "Bounds Center", "Bounds Size", "Load Distance", "Unload Distance", "Unload Delay"]);
+    const numberRow = (label: string) => { const row = rows.find((entry) => entry.label === label); if (row?.kind !== "number") throw new Error(`Missing ${label}`); return row; };
+    numberRow("Unload Distance").onChange(300);
+    expect(update).toHaveBeenLastCalledWith("unloadDistance", 300);
+    numberRow("Load Distance").onChange(-5);
+    expect(update).toHaveBeenLastCalledWith("loadDistance", 0);
+    const size = rows.find((row) => row.label === "Bounds Size");
+    if (size?.kind !== "vector3") throw new Error("Missing Bounds Size");
+    size.onChange([10, -20, 30]);
+    expect(update).toHaveBeenLastCalledWith("boundsSize", [10, 0, 30], { boundsEdited: true });
+  });
+
+  it("says what Auto Load still waits for: a Target Scene, and a camera actor in a 3D Scene without one", () => {
+    const status = (properties: Record<string, unknown>, sceneHasCamera?: boolean) => {
+      const row = rowsFor({ id: "stream", classId: "SceneStreamingComponent", properties }, { sceneHasCamera }).rows.find((entry) => entry.label === "Auto Load");
+      return row?.kind === "boolean" ? row.status : null;
+    };
+    expect(status({ autoLoad: true })).toBe("Needs a Target Scene.");
+    expect(status({ autoLoad: true, sceneGuid: "cave" }, false)).toBe("Waits for a camera actor to look through. This scene has none.");
+    for (const quiet of [status({ autoLoad: false }, false), status({ autoLoad: true, sceneGuid: "cave" }, true), status({ autoLoad: true, sceneGuid: "cave" })]) expect(quiet).toBeUndefined();
   });
 
   it("authors fog shape independently and keeps size, density and edge falloff in valid ranges", () => {

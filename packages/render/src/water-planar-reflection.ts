@@ -529,6 +529,7 @@ class WaterPlanarReflections {
     const base = createPlanarMirrorTarget(this.scene, `waterPlanarReflection:${view.camera.name}`, view.camera,
       width, height, type, waterResources, TRANSPARENT);
     if (!base) return null;
+    base.texture.openAlpha = 0;
     const target: Target = Object.assign(base, {
       drawn: new Matrix(), drawnRender: -Infinity, drawnMesh: null, content: new ReflectedContent(), dirty: true, ready: false,
       meshes: base.texture.renderList!, result: null,

@@ -28,6 +28,8 @@ export interface MaterialOcclusionCase {
   /** What lights the scene, alone; nothing with `none`. */
   light: "sun" | "point" | "fill" | "environment" | "none";
   mode?: RenderMode;
+  /** Times the fill light's brightness, so that a color above 1 stays below white. */
+  dim?: number;
   /** Typed inputs of Material Output. */
   inputs: Record<string, number[]>;
   /** A box on a floor in place of the pane, where the project's own Ambient Occlusion finds a crease when it is on. */
@@ -43,7 +45,7 @@ export async function runMaterialOcclusionProof(cases: readonly MaterialOcclusio
   engine.setSize(SIZE, SIZE);
   try {
     const found: number[][] = [];
-    for (const { light, mode = "pbr", inputs, crease } of cases) {
+    for (const { light, mode = "pbr", inputs, crease, dim = 1 } of cases) {
       const scene = new Scene(engine), view = new SceneRenderCoordinator(scene), releases: (() => void)[] = [];
       try {
         configureEditorRenderingGroups(scene);
@@ -78,7 +80,7 @@ export async function runMaterialOcclusionProof(cases: readonly MaterialOcclusio
         } else if (light !== "none") {
           const made = light === "sun" ? new DirectionalLight("sun", new Vector3(-0.3, -0.5, 1).normalize(), scene)
             : light === "point" ? new PointLight("lamp", new Vector3(40, 60, -120), scene) : new HemisphericLight("fill", Vector3.Up(), scene);
-          applyAuthoredLightProperties(made, { color: [1, 1, 1], intensity: light === "fill" ? 0.8 : light === "sun" ? 2 : 3, castShadows: false, range: 2000, groundColor: [0.5, 0.5, 0.5] });
+          applyAuthoredLightProperties(made, { color: [1, 1, 1], intensity: light === "fill" ? 0.8 * dim : light === "sun" ? 2 : 3, castShadows: false, range: 2000, groundColor: [0.5, 0.5, 0.5] });
         }
         const doc = createDefaultMaterialDocument("surface"), output = doc.nodes.find((node) => node.id === "output")!.properties;
         doc.edges = [];

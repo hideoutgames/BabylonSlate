@@ -290,7 +290,7 @@ describe("runtime infinite loop guard", () => {
     runtime.stop();
   });
 
-  it("does not install a real guard when debug commands are stripped", async () => {
+  it("keeps the guard when debug commands are stripped, where only a loop that lost its wait is compiled to count", async () => {
     const registry = createDefaultNodeRegistry();
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({
@@ -311,7 +311,7 @@ describe("runtime infinite loop guard", () => {
     runtime.spawnScriptedActor({ classId: "Looper" });
     runtime.start();
     runtime.tick();
-    expect(diagnosticCodes(commands)).toEqual([]);
+    expect(diagnosticCodes(commands)).toEqual(["runtime.infinite_loop"]);
     runtime.stop();
   });
 

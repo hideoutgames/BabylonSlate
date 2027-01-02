@@ -156,7 +156,7 @@ What the project decides and what the device decides:
 
 | Group | Page | Covers |
 | --- | --- | --- |
-| Project | General | **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile on Save, infinite loop detection, **Garbage Collection Interval** (0.1 to 60 seconds of real time, default 1; see [Objects and lifetime](../scripting/object-lifetime.md#collection)), **Trust This Project** ([Trusted projects](../scripting/typescript.md#trusted-projects)) and Editor Utility Objects |
+| Project | General | **Clean Unused Project Storage** ([Unused storage](../projects/storage.md#unused-storage)), Compile on Save, **Infinite Loop Detection** and **Loop Count** ([Runaway loops](../debugging/index.md#runaway-loops)), **Garbage Collection Interval** (0.1 to 60 seconds of real time, default 1; see [Objects and lifetime](../scripting/object-lifetime.md#collection)), **Trust This Project** ([Trusted projects](../scripting/typescript.md#trusted-projects)) and Editor Utility Objects |
 | Project | Source Control | Mode (Off, Integrated or Manual), repository, branch (the Default Branch in Integrated mode), Publish Project, whether Haptic syncs this desktop folder (Git App) and Git LFS file locking (Lock on Edit, Release Locks After Push). Desktop and mobile apps only. |
 | Project | Export | What a game package includes, the quality it starts with ([Packaged Scalability](../publishing/index.md#packaged-scalability)), its App Identity (with the project version and build number) and App Icon, and Export Project |
 | Gameplay | Game | Startup Scene, Game Instance, 2D pixels per unit and sorting layers |

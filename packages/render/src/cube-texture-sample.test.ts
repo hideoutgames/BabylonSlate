@@ -220,16 +220,19 @@ describe("Cube Texture Parameter", () => {
     const cube = (guid: string) => { const lease = cache.acquireTexture(guid, engine, bytes.get(guid)!, { isCube: true }); lease.release(); return lease.resource; };
     expect(shown()).toEqual([cube("sky"), cube("sky")]);
     const set = (guid: string | null) => library.setParameter(scene, "a", "Sky", { kind: "texture", textureAssetGuid: guid });
-    const program = acquired.material.buildId;
+    const program = acquired.material.buildId, one = cache.resourceStats();
     expect(set("night")).toBe(true);
     await vi.waitFor(() => expect(shown()).toEqual([cube("night"), cube("night")]));
+    // The one it replaced goes at once, not with the Material.
+    cache.flushUnreferenced();
+    expect(cache.resourceStats()).toEqual(one);
     expect(set("first")).toBe(false);
     expect(shown()).toEqual([cube("night"), cube("night")]);
     expect(library.resetParameter(scene, "a", "Sky")).toBe(true);
     await vi.waitFor(() => expect(shown()).toEqual([cube("sky"), cube("sky")]));
-    expect(acquired.material.buildId).toBe(program);
-    // What is not drawn any more is given back.
     cache.flushUnreferenced();
+    expect(cache.resourceStats()).toEqual(one);
+    expect(acquired.material.buildId).toBe(program);
     library.release(scene, "a");
     library.dispose();
     cache.flushUnreferenced();

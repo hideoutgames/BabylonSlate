@@ -386,6 +386,7 @@ export function tracedRead(s: CodegenState, node: GraphNode, p: GraphPin, expres
 /** What the chain that runs a node offers it for running its own outputs (compile-exec-chain). */
 export interface NodeOutputs {
   run(expression: string, pinId: string): void;
+  runOne(expression: string, truePin: string, falsePin: string): void;
   fork(expression: string, pinId: string): string;
   join(fork: string): void;
   waitBeside(expression: string, waited: string, now: string): void;
@@ -464,6 +465,7 @@ export function makeCtx(s: CodegenState, node: GraphNode, continuation?: (expres
     branch(expression, truePin, falsePin) { branch?.(expression, truePin, falsePin); },
     ...(outputs ? {
       runOutputIf(expression: string, pinId: string) { outputs.run(expression, pinId); },
+      runOneOutput(expression: string, truePin: string, falsePin: string) { outputs.runOne(expression, truePin, falsePin); },
       forkOutputIf(expression: string, pinId: string) { return outputs.fork(expression, pinId); },
       joinOutput(fork: string) { outputs.join(fork); },
       waitBeside(expression: string, waited: string, now: string) { outputs.waitBeside(expression, waited, now); },
