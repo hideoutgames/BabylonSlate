@@ -907,8 +907,8 @@ export type CommandMessage =
       sceneStreamActorGuid?: string;
       streamLoadId?: number;
     }
-  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. */
-  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number }
+  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. `place`: where the actor was, if a sound attached to it goes on there. */
+  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number; place?: VoiceOffset }
   /**
    * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
    * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no
@@ -1591,7 +1591,7 @@ export type CommandMessage =
       nonSpatial?: true;
       /** Play Sound Attached: where the sound is on its emitter; at the emitter itself when omitted. */
       emitterOffset?: VoiceOffset;
-      /** Where the emitter was as the sound was played: its place until a snapshot has one, and when it is gone before the sound starts. */
+      /** Where the emitter was as the sound was played: its place until a snapshot has one, and when it is gone before the page heard of it. */
       emitterPlace?: VoiceOffset;
       /** A bone or socket of the emitter's model that the sound follows; `emitterOffset` is then from it. Without that bone, from the emitter. */
       emitterBone?: string;

@@ -15,6 +15,7 @@ import {
   type ActorSlot,
   type CommandMessage,
   type SharedSnapshotBuffers,
+  type VoiceOffset,
 } from "@haptic/bridge";
 import type { Transform } from "@haptic/core";
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
@@ -43,6 +44,8 @@ interface SnapshotPublisherHost {
   canPublish(): boolean;
   applyOverlayLayouts(): void;
   retireDetachedStreams(): void;
+  /** Where the actor left the sounds attached to it that go on (`RuntimeAttachedSounds.placeLeft`). */
+  soundPlaceLeft(actor: Actor): VoiceOffset | undefined;
   /** The removal pass despawned at least one actor. */
   removedActors(): void;
   recorder(): RuntimeDiagnosticRecorder | null;
@@ -379,7 +382,8 @@ export class SnapshotPublisher {
       if (!owner) continue;
       // What the actor leaves behind (its effects) is told first, while the renderer still draws it.
       this.slots.release(slotId);
-      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial });
+      const place = this.host.soundPlaceLeft(owner);
+      this.host.emit({ type: "despawn", slotId, actorGuid: owner.guid, serial: this.serial, ...(place ? { place } : {}) });
     }
     this.host.removedActors();
   }

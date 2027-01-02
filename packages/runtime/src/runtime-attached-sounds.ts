@@ -1,6 +1,6 @@
 import type { CommandMessage, VoiceOffset } from "@haptic/bridge";
 import { inverseQuat, multiplyQuatsRaw, parseAttachLocationType, rotateVectorRawInto, type Transform } from "@haptic/core";
-import { ActorComponent, type Actor } from "@haptic/object-model";
+import { ActorComponent, type Actor, type World } from "@haptic/object-model";
 import { actorChainWorldTransform } from "./actor-world-transform";
 import { componentWorldTransform } from "./tween-transforms";
 
@@ -43,14 +43,19 @@ const OFFSET_EPSILON = 1e-6;
  * Where each Play Sound Attached voice is on its actor. The audio host places a voice by its actor's drawn pose (bones
  * included), so the worker sends only the rigid offset from that actor, again when it changes; on a bone, which only the
  * host knows the place of, it names the bone once. A target destroyed while
- * its actor lives frees the voice where it is, or stops it; the host already leaves a voice where a destroyed actor was.
+ * its actor lives frees the voice where it is, or stops it; a destroyed actor's `despawn` says where it leaves the voice (`placeLeft`).
  */
 export class RuntimeAttachedSounds {
   private readonly host: AttachedSoundsHost;
   private readonly attached = new Map<string, Attached>();
+  private readonly left = new WeakMap<Actor, VoiceOffset>();
 
   constructor(host: AttachedSoundsHost) {
     this.host = host;
+  }
+
+  observe(world: World): void {
+    world.addChangeObserver({ onActorDestroyed: (actor) => this.noteLeft(actor) });
   }
 
   /** Attaches a voice about to play; where its play command says it is, nothing when it plays at the actor itself. */
@@ -88,6 +93,24 @@ export class RuntimeAttachedSounds {
     }
     entry.sent = this.offset(entry);
     return { ...place, ...(entry.sent ? { emitterOffset: entry.sent } : {}) };
+  }
+
+  /** Where `actor`, which goes or has gone, leaves the sounds attached to it that go on; undefined without one. */
+  placeLeft(actor: Actor): VoiceOffset | undefined {
+    const left = this.left.get(actor);
+    if (left || actor.sceneLayerId) return left;
+    for (const entry of this.attached.values()) {
+      if (entry.actor !== actor || entry.stopWithTarget) continue;
+      const pose = actorChainWorldTransform(actor, (guid) => this.host.findActor(guid));
+      return pose ? voicePlace(pose.position, pose.rotation) : undefined;
+    }
+    return undefined;
+  }
+
+  /** Before the actor is taken apart, which its `despawn` may follow only as the tick is published. */
+  private noteLeft(actor: Actor): void {
+    const place = this.attached.size > 0 ? this.placeLeft(actor) : undefined;
+    if (place) this.left.set(actor, place);
   }
 
   /** After a tick's scripts: sends the offsets that changed, and lets go of what was destroyed. */

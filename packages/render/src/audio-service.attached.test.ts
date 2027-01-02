@@ -67,7 +67,7 @@ describe("a sound on an offset from its actor", () => {
       // Made and destroyed in one tick, an actor may never reach the page.
       if (barrel !== "unheard of") service.noteActorSlot("barrel", 1);
       service.handleCommand({ type: "playSound", assetGuid: "shot", volume: 1, frameId: 1, voiceId: "v", emitterActorGuid: "barrel", emitterPlace: at(300, 0, 0, QUARTER), emitterOffset: at(5, 0, 0) });
-      if (barrel === "destroyed") service.forgetActorSlot("barrel", 1);
+      if (barrel === "destroyed") service.forgetActorSlot("barrel", 1, at(300, 0, 0, QUARTER));
       await service.flush();
       expect(backend.plays[0]!.pose).toMatchObject({ x: 300, y: 0, z: expect.closeTo(-5, 9) });
       expect(backend.plays[0]!.attenuation).toBeCloseTo(0.7, 3);
@@ -81,11 +81,44 @@ describe("a sound on an offset from its actor", () => {
   it("starts where its actor last was, when that moved on and went while the sound waited for the player's first tap", async () => {
     const { service, backend } = await shot({ unlockLast: true });
     service.syncSnapshot([], { x: 0, y: 0, z: 0 });
-    service.setEmitterPoseSource(() => at(400, 0, 0, QUARTER));
-    service.forgetActorSlot("gun", 1);
+    // The page need not have drawn it there.
+    service.forgetActorSlot("gun", 1, at(400, 0, 0, QUARTER));
     await service.unlockAsync();
     await service.flush();
     expect(backend.plays[0]!.pose).toMatchObject({ x: 400, z: expect.closeTo(-5, 9) });
+  });
+
+  it.each(["loads", "is read", "is decoded"] as const)("starts where its actor went, on its bone too, when that is destroyed while the clip %s", async (phase) => {
+    for (const bone of [false, true]) {
+      // As in a game: what a sound needs is fetched as it plays.
+      let arrived!: () => void;
+      const arrives = new Promise<void>((resolve) => { arrived = resolve; }), held = (now: typeof phase) => now === phase ? arrives : undefined;
+      const backend = new FakeAudioPlaybackBackend();
+      if (phase === "is decoded") Object.assign(backend, { decode: async (_guid: string, bytes: Uint8Array) => { await held("is decoded"); return { pcmBytes: bytes.length }; } });
+      const service = new AudioService({ backend, prepareAsset: async () => { await held("loads"); return () => {}; },
+        loadSourceBytes: async () => { await held("is read"); return new Uint8Array([1]); } });
+      service.setLibrary({
+        mixerGuid: null, mixers: new Map(), channels: new Map(), audio: new Map([["shot", { ...createDefaultAudioPayload(), loop: true, soundAttenuationGuid: "near" }]]),
+        attenuations: new Map([["near", { innerRadius: 0, maxRadius: 1000, falloff: "linear", falloffCurveGuid: null, customCurve: null, spatialisation: "equalPower", cone: null, doppler: null }]]),
+      });
+      await service.unlockAsync();
+      let car: VoiceOffset | undefined = at(100, 0, 0);
+      service.noteActorSlot("car", 1);
+      service.setEmitterPoseSource(() => car);
+      service.setBonePoseSource(() => car && { ...car, y: 50 });
+      service.handleCommand({ type: "playSound", assetGuid: "shot", volume: 1, frameId: 1, voiceId: "v", emitterActorGuid: "car", emitterPlace: at(100, 0, 0), ...(bone ? { emitterBone: "Hood" } : {}) });
+      await new Promise((resolve) => setTimeout(resolve));
+      // It drives on and is destroyed.
+      service.syncSnapshot([{ slotId: 1, position: car }], { x: 0, y: 0, z: 0 });
+      car = at(400, 0, 0);
+      service.forgetActorSlot("car", 1, car);
+      car = undefined;
+      expect(backend.plays).toEqual([]);
+      arrived();
+      await service.flush();
+      expect(backend.plays[0]!.pose).toMatchObject({ x: 400, y: bone ? 50 : 0, z: 0 });
+      service.dispose();
+    }
   });
 
   it("plays at a bone of its actor, in the bone's axes, and at the actor while it has no such bone", async () => {

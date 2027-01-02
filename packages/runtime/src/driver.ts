@@ -598,6 +598,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     // 5. The World and the subsystems that take it directly.
     this.world = createWorld(this, options, registry);
     this.physicsInterpolation.observe(this.world);
+    this.attachedSounds.observe(this.world);
     this.snapshots = createSnapshots(this, options);
     this.ticks = createTickPipeline(this, options);
     this.dynamicMeshes = createDynamicMeshes(this);

@@ -378,10 +378,6 @@ export class AudioService {
   private readonly slotPoses = new Map<number, AudioPose>();
   private emitterPoseSource: ((slotId: number) => AudioPose | undefined) | null = null;
   private bonePoseSource: ((slotId: number, bone: string) => AudioPose | undefined) | null = null;
-  /** Snapshots applied: what a waiting play's own place (`emitterPlace`) is older than. */
-  private snapshotsApplied = 0;
-  /** The snapshot each waiting play was accepted after. */
-  private readonly acceptedAt = new WeakMap<PlaySoundCommand, number>();
   /** Where each waiting play's sound was as its emitter went, before it could start. */
   private readonly departed = new WeakMap<PlaySoundCommand, AudioPose>();
   private readonly voices = new Map<string, LiveVoice>();
@@ -709,26 +705,25 @@ export class AudioService {
   }
 
   /** Despawn: a voice outliving its emitter must not follow the slot's next owner. */
-  forgetActorSlot(actorGuid: string, slotId: number): void {
+  forgetActorSlot(actorGuid: string, slotId: number, left?: VoiceOffset): void {
     if (this.actorSlots.get(actorGuid) !== slotId) return;
     for (const voice of this.voices.values()) {
       if (voice.emitterActorGuid !== actorGuid || !voice.spatial || voice.fixedPose) continue;
       const place = this.voiceEmitterPose(voice);
       if (place) voice.fixedPose = { ...place };
     }
-    for (const plays of this.pendingPlays.values()) for (const command of plays) if (command.emitterActorGuid?.trim() === actorGuid) this.keepPlace(command, slotId);
+    for (const plays of this.pendingPlays.values()) for (const command of plays) if (command.emitterActorGuid?.trim() === actorGuid) this.keepPlace(command, slotId, finiteOffset(left));
     this.actorSlots.delete(actorGuid);
   }
 
-  /** A play that still waits loses its emitter: its sound starts where that had it. */
-  private keepPlace(command: PlaySoundCommand, slotId: number): void {
+  /** A play that still waits loses its emitter: its sound starts where that `left` it, which the page may not have drawn. */
+  private keepPlace(command: PlaySoundCommand, slotId: number, left: AudioPose | null): void {
     const bone = command.emitterBone ? this.bonePoseSource?.(slotId, command.emitterBone) : undefined;
     if (!bone && command.emitterWorld) {
       this.departed.set(command, { ...command.emitterWorld });
       return;
     }
-    const sent = finiteOffset(command.emitterPlace);
-    const emitter = bone ?? (sent && this.acceptedAt.get(command) === this.snapshotsApplied ? sent : this.emitterPoseSource?.(slotId) ?? sent);
+    const emitter = bone ?? left ?? this.emitterPoseSource?.(slotId) ?? finiteOffset(command.emitterPlace);
     if (!emitter) return;
     const moved = this.queue.find((waiting) => waiting.type === "setVoiceOffset" && waiting.voiceId === command.voiceId);
     const offset = command.emitterWorld ? offsetFrom(emitter, command.emitterWorld)
@@ -748,7 +743,6 @@ export class AudioService {
     }
     if (!isAudioCommand(command)) return;
     const named = command.type === "playSound" ? command.voiceId?.trim() : "";
-    if (command.type === "playSound") this.acceptedAt.set(command, this.snapshotsApplied);
     if (named && command.type === "playSound") this.pendingPlays.set(named, [...(this.pendingPlays.get(named) ?? []), command]);
     if (!this.unlocked) {
       // Until the gesture every sound is a waiting play: a setting or a stop of one that was dropped acts on nothing.
@@ -1036,7 +1030,6 @@ export class AudioService {
     actors: ReadonlyArray<{ slotId: number; position: AudioPose }>,
     listener: AudioPose | null = null,
   ): void {
-    this.snapshotsApplied++;
     this.slotPoses.clear();
     for (const actor of actors) {
       this.slotPoses.set(actor.slotId, actor.position);
@@ -1274,8 +1267,8 @@ export class AudioService {
     command: PlaySoundCommand,
     generation: number,
   ): Promise<StartTicket | void> {
-    if (!this.prepareAsset) return this.playPrepared(command, generation);
-    const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+    if (!this.prepareAsset) return this.playPrepared(command, this.voiceIdOf(command), generation);
+    const voiceId = this.voiceIdOf(command);
     const controller = new AbortController();
     this.preparingVoices.get(voiceId)?.abort(new Error("Audio voice replaced during loading."));
     this.preparingVoices.set(voiceId, controller);
@@ -1292,7 +1285,7 @@ export class AudioService {
       });
       await Promise.race([acquire, cancelled]);
       controller.signal.throwIfAborted();
-      return await this.playPrepared({ ...command, voiceId }, generation, owned);
+      return await this.playPrepared(command, voiceId, generation, owned);
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent(generation)) this.onDiagnostic?.({
         code: "audio.load_failed", assetGuid: command.assetGuid,
@@ -1305,8 +1298,13 @@ export class AudioService {
     }
   }
 
+  private voiceIdOf(command: PlaySoundCommand): string {
+    return command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+  }
+
+  /** `command` is the one that was sent, never a copy: what is noted while it waits (`departed`) is noted on it. */
   private async playPrepared(
-    command: PlaySoundCommand, generation: number,
+    command: PlaySoundCommand, voiceId: string, generation: number,
     sourceOwner?: { transferred: boolean; release?: () => void; signal?: AbortSignal },
   ): Promise<StartTicket | void> {
     const assetGuid = command.assetGuid;
@@ -1318,7 +1316,6 @@ export class AudioService {
     const clip = pickWeightedAudioClip(payload.clips, drawOr(command.clipRoll, this.random));
     const assetPitch = resolveAudioPitch(payload, drawOr(command.pitchRoll, this.random));
     const pitch = assetPitch * clampPitchMultiplier(command.pitch ?? 1);
-    const fixedPose = finitePose(command.location) ?? this.departed.get(command) ?? null;
     const cacheKey = this.clipKey(assetGuid, clip.chunkId);
     const streamed = resolved.playbackMode === "streamed";
     let decoded: Uint8Array = EMPTY_AUDIO_BYTES;
@@ -1398,7 +1395,8 @@ export class AudioService {
       this.cache.pin(cacheKey);
     }
 
-    const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+    // Read now that nothing is left to wait for: its actor may have gone while the clip loaded.
+    const fixedPose = finitePose(command.location) ?? this.departed.get(command) ?? null;
     this.stopVoice(voiceId);
     const attenuation = payload.soundAttenuationGuid && command.nonSpatial !== true
       ? (this.attenuations.get(payload.soundAttenuationGuid) ?? null)

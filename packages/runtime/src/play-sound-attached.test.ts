@@ -33,6 +33,7 @@ async function play(script: string, options: { layer?: boolean } = {}) {
     assetGuid: "hero", classId: "Hero", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }, { name: "onTick", event: "onTick", isAsync: false }],
     source: `export function onBeginPlay(ctx) { const muzzle = ctx.getComponentById(ctx.self, "muzzle"); ctx.$setVariable("sound", ${script}); }
       export function onTick(ctx) { if (ctx.$getVariable("disarm")) ctx.removeComponent(ctx.getComponentById(ctx.self, "muzzle"));
+        if (ctx.$getVariable("doomed")) ctx.destroyActor(ctx.self);
         if (ctx.$getVariable("late")) ctx.$setVariable("lateSound", ctx.playSoundAttached("late", ctx.$getVariable("target"))); }`,
   }, { assetGuid: "other", classId: "Other", parentClassId: "Actor", anchors: [], entryPoints: [], source: "" }]);
   runtime.start();
@@ -43,7 +44,7 @@ async function play(script: string, options: { layer?: boolean } = {}) {
   const sounds = () => commands.splice(0).filter((command) => command.type === "playSound" || command.type === "stopSound" || command.type === "setVoiceOffset");
   const actor = world.getActors().find((entry) => entry.classId === "Hero")!;
   return {
-    runtime, sounds, hero: actor, muzzle: (actor ? actor.components.find((entry) => entry.guid === "muzzle") : undefined)!,
+    runtime, commands, sounds, hero: actor, muzzle: (actor ? actor.components.find((entry) => entry.guid === "muzzle") : undefined)!,
     tick: () => { runtime.tick(); return sounds(); },
   };
 }
@@ -151,6 +152,18 @@ describe("Play Sound Attached", () => {
     expect(started).toMatchObject({ emitterPlace: { qy: expect.closeTo(Math.SQRT1_2, 9), qw: expect.closeTo(Math.SQRT1_2, 9) } });
     // Nothing stops it, unless Stop When Attached to Destroyed is on.
     expect(rest).toEqual([]);
+  });
+
+  it.each([["goes on", false], ["ends", true]])("leaves a sound that %s where its actor went, when that is destroyed", async (_what, stops) => {
+    const { runtime, hero, commands } = await play(`ctx.playSoundAttached("shot", muzzle, "", null, null, undefined, ${stops})`);
+    hero.transform.position.x = 400;
+    hero.setVariable("doomed", true);
+    runtime.tick();
+    const gone = commands.filter((command) => command.type === "despawn");
+    expect(gone).toHaveLength(1);
+    const left = gone[0]!.place;
+    if (stops) expect(left).toBeUndefined();
+    else expect(left).toMatchObject({ x: 400, y: 0, z: 0, qy: expect.closeTo(Math.SQRT1_2, 9) });
   });
 
   it("is heard from the actor's own place on a Scene Layer, and still ends with its component", async () => {
