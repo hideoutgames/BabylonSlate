@@ -79,6 +79,7 @@ export class GroundWalks {
   /** Names the places to build before the Scene is shown: under and around `agents` and the player. */
   *start(agents: Iterable<NavPoint>, player: NavPoint | null): Generator<void, void, unknown> {
     const { ground } = this.host, { demand } = ground.mesh;
+    yield* ground.mesh.warmUp();
     demand.clear();
     for (const { x, z } of agents) demand.near.push(x, z);
     if (player) demand.near.push(demand.playerX = player.x, demand.playerZ = player.z);

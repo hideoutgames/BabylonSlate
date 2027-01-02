@@ -3,7 +3,7 @@ import { cookComplexCollisionMesh, createDefaultTilemapPayload, encodeGlbJsonBin
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type CollisionTriangleMesh, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { navMeshDebugPrimitives, type NavigationBackend } from "@haptic/navigation";
-import { DYNAMIC_NAVMESH } from "@haptic/navigation/dynamic";
+import { DYNAMIC_NAVMESH, DynamicNavMesh } from "@haptic/navigation/dynamic";
 import { createInProcessRuntime } from "./driver";
 import type { NavigationGround } from "./navigation-ground";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -87,6 +87,17 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     const gathered = vi.spyOn(mesh.demand, "clear"), built = vi.spyOn(mesh, "build");
     game.tick(20);
     expect([mesh.built, gathered.mock.calls.length, built.mock.calls.length]).toEqual([100, 0, 0]);
+    game.runtime.stop();
+  });
+
+  it("has first use over before the Scene is shown, and never again", async () => {
+    const warmed = vi.spyOn(DynamicNavMesh.prototype, "warmUp");
+    const game = await play([navMesh(), floor("floor", 0, 0, 20 * M, 20 * M)]);
+    expect(warmed).toHaveBeenCalledTimes(1);
+    expect(warmed.mock.results[0]!.value.next().done).toBe(true);
+    game.settle();
+    expect(warmed).toHaveBeenCalledTimes(1);
+    warmed.mockRestore();
     game.runtime.stop();
   });
 
