@@ -291,8 +291,8 @@ export class SessionBoundaries {
             // What a load puts off, such as the items of a virtualized list, is of the load as well.
             const run = loaded ? (notify: () => void) => this.host.gameLoading().restore(notify) : (notify: () => void) => notify();
             // The actors that the load made begin play before On Game Loaded, which finds the game as it was saved.
-            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service) : null;
-            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, begin, loaded, () => this.admission.flush()]) {
+            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service, loaded) : null;
+            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, begin ?? loaded, () => this.admission.flush()]) {
               try { if (notify) run(notify); }
               catch (error) {
                 try { this.host.reportError(error); } catch { /* The host may be disconnected. */ }
@@ -342,20 +342,25 @@ export class SessionBoundaries {
   }
 
   /**
-   * Runs the Begin Play of what a load made, then puts the save's values back. While the game is held (a pause of the
-   * host), both wait, and On Game Loaded behind them: the Game Instance, whose work it is, goes on when they do.
+   * Runs the Begin Play of what a load made, then puts the save's values back, and only then runs On Game Loaded
+   * (`loaded`), which finds the game as it was saved and whose own changes stay. While the game is held (a pause of the
+   * host, or a Class that one of these Begin Plays waits for) all of it waits in the Game Instance's queue as one piece.
    */
-  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService): void {
+  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService, loaded: () => void): void {
     const world = this.host.world(), fields = structuredClone(service.getSaveData());
-    const settle = () => {
-      this.admission.flush();
+    const settle = () => this.host.gameLoading().restore(() => {
+      // Those still waiting, and no one else's work: the Game Instance's own would run ahead of the values.
+      for (const actor of state.loadedActors()) this.admission.beginActor(actor);
       // As at the load itself: what goes runs no event, and nothing of the game runs before all is in place.
       this.boundaryActive = true;
       try {
         Object.assign(service.getSaveData(), fields);
         state.settle();
-      } finally { this.boundaryActive = false; }
-    };
+      } finally {
+        this.boundaryActive = false;
+        loaded();
+      }
+    });
     this.admission.flush();
     if (world.gameInstance) this.admission.run(world.gameInstance, settle); else settle();
   }

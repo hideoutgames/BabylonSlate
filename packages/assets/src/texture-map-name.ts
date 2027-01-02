@@ -1,19 +1,31 @@
-/** What an image of a surface holds, as its name says; `orm` is occlusion, roughness and metalness in its red, green and blue. */
-export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao" | "orm";
+/**
+ * What an image of a surface holds, as its name says. `orm` is occlusion, roughness and metalness in its red, green and
+ * blue; `rm` is the same without occlusion, and its red says nothing.
+ */
+export type TextureMap = "baseColor" | "normal" | "roughness" | "metallic" | "emissive" | "ao" | "orm" | "rm";
 
-/** What ends the name of each map. */
+/** What ends the name of each map. Two words that stand apart are found run together too (`BaseColor`, `basecolor`). */
 const LAST_WORDS: Readonly<Record<TextureMap, readonly string[]>> = {
   normal: ["norm", "nrm", "nor"],
   roughness: ["roughness", "rough", "rgh"],
   // Not "metal": `brushed_metal` is a picture of metal.
   metallic: ["metallic", "metalness", "mtl"],
   emissive: ["emissive", "emission", "emit"],
-  ao: ["ambient occlusion", "ambientocclusion", "occlusion", "ao"],
+  ao: ["ambient occlusion", "occlusion", "ao"],
   // `arm` counts only before a size (`brick_arm_2k`): `robot_arm` and `Arm_01` are pictures of an arm.
   orm: ["orm", "arm"],
-  baseColor: ["base color", "basecolor", "albedo", "diffuse", "diff", "color", "col"],
+  rm: ["roughness metallic", "roughness metalness"],
+  baseColor: ["base color", "albedo", "diffuse", "diff", "color", "col"],
 };
-const MAP_OF_LAST_WORDS = new Map((Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => LAST_WORDS[map].map((words) => [words, map] as const)));
+/** A packed image's name written out, in the order of its channels: `OcclusionRoughnessMetallic`, `occlusion-rough-metal`. */
+const WRITTEN_OUT = LAST_WORDS.ao.flatMap((occlusion) => LAST_WORDS.roughness.flatMap((roughness) => [...LAST_WORDS.metallic, "metal"].map((metallic) => `${occlusion} ${roughness} ${metallic}`)));
+/** As glTF files name it, and only run together: `Paint_Metallic_Roughness` is the roughness of a metallic paint. */
+const RUN_TOGETHER = ["metallicroughness", "metalnessroughness"];
+const apartAndTogether = (map: TextureMap, endings: readonly string[]) => endings.flatMap((words) => [[words, map], [words.replaceAll(" ", ""), map]] as const);
+const MAP_OF_LAST_WORDS: ReadonlyMap<string, TextureMap> = new Map([
+  ...(Object.keys(LAST_WORDS) as TextureMap[]).flatMap((map) => apartAndTogether(map, LAST_WORDS[map])), ...apartAndTogether("orm", WRITTEN_OUT), ...apartAndTogether("rm", RUN_TOGETHER),
+]);
+const MOST_LAST_WORDS = Math.max(...[...MAP_OF_LAST_WORDS.keys()].map((words) => words.split(" ").length));
 const NORMAL_WORDS: ReadonlySet<string> = new Set(["normal", "normals", "normalmap"]);
 
 type NameWord = { word: string; start: number; end: number };
@@ -47,7 +59,8 @@ export interface TextureMapName {
 /**
  * The map an image is, and the name it shares with the surface's other maps: `Rock_rough`, `rock-rough` and `RockRough`
  * are the roughness of `Rock`. The last words of the name say it, whatever number, size or kind of normal map follows:
- * `brick_rough_2k` and `brick_nor_gl_2k` are maps of `brick_2k`. `normal` and `normalmap` do anywhere in it, so
+ * `brick_rough_2k` and `brick_nor_gl_2k` are maps of `brick_2k`. The longest ending counts, so
+ * `T_Brick_OcclusionRoughnessMetallic` is the three in one of `T_Brick`. `normal` and `normalmap` do anywhere in it, so
  * `Rock_Normal_01` is the normal map of `Rock_01`. Image import picks Usage by this, after the words for Pixel Art, Color
  * Grading and UI, and Create Material wires by it.
  */
@@ -70,8 +83,10 @@ export function textureMapName(imageName: string): TextureMapName | null {
   if (tokens.at(-1)?.end !== imageName.length) return null;
   let last = tokens.length - 1;
   while (last >= 0 && (isNumber(tokens[last]!) || isKind(tokens[last]!))) last -= 1;
-  for (const count of [2, 1]) {
-    const map = last + 1 >= count && MAP_OF_LAST_WORDS.get(tokens.slice(last + 1 - count, last + 1).map(({ word }) => word).join(" "));
+  for (let count = Math.min(MOST_LAST_WORDS, last + 1); count > 0; count -= 1) {
+    const ending = tokens.slice(last + 1 - count, last + 1), words = ending.map(({ word }) => word);
+    const runTogether = ending.every(({ end }, index) => index === count - 1 || end === ending[index + 1]!.start);
+    const map = MAP_OF_LAST_WORDS.get(words.join(" ")) ?? (runTogether ? MAP_OF_LAST_WORDS.get(words.join("")) : undefined);
     if (map && (tokens[last]!.word !== "arm" || tokens.slice(last + 1).some(isSize))) return found(last + 1 - count, last, map);
   }
   return null;

@@ -366,6 +366,9 @@ export class OwnerAdmission {
     } else this.flush();
   }
 
+  /** Runs what waits for an actor and its components, its Begin Play included, as far as it may run. */
+  beginActor(actor: Actor): void { this.drainActor(actor); }
+
   drop(owner: EngineObject): void {
     const waiting = this.pending.get(owner);
     if (!waiting) return;

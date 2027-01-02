@@ -557,10 +557,9 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
       this.bindUserCommand({ ...command, name: command.name || command.classId.toLowerCase() });
     }
     this.pauseOnErrors = options.pauseOnErrors === true;
+    // In a release too, where only a loop that lost its wait with a node left out counts on it (`mayLoseItsWait`).
     this.loopGuard = createInfiniteLoopGuard({
-      enabled:
-        (options.includeDebugCommands ?? true) &&
-        options.infiniteLoopDetection !== false,
+      enabled: options.infiniteLoopDetection !== false,
       loopCount: options.loopCount ?? DEFAULT_INFINITE_LOOP_COUNT,
     });
     for (const [guid, document] of Object.entries(options.animGraphs ?? {})) this.animGraphs.register(guid, document);

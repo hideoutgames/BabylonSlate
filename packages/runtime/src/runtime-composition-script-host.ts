@@ -263,7 +263,7 @@ export function createScriptHost(rt: RuntimeComposition, options: RuntimeDriverO
     behaviourTrees: rt.behaviourTrees,
     // A slot play's wait resumes in the tick its play blends out or ends, through the session boundary.
     waitSlotAnimation: (handle, phase, owner) => {
-      const reached = rt.animGraphs.waitSlot(handle, phase);
+      const reached = rt.animGraphs.waitSlot(handle, phase, owner ?? null);
       const resume = (value: boolean): boolean | PromiseLike<boolean> => {
         const pending = continueSimulation(owner ?? null);
         return pending ? pending.then(() => value) : value;

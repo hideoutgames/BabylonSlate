@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 function sources(assets: GameAssetIndexEntry[], payloads: Record<string, unknown> = {}): GameSourceContent {
   return {
     manifest: {
-      assetCatalogVersion: 1, startupSceneGuid: "scene", globalFallback: "sans-serif", sceneLayerPostProcessStack: [], bundleDebugger: false, render: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
+      assetCatalogVersion: 1, startupSceneGuid: "scene", globalFallback: "sans-serif", sceneLayerPostProcessStack: [], bundleDebugger: false, infiniteLoopDetection: true, loopCount: 1_000_000, render: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       playFrameCap: 0, garbageCollectionIntervalSeconds: 1, physicsRate: 60, maxPhysicsStepsPerFrame: 4, pixelsPerUnit: 100, pixelPerfect: false, nearestTextures: false, sortingLayers: ["Default"], physicsWorld: "2d", platform: "web", collisionPresets: [...DEFAULT_COLLISION_PRESETS], colorPalettes: [], assets,
     },
     scripts: [], scenes: new Map(), sceneLayers: new Map(), textureBytes: new Map(), areaEmissions: new Map(),

@@ -4,6 +4,8 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { ThinEngine } from "@babylonjs/core/Engines/thinEngine";
+import "@babylonjs/core/Engines/Extensions/engine.alpha";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -706,6 +708,26 @@ it("draws only the actors that move into a Moving Actors Mirror, over a clear it
   expect(mirrorReflectionBinding(surface)).toMatchObject({ reflects: "movingActors" });
   expect(mirrorReflectionBinding(surface)!.normal.asArray()).toEqual([0, 0, -1]);
   expect(mirrorReflectionBinding(surface)!.texture).not.toBeNull();
+});
+
+it("keeps a Moving Actors reflection's alpha 0 behind what is solid, also where something see-through draws over it", () => {
+  const { engine, frame } = reflectedPair("movingActors"), factors: number[][] = [];
+  // The WebGL Engine's: NullEngine's sets no factors.
+  const set = engine.setAlphaMode = ThinEngine.prototype.setAlphaMode;
+  const render = vi.mocked(RenderTargetTexture.prototype.render).getMockImplementation()!;
+  vi.mocked(RenderTargetTexture.prototype.render).mockImplementation(function (this: RenderTargetTexture, ...args) {
+    // As the blended and the next solid draw of a pass set them.
+    for (const mode of [Constants.ALPHA_COMBINE, Constants.ALPHA_COMBINE, Constants.ALPHA_ADD, Constants.ALPHA_DISABLE]) {
+      engine.setAlphaMode(mode);
+      factors.push(engine._alphaState.alphaBlend ? Array.from((engine._alphaState as unknown as { _blendFunctionParameters: number[] })._blendFunctionParameters.slice(0, 4)) : []);
+    }
+    render.apply(this, args);
+  });
+  frame();
+  // Color as ever; alpha times what the see-through surface leaves, or as it is under one that only adds.
+  expect(factors).toEqual([[770, 771, 0, 771], [770, 771, 0, 771], [770, 1, 0, 1], [1, 0, 0, 0]]);
+  expect(engine.setAlphaMode).toBe(set);
+  expect(engine._alphaState.alphaBlend).toBe(false);
 });
 
 it("draws every mesh into a Moving Actors Mirror while no host has said which actors never move", () => {

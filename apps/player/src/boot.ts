@@ -23,6 +23,7 @@ import {
   diagnosticSourceKey,
   readinessToRuntime,
   runtimePort,
+  keepEndedWaitsQuiet,
   tellsRejection,
   viewToRuntimeCallbacks,
   type LoadedSources,
@@ -70,7 +71,6 @@ import {
   type PlayerHudStats,
 } from "./hud";
 import {
-  loopGuardLoadFields,
   shouldHaltPlayerOnDiagnostic,
 } from "./debug-load";
 import { packedFontCssStacks } from "./fonts";
@@ -498,6 +498,8 @@ function initializePlayer(
       native: true,
     });
   };
+  // Stop ends every wait, after the two below are gone.
+  keepEndedWaitsQuiet(window);
   window.addEventListener("error", onWindowError);
   window.addEventListener("unhandledrejection", onRejection);
   const releaseConsole = () => {
@@ -546,7 +548,6 @@ function initializePlayer(
   }));
   // The game's Global Parameter defaults, which its Materials and Particle Graphs draw until set.
   setGlobalParameterCatalog(content.globalParameterCatalog);
-  const loopGuard = loopGuardLoadFields(manifest);
   const loadControl = gameLoadControl({
     sessionMode: options.previewDiagnostics ? "preview" : "play",
     sessionGeneration: 0,
@@ -602,9 +603,9 @@ function initializePlayer(
     sceneLayers,
     sceneNavmeshBytes: Object.fromEntries(content.navmeshByScene),
     sceneComponentChunks: content.componentChunks.size > 0 ? Object.fromEntries(content.componentChunks) : undefined,
-    includeDebugCommands: loopGuard.includeDebugCommands,
-    infiniteLoopDetection: loopGuard.infiniteLoopDetection,
-    loopCount: loopGuard.loopCount,
+    includeDebugCommands: manifest.bundleDebugger,
+    infiniteLoopDetection: manifest.infiniteLoopDetection,
+    loopCount: manifest.loopCount,
     // Export compiles with stripDevelopmentOnly exactly when bundleDebugger is false: trace and cursor debug lines go with it.
     traceDebugDraw: manifest.bundleDebugger,
     audioAssetGuids: manifest.assets.filter(entry => entry.type === "Audio").map(entry => entry.guid),
