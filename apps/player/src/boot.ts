@@ -170,7 +170,8 @@ export type PlayerBootOptions = {
    * answer until it settles.
    */
   onStopped?: (viewReleased?: Promise<void>, gameEnded?: Promise<void>) => void;
-  onRenderOutputChanged?: (settings: RenderSettings) => void;
+  /** Fits the canvas to its container for `output`: at each new output and each resize of the container, before the game hears of it. */
+  layOutCanvas?: (output: RenderProjectSettings) => void;
   onStats?: (stats: PlayerHudStats) => void;
   /** Whether the host's Stats show more than the frame rate; memory, object counts and render timings are read only then. */
   statsDetailed?: () => boolean;
@@ -468,7 +469,7 @@ function initializePlayer(
     },
     ...viewToRuntimeCallbacks(port),
     onSharedSnapshotTick: (tickIndex) => snapshots.noteTick(tickIndex),
-    onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); options.onRenderOutputChanged?.(settings); },
+    onRuntimeOutputChanged: (settings) => { runtimeOutput = settings; outputChanged(settings); },
   });
   own(() => { try { handle.dispose(); } finally { onViewReleased(handle.whenReleased()); } });
   actorName = (slotId) => handle.actorName(slotId);
@@ -525,16 +526,21 @@ function initializePlayer(
     else if (canvas.clientWidth > 0 && canvas.clientHeight > 0) handle.resize();
   };
   syncFramebuffer(manifest.render);
-  outputChanged = (output) => { if (playFramebufferFollowsContainer(output)) syncFramebuffer(output); };
+  /** The container or the output changed. The canvas is fitted first: screen and cursor positions count in its CSS pixels. */
+  const fitOutput = (output: RenderProjectSettings, follows: boolean) => {
+    options.layOutCanvas?.(output);
+    if (follows) syncFramebuffer(output);
+    // A locked framebuffer stays as it is, shown larger or smaller.
+    else handle.publishSceneLayerSize();
+  };
+  outputChanged = (output) => fitOutput(output, playFramebufferFollowsContainer(output));
 
   // Without a locked framebuffer the canvas is CSS-sized, so the backing store
   // has to follow the element or the first frames draw at the wrong size.
   const resizeObserver =
     typeof ResizeObserver === "undefined"
       ? null
-      : new ResizeObserver(() => {
-          if (!playFramebufferSize(runtimeOutput) || playFramebufferFollowsContainer(runtimeOutput)) syncFramebuffer(runtimeOutput);
-        });
+      : new ResizeObserver(() => fitOutput(runtimeOutput, !playFramebufferSize(runtimeOutput) || playFramebufferFollowsContainer(runtimeOutput)));
   own(() => resizeObserver?.disconnect());
   resizeObserver?.observe(canvas.parentElement ?? canvas);
 

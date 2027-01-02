@@ -194,7 +194,6 @@ async function launchLoaded(
 ): Promise<void> {
   startupAbort.signal.throwIfAborted();
   const canvas = canvasEl();
-  let runtimeRender = game.manifest.render;
   layoutFromManifest(game.manifest);
   const hud = mountPlayerHud(
     document.getElementById("player-hud") ?? document.createElement("div"),
@@ -239,7 +238,6 @@ async function launchLoaded(
   }) : null;
   const receiveSaveMessage = (event: MessageEvent) => previewSaves?.receive(event);
   if (previewSaves) window.addEventListener("message", receiveSaveMessage);
-  let layoutObserver: ResizeObserver | null = null;
   const cleanupPage = (ended?: Promise<void>) => {
     if (stopped) return;
     stopped = true;
@@ -253,7 +251,6 @@ async function launchLoaded(
     for (const release of [
       () => gameStop.ending(ended, releaseSaves),
       () => window.clearInterval(memoryInterval),
-      () => layoutObserver?.disconnect(),
       () => { void previewDiagnostics?.close(); },
       stopDebuggerOverlays,
     ]) {
@@ -285,10 +282,7 @@ async function launchLoaded(
         previewHostOrigin,
       );
     },
-    onRenderOutputChanged: (render) => {
-      runtimeRender = render;
-      applyPlayerLayout({ root: rootEl(), canvas: canvasEl(), render });
-    },
+    layOutCanvas: (render) => { applyPlayerLayout({ root: rootEl(), canvas: canvasEl(), render }); },
     onStats: (stats) => {
       if (stopped) return;
       currentLightsDebugText = stats.lightsDebugText ?? null;
@@ -315,11 +309,6 @@ async function launchLoaded(
     try { session.stop(); } finally { cleanupPage(); }
     return;
   }
-  layoutObserver =
-    typeof ResizeObserver === "undefined"
-      ? null
-      : new ResizeObserver(() => applyPlayerLayout({ root: rootEl(), canvas: canvasEl(), render: runtimeRender }));
-  layoutObserver?.observe(rootEl());
   if (import.meta.env.VITE_TEST_MODE === "true") {
     (
       window as typeof window & {
