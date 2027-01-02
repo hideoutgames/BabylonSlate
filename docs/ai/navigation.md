@@ -27,16 +27,16 @@ Set the NavMesh's **Type** to **Dynamic**. There is nothing to bake: the game bu
 The same as in a bake: see [Ground or 2D](#ground-or-2d). What differs:
 
 - Every [NavMesh Blocker](../components/nav-mesh-blocker.md) counts, with **Dynamic** on or off.
-- What moves is no ground. An actor that has moved counts again half a second after it came to rest, so a door that swung open or a crate that was pushed is right soon after, and a wall on the move leaves its ground open. A platform that keeps moving has no ground of its own.
+- What moves is no ground. An actor that has moved counts again 30 frames (half a second at 60 frames a second) after it came to rest, so a door that swung open or a crate that was pushed is right soon after, and a wall on the move leaves its ground open. A platform that keeps moving has no ground of its own.
 - What turns without end about a point at its own side, such as a windmill's arm, keeps the ground of its first angle. Set its Mesh's **Affects Navigation** to **Never**, or turn it about its middle.
 - A Model compressed with Draco is ground in a bake but not here. Packaging and the **Output Log** name it.
 - A way needs about one cell more room than the agents' width, as in a bake.
 
 ### When the ground is there
 
-- Before the scene is shown, the ground under and around each agent and the player is built. The rest follows, at most one tile in each step of the game: a level 60 m across takes about 2 seconds at 60 steps a second, one 100 m across about 4. A tile with thousands of triangles takes the time of several.
-- Ground that an agent needs comes first, then what is nearest to the player. That stays well ahead of a player who runs: at 6 m a second they cross a tile in about a second, in which up to 60 are built.
-- [Move to](../scripting/class/move-to.md) waits for ground it needs, for 30 seconds at most, so you need no check before it.
+- Before the scene is shown, the ground under and around each agent and the player is built. The rest follows, at most one tile a frame: at 60 frames a second a level 60 m across takes about 2 seconds, one 100 m across about 4. A tile with thousands of triangles takes the time of several.
+- Ground that an agent needs comes first, then what is nearest to the player. That stays well ahead of a player who runs: at 6 m a second they cross a tile in about a second, in which up to 60 are built at 60 frames a second.
+- [Move to](../scripting/class/move-to.md) waits for ground it needs, for 1,800 frames (30 seconds at 60 frames a second) at most, so you need no check before it.
 - [Find Path to](../scripting/class/find-path-to.md), [Is Path Valid](../scripting/class/is-path-valid.md) and the other queries answer at once from the ground that is there. While [Is Navigation Being Built](../scripting/class/is-navigation-being-built.md) is true, "no path" can mean "not yet".
 
 To ask once all of it is there, for example after a script has spawned a bridge:

@@ -55,17 +55,30 @@ function geometryReady(geometry: NavBakeGeometry | null): geometry is NavBakeGeo
 /** First-frame collect can miss meshes while the Viewport engine catches up. */
 const COLLECT_ATTEMPTS = 8;
 
+/** The Scene's geometry, tried again on the next frames while there is none; null or empty after that. */
+async function collectReady(collect: RunNavBakeOptions["collect"], wait: () => Promise<void>, signal?: AbortSignal): Promise<NavBakeGeometry | null> {
+  let geometry = await collect();
+  for (let attempt = 1; attempt < COLLECT_ATTEMPTS && !geometryReady(geometry); attempt += 1) {
+    throwIfAborted(signal);
+    await wait();
+    geometry = await collect();
+  }
+  return geometry;
+}
+
+/** What Show Navmesh draws of a Dynamic NavMesh: generated like a bake and stored nowhere; null without any ground. */
+export async function runNavPreview(options: Pick<RunNavBakeOptions, "collect" | "generate" | "settings" | "waitPaintedFrame"> & { signal: AbortSignal }): Promise<Uint8Array | null> {
+  const geometry = await collectReady(options.collect, options.waitPaintedFrame, options.signal);
+  throwIfAborted(options.signal);
+  return geometryReady(geometry) ? untilAborted(options.generate({ ...geometry, settings: options.settings }), options.signal) : null;
+}
+
 export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array> {
   options.onPhase("showing");
   await options.waitPaintedFrame();
   throwIfAborted(options.signal);
   options.onPhase("collecting");
-  let geometry = await options.collect();
-  for (let attempt = 1; attempt < COLLECT_ATTEMPTS && !geometryReady(geometry); attempt += 1) {
-    throwIfAborted(options.signal);
-    await options.waitPaintedFrame();
-    geometry = await options.collect();
-  }
+  const geometry = await collectReady(options.collect, options.waitPaintedFrame, options.signal);
   if (!geometryReady(geometry)) {
     throw new Error(geometry
       ? "Navmesh bake needs scene geometry (MeshComponent actors)."
@@ -93,7 +106,7 @@ export async function runNavBake(options: RunNavBakeOptions): Promise<Uint8Array
 
 /**
  * What a bake collects beside the Scene's actors: the Tilemap walls of a NavMesh on the 2D plane, loaded only for one,
- * and the Bake Bounds when they are on.
+ * the Bake Bounds when they are on, and every NavMesh Blocker for the preview of a Dynamic NavMesh.
  */
 export async function navBakeExtras(
   settings: NavMeshActorSettings,
@@ -101,6 +114,7 @@ export async function navBakeExtras(
 ): Promise<NavBakeCollectExtras> {
   return {
     ...(settings.plane === "xy" ? { tilemapChains: await tilemapChains() } : {}),
+    ...(settings.type === "dynamic" ? { everyBlocker: true } : {}),
     ...(settings.bakeBoundsEnabled ? { bakeBounds: { min: settings.bakeBoundsMin, max: settings.bakeBoundsMax } } : {}),
   };
 }

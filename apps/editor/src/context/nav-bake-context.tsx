@@ -15,12 +15,13 @@ import { NavBakeDialog } from "../components/nav-bake-dialog";
 import {
   navBakeExtras,
   runNavBake,
+  runNavPreview,
   waitPaintedFrame,
   type NavBakeGeometry,
   type NavBakePhase,
 } from "../lib/nav-bake";
 import { navBakeTilemapChains } from "../lib/nav-bake-tilemaps";
-import { createNavBakeWorker } from "../services/nav-bake-worker-host";
+import { createNavBakeWorker, type NavBakeWorkerHost } from "../services/nav-bake-worker-host";
 import {
   navMeshGenerateSettings,
   parseNavMeshActorSettings,
@@ -45,7 +46,7 @@ export type NavBakeCollector = {
 export type NavBakeContextValue = {
   registerCollector: (collector: NavBakeCollector | null) => void;
   startBake: (properties: Record<string, unknown>) => Promise<void>;
-  /** The mesh a game builds of the Scene as it is now, for Show Navmesh and stored nowhere; null without any ground. */
+  /** The mesh a game builds of the Scene as it is now, for Show Navmesh and stored nowhere; null without any ground. Rejects once `signal` aborts. */
   previewDynamic: (properties: Record<string, unknown>, signal: AbortSignal) => Promise<Uint8Array | null>;
   lastBytes: Uint8Array | null;
   baking: boolean;
@@ -103,16 +104,16 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
   const previewDynamic = useCallback(async (properties: Record<string, unknown>, signal: AbortSignal): Promise<Uint8Array | null> => {
     const { getOpenDocuments, documentId } = latestRef.current;
     const scene = getOpenDocuments().find((entry) => entry.id === documentId)?.content as SerializedScene | undefined;
-    const geometry = scene ? await collect(scene, parseNavMeshActorSettings(properties)) : null;
-    if (signal.aborted || !geometry || geometry.indices.length === 0) return null;
-    const worker = createNavBakeWorker();
-    const stop = () => { worker.terminate(); };
-    signal.addEventListener("abort", stop, { once: true });
+    if (!scene) return null;
+    let worker: NavBakeWorkerHost | null = null;
     try {
-      return await worker.generate({ ...geometry, settings: navMeshGenerateSettings(properties) });
+      return await runNavPreview({
+        collect: () => collect(scene, parseNavMeshActorSettings(properties)),
+        generate: (input) => (worker = createNavBakeWorker()).generate(input),
+        settings: navMeshGenerateSettings(properties), waitPaintedFrame, signal,
+      });
     } finally {
-      signal.removeEventListener("abort", stop);
-      worker.terminate();
+      (worker as NavBakeWorkerHost | null)?.terminate();
     }
   }, [collect]);
 

@@ -70,7 +70,9 @@ it("makes a Dynamic NavMesh for Show Navmesh from the Scene as it is, stores not
   harness.generate = async (input) => { inputs.push(input); return new Uint8Array([9]); };
   const wanted = new AbortController();
   expect(await navBake.previewDynamic(properties, wanted.signal)).toBeNull();
-  act(() => navBake.registerCollector({ ready: () => true, collect: () => floor }));
+  // The Viewport's meshes come a few frames after the Scene.
+  let looks = 0;
+  act(() => navBake.registerCollector({ ready: () => ++looks > 3, collect: () => floor }));
   expect(await navBake.previewDynamic(properties, wanted.signal)).toEqual(new Uint8Array([9]));
   expect(inputs).toEqual([expect.objectContaining({ ...floor, settings: expect.objectContaining({ type: "dynamic" }) })]);
   harness.terminated = 0;
@@ -79,9 +81,9 @@ it("makes a Dynamic NavMesh for Show Navmesh from the Scene as it is, stores not
   const unwanted = new AbortController(), pending = navBake.previewDynamic(properties, unwanted.signal);
   await asked;
   unwanted.abort();
+  await expect(pending).rejects.toThrow("aborted");
   expect(harness.terminated).toBe(1);
   answer(new Uint8Array());
-  await pending;
   expect(written).not.toHaveBeenCalled();
   expect(screen.queryByTestId("nav-bake-dialog")).toBeNull();
 });

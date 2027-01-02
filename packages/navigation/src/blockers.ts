@@ -540,13 +540,15 @@ export function staticBlockerBakeParts(
   actors: readonly BlockerActorBakeInput[],
   plane: NavMeshPlane,
   bakeBounds?: NavBakeBounds,
+  /** `all` takes the Dynamic ones too, as a Dynamic NavMesh does. */
+  which: "static" | "all" = "static",
 ): NavBakeMeshPart[] {
   const parts: NavBakeMeshPart[] = [];
   let actorsById: Map<string, BlockerActorBakeInput> | null = null;
   for (const actor of actors) {
     for (const component of actor.components) {
       if (component.classId !== "NavMeshBlockerComponent") continue;
-      if (asBoolean(component.properties.dynamic, false)) continue;
+      if (which === "static" && asBoolean(component.properties.dynamic, false)) continue;
       const kind: NavObstacleKind =
         component.properties.kind === "cylinder" ? "cylinder" : "box";
       actorsById ??= new Map(actors.flatMap((entry) => (entry.id ? [[entry.id, entry] as const] : [])));
