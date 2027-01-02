@@ -5,9 +5,8 @@ import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { Scene } from "@babylonjs/core/scene";
 import { FrameList } from "@haptic/core";
 import { neverOptimize, tracedAllocations } from "@haptic/test-kit/traced-allocations";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
-import { LAYER_FULL_CHECK_INTERVAL } from "./layer-drawable-meshes";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
@@ -16,6 +15,17 @@ import { uiControl2DMesh } from "./ui-controls2d-mesh";
 
 // Every object the code names is made, on any version of Node and under coverage alike.
 afterAll(neverOptimize());
+
+/**
+ * In how many frames a layer compares all it keeps with a full read, a part in each: off but where a test reads whole
+ * rounds of it, since what a few frames of one make depends on where in it they fall.
+ */
+const comparison = vi.hoisted(() => ({ interval: Infinity, usual: 0 }));
+vi.mock("./layer-drawable-meshes", async (load) => {
+  const module = await load<typeof import("./layer-drawable-meshes")>();
+  comparison.usual = module.LAYER_FULL_CHECK_INTERVAL;
+  return { ...module, get LAYER_FULL_CHECK_INTERVAL() { return comparison.interval; } };
+});
 
 const FADED = { opacity: 0.4, tint: [1, 1, 1, 1] }, TINTED = { opacity: 0.9, tint: [0.2, 0.6, 1, 0.8] };
 
@@ -73,36 +83,43 @@ describe("what a Scene Layer's frame makes", () => {
   };
 
   /** Objects but boxed numbers a frame, over `frames` of them, and who made them. */
-  const objects = (change: () => void, frames = LAYER_FULL_CHECK_INTERVAL) => {
+  const objects = (change: () => void, frames = 4) => {
     const run = () => { step += 1; change(); frame(); };
-    for (let index = 0; index < LAYER_FULL_CHECK_INTERVAL * 2; index += 1) run();
+    for (let index = 0; index < frames * 2 + 8; index += 1) run();
     // Reading the clock is Node's own.
     const made = [...tracedAllocations(run, frames).objects].filter(([maker]) => maker !== "now (performance)");
     return { count: made.reduce((sum, [, count]) => sum + count, 0), makers: made.sort((a, b) => b[1] - a[1]).map(([maker, count]) => `${count} ${maker}`).join("\n") };
   };
 
-  // Each limit is the count rounded up, so that one more object in each frame is over it. At rest 12.4: 3 in Babylon's
-  // objects pass, 2 in its frame graph, and 7.4 for what only one frame in 32 makes, in which the layer compares what it
-  // keeps with a full read. Where much moves, whole rounds of 32 take long to list, so those are read between two.
-  it.each<[string, () => void, number, number]>([
-    ["in which nothing changes, over a whole round", () => {}, LAYER_FULL_CHECK_INTERVAL, 12.5],
-    ["in which a bar fills, over a whole round", fill, LAYER_FULL_CHECK_INTERVAL, 46],
-    ["in which every second widget moves, between two comparisons", move, 4, 15],
-    ["in which 26 panels fade, between two comparisons", restyle, 4, 137],
-    ["in which widgets show and go, between two comparisons", joinAndLeave, 4, 2150],
-  ])("makes few objects in a frame %s", (_when, change, frames, most) => {
-    const { count, makers } = objects(change, frames);
+  // Each limit is the count: one more object in a frame is over it.
+  it.each<[string, () => void, number]>([
+    // In Babylon's objects pass 3 and in its frame graph 2.
+    ["nothing changes", () => {}, 5],
+    ["a bar fills", fill, 37],
+    ["every second widget moves", move, 13],
+    ["26 panels fade", restyle, 137],
+    ["widgets show and go", joinAndLeave, 2140],
+  ])("makes few objects in a frame in which %s", (_when, change, most) => {
+    const { count, makers } = objects(change);
     expect(count, makers).toBeLessThanOrEqual(most);
+  }, 120_000);
+
+  it("makes few more for the comparison of all a layer keeps with a full read", () => {
+    comparison.interval = comparison.usual;
+    try {
+      // 12.2: what V8 notes of its own in a reading this long, some twelve objects, is less than one a frame.
+      const { count, makers } = objects(() => {}, comparison.usual);
+      expect(count, makers).toBeLessThanOrEqual(13);
+    } finally { comparison.interval = Infinity; }
   }, 120_000);
 
   it("would show one small object made in each frame and dropped", () => {
     let seen = 0;
     const observer = scene.onBeforeRenderObservable.add(function dropped() { const size = { width: step, height: 2 }; seen += size.height; });
-    // By its maker: how much of a round of the layer's comparison four frames hold differs from one reading to the next.
-    expect(objects(() => {}, 4).makers.split("\n")).toContain("1 dropped (scene-layer-traced-objects.test.ts)");
+    expect(objects(() => {}).makers.split("\n")).toContain("1 dropped (scene-layer-traced-objects.test.ts)");
     expect(seen).toBeGreaterThan(0);
     scene.onBeforeRenderObservable.remove(observer);
-    expect(objects(() => {}, 4).makers).not.toContain("dropped");
+    expect(objects(() => {}).makers).not.toContain("dropped");
   }, 60_000);
 });
 
