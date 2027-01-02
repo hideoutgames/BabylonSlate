@@ -111,6 +111,10 @@ export class SessionBoundaries {
   private pendingScenes: readonly SavedStreamedScene[] = [];
   /** Their files, until they have loaded. */
   private sceneFiles: Array<{ release(): void }> = [];
+  /** The second writing that waits (`beginLoadedActors`), of the newest load; null once a newer load or New Game took its place. */
+  private waitingSettle: (() => void) | null = null;
+  /** On Game Loaded of each load whose second writing waits, in order. */
+  private readonly waitingLoaded: Array<() => void> = [];
   private lastBoundaryRequestId = 0;
   private readonly boundaryRequests: Array<{ request: SessionBoundaryRequest; resolve(result: SessionBoundaryResult): void }> = [];
   private boundaryScheduled = false;
@@ -341,6 +345,7 @@ export class SessionBoundaries {
         // Each actor it made holds its own Class from here on.
         try {
           const report = this.host.gameLoading().restore(() => state.apply(staged));
+          this.waitingSettle = null;
           if (report.actorsRestored) {
             this.pendingScenes = this.host.streams().replaceWithSaved(state.appliedStreamedScenes(staged));
             if (this.pendingScenes.length) state.settleLater(staged);
@@ -348,7 +353,7 @@ export class SessionBoundaries {
           return report;
         } finally { this.host.releaseClasses(SAVED_CLASSES); }
       },
-      resetState: () => { assertRunning(); state.reset(); this.host.streams().clearStates(); },
+      resetState: () => { assertRunning(); state.reset(); this.waitingSettle = null; this.host.streams().clearStates(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {
           this.host.navigation().gameLoaded();
@@ -373,7 +378,17 @@ export class SessionBoundaries {
    */
   private beginLoadedActors(state: SaveGameWorld, service: SaveGameService, streamed: readonly SceneStreamInstance[], loaded: () => void): void {
     const world = this.host.world(), fields = structuredClone(service.getSaveData());
-    const settle = () => this.host.gameLoading().restore(() => {
+    this.waitingLoaded.push(loaded);
+    const settle = () => {
+      // A newer load brings its own values, and after a New Game there are none to put back.
+      if (this.waitingSettle !== settle) {
+        if (!this.waitingSettle) this.runWaitingLoaded();
+        return;
+      }
+      this.waitingSettle = null;
+      write();
+    };
+    const write = () => this.host.gameLoading().restore(() => {
       // Those still waiting, and no one else's work: the Game Instance's own would run ahead of the values.
       for (const actor of state.loadedActors()) this.admission.beginActor(actor);
       this.host.streams().beginSaved(streamed);
@@ -384,9 +399,10 @@ export class SessionBoundaries {
         state.settle();
       } finally {
         this.boundaryActive = false;
-        loaded();
+        this.runWaitingLoaded();
       }
     });
+    this.waitingSettle = settle;
     this.admission.flush();
     if (world.gameInstance) this.admission.run(world.gameInstance, settle); else settle();
   }
@@ -417,6 +433,10 @@ export class SessionBoundaries {
     } finally {
       for (const file of this.sceneFiles.splice(0)) file.release();
     }
+  }
+
+  private runWaitingLoaded(): void {
+    for (const loaded of this.waitingLoaded.splice(0)) loaded();
   }
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {
