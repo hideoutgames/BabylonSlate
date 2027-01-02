@@ -107,7 +107,10 @@ export function greenDownNotice(groups: readonly Pick<MaterialTextureGroup, "nam
   return `${names.join(", ")} ${have} a DirectX normal map (dx), whose green points down, so ${their} bumps look upside down. In the Texture, set Usage to Normal and turn on Flip Green Channel.`;
 }
 
-const SLOT_LABEL: Record<TextureMap, string> = {
+/** The maps whose channels are known: a `mixed` one only joins its group. */
+type WiredMap = Exclude<TextureMap, "mixed">;
+
+const SLOT_LABEL: Record<WiredMap, string> = {
   baseColor: "Base Color",
   normal: "Normal",
   roughness: "Roughness",
@@ -123,7 +126,7 @@ const SLOT_LABEL: Record<TextureMap, string> = {
  * An input takes the first slot that has it, so a map of its own wins over one packed with others. `data`: the image holds
  * directions or amounts, which are read as stored instead of converted from sRGB as colors are.
  */
-const SLOT_WIRING: Record<TextureMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
+const SLOT_WIRING: Record<WiredMap, { wires: readonly (readonly [sample: string, output: string])[]; data?: true }> = {
   baseColor: { wires: [["rgb", "baseColor"]] },
   normal: { wires: [["rgb", "normal"]], data: true },
   roughness: { wires: [["r", "roughness"]], data: true },
@@ -151,7 +154,7 @@ export function textureMaterialDocument(group: MaterialTextureGroup): MaterialDo
     edges.push(...base.edges);
   }
   const taken = new Set<string>();
-  const wiresOf = (Object.keys(SLOT_WIRING) as TextureMap[]).filter((slot) => group.maps[slot]).map((slot) => {
+  const wiresOf = (Object.keys(SLOT_WIRING) as WiredMap[]).filter((slot) => group.maps[slot]).map((slot) => {
     const wires = SLOT_WIRING[slot].wires.filter(([, input]) => !taken.has(input));
     for (const [, input] of wires) taken.add(input);
     return { slot, wires };

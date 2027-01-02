@@ -1,6 +1,6 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
-import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, normalizeLoopCount, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
-import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
+import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, normalizeLoopCount, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
+import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, dynamicNavMeshModelGuids, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
   DEFAULT_FILE_COUNT_FAIL,
@@ -58,20 +58,23 @@ function documentParser(): ParseDocument {
 /**
  * Complex Collision sidecars (`HPCC`) for the Models this export's Scenes, Scene Layers and Classes simulate with Use
  * Complex Collision, cooked here exactly as the player cooked them at runtime, so a game never parses a GLB for its
- * collision. Each is a soft dependency of its Model: the player loads it only for a closure that needs it. A Model
+ * collision. Each is a soft dependency of its Model: the player loads it only for a closure that needs it, or
+ * when a Dynamic NavMesh asks for the Model as ground. A Model
  * whose geometry cannot be cooked (Draco compression, malformed data) ships none and gets a warning: it has no collision.
  */
 function complexCollisionSidecars(assets: readonly ExportAssetBytes[], parse: ParseDocument): { sidecars: ExportAssetBytes[]; warnings: string[] } {
   const documents = assets.flatMap((asset) => asset.type === "Scene" || asset.type === "SceneLayer" || asset.type === "Class" || asset.type === "CompiledScript"
     ? [parse(asset)] : []);
-  const needed = complexCollisionModelGuids(documents);
+  const collides = complexCollisionModelGuids(documents), ground = dynamicNavMeshModelGuids(documents);
   const sidecars: ExportAssetBytes[] = [];
   const warnings: string[] = [];
   for (const model of assets) {
-    if (model.type !== "Model" || !needed.has(model.guid)) continue;
+    if (model.type !== "Model" || !(collides.has(model.guid) || ground.has(model.guid))) continue;
     const packed = decodePackedModelAsset(model.bytes);
     const { mesh, problem } = packed ? cookComplexCollision(packed.source, packed.payload) : { mesh: null, problem: null };
-    if (problem) warnings.push(`Model ${model.name ?? model.guid} uses Use Complex Collision, but ${problem}. It has no collision in the game.`);
+    if (problem) warnings.push(collides.has(model.guid)
+      ? `Model ${model.name ?? model.guid} uses Use Complex Collision, but ${problem}. It has no collision in the game.`
+      : `Model ${model.name ?? model.guid} can be ground for a Dynamic NavMesh, but ${problem}. Agents do not walk on or around it in the game.`);
     if (!mesh) continue;
     sidecars.push({ guid: complexCollisionExportGuid(model.guid), ownerGuid: model.guid, type: COMPLEX_COLLISION_EXPORT_TYPE,
       sceneGuid: model.sceneGuid, encoding: "bytes", bytes: encodeComplexCollisionMesh(mesh), requiredDependencies: [] });
@@ -449,9 +452,8 @@ export async function exportGame(
   const complexCollision = complexCollisionSidecars(sourceAssets, parse);
   sourceAssets.push(...complexCollision.sidecars);
 
-  // Project-level assets Play reads from its first frame: the LUT and the Scene Layer post-processing passes.
-  const projectAssetGuids = new Set([...renderEffectsAssetGuids(options.renderSettings?.effects),
-    ...sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack)]);
+  // Project-level assets Play reads from its first frame: the Scene Layer post-processing passes.
+  const projectAssetGuids = new Set(sceneLayerPostProcessAssetGuids(options.sceneLayerPostProcessStack));
   const prepared = dependencyCatalog(sourceAssets, parse).map(asset => {
     const lut = asset.type === "Scene" ? sceneLut(parse(asset), options.renderSettings?.effects?.colorGrading) : null;
     return { ...asset,

@@ -169,6 +169,8 @@ describe("Content Browser Create actions", () => {
     // The red of roughness and metalness without occlusion says nothing.
     expect(wired({ baseColor: "c", rm: "mr", metallic: "m" })).toEqual({ inputs: [color, "metallic ← m.r", "roughness ← mr.g"], samples: ["c color", "m data", "mr data"] });
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m" })).toEqual({ inputs: ["ambientOcclusion ← arm.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "arm data"] });
+    // Nobody can say what the channels of this one hold.
+    expect(wired({ baseColor: "c", mixed: "mro" })).toEqual({ inputs: [color], samples: ["c color"] });
     // With a map of its own for all three, the packed one is not sampled.
     expect(wired({ baseColor: "c", orm: "arm", roughness: "r", metallic: "m", ao: "o" })).toEqual({ inputs: ["ambientOcclusion ← o.r", color, "metallic ← m.r", "roughness ← r.r"], samples: ["c color", "r data", "m data", "o data"] });
   });

@@ -1109,9 +1109,9 @@ function initializePlayer(
     waitersFirst: false,
   });
   own(() => preloads.dispose());
-  // Runtime fallback for a Complex Collision Model the content scan missed. The
-  // answer is asynchronous, so it never re-enters the requesting physics tick.
-  const answerComplexCollision = (guid: string) => queueMicrotask(() => void (async () => {
+  // The triangles of a Model that a Dynamic NavMesh counts as ground, or of a Complex Collision Model the content scan
+  // missed. The answer is asynchronous, so it never re-enters the requesting tick.
+  const answerModelTriangles = (guid: string, type: "loadComplexCollision" | "loadModelTriangles") => queueMicrotask(() => void (async () => {
     if (halted) return;
     let mesh: import("@haptic/core").CollisionTriangleMesh | null = null;
     try {
@@ -1119,11 +1119,13 @@ function initializePlayer(
       mesh = game.cookComplexCollision ? await game.cookComplexCollision(guid)
         : source ? cookComplexCollisionMesh(source instanceof Blob ? new Uint8Array(await source.arrayBuffer()) : source, game.modelPayloads.get(guid)) : null;
     } catch (error) {
-      options.onConsoleEvent?.({ type: "log", severity: "warning", message: `Complex Collision for ${guid}: ${error instanceof Error ? error.message : String(error)}` });
+      options.onConsoleEvent?.({ type: "log", severity: "warning", message: `${type === "loadComplexCollision" ? "Complex Collision" : "Dynamic NavMesh ground"} for ${guid}: ${error instanceof Error ? error.message : String(error)}` });
     }
     if (halted) return;
-    const control: import("@haptic/bridge").ControlMessage = mesh
-      ? { type: "loadComplexCollision", meshes: [{ guid, positions: mesh.positions, indices: mesh.indices }] }
+    const control: import("@haptic/bridge").ControlMessage = type === "loadModelTriangles"
+      // Copies: these are handed over, and the game may keep its own.
+      ? { type, assetGuid: guid, mesh: mesh && { positions: mesh.positions.slice(), indices: mesh.indices.slice() } }
+      : mesh ? { type: "loadComplexCollision", meshes: [{ guid, positions: mesh.positions, indices: mesh.indices }] }
       : { type: "loadComplexCollision", meshes: [], unavailable: [guid] };
     if (worker) worker.postControl(control);
     else if (runtime) void applyRuntimeSourceControl(runtime, control).catch(error => runtime?.reportError(error));
@@ -1180,7 +1182,8 @@ function initializePlayer(
     if (sceneSources?.receive(command as never)) return;
     if (command.type === "saveStorageRequest") { saveServer.receive(command.request as import("@haptic/core").SaveStorageRequest); return; }
     bridgeRate.note();
-    if (command.type === "requestComplexCollision") { answerComplexCollision(String(command.assetGuid)); return; }
+    if (command.type === "requestComplexCollision") { answerModelTriangles(String(command.assetGuid), "loadComplexCollision"); return; }
+    if (command.type === "requestModelTriangles") { answerModelTriangles(String(command.assetGuid), "loadModelTriangles"); return; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests as import("@haptic/core").Text2DGlyphRequest[]); return; }
     if (command.type === "simulationBlocking") handle.setSceneStreamingPaused(command.blocking === true);
     if (command.type === "sessionPaused") {
