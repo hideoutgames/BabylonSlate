@@ -88,6 +88,8 @@ class KinematicMove {
   /** Where the last step left the actor, and where it is now unless a script wrote it. */
   readonly at = new KeptPose();
   readonly goal = new KeptPose();
+  /** Where it stood as the frame began. */
+  readonly start = new KeptPose();
 }
 
 /** The capsule Move Character moves an actor as, and what it follows from. */
@@ -300,6 +302,11 @@ export class PhysicsWorldSync {
   private walkerCount = 0;
   /** The running frame's steps still to come (`beginSteps`), and how long each is. */
   private stepsLeft = 0;
+  /** The game time of the frames since the last one with steps, and that of the one that runs them: what its bodies go was made in it. */
+  private passed = 0;
+  private waySeconds = 0;
+  /** What placed each static body that a script moved since the last frame with steps, before that. */
+  private readonly staticStarts = new Map<string, readonly unknown[]>();
   private stepSeconds = 1 / 60;
   private readonly baseScratch = new KeptPose();
   private readonly nextScratch = new KeptPose();
@@ -858,6 +865,8 @@ export class PhysicsWorldSync {
    */
   beginSteps(steps: number, stepSeconds: number): void {
     this.stepsLeft = steps;
+    this.waySeconds = this.passed;
+    this.passed = 0;
     this.stepSeconds = stepSeconds;
     if (steps <= 1) return;
     // A frame that was cut short leaves goals behind, and those hold on to theirs.
@@ -877,6 +886,7 @@ export class PhysicsWorldSync {
       move.at.copy(actor.transform);
       move.goal.copy(actor.transform);
       move.from.copy(parent ? actorLocalPhysicsTransform(pose, actor, new Map([[parent.guid, this.standingWorld(parent, starts)]])) : pose);
+      move.start.copy(move.from);
       if (samePose(move.from, move.goal) || this.outrunsStep(pose, this.partScratch.copy(pose).approach(this.standingWorld(actor, NOTHING_MOVED), 1 / steps))) continue;
       this.kinematicGoals.set(actor, move);
     }
@@ -1112,7 +1122,7 @@ export class PhysicsWorldSync {
       // A static body written where it stood would only refresh native membership and trigger pairs.
       if (!placement.moved || this.bodyByActor.get(actorId) !== placement.bodyId) { this.placementPool.push(placement); continue; }
       (backend.standAhead && !placement.jump && this.kinematicOrigins.has(actor) ? ahead : batch).push(placement);
-      if (this.isStaticBody(actorId)) this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform));
+      if (this.isStaticBody(actorId)) { this.noteStaticStart(actorId); this.staticPoses.set(actorId, physicsPoseDescriptor(placement.transform)); }
       else this.recordKinematicTargetWritten(actorId, placement.transform);
       // Together with the placement comes what the next pass does for a move: nothing is left for it here.
       if (!backend.placeBodies) continue;
@@ -1893,6 +1903,7 @@ export class PhysicsWorldSync {
   private syncStaticPose(actor: Actor, bodyId: string, world: Transform): void {
     if (this.standsAt(actor.guid, world)) return;
     this.backend.teleportBody(bodyId, physicsPose(world));
+    this.noteStaticStart(actor.guid);
     this.staticPoses.set(actor.guid, this.poseScratch.slice());
   }
 
@@ -2009,6 +2020,7 @@ export class PhysicsWorldSync {
     if (this.putBodies.size > 0) this.putBodies.clear();
     if (this.stepsLeft > 0) this.stepsLeft--;
     const recompose = beforeStep !== undefined && beforeStep() !== false;
+    if (this.stepsLeft === 0 && this.staticStarts.size > 0) this.staticStarts.clear();
     this.flushPlacements();
     this.launchKinematics();
     if (this.backend.idle) {
@@ -2471,11 +2483,9 @@ export class PhysicsWorldSync {
     const dynamic = this.dynamicBodyActors.has(actorId);
     if (!dynamic && !base.hasPut && atRest(base.pose, pose) && !base.sweep.moves) return false;
     if (this.outrunsStep(base.pose, pose)) return "left";
-    const drive = this.classifier.movementDrive(actor);
-    if (!drive) return "left";
     // What it stands on holds its feet. A turn turns it about them.
     const world = this.passStale ? this.liveTransforms(actor).get(actor.guid) : this.worldTransforms.get(actor.guid);
-    const now = world ?? actor.transform, { height, center } = this.colliders.movementCapsule(actor, drive.component, now.scale);
+    const now = world ?? actor.transform, { height, center } = this.colliders.movementCapsule(actor, base.motor, now.scale);
     const local = actor.transform.position, { putLocal: put, feet } = base;
     const taken = base.hasPut && Math.hypot(local.x - put.x, local.y - put.y, local.z - put.z) < PUT_SLOP;
     const { position, rotation } = taken ? base.putWorld : now, flat = this.backend.kind === "2d";
@@ -2521,6 +2531,21 @@ export class PhysicsWorldSync {
     if (mover === null || mover.destroyed || !(dt > 0)) return;
     const pose = this.moverPose(base, mover);
     base.sweep.frame(pose, dt);
+  }
+
+  /** That frame is over, with every script of it (`BaseSweep.frameEnd`). */
+  noteFrameEnd(base: MovementBase, dt: number): void {
+    const { mover } = base;
+    if (mover === null || mover.destroyed || !(dt > 0)) return;
+    base.sweep.frameEnd(this.moverPose(base, mover), dt);
+  }
+
+  /** `seconds` of game time pass in a frame, with steps or without. */
+  passTime(seconds: number): void { this.passed += seconds; }
+
+  private noteStaticStart(actorId: string): void {
+    const at = this.staticPoses.get(actorId);
+    if (at && !this.staticStarts.has(actorId)) this.staticStarts.set(actorId, at);
   }
 
   /** In a frame's last step a body that its scripts moved is where they put it, and one that Event Physics Tick moves is not. */
@@ -2628,16 +2653,23 @@ export class PhysicsWorldSync {
   }
 
   /** Draws the actor on its base, which is drawn where a script, a Timeline or an animation has it and not between two steps. */
-  private showOn(actor: Actor, { actorId, rider }: MovementBase, turns: boolean): void {
-    const base = this.bodyOwnerByActor.get(actorId), drive = this.classifier.movementDrive(actor), now = this.worldTransforms.get(actor.guid);
-    if (!this.interpolation?.ride || !base || !drive || !now) return;
-    const { height, center } = this.colliders.movementCapsule(actor, drive.component, now.scale), { feet } = rider;
+  private showOn(actor: Actor, { actorId, motor, rider }: MovementBase, turns: boolean): void {
+    const base = this.bodyOwnerByActor.get(actorId), now = this.worldTransforms.get(actor.guid);
+    if (!this.interpolation?.ride || !base || !now) return;
+    const { height, center } = this.colliders.movementCapsule(actor, motor, now.scale), { feet } = rider;
     rotateVectorRawInto(now.rotation, center.x, center.y, center.z, feet);
     feet.y -= height / 2;
     rider.base = base;
     rider.turns = turns;
     rider.flat = this.backend.kind === "2d";
     this.interpolation.ride(actor, rider);
+  }
+
+  /** How the base came in this frame to where the actor lands on it: a jump may take off before the next one tells. */
+  private noteCame(owner: Actor, base: MovementBase): void {
+    const move = this.kinematicGoals.get(owner), from = this.staticStarts.get(owner.guid);
+    if (move) base.sweep.cameAlong(move.start, move.goal, this.waySeconds);
+    else if (from) base.sweep.cameAlong(poseOfDescriptor(from, this.nextScratch), owner.transform, this.waySeconds);
   }
 
   private standOn(bodyId: string, base: MovementBase, before: boolean): boolean {
@@ -2656,6 +2688,7 @@ export class PhysicsWorldSync {
     if (owner && this.movedByFrames(owner)) {
       base.mover = owner;
       base.sweep.start(this.moverPose(base, owner) ?? owner.transform);
+      if (actorParentGuid(owner) === null) this.noteCame(owner, base);
     }
     return this.backend.readBodyTransform(bodyId, base.pose);
   }
@@ -2876,6 +2909,14 @@ const GROUND_PROBE_ATTEMPTS = 3;
 /** A character controller's skin (1 cm) and a scripted character's ground snap (10 cm), in world units. */
 const CHARACTER_SKIN = 0.01 * UNITS_PER_METRE;
 const CHARACTER_GROUND_SNAP = 0.1 * UNITS_PER_METRE;
+
+/** `physicsPoseDescriptor` back into `out`. */
+function poseOfDescriptor(at: readonly unknown[], out: KeptPose): KeptPose {
+  const [x, y, z, rx, ry, rz, rw] = at as readonly number[], { position: p, rotation: r } = out;
+  p.x = x!; p.y = y!; p.z = z!;
+  r.x = rx!; r.y = ry!; r.z = rz!; r.w = rw!;
+  return out;
+}
 
 function physicsPoseDescriptor(pose: PhysicsTransform): readonly number[] {
   return [pose.position.x, pose.position.y, pose.position.z,

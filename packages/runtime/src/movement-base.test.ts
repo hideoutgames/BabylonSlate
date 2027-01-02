@@ -328,6 +328,35 @@ describe.each(MODES)("what a Movement character keeps of its base's speed, in %s
     }
   });
 
+  // What moves a base after the physics of its frame: a Delay, a timer, a Behaviour Tree, root motion, a script that waited.
+  it.each([["in the frame", false], ["once it is over", true]] as const)("is the base's when something moves that after the physics %s, with frames of any length", async (_when, between) => {
+    for (const rate of [60, 90, [15.5, 17.8], [16.7, 16.7, 16.7, 33.3]] as Rate[]) for (let later = 0; later < 4; later++) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [], rate);
+      const deck = game.world.findActor("deck")!, { animGraphs } = game.runtime as unknown as { animGraphs: { tick(...args: unknown[]): void; host: { applyRootMotion(actor: unknown, motion: object, dt: number): void } } };
+      const on = () => animGraphs.host.applyRootMotion(deck, { x: 300 * game.world.clock.dt, z: 0, yaw: 0 }, game.world.clock.dt), tick = animGraphs.tick.bind(animGraphs);
+      if (!between) animGraphs.tick = (...args) => { tick(...args); on(); };
+      const after = between ? on : () => {};
+      game.run(0.5, after);
+      for (let frame = 0; frame < later; frame++) { game.frame(); after(); }
+      game.call("jumpMovement");
+      game.run(0.2, after);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.runtime.stop();
+    }
+  });
+
+  it.each([["kinematic", 25], ["kinematic", 45], ["kinematic", 50], ["static", 25]] as const)("is the base's when a jump pressed before it lands on a %s one takes off in the same frame, at %i frames a second", async (motion, rate) => {
+    for (let early = 0; early < 6; early++) {
+      const game = await play(kind, [block("deck", kind, [0, 0], LONG[kind], motion, { classId: "Platform" }), hero(kind, [0, 0.9 + early * 0.07], { jumpBufferTime: 2, airControl: 0 }, BODY[mode]!(kind))], [platform("3 * t")], rate);
+      game.call("jumpMovement");
+      let rose = false;
+      game.run(0.8, () => { rose ||= (game.read("velocity") as Place).y > 100; });
+      expect(rose).toBe(true);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.runtime.stop();
+    }
+  });
+
   it.each([60, 90])("is kept by a jump in Coyote Time too, whatever Air Control, at %i frames a second", async (rate) => {
     for (const jump of [false, true]) {
       // The platform goes out from under it: it walks off the back with no input of its own.

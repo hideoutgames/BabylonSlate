@@ -1,5 +1,5 @@
 import { KeptRotation, KeptVector, multiplyQuatsRawInto, rotateVectorRawInto, type Transform } from "@haptic/core";
-import type { Actor } from "@haptic/object-model";
+import type { Actor, ActorComponent } from "@haptic/object-model";
 import { quatToPlanarAngle, type BodyVelocity, type PhysicsTransform, type Vec3 } from "@haptic/physics";
 import { KeptPose } from "./kept-poses";
 
@@ -98,6 +98,8 @@ class BaseSweep {
   private noted = false;
   /** Event Physics Tick moves it: the step tells its speed until a frame moves it again. */
   private stepped = false;
+  /** It moves after the physics of its frames. */
+  private late = false;
   /** It tells the base's speed: a frame has begun since the actor came onto it, and nothing moves it in the steps. */
   known = false;
 
@@ -109,8 +111,18 @@ class BaseSweep {
   start(pose: PhysicsTransform): void {
     this.last.copy(pose);
     this.seconds = this.since = this.stood = 0;
-    this.known = this.stepped = false;
+    this.known = this.stepped = this.late = false;
     this.noted = true;
+  }
+
+  /** In a frame that has begun, the actor came onto a base that it took from `from` to `to`, in `seconds` of game time. */
+  cameAlong(from: PhysicsTransform, to: PhysicsTransform, seconds: number): void {
+    if (!(seconds > 0) || near(from, to)) return;
+    this.from.copy(from);
+    this.to.copy(to);
+    this.last.copy(to);
+    this.seconds = this.stood = seconds;
+    this.known = true;
   }
 
   /** A frame of `dt` seconds of game time begins with the base at `pose`, or where it was. */
@@ -119,10 +131,31 @@ class BaseSweep {
     this.since += dt;
     if (pose === null || near(pose, this.last)) {
       this.known = !this.stepped;
-      // One that moves every few frames, as with a Tick Interval, is on its way in those between.
-      if (this.seconds <= dt * 1.5 || this.since > this.seconds * 1.5) this.seconds = 0;
+      // What moves late in its frames may still do so in this one.
+      if (!this.late) this.stays(dt);
       return;
     }
+    this.late = false;
+    this.go(pose, dt);
+  }
+
+  /** The frame of `dt` seconds is over, and every script of it has run: what has moved since its physics began moved in its time. */
+  frameEnd(pose: PhysicsTransform | null, dt: number): void {
+    if (!this.noted) return;
+    if (pose === null || near(pose, this.last)) {
+      if (this.late) this.stays(dt);
+      return;
+    }
+    this.late = true;
+    this.go(pose, dt);
+  }
+
+  /** One that moves every few frames, as with a Tick Interval, is on its way in those between. */
+  private stays(dt: number): void {
+    if (this.seconds <= dt * 1.5 || this.since > this.seconds * 1.5) { this.seconds = 0; this.late = false; }
+  }
+
+  private go(pose: PhysicsTransform, dt: number): void {
     this.from.copy(this.last);
     this.to.copy(pose);
     this.seconds = this.since <= this.stood * 1.5 && this.stood <= this.since * 1.5 ? this.since : dt;
@@ -168,6 +201,8 @@ export interface Rider {
  * has gone since. One per motor, written over as it goes from one base to another.
  */
 export class MovementBase {
+  /** The motor whose base it is. */
+  readonly motor: ActorComponent;
   bodyId = "";
   /** The actor whose body it is. */
   actorId = "";
@@ -189,6 +224,8 @@ export class MovementBase {
   seen = -1;
   readonly sweep = new BaseSweep();
   readonly rider: Rider = { base: null, from: this.before, to: this.pose, feet: new KeptVector(), turns: false, flat: false };
+
+  constructor(motor: ActorComponent) { this.motor = motor; }
 
   reset(bodyId: string, actorId: string): void {
     this.bodyId = bodyId;

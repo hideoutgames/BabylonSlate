@@ -26,6 +26,8 @@ import type { RuntimeComposition } from "./runtime-composition";
  *    `TickPipeline` records stats and the trace frame last.
  */
 export function runTick(rt: RuntimeComposition): void {
+  // Before this frame's time: everything that waited in the last one has run too.
+  rt.movement.noteFrameEnd(rt.world.clock.dt);
   rt.breakpointReported = false;
   rt.sceneRealizer.noteTick();
   rt.streams.noteTick();

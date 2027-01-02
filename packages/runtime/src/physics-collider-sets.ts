@@ -4,6 +4,7 @@ import {
   resolveCollisionFilter,
   type CollisionFilter,
   type CollisionPreset,
+  type MovementProperties,
   type Transform,
 } from "@haptic/core";
 import {
@@ -286,6 +287,12 @@ export class PhysicsColliderSets implements MeshCollidersHost, SpriteTileCollide
         sameWithin(pose[5]!, local.scale.z, CAPSULE_SCALE_SLOP) &&
         pose[6] === scale.x && pose[7] === scale.y && pose[8] === scale.z)) return cached.capsule;
     }
+    return this.takeCapsule(movement, props, collider, shapeSource, local, scale);
+  }
+
+  /** `movementCapsule` when something it follows from has changed. Apart, as its function would cost each look at the kept one an object. */
+  private takeCapsule(movement: ActorComponent, props: MovementProperties, collider: ActorComponent | null, shapeSource: unknown, local: Transform | undefined, scale: Vec3): MovementCapsule {
+    const cached = this.capsuleByMovement.get(movement);
     let shape: AuthoredColliderShape | undefined;
     // A shape the world cannot hold is no capsule: Movement keeps its own.
     try { shape = collider ? this.ordinaryShape(collider) : undefined; } catch { shape = undefined; }

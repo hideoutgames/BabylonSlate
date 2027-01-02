@@ -416,6 +416,7 @@ export function createWorld(rt: RuntimeComposition, options: RuntimeDriverOption
       rt.dynamicMeshes.flush();
       // This frame's Movement input steers every step it runs.
       rt.movement.latchFrameInput();
+      rt.physics.passTime(ctx.dt);
       const steps = rt.ticks.takePhysicsSteps();
       const stepSeconds = rt.physicsStepSeconds;
       const interpolation = rt.physicsInterpolation;

@@ -155,6 +155,17 @@ export class MovementWorldSync {
   /** And each by its actor. */
   private readonly motors = new Map<string, ActorComponent>();
   private steps = 0;
+  private endedFrame = 0;
+  // Made once: they run for each motor in each frame.
+  private readonly latch = (state: MovementState, component: ActorComponent): void => {
+    latchState(state);
+    const { base } = state, actor = base && component.owner;
+    if (actor && !actor.destroyed) this.host.physics(actor)?.noteFrame(base, this.host.world.clock.dt);
+  };
+  private readonly endFrame = ({ base }: MovementState, component: ActorComponent): void => {
+    const actor = base && component.owner;
+    if (actor && !actor.destroyed) this.host.physics(actor)?.noteFrameEnd(base, this.endedFrame);
+  };
 
   constructor(host: MovementHost) { this.host = host; }
 
@@ -165,11 +176,13 @@ export class MovementWorldSync {
    * motion latches the same way. What an actor stands on is where this frame's scripts put it, which tells its speed. A jump stays a request until a step takes it.
    */
   latchFrameInput(): void {
-    for (const [component, state] of this.states) {
-      latchState(state);
-      const { base } = state, actor = base && component.owner;
-      if (actor && !actor.destroyed) this.host.physics(actor)?.noteFrame(base, this.host.world.clock.dt);
-    }
+    this.states.forEach(this.latch);
+  }
+
+  /** A frame is over, `dt` seconds of game time long: what its scripts moved after its physics they moved in that time. */
+  noteFrameEnd(dt: number): void {
+    this.endedFrame = dt;
+    this.states.forEach(this.endFrame);
   }
 
   initialize(component: ActorComponent): void {
@@ -184,7 +197,7 @@ export class MovementWorldSync {
       state = { input: zero(), addedInput: zero(), frameInput: zero(), velocity: zero(), grounded: false,
         climb: 0, lift: 0, moving: false, free: false, sinceGround: Infinity, arrived: false, jumpRemaining: 0, jumpRequested: false, velocityWritten: false, rootMotion: null,
         frameRootMotion: null, unavailable: false,
-        placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS }, base: null, standing: new MovementBase(), motion: new BaseMotion(), carried: zero(), baseVelocity: zero(), drift: { x: 0, z: 0 }, sent: { x: 0, z: 0 }, ran: 0 };
+        placement: { actor: null, revision: -1, listed: false, ahead: NO_MOTORS }, base: null, standing: new MovementBase(component), motion: new BaseMotion(), carried: zero(), baseVelocity: zero(), drift: { x: 0, z: 0 }, sent: { x: 0, z: 0 }, ran: 0 };
       this.states.set(component, state);
       this.publish(component, state);
     }

@@ -548,6 +548,9 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return next;
   }
 
+  /** Game time passes in a frame, with steps or without. */
+  passTime(seconds: number): void { this.mainSync.passTime(seconds); }
+
   /** A frame runs `steps` fixed steps of `stepSeconds` now: what its scripts moved until here shares them (`PhysicsWorldSync.beginSteps`). */
   beginSteps(steps: number, stepSeconds: number): void {
     this.mainSync.beginSteps(steps, stepSeconds);
