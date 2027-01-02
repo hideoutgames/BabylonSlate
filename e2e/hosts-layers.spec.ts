@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createActor, createDefaultSceneLayer, type SerializedGraph } from "../packages/core/src/index";
 import { expectAlike, inEveryHost, onEvent, type GameHost, type TestGame } from "./four-hosts";
+import { settledPicture, type SettledPicture } from "./settled-picture";
 
 const HUD = "50000000-0000-4000-8000-000000000001";
 /**
@@ -118,24 +118,17 @@ test("Scene Layer controls take focus, keys, clicks, drags and text alike in Pla
   expectAlike(await inEveryHost(page, game, drive));
 });
 
-/** The game's picture with nothing of the page over it. A Preview Build's is in a frame, which stays. */
-const shot = (canvas: Locator) => canvas.screenshot({ style: "*:not(canvas):not(iframe):not(:has(canvas, iframe)) { visibility: hidden !important; transition: none !important; }" });
-
 test("a Scene Layer looks the same at every window size in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
   const found = await inEveryHost(page, game, async ({ canvas, said }) => {
     await expect(said("values")).toHaveText(/Name.text=Initial/, { timeout: 30_000 });
-    const looks: string[] = [];
-    for (const [width, height] of [[1280, 720], [900, 900], [1400, 600]] as const) {
-      await page.setViewportSize({ width, height });
-      let last = "";
-      // Two pictures in a row that are the same: the layer has settled in the new size.
-      await expect.poll(async () => { const now = createHash("sha1").update(await shot(canvas)).digest("hex"), same = now === last; last = now; return same; }, { timeout: 30_000 }).toBe(true);
-      looks.push(`${width}x${height} ${last}`);
-    }
+    const looks: SettledPicture[] = [];
+    for (const [width, height] of [[1280, 720], [900, 900], [1400, 600]] as const) looks.push(await settledPicture(canvas, width, height));
     await page.setViewportSize({ width: 1280, height: 720 });
     return looks;
   });
-  expect(new Set(found.Play).size).toBe(3);
+  // Another picture at each size, and each shows the bars.
+  expect(new Set(found.Play.map((look) => look.hash)).size).toBe(3);
+  for (const look of found.Play) expect(look.red).toBeGreaterThan(500);
   expectAlike(found);
 });

@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createActor, createMeshComponent, type SerializedActor } from "../packages/core/src/index";
 import { expectAlike, inEveryHost, onEvent } from "./four-hosts";
+import { settledPicture, type SettledPicture } from "./settled-picture";
 
-const shot = (canvas: Locator) => canvas.screenshot({ style: "*:not(canvas):not(iframe):not(:has(canvas, iframe)) { visibility: hidden !important; transition: none !important; }" });
 const prop = (id: string, kind: string, position: [number, number, number], components: SerializedActor["components"] = []) =>
   createActor(id, id, { classId: "Actor", transform: { position, rotation: [0.1, 0.3, 0, 0.94], scale: [1, 1, 1] }, components: [createMeshComponent(`${id}-mesh`, kind), ...components] });
 
@@ -46,16 +45,14 @@ test("a game whose project and Scene settings are not the defaults looks and run
     },
   }, async ({ canvas, said }) => {
     await expect(said("done")).toBeVisible({ timeout: 60_000 });
-    const looks: string[] = [];
-    for (const [width, height] of [[1280, 720], [900, 900]] as const) {
-      await canvas.page().setViewportSize({ width, height });
-      let last = "";
-      await expect.poll(async () => { const now = createHash("sha1").update(await shot(canvas)).digest("hex"), same = now === last; last = now; return same; }, { timeout: 30_000 }).toBe(true);
-      looks.push(`${width}x${height} ${last}`);
-    }
+    const looks: SettledPicture[] = [];
+    for (const [width, height] of [[1280, 720], [1900, 1100]] as const) looks.push(await settledPicture(canvas, width, height, { ownResolution: true }));
     await canvas.page().setViewportSize({ width: 1280, height: 720 });
-    return [await said("fell").innerText(), await said("rates").innerText(), await said("done").innerText(), ...looks];
+    return { told: [await said("fell").innerText(), await said("rates").innerText(), await said("done").innerText()], looks };
   });
-  expect(found.Play.slice(0, 2)).toEqual(["fell: -48.4", "rates: 120 steps a second of game time, frame cap kept true"]);
+  // Two pictures, each with the lit props in it and not one flat color.
+  expect(new Set(found.Play.looks.map((look) => look.hash)).size).toBe(2);
+  for (const look of found.Play.looks) expect(look.colors).toBeGreaterThan(100);
+  expect(found.Play.told.slice(0, 2)).toEqual(["fell: -48.4", "rates: 120 steps a second of game time, frame cap kept true"]);
   expectAlike(found);
 });

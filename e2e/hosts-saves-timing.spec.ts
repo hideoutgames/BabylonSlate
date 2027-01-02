@@ -48,29 +48,30 @@ test("slots, profiles and a deleted save are the same after a restart in Play, a
   expectAlike(found);
 });
 
-/** Measures the game's clocks at several speeds, then counts on, so that a test can see it stand still and go on. */
+/** The longest frame that the game catches up with: four physics steps. Of a longer one it drops the rest. */
+const LONGEST_FRAME = 4 / 60;
+/** Measures the game's clocks at several speeds, then tells them every tick, so that a test can see them stand still and go on. */
 const CLOCKS = `
+// Of the ticks, those the machine was fast enough for: in a longer one game time falls behind by design.
 const measure = async (ticks) => {
-  const game = ctx.getGameTimeSeconds(), real = ctx.getRealTimeSeconds();
-  for (let tick = 0; tick < ticks; tick++) await ctx.delayOneTick();
-  return [ctx.getGameTimeSeconds() - game, ctx.getRealTimeSeconds() - real];
+  let game = 0, real = 0;
+  while (ticks > 0) {
+    const from = [ctx.getGameTimeSeconds(), ctx.getRealTimeSeconds()];
+    await ctx.delayOneTick();
+    const passed = ctx.getRealTimeSeconds() - from[1];
+    if (passed > ${LONGEST_FRAME - 0.001}) continue;
+    game += ctx.getGameTimeSeconds() - from[0]; real += passed; ticks--;
+  }
+  return game / real;
 };
 await measure(20);
-for (const rate of [1, 0.5, 2]) { ctx.setTimeDilation(rate); await ctx.delayOneTick(); const [game, real] = await measure(60); say("speed " + rate, Math.round(game / real * 10) / 10); }
+for (const rate of [1, 0.5, 2]) { ctx.setTimeDilation(rate); await ctx.delayOneTick(); say("speed " + rate, Math.round(await measure(60) * 100) / 100); }
 ctx.setTimeDilation(1);
-await ctx.delayOneTick();
-let before = ctx.getGameTimeSeconds(), longest = 0, ticks = 0;
-while (true) {
-  await ctx.delayOneTick();
-  const now = ctx.getGameTimeSeconds();
-  longest = Math.max(longest, now - before);
-  before = now;
-  say("ticks", ++ticks);
-  say("longest step", longest < 0.5 ? "short" : longest);
-}`;
+for (let tick = 1; ; tick++) { await ctx.delayOneTick(); say("clocks", [tick, ctx.getRealTimeSeconds(), ctx.getGameTimeSeconds()]); }`;
 
 const frames = (host: GameHost, count: number) => host.evaluate((left) => new Promise<void>((resolve) => { const next = (n: number) => { if (n === 0) resolve(); else requestAnimationFrame(() => next(n - 1)); }; next(left); }), count);
-const ticksOf = async (host: GameHost) => Number((await host.said("ticks").innerText()).split(": ")[1]);
+const clocksOf = async (host: GameHost) => { const [tick, real, game] = JSON.parse((await host.said("clocks").innerText()).split(": ")[1]!) as [number, number, number]; return { tick, real, game }; };
+const now = (host: GameHost) => host.evaluate(() => performance.now() / 1000, null);
 
 test("the clocks run at the game's speed, and a tab that goes to the background stands still and comes back without a jump, alike in every host", async ({ page }) => {
   test.setTimeout(300_000);
@@ -79,7 +80,7 @@ test("the clocks run at the game's speed, and a tab that goes to the background 
     actors: [createActor("clock", "Clock", { classId: "Clock" })],
   }, async (host) => {
     const { said } = host;
-    await expect(said("ticks")).toBeVisible({ timeout: 60_000 });
+    await expect(said("clocks")).toBeVisible({ timeout: 60_000 });
     const speeds = [await said("speed 1").innerText(), await said("speed 0.5").innerText(), await said("speed 2").innerText()];
     const show = (state: "hidden" | "visible") => host.evaluate((value) => {
       Object.defineProperty(document, "visibilityState", { configurable: true, value });
@@ -88,13 +89,18 @@ test("the clocks run at the game's speed, and a tab that goes to the background 
     }, state);
     await show("hidden");
     await frames(host, 10);
-    const left = await ticksOf(host);
-    await frames(host, 60);
-    expect(await ticksOf(host), `${host.name} stands still`).toBe(left);
+    const left = await clocksOf(host), hidden = await now(host);
+    // Long enough to tell its length from that of the ticks after it.
+    await expect.poll(async () => await now(host) - hidden).toBeGreaterThan(2);
+    expect(await clocksOf(host), `${host.name} stands still`).toEqual(left);
+    const back = await now(host);
     await show("visible");
-    await expect.poll(() => ticksOf(host)).toBeGreaterThan(left + 5);
-    return [...speeds, await said("longest step").innerText()];
+    await expect.poll(async () => (await clocksOf(host)).tick).toBeGreaterThan(left.tick + 5);
+    const after = await clocksOf(host), shown = await now(host) - back;
+    // The time in the background is in neither clock: no more than what passed since, and half of it to spare.
+    for (const clock of ["real", "game"] as const) expect(after[clock] - left[clock], `${host.name}: ${clock} time comes back without a jump`).toBeLessThan(shown + 1);
+    return speeds;
   });
-  expect(found.Play).toEqual(["speed 1: 1", "speed 0.5: 0.5", "speed 2: 2", "longest step: short"]);
+  expect(found.Play).toEqual(["speed 1: 1", "speed 0.5: 0.5", "speed 2: 2"]);
   expectAlike(found);
 });
