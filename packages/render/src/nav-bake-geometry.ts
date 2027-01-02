@@ -57,8 +57,6 @@ export type NavBakeCollectExtras = {
   /** Sprite payloads, so a Sprite Collision Collider bakes its Sprite's physics shapes. */
   spriteAssets?: Pick<MeshAssetContext, "spritePayloads" | "texturePixelSizes" | "textureBytes" | "pixelsPerUnit">;
   bakeBounds?: NavBakeBounds;
-  /** Dynamic NavMesh Blockers count as well: for the preview of a Dynamic NavMesh. */
-  everyBlocker?: boolean;
 };
 
 /**
@@ -127,7 +125,7 @@ export function collectNavBakeGeometry(
     }
     parts.push(...collider3dParts(sceneData.actors, bounds));
   }
-  parts.push(...staticBlockerBakeParts(sceneData.actors, plane, bounds, extras?.everyBlocker ? "all" : "static"));
+  parts.push(...staticBlockerBakeParts(sceneData.actors, plane, bounds));
   return mergeNavBakeMeshes(parts);
 }
 

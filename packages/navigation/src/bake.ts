@@ -88,8 +88,7 @@ function generateNavMeshData(
   input: NavMeshGenerateInput,
   config: NavMeshRecastConfig,
 ): Uint8Array {
-  // What Show Navmesh draws of a Dynamic one in the editor; the game builds its own tiles.
-  const solo = !input.settings?.tiled && input.settings?.type !== "dynamic";
+  const solo = !input.settings?.tiled;
   const result = solo ? generateSoloNavMesh(input.positions, input.indices, config) : generateTiled(input, config);
   if (!result.success) {
     const error = "error" in result ? result.error : undefined;

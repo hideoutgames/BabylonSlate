@@ -451,7 +451,7 @@ export function builtinCommands(): RegisteredCommand[] {
       (host, enabled) => host.setFreeCam?.(enabled),
       "Detached fly camera; pointer/WASD stolen, gamepad still forwards; overlay Play shows a fly stick; simulation keeps running",
     ),
-    flagCommand("shownav", (host, enabled) => host.setShowNav?.(enabled), "Show the baked navigation mesh and blockers"),
+    flagCommand("shownav", (host, enabled) => host.setShowNav?.(enabled), "Show the navigation mesh and blockers"),
     flagCommand("shownavdebug", (host, enabled) => host.setShowNav?.(enabled), "Show the navigation mesh (alias of shownav)"),
     flagCommand("showpathfinding", (host, enabled) => host.setShowPathfinding?.(enabled), "Show active navigation paths, corners and destinations"),
     flagCommand("shownavagent", (host, enabled) => host.setShowNavAgent?.(enabled), "Show navigation agent bounds, paths, names and live state"),

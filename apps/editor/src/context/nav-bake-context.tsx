@@ -15,17 +15,15 @@ import { NavBakeDialog } from "../components/nav-bake-dialog";
 import {
   navBakeExtras,
   runNavBake,
-  runNavPreview,
   waitPaintedFrame,
   type NavBakeGeometry,
   type NavBakePhase,
 } from "../lib/nav-bake";
 import { navBakeTilemapChains } from "../lib/nav-bake-tilemaps";
-import { createNavBakeWorker, type NavBakeWorkerHost } from "../services/nav-bake-worker-host";
+import { createNavBakeWorker } from "../services/nav-bake-worker-host";
 import {
   navMeshGenerateSettings,
   parseNavMeshActorSettings,
-  type NavMeshActorSettings,
   type NavMeshPlane,
 } from "@haptic/navigation";
 import type { NavBakeCollectExtras } from "@haptic/render";
@@ -46,8 +44,6 @@ export type NavBakeCollector = {
 export type NavBakeContextValue = {
   registerCollector: (collector: NavBakeCollector | null) => void;
   startBake: (properties: Record<string, unknown>) => Promise<void>;
-  /** The mesh a game builds of the Scene as it is now, for Show Navmesh and stored nowhere; null without any ground. Rejects once `signal` aborts. */
-  previewDynamic: (properties: Record<string, unknown>, signal: AbortSignal) => Promise<Uint8Array | null>;
   lastBytes: Uint8Array | null;
   baking: boolean;
 };
@@ -90,39 +86,14 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
     collectorRef.current = collector;
   }, []);
 
-  /** What a NavMesh with these settings is made from; null while the Scene's Viewport is not loaded. */
-  const collect = useCallback(async (scene: SerializedScene, settings: NavMeshActorSettings): Promise<NavBakeGeometry | null> => {
-    const { projectDocument, collectEditorTilemapContent } = latestRef.current;
-    const extras = await navBakeExtras(settings, async () => {
-      const { tilemaps, tilesets } = await collectEditorTilemapContent(scene);
-      return navBakeTilemapChains(scene, tilemaps, tilesets, resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit));
-    });
-    const collector = collectorRef.current;
-    return collector?.ready() ? collector.collect(settings.plane, extras) : null;
-  }, []);
-
-  const previewDynamic = useCallback(async (properties: Record<string, unknown>, signal: AbortSignal): Promise<Uint8Array | null> => {
-    const { getOpenDocuments, documentId } = latestRef.current;
-    const scene = getOpenDocuments().find((entry) => entry.id === documentId)?.content as SerializedScene | undefined;
-    if (!scene) return null;
-    let worker: NavBakeWorkerHost | null = null;
-    try {
-      return await runNavPreview({
-        collect: () => collect(scene, parseNavMeshActorSettings(properties)),
-        generate: (input) => (worker = createNavBakeWorker()).generate(input),
-        settings: navMeshGenerateSettings(properties), waitPaintedFrame, signal,
-      });
-    } finally {
-      (worker as NavBakeWorkerHost | null)?.terminate();
-    }
-  }, [collect]);
-
   const startBake = useCallback(
     async (properties: Record<string, unknown>, admittedWriter?: ProjectSceneWriter) => {
       const bake = async ({ writeSceneNavmeshChunk }: ProjectSceneWriter) => {
         const {
           getOpenDocuments,
           documentId,
+          projectDocument,
+          collectEditorTilemapContent,
         } = latestRef.current;
         const doc = getOpenDocuments().find((entry) => entry.id === documentId);
         if (!doc || doc.ref.kind !== "scene" || !doc.content) {
@@ -140,7 +111,21 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
         try {
           const bytes = await runNavBake({
             waitPaintedFrame,
-            collect: () => collect(doc.content as SerializedScene, parsed),
+            collect: async () => {
+              const scene = doc.content as SerializedScene;
+              const extras = await navBakeExtras(parsed, async () => {
+                const { tilemaps, tilesets } =
+                  await collectEditorTilemapContent(scene);
+                return navBakeTilemapChains(
+                  scene,
+                  tilemaps,
+                  tilesets,
+                  resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
+                );
+              });
+              const collector = collectorRef.current;
+              return collector?.ready() ? collector.collect(parsed.plane, extras) : null;
+            },
             generate: (input) => worker.generate(input),
             write: async (next) => {
               // The chunk travels with the Scene body as it is now, including
@@ -184,7 +169,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
       bakeQueueRef.current = queued.catch(() => undefined);
       return queued;
     },
-    [collect],
+    [],
   );
 
   useEffect(() => {
@@ -212,11 +197,10 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
     () => ({
       registerCollector,
       startBake,
-      previewDynamic,
       lastBytes,
       baking: phase !== null,
     }),
-    [lastBytes, phase, previewDynamic, registerCollector, startBake],
+    [lastBytes, phase, registerCollector, startBake],
   );
 
   return (

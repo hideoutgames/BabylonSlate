@@ -38,6 +38,7 @@ import { ParsedComponentProperties } from "./parsed-component-properties";
 import { actorLocalPhysicsTransform, type PhysicsWorldSync } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { TickWait } from "./tick-wait";
+import { carriedByNavAgent, hasLiveNavAgent } from "./nav-agent-owners";
 import { componentOwners } from "./world-component-index";
 
 interface RuntimeNavigationHost {
@@ -161,14 +162,6 @@ const OBSTACLE_FAILURES: Record<Exclude<NavObstacleRefusal, "no-tile-cache">, { 
   layers: { code: "nav.obstacle_overlap", reason: "more than 8 floors or ramps pass each other at one height there." },
   size: { code: "nav.obstacle_size", reason: "its position and size must be finite numbers, and its size more than 0." },
 };
-
-/** The settings of a Scene's first NavMesh whose Type is Dynamic; null without one. */
-export function dynamicNavMeshOf(scene: SerializedScene | undefined): Record<string, unknown> | null {
-  for (const actor of scene?.actors ?? []) for (const { classId, properties } of actor.components) {
-    if (classId === "NavMeshComponent" && properties.type === "dynamic") return properties;
-  }
-  return null;
-}
 
 export function navPointFromUnknown(value: unknown): NavPoint | null {
   if (!value || typeof value !== "object") return null;
@@ -445,7 +438,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       gameTimeSeconds: () => this.host.gameTimeSeconds(),
       solidShapes2D: (actor, component) => this.host.solidShapes2D(actor, component),
       carriedByAgent: (actor) => {
-        const carried = this.carriedByAgent(actor);
+        const carried = carriedByNavAgent(actor, (guid) => this.navFrameLookup(guid));
         if (carried) this.warnBlocker(actor, "nav.blocker_on_agent", BLOCKER_ON_AGENT);
         return carried;
       },
@@ -1333,7 +1326,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   private carveBlocker(nav: NavigationBackend, actor: Actor, transform: Transform): void {
     const { kind } = this.blockerProperties(actor)!;
-    const carried = this.carriedByAgent(actor);
+    const carried = carriedByNavAgent(actor, (guid) => this.navFrameLookup(guid));
     let blocker = this.dynamicBlockers.get(actor.guid);
     if (blocker && blocker.kind === kind && blocker.carried === carried && sameBlockerPose(blocker.pose, transform) &&
       (blocker.id || nav.freeObstaclePlaces() < blocker.needs)) return;
@@ -1362,19 +1355,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     else if (nav.moveObstacle(id, obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw, refused)) blocker.id = id;
   }
 
-  /** Whether `actor` or an actor it is attached to, however far up, has a Nav Agent. */
-  private carriedByAgent(actor: Actor): boolean {
-    if (hasLiveNavAgent(actor)) return true;
-    const seen = new Set([actor.guid]);
-    for (let guid = actorParentGuid(actor); guid && !seen.has(guid);) {
-      seen.add(guid);
-      const parent = this.navFrameLookup(guid);
-      if (!parent) return false;
-      if (hasLiveNavAgent(parent)) return true;
-      guid = actorParentGuid(parent);
-    }
-    return false;
-  }
 
   /** One crowd step; `dtSeconds` is the tick's captured step. */
   tickCrowd(actors: ReadonlyMap<string, Actor>, dtSeconds: number): void {
@@ -1704,14 +1684,6 @@ const ROUTE_CHECK_TICKS = 30;
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();
-
-/** Whether the actor still has a live Nav Agent. */
-function hasLiveNavAgent(actor: Actor): boolean {
-  for (const component of actor.components) {
-    if (component.classId === "NavAgentComponent" && !component.destroyed) return true;
-  }
-  return false;
-}
 
 function setNavPoint(point: NavPoint, x: number, y: number, z: number): void {
   point.x = x;

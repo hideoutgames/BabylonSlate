@@ -176,8 +176,6 @@ describe("collectNavBakeGeometry", () => {
     const withBlocker = collectNavBakeGeometry(sync, sceneWith, "xz");
     expect(withBlocker.positions).toEqual(base.positions);
     expect([base.blockers.length, withBlocker.blockers.length]).toEqual([0, 1]);
-    // A Dynamic NavMesh counts every blocker, and so does its preview.
-    expect(collectNavBakeGeometry(sync, sceneWith, "xz", { everyBlocker: true }).blockers).toHaveLength(2);
     sync.dispose();
   });
 
