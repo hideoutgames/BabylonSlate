@@ -1202,7 +1202,8 @@ function initializeEngine(
       copied: (milliseconds) => {
         if (!onBlack) {
           // A picture can be see-through, as a Post-Process Material leaves its own alpha: black lies behind it in every
-          // view and every game, never the color of the page or the editor. Before the first picture that color shows.
+          // view and every game, as behind the Engine's canvas where that one shows it, never the color of the page or
+          // the editor. Before the first picture that color shows.
           onBlack = true;
           canvas.style.backgroundColor = "#000";
         }

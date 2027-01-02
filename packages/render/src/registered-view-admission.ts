@@ -130,8 +130,6 @@ function retainPresentation(engine: AbstractEngine, view: EngineView, presentati
     const original = engine._renderViewStep;
     const views = new Map<EngineView, Presentation>();
     const direct = createDirectPresenter(engine, heldImageStoreFactory);
-    /** Views whose own canvas holds an image. */
-    const drawn = new WeakSet<EngineView>();
     /** Hand a view's held image to its own 2D canvas so it keeps its last frame without the Engine canvas. */
     const freeze = (current: EngineView, inBuffer = direct !== null && unheldShownImage(direct) === current) => {
       const source = engine.getRenderingCanvas();
@@ -156,7 +154,6 @@ function retainPresentation(engine: AbstractEngine, view: EngineView, presentati
         if (target.height !== size.height) target.height = size.height;
         if (current.clearBeforeCopy) context.clearRect(0, 0, size.width, size.height);
         context.drawImage(source, 0, 0, source.width, source.height, 0, 0, size.width, size.height);
-        drawn.add(current);
       } finally {
         if (restoreSize) setSize.call(engine, restoreSize.width, restoreSize.height);
       }
@@ -178,8 +175,6 @@ function retainPresentation(engine: AbstractEngine, view: EngineView, presentati
       // Read before a failed cover vacates the placement.
       const inBuffer = direct.shownLazily === current && !direct.store.size(current);
       if (!direct.placement.show(current, sync)) freeze(current, inBuffer);
-      // An older image below the shown one would show through wherever that one is see-through.
-      else if (drawn.delete(current)) current.target.getContext("2d", VIEW_CANVAS_2D_ATTRIBUTES)?.clearRect(0, 0, current.target.width, current.target.height);
     };
     const leaveDirect = () => {
       if (!direct?.active) return;
@@ -278,7 +273,6 @@ function retainPresentation(engine: AbstractEngine, view: EngineView, presentati
         if (canvas.height !== source.height) canvas.height = source.height;
         if (current.clearBeforeCopy) context!.clearRect(0, 0, source.width, source.height);
         context!.drawImage(source, 0, 0);
-        drawn.add(current);
         host.copied(performance.now() - started);
         return true;
       } finally {
