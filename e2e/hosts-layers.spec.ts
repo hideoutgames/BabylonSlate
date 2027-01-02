@@ -76,7 +76,8 @@ async function drive(host: GameHost) {
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 4 });
   await page.mouse.up();
-  await line("values", /Volume.value=0\.7\d*/);
+  // Where the drag ends. On the way there the slider shows lower values, of which one host may draw what another skips.
+  await line("values", /Volume.value=0\.78 /);
   await press(0, 100);
   await line("values", /Sound.checked=true/);
   await press(0, -50);
