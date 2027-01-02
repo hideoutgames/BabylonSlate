@@ -27,7 +27,6 @@ type Pad = { id: string; mapping: string; timestamp: number; index: number; conn
 
 test("two gamepads, their rumble, the wheel and the tilt of the device reach a game in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
-  page.on("console", (line) => { if (process.env.SAY && !line.text().includes("GL Driver")) console.log("PAGE", line.type(), line.text().slice(0, 300)); }); page.on("pageerror", (error) => process.env.SAY && console.log("PAGE", error.stack));
   await page.addInitScript(() => {
     if (sessionStorage.getItem("own gamepads")) return;
     const view = window as unknown as { pads: (Pad | null)[]; rumbles: string[] };
@@ -37,8 +36,9 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
       reset: () => Promise.resolve("complete"),
     } }));
     navigator.getGamepads = () => view.pads as never;
+    // What the browser asks the player at the first press, answered.
+    for (const type of [DeviceOrientationEvent, DeviceMotionEvent]) Object.assign(type, { requestPermission: () => Promise.resolve("granted") });
   });
-  const device = await page.context().newCDPSession(page);
   const layer = createDefaultSceneLayer();
   layer.actors = [createActor("list", "List", { classId: "List", components: [
     { id: "window", classId: "2DScrollBoxComponent", properties: { width: 800, height: 800 } },
@@ -71,7 +71,6 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
       pad.buttons[0] = { pressed, value: pressed ? 1 : 0 };
     }, [index, axis, pressed] as [number, number, boolean]);
     await expect(said("list"), name).toHaveText("list: 0", { timeout: 60_000 });
-    await device.send("DeviceOrientation.clearDeviceOrientationOverride");
 
     // Each player hears their own gamepad alone.
     await pad(0, -1, false);
@@ -102,8 +101,10 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
 
     await canvas.click({ position: { x: 20, y: 300 } });
     await expect(said("tilt"), name).toHaveText("tilt: none");
-    await device.send("DeviceOrientation.setDeviceOrientationOverride", { alpha: 0, beta: 30, gamma: 20 });
-    await expect(said("tilt"), name).not.toHaveText("tilt: none");
+    await expect(async () => {
+      await evaluate(() => { window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 30, gamma: 20 })); }, null);
+      await expect(said("tilt"), name).not.toHaveText("tilt: none", { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
     const seen = [step, await said("tilt").innerText()];
 
     // A site that keeps gamepads from its pages still runs the game, rumble calls and all.
@@ -115,7 +116,9 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
       await evaluate(() => sessionStorage.setItem("own gamepads", "1"), null);
       await restart();
       await expect(said("one"), "without gamepads").toHaveText("one: has none, moves 0, shots 0", { timeout: 60_000 });
-      expect(await evaluate(() => { try { return navigator.getGamepads().length; } catch (error) { return (error as Error).name; } }, null)).toBe("SecurityError");
+      // The browser still refuses: the page answers the game in its place.
+      const refused = await evaluate(() => { try { return Navigator.prototype.getGamepads.call(navigator).length; } catch (error) { return (error as Error).name; } }, null);
+      expect(refused).toBe("SecurityError");
     }
     return seen;
   });
