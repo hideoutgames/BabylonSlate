@@ -1,7 +1,6 @@
 import type { LineTraceOptions, parseRigidBodyProperties } from "@haptic/physics";
 import type { Actor } from "@haptic/object-model";
 import { COLLISION_CHANNEL_MEMBERS } from "@haptic/scripting";
-import type { MovementDrive } from "./physics-body-classification";
 
 /** What `PhysicsQueryChannels` uses of `PhysicsWorldSync`. */
 export interface QueryChannelHost {
@@ -9,7 +8,8 @@ export interface QueryChannelHost {
   structuralRevision(): number;
   /** The motion type last applied to an actor's body; undefined without a body. */
   motionOf(actorId: string): ReturnType<typeof parseRigidBodyProperties>["motionType"] | undefined;
-  movementDrive(actor: Actor): MovementDrive | undefined;
+  /** Whether Movement moves the actor (`PhysicsBodyClassification.movementDrive`). */
+  hasMovementDrive(actor: Actor): boolean;
   /** The actor each body was created for, by actor guid. */
   readonly bodyOwners: ReadonlyMap<string, Actor>;
   /** Hosts by hosted actor guid. Read at each use: every pass swaps the map. */
@@ -19,6 +19,9 @@ export interface QueryChannelHost {
   /** Actors whose collision a script switched off: every channel ignores them. */
   readonly collisionOff: ReadonlySet<string>;
 }
+
+type BodyChannel = "Static" | "Dynamic" | "Character";
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /**
  * What the All, Static, Dynamic, Character, Solid and Triggers query channels
@@ -101,27 +104,76 @@ export class PhysicsQueryChannels {
    * Built on the first query after any of them changed (`invalidate`, plus the World's structure for
    * Character, whose Movement component has no hook) and reused until then, so a query walks no bodies.
    */
-  private channelIgnoreList(channel: "Static" | "Dynamic" | "Character"): ReadonlySet<string> {
+  private channelIgnoreList(channel: BodyChannel): ReadonlySet<string> {
     const revision = channel === "Character" ? this.host.structuralRevision() : 0;
     const cached = this.channelIgnores.get(channel);
     if (cached && cached.epoch === this.channelEpoch && cached.revision === revision) return cached.ids;
+    if (cached && this.stillIgnores(channel, cached.ids)) {
+      cached.epoch = this.channelEpoch;
+      cached.revision = revision;
+      return cached.ids;
+    }
     this.channelRebuilds++;
     const ignored = new Set<string>();
-    const matches = (actor: Actor) => {
-      const motion = this.host.motionOf(actor.guid) ?? "static";
-      return channel === "Static" ? motion === "static"
-        : channel === "Dynamic" ? motion !== "static" : this.host.movementDrive(actor) !== undefined;
-    };
     const hosts = this.host.hosts();
     for (const [actorId, actor] of this.host.bodyOwners)
-      if (!hosts.has(actorId) && !matches(actor)) ignored.add(actorId);
+      if (!hosts.has(actorId) && !this.answers(channel, actor)) ignored.add(actorId);
     // Hosted shapes, and a hosted actor's own triggers, answer as their host.
     for (const [actorId, host] of hosts)
-      if (!matches(host)) ignored.add(actorId);
+      if (!this.answers(channel, host)) ignored.add(actorId);
     // An active ragdoll's bones are dynamic and no Movement drives them: Dynamic (and All) keep them.
     if (channel !== "Dynamic") for (const actorId of this.host.ragdollActors.keys()) ignored.add(actorId);
     for (const actorId of this.host.collisionOff) ignored.add(actorId);
     this.channelIgnores.set(channel, { epoch: this.channelEpoch, revision, ids: ignored });
     return ignored;
+  }
+
+  /** Whether an actor's body is one that `channel` asks for. */
+  private answers(channel: BodyChannel, actor: Actor): boolean {
+    if (channel === "Character") return this.host.hasMovementDrive(actor);
+    return ((this.host.motionOf(actor.guid) ?? "static") === "static") === (channel === "Static");
+  }
+
+  /**
+   * Whether a kept list still holds whom the query ignores and no one else. A body that is made anew in every step, as
+   * that of a trigger that follows its actor, changes the epoch and not the list, so it is held against what a new one
+   * would hold before one is made.
+   */
+  private stillIgnores(channel: BodyChannel, ids: ReadonlySet<string>): boolean {
+    this.held = ids;
+    this.asked = channel;
+    this.found = 0;
+    this.same = true;
+    this.host.bodyOwners.forEach(this.holdBody);
+    if (this.same) this.host.hosts().forEach(this.holdHosted);
+    if (this.same && channel !== "Dynamic") this.host.ragdollActors.forEach(this.holdRagdoll);
+    if (this.same) this.host.collisionOff.forEach(this.holdOff);
+    return this.same && this.found === ids.size;
+  }
+
+  private held: ReadonlySet<string> = NO_IDS;
+  private asked: BodyChannel = "Static";
+  private found = 0;
+  private same = true;
+  private readonly hold = (actorId: string): void => {
+    if (this.held.has(actorId)) this.found += 1;
+    else this.same = false;
+  };
+  private readonly holdBody = (actor: Actor, actorId: string): void => {
+    if (!this.host.hosts().has(actorId) && !this.answers(this.asked, actor)) this.hold(actorId);
+  };
+  private readonly holdHosted = (host: Actor, actorId: string): void => {
+    if (!this.answers(this.asked, host)) this.hold(actorId);
+  };
+  /** Each counts once, whatever else has it ignored. */
+  private readonly holdRagdoll = (_actor: Actor, actorId: string): void => {
+    if (!this.ignoredByBody(actorId)) this.hold(actorId);
+  };
+  private readonly holdOff = (actorId: string): void => {
+    if (!this.ignoredByBody(actorId) && !(this.asked !== "Dynamic" && this.host.ragdollActors.has(actorId))) this.hold(actorId);
+  };
+  private ignoredByBody(actorId: string): boolean {
+    const answering = this.host.hosts().get(actorId) ?? this.host.bodyOwners.get(actorId);
+    return answering !== undefined && !this.answers(this.asked, answering);
   }
 }

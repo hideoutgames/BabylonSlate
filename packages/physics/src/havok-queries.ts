@@ -456,15 +456,15 @@ export class HavokQueries {
     try {
       // A query finds a collider whatever it blocks: Havok's filter checks the shape's collide mask against the query,
       // so a collider that blocks nothing is opened to queries for this one, and closed again after it.
-      for (const collider of this.host.queryHiddenColliders) this.revealQueryShape(collider.shape, collider.membershipMask, collider.collideMask);
+      this.host.queryHiddenColliders.forEach(this.revealCollider);
       const own = options?.ignoreActorIds, kept = options?.ignoreActorSet;
       if ((own?.length || kept?.size) && this.ignoredShapeCount(own, kept) > EAGER_IGNORED_SHAPES) {
         this.peelingIgnores = true;
         this.queryIgnoredOwn = ownIgnoredActors(options);
         this.queryIgnoredSet = kept ?? null;
       } else {
-        if (own) for (const actorId of own) this.maskOwnerShapes(actorId);
-        if (kept) for (const actorId of kept) this.maskOwnerShapes(actorId);
+        if (own) for (let index = 0; index < own.length; index += 1) this.maskOwnerShapes(own[index]!);
+        kept?.forEach(this.maskOwnerShapes);
       }
       return query();
     } finally {
@@ -472,9 +472,7 @@ export class HavokQueries {
       this.queryIgnoredOwn = null;
       this.queryIgnoredSet = null;
       try {
-        for (const [shape, saved] of memberships) {
-          setShapeFilterMasks(this.host.havok, shape, saved.membership, saved.collide);
-        }
+        memberships.forEach(this.restoreShape);
       } finally {
         memberships.clear();
         this.maskedShapes.clear();
@@ -490,36 +488,32 @@ export class HavokQueries {
   }
 
   private ignoredShapeCount(own: readonly string[] | undefined, kept: ReadonlySet<string> | undefined): number {
-    let count = 0;
-    if (own) for (const actorId of own) {
-      count = this.countOwnerShapes(actorId, count);
-      if (count > EAGER_IGNORED_SHAPES) return count;
-    }
-    if (kept) for (const actorId of kept) {
-      count = this.countOwnerShapes(actorId, count);
-      if (count > EAGER_IGNORED_SHAPES) return count;
-    }
-    return count;
+    this.counted = 0;
+    if (own) for (let index = 0; index < own.length; index += 1) this.countOwnerShapes(own[index]!);
+    kept?.forEach(this.countOwnerShapes);
+    return this.counted;
   }
 
-  private countOwnerShapes(actorId: string, count: number): number {
-    for (const collider of this.host.collidersByOwner.get(actorId) ?? []) {
-      count += collider.proxy ? 2 : 1;
-      if (count > EAGER_IGNORED_SHAPES) return count;
-    }
-    return count;
-  }
+  // Kept functions, since a query runs them over its Sets at every asking: an iterator makes an object at each step.
+  /** The shapes counted so far, up to a few more than `EAGER_IGNORED_SHAPES`. */
+  private counted = 0;
+  private readonly countOwnerShapes = (actorId: string): void => {
+    if (this.counted <= EAGER_IGNORED_SHAPES) this.host.collidersByOwner.get(actorId)?.forEach(this.countShapes);
+  };
+  private readonly countShapes = (collider: ColliderRecord): void => { this.counted += collider.proxy ? 2 : 1; };
 
-  private maskOwnerShapes(actorId: string): void {
-    for (const collider of this.host.collidersByOwner.get(actorId) ?? []) {
-      this.maskColliderShapes(collider);
-    }
-  }
+  private readonly maskOwnerShapes = (actorId: string): void => { this.host.collidersByOwner.get(actorId)?.forEach(this.maskColliderShapes); };
 
-  private maskColliderShapes(collider: ColliderRecord): void {
+  private readonly maskColliderShapes = (collider: ColliderRecord): void => {
     this.maskQueryShape(collider.shape, collider.membershipMask, collider.collideMask);
     if (collider.proxy) this.maskQueryShape(collider.proxy, collider.membershipMask, collider.proxyCollideMask);
-  }
+  };
+
+  private readonly revealCollider = (collider: ColliderRecord): void => { this.revealQueryShape(collider.shape, collider.membershipMask, collider.collideMask); };
+
+  private readonly restoreShape = (saved: { membership: number; collide: number }, shape: HP_ShapeId): void => {
+    setShapeFilterMasks(this.host.havok, shape, saved.membership, saved.collide);
+  };
 
   private maskQueryShape(shape: HP_ShapeId, membership: number, collide: number): void {
     if (this.maskedShapes.has(shape)) return;

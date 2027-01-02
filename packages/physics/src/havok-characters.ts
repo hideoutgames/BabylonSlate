@@ -29,7 +29,7 @@ import {
 import {
   releaseHavokShape,
   setShapeFilterMasks,
-  type BodyRecord,
+  type BodyRecord, type ColliderRecord,
 } from "./havok-records";
 import {
   checked,
@@ -320,9 +320,7 @@ export class HavokCharacters implements CharacterQueries {
       }
     } finally {
       try {
-        for (const [shape, saved] of memberships) {
-          setShapeFilterMasks(havok, shape, saved.membership, saved.collide);
-        }
+        memberships.forEach(this.restoreShape);
       } finally {
         memberships.clear();
         touched.length = 0;
@@ -353,18 +351,24 @@ export class HavokCharacters implements CharacterQueries {
 
   /** Takes a body's shapes out of this move's queries. The container that holds several, or a tilted one, has no filter of its own. */
   private hideShapes(body: BodyRecord): void {
-    const { havok } = this.host, { memberships } = this;
-    for (const collider of body.colliders.values()) {
-      if (!memberships.has(collider.shape)) {
-        setShapeFilterMasks(havok, collider.shape, 0, collider.collideMask);
-        memberships.set(collider.shape, { membership: collider.membershipMask, collide: collider.collideMask });
-      }
-      if (collider.proxy && !memberships.has(collider.proxy)) {
-        setShapeFilterMasks(havok, collider.proxy, 0, collider.proxyCollideMask);
-        memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
-      }
-    }
+    body.colliders.forEach(this.hideCollider);
   }
+
+  private readonly hideCollider = (collider: ColliderRecord): void => {
+    const { havok } = this.host, { memberships } = this;
+    if (!memberships.has(collider.shape)) {
+      setShapeFilterMasks(havok, collider.shape, 0, collider.collideMask);
+      memberships.set(collider.shape, { membership: collider.membershipMask, collide: collider.collideMask });
+    }
+    if (collider.proxy && !memberships.has(collider.proxy)) {
+      setShapeFilterMasks(havok, collider.proxy, 0, collider.proxyCollideMask);
+      memberships.set(collider.proxy, { membership: collider.membershipMask, collide: collider.proxyCollideMask });
+    }
+  };
+
+  private readonly restoreShape = (saved: { membership: number; collide: number }, shape: HP_ShapeId): void => {
+    setShapeFilterMasks(this.host.havok, shape, saved.membership, saved.collide);
+  };
 
   near(x: number, y: number, z: number, reach: number): number {
     const { havok, worldId } = this.host;

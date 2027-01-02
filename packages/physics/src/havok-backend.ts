@@ -172,6 +172,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     position: { x: 0, y: 0, z: 0 },
     rotation: { x: 0, y: 0, z: 0, w: 1 },
   };
+  /** What a teleport's pose is validated into, before it is asked whose it is. */
+  private readonly teleportCheck: PhysicsTransform = { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } };
   /** The pose last written to a native body (`setBodyPoseBeforeStep`): the call reads it and keeps nothing. */
   private readonly nativePose: [HavokVec3, HavokQuat] = [[0, 0, 0], [0, 0, 0, 1]];
   private readonly targetQTransform: [HavokVec3, HavokQuat] = [
@@ -448,7 +450,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     transform: PhysicsTransform,
     options: TeleportOptions = {},
   ): void {
-    const pose = normalizedPhysicsPose(transform);
+    normalizePhysicsPoseInto(transform, this.teleportCheck);
     const velocity = options.velocity;
     const record = this.bodies.get(bodyId);
     if (!record) return;
@@ -459,6 +461,7 @@ export class HavokPhysicsBackend implements PhysicsBackend {
       this.contacts.refreshTriggerPairs([record]);
       return;
     }
+    const pose = normalizedPhysicsPose(transform);
     const previousPose: PhysicsTransform = {
       position: { ...record.pose.position },
       rotation: { ...record.pose.rotation },

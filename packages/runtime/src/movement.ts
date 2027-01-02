@@ -82,6 +82,19 @@ function anyLive(entries: readonly ActorComponent[], actor: Actor): boolean {
   return false;
 }
 
+/** Writes what `publish` shows of `state`. */
+function publishState(component: ActorComponent, state: MovementState): void {
+  const live = component.getVariable("velocity") as Partial<Vec3> | null | undefined;
+  const v = state.velocity;
+  if (typeof live !== "object" || live === null || !Object.is(live.x, v.x) || !Object.is(live.y, v.y) || !Object.is(live.z, v.z)) {
+    component.setVariable("velocity", { ...v });
+  }
+  publishValue(component, "speed", speedOf(v, state.free));
+  publishValue(component, "isGrounded", state.grounded);
+  publishValue(component, "isInAir", !state.grounded);
+  publishValue(component, "isMoving", state.moving);
+}
+
 function publishValue(component: ActorComponent, name: string, value: number | boolean): void {
   if (!Object.is(component.getVariable(name), value)) component.setVariable(name, value);
 }
@@ -551,23 +564,14 @@ export class MovementWorldSync {
    * publishing keeps the parsed settings current.
    */
   private publish(component: ActorComponent, state: MovementState): void {
-    this.settings.writeUnparsed(component, () => {
-      const live = component.getVariable("velocity") as Partial<Vec3> | null | undefined;
-      const v = state.velocity;
-      if (typeof live !== "object" || live === null || !Object.is(live.x, v.x) || !Object.is(live.y, v.y) || !Object.is(live.z, v.z)) {
-        component.setVariable("velocity", { ...v });
-      }
-      publishValue(component, "speed", speedOf(v, state.free));
-      publishValue(component, "isGrounded", state.grounded);
-      publishValue(component, "isInAir", !state.grounded);
-      publishValue(component, "isMoving", state.moving);
-    });
+    this.settings.writeUnparsed(component, publishState, state);
   }
 
   private transitions(component: ActorComponent, state: MovementState, grounded: boolean, moving: boolean, jumped = false): void {
     const wasGrounded = state.grounded, wasMoving = state.moving;
     state.grounded = grounded; state.moving = moving;
     this.publish(component, state);
+    if (!jumped && wasGrounded === grounded && wasMoving === moving) return;
     const events: string[] = [];
     if (jumped) events.push("onMovementJumped");
     if (wasGrounded !== grounded) events.push(grounded ? "onMovementLanded" : "onMovementLeftGround");

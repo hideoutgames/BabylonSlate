@@ -131,12 +131,13 @@ export function setShapeFilterMasks(
   membershipMask: number,
   collideMask: number,
 ): void {
-  checked(
-    havok,
-    havok.HP_Shape_SetFilterInfo(shape, [membershipMask >>> 0, collideMask >>> 0]),
-    "shape filter update",
-  );
+  filterMasks[0] = membershipMask >>> 0;
+  filterMasks[1] = collideMask >>> 0;
+  checked(havok, havok.HP_Shape_SetFilterInfo(shape, filterMasks), "shape filter update");
 }
+
+/** What the call above hands Havok, which reads it at once: each query masks and restores the shapes it ignores. */
+const filterMasks: [number, number] = [0, 0];
 
 /**
  * Create a native Havok `HP_ShapeId` directly via `HP_Shape_Create*` with no Babylon `Mesh` or `VertexData` wrapper.

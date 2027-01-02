@@ -515,7 +515,7 @@ export class PhysicsWorldSync {
     this.channels = new PhysicsQueryChannels({
       structuralRevision: () => this.world?.structuralRevision ?? 0,
       motionOf: (actorId) => this.appliedBodyProperties.get(actorId)?.value.motionType,
-      movementDrive: (actor) => this.classifier.movementDrive(actor),
+      hasMovementDrive: (actor) => this.classifier.hasMovementDrive(actor),
       bodyOwners: this.bodyOwnerByActor,
       hosts: () => this.hosting.hosts,
       ragdollActors: this.ragdollActors,
@@ -646,7 +646,7 @@ export class PhysicsWorldSync {
    * ragdoll's root bone) lies (`standingPlace`), at rest. An actor without a Movement that can move it stays as it is.
    */
   standActor(actor: Actor, world: World, body: Readonly<Vec3>): void {
-    if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !this.classifier.movementDrive(actor)) return;
+    if (actor.destroyed || !this.actorFilter(actor) || this.suppressedActors.has(actor) || !this.classifier.hasMovementDrive(actor)) return;
     // Its body, whose shapes are those it stands on: Movement's capsule, or its own Colliders beside a Rigid Body.
     this.teleportActor(actor, world, { velocity: "reset" });
     const colliders = this.colliders.publishedColliders(actor);
@@ -1803,11 +1803,22 @@ export class PhysicsWorldSync {
   };
 
   private syncConstraints(worldScale: (actor: Actor) => Vec3, settled = true): void {
-    this.constraints.sync({
-      settled,
+    const options = (this.constraintOptions ??= this.constraintSync());
+    options.settled = settled;
+    options.world = this.world;
+    options.worldScale = worldScale;
+    options.eligible = this.actorFilter;
+    this.constraints.sync(options);
+  }
+
+  /** What `syncConstraints` hands on in every step, but for what it writes into it. */
+  private constraintOptions: ReturnType<PhysicsWorldSync["constraintSync"]> | null = null;
+  private constraintSync() {
+    const options: Parameters<PhysicsConstraintSync["sync"]>[0] = {
+      settled: true,
       world: this.world,
       findActor: this.findLiveActor,
-      worldScale,
+      worldScale: (actor) => actor.transform.scale,
       bodies: this.bodyByActor,
       bodyOwners: this.bodyOwnerByActor,
       eligible: this.actorFilter,
@@ -1816,11 +1827,12 @@ export class PhysicsWorldSync {
       hosting: {
         hostOf: (actor) => this.hosting.hostOf(actor.guid),
         frame: (actor, host) => {
-          const relative = this.hosting.relativeTransform(host, worldScale(host), actor);
+          const relative = this.hosting.relativeTransform(host, options.worldScale(host), actor);
           return relative && { ...relative, rotation: unitQuaternion(relative.rotation) };
         },
       },
-    });
+    };
+    return options;
   }
 
   /**

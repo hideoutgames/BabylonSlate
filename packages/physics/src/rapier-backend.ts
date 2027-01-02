@@ -1064,7 +1064,6 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     const allowed = this.queryFilter(options);
     const actorIds: string[] = [];
     const bodyIds: string[] = [];
-    const reported = new Set<string>();
     const collect = (collider: RapierCollider) => {
       if (!this.colliderIdByHandle.has(collider.handle) || (allowed && !allowed(collider))) return true;
       return report(collider);
@@ -1074,12 +1073,9 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
       const bodyId = this.bodyIdByHandle.get(collider.parent()?.handle ?? -1);
       if (actorId === null || !bodyId || !this.bodies.has(bodyId)) return true;
       // A host body reports each shape owner once, including hosted children.
-      const key = `${bodyId}\t${actorId}`;
-      if (!reported.has(key)) {
-        reported.add(key);
-        bodyIds.push(bodyId);
-        actorIds.push(actorId);
-      }
+      for (let index = 0; index < bodyIds.length; index += 1) if (bodyIds[index] === bodyId && actorIds[index] === actorId) return true;
+      bodyIds.push(bodyId);
+      actorIds.push(actorId);
       return true;
     };
     const point = { x: center.x, y: center.y };

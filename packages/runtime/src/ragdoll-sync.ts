@@ -2,7 +2,7 @@ import { parseRagdollProperties, type RagdollBonePose, type RagdollProperties, t
 import type { CommandMessage, ControlMessage } from "@haptic/bridge";
 import type { Actor, ActorComponent, World, WorldChangeObserver } from "@haptic/object-model";
 import { RagdollPhysics, type Vec3 } from "@haptic/physics";
-import { actorParentGuid, composeActorWorldTransforms } from "./actor-world-transform";
+import { actorParentGuid, composeActorWorldTransforms, WorldTransformComposer } from "./actor-world-transform";
 import { componentLabel } from "./component-label";
 import { blendPhysicsPose } from "./physics-interpolation";
 import { actorLocalPhysicsTransform, type PhysicsPoseTracker, type PhysicsWorldSync } from "./physics-sync";
@@ -102,34 +102,54 @@ export class RagdollWorldSync implements RuntimeSubsystem {
   /** The live actor by guid, as the World's own registry answers it; no per-call index over every actor. */
   private readonly findActor = (guid: string): Actor | undefined => this.host.world.findActor(guid);
 
+  /** The lists of a pass that is not inside another: writing a ragdoll's status refreshes its component, which syncs again. */
+  private readonly kept = newPass();
+  /** The pass under way. */
+  private pass: RagdollPass | null = null;
+  /** The source of the ragdoll under way (`describeSource`): compared, or copied, at once. */
+  private readonly described: unknown[] = [];
+  private readonly letGoUnlisted = (state: RagdollState, actor: Actor): void => { if (!this.pass!.actors.includes(actor)) this.letGo(state); };
+
   sync(): void {
+    const outer = this.pass;
+    this.pass = outer ? newPass() : this.kept;
+    try { this.syncPass(this.pass); } finally { this.pass = outer; }
+  }
+
+  private syncPass({ actors, components, counts, scales }: RagdollPass): void {
     const owners = componentOwners(this.host.world, "RagdollComponent");
     // A world without ragdolls allocates nothing per tick.
     if (owners.length === 0 && this.states.size === 0) return;
-    const candidates = new Map<Actor, { component: ActorComponent; count: number }>();
-    for (const actor of owners) {
+    actors.length = components.length = counts.length = 0;
+    for (let index = 0; index < owners.length; index += 1) {
+      const actor = owners[index]!;
       if (actor.destroyed || !this.host.eligible(actor)) continue;
       let component: ActorComponent | undefined;
       let count = 0;
-      for (const entry of actor.components) {
+      for (let at = 0; at < actor.components.length; at += 1) {
+        const entry = actor.components[at]!;
         if (entry.classId !== "RagdollComponent" || entry.destroyed || entry.owner !== actor || entry.getVariable("enabled") !== true) continue;
         component ??= entry;
         count++;
       }
-      if (component) candidates.set(actor, { component, count });
+      if (!component || actors.includes(actor)) continue;
+      actors.push(actor);
+      components.push(component);
+      counts.push(count);
     }
-    for (const [actor, state] of this.states) if (!candidates.has(actor)) this.letGo(state);
+    this.states.forEach(this.letGoUnlisted);
     // Only ragdoll owners are scanned, with enabled state read live, and unrelated actor
     // transforms stay untouched. Disabled ragdolls need no hierarchy preparation.
-    if (!candidates.size) return;
-    const transforms = composeActorWorldTransforms(this.findActor, candidates.keys());
-    for (const [actor, { component, count }] of candidates) {
+    if (!actors.length) return;
+    const transforms = scales.compose(this.findActor, actors);
+    for (let index = 0; index < actors.length; index += 1) {
+      const actor = actors[index]!, component = components[index]!, count = counts[index]!;
       const old = this.states.get(actor);
       const slotId = this.host.slot(actor);
       if (slotId === undefined) continue;
       const scale = transforms.get(actor.guid)?.scale ?? actor.transform.scale;
-      const descriptor = sourceDescriptor(actor, component, scale);
-      if (old?.component === component && old.slotId === slotId && sameDescriptor(old.descriptor, descriptor)) {
+      describeSource(actor, component, scale, this.described);
+      if (old?.component === component && old.slotId === slotId && sameDescriptor(old.descriptor, this.described)) {
         // Scripts may have been replaced since the bones were created.
         if (old.physics) this.host.physics().refreshContactReporting(actor);
         // A pending request waits for the renderer without a tick deadline: simulation keeps
@@ -139,7 +159,7 @@ export class RagdollWorldSync implements RuntimeSubsystem {
       }
       if (old) this.letGo(old);
       const state: RagdollState = {
-        actor, component, descriptor, slotId,
+        actor, component, descriptor: this.described.slice(), slotId,
         requestId: `ragdoll:${++this.sequence}:${actor.guid}:${component.guid}`,
         properties: null, phase: "pending", physics: null,
         pendingImpulse: { x: 0, y: 0, z: 0 },
@@ -450,15 +470,22 @@ function rootBone(bones: BoneHistory | null): Vec3 | null {
   return { x: bones.curr[at]!, y: bones.curr[at + 1]!, z: bones.curr[at + 2]! };
 }
 
-function sourceDescriptor(actor: Actor, component: ActorComponent, scale: Vec3): unknown[] {
-  const descriptor: unknown[] = [scale.x, scale.y, scale.z];
-  for (const name of ["enabled", "totalMass", "radius", "angularLimit", "linearDamping", "angularDamping", "friction", "restitution", "layer", "mask", "overlapMask", "collisionPreset"]) {
-    descriptor.push(component.getVariable(name));
-  }
+/** The ragdoll owners a pass found, each with its first enabled ragdoll and how many it has, and what places them. */
+type RagdollPass = { actors: Actor[]; components: ActorComponent[]; counts: number[]; scales: WorldTransformComposer };
+const newPass = (): RagdollPass => ({ actors: [], components: [], counts: [], scales: new WorldTransformComposer() });
+
+const SOURCE_VARIABLES = ["enabled", "totalMass", "radius", "angularLimit", "linearDamping", "angularDamping", "friction", "restitution", "layer", "mask", "overlapMask", "collisionPreset"] as const;
+
+/** Writes all that a ragdoll's bones are made from over `descriptor`, for `sameDescriptor`: asked at every tick. */
+function describeSource(actor: Actor, component: ActorComponent, scale: Vec3, descriptor: unknown[]): void {
+  descriptor.length = 0;
+  descriptor.push(scale.x, scale.y, scale.z);
+  for (let index = 0; index < SOURCE_VARIABLES.length; index += 1) descriptor.push(component.getVariable(SOURCE_VARIABLES[index]!));
   const names = component.getVariable("boneNames");
   descriptor.push(names);
-  if (Array.isArray(names)) descriptor.push(...names);
-  for (const mesh of actor.components) {
+  if (Array.isArray(names)) for (let index = 0; index < names.length; index += 1) descriptor.push(names[index]);
+  for (let index = 0; index < actor.components.length; index += 1) {
+    const mesh = actor.components[index]!;
     if (mesh.classId === "RagdollComponent") {
       descriptor.push(mesh, mesh.destroyed, mesh.owner, mesh.getVariable("enabled"));
     }
@@ -467,5 +494,4 @@ function sourceDescriptor(actor: Actor, component: ActorComponent, scale: Vec3):
     const { position, rotation, scale: localScale } = mesh.transform;
     descriptor.push(position.x, position.y, position.z, rotation.x, rotation.y, rotation.z, rotation.w, localScale.x, localScale.y, localScale.z);
   }
-  return descriptor;
 }

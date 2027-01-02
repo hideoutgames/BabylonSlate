@@ -136,8 +136,9 @@ function directCalls(module: DirectModule, at: number): Pick<HavokPhysicsWithBin
     HP_World_AddBody: (world: HP_WorldId, body: HP_BodyId, asleep: boolean) =>
       result(raw._HP_World_AddBody!(world[0], body[0], asleep ? 1 : 0)),
     HP_World_RemoveBody: (world: HP_WorldId, body: HP_BodyId) => result(raw._HP_World_RemoveBody!(world[0], body[0])),
-    HP_World_CastRayWithCollector(world: HP_WorldId, collector: HP_CollectorId, [start, end, filter, triggers, ignored]: RayCastInput) {
-      const floats = heap.HEAPF32, ints = heap.HEAP32;
+    // Each query's input is read by its places: taken apart by a pattern, it makes an iterator and an object for each.
+    HP_World_CastRayWithCollector(world: HP_WorldId, collector: HP_CollectorId, input: RayCastInput) {
+      const floats = heap.HEAPF32, ints = heap.HEAP32, start = input[0], end = input[1], filter = input[2], triggers = input[3], ignored = input[4];
       putVector(floats, f, start);
       putVector(floats, f + 3, end);
       ints[f + 6] = filter[0]; ints[f + 7] = filter[1];
@@ -145,8 +146,8 @@ function directCalls(module: DirectModule, at: number): Pick<HavokPhysicsWithBin
       heap.HEAP64[q + 5] = ignored[0];
       return result(raw._HP_World_CastRayWithCollector!(world[0], collector[0], at));
     },
-    HP_World_PointProximityWithCollector(world: HP_WorldId, collector: HP_CollectorId, [point, distance, filter, triggers, ignored]: PointProximityInput) {
-      const floats = heap.HEAPF32, ints = heap.HEAP32;
+    HP_World_PointProximityWithCollector(world: HP_WorldId, collector: HP_CollectorId, input: PointProximityInput) {
+      const floats = heap.HEAPF32, ints = heap.HEAP32, point = input[0], distance = input[1], filter = input[2], triggers = input[3], ignored = input[4];
       putVector(floats, f, point);
       floats[f + 3] = distance;
       ints[f + 4] = filter[0]; ints[f + 5] = filter[1];
@@ -154,8 +155,9 @@ function directCalls(module: DirectModule, at: number): Pick<HavokPhysicsWithBin
       heap.HEAP64[q + 4] = ignored[0];
       return result(raw._HP_World_PointProximityWithCollector!(world[0], collector[0], at));
     },
-    HP_World_ShapeProximityWithCollector(world: HP_WorldId, collector: HP_CollectorId, [shape, position, rotation, distance, triggers, ignored]: ShapeProximityInput) {
+    HP_World_ShapeProximityWithCollector(world: HP_WorldId, collector: HP_CollectorId, input: ShapeProximityInput) {
       const floats = heap.HEAPF32, ids = heap.HEAP64;
+      const shape = input[0], position = input[1], rotation = input[2], distance = input[3], triggers = input[4], ignored = input[5];
       ids[q] = shape[0];
       putVector(floats, f + 2, position);
       putQuaternion(floats, f + 5, rotation);
@@ -164,8 +166,9 @@ function directCalls(module: DirectModule, at: number): Pick<HavokPhysicsWithBin
       ids[q + 6] = ignored[0];
       return result(raw._HP_World_ShapeProximityWithCollector!(world[0], collector[0], at));
     },
-    HP_World_ShapeCastWithCollector(world: HP_WorldId, collector: HP_CollectorId, [shape, rotation, start, end, triggers, ignored]: ShapeCastInput) {
+    HP_World_ShapeCastWithCollector(world: HP_WorldId, collector: HP_CollectorId, input: ShapeCastInput) {
       const floats = heap.HEAPF32, ids = heap.HEAP64;
+      const shape = input[0], rotation = input[1], start = input[2], end = input[3], triggers = input[4], ignored = input[5];
       ids[q] = shape[0];
       putQuaternion(floats, f + 2, rotation);
       putVector(floats, f + 6, start);

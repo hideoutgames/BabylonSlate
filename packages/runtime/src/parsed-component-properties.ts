@@ -34,12 +34,12 @@ export class ParsedComponentProperties<T> {
    * Runs writes to variables the parser never reads. They advance the revision,
    * but an entry that was current beforehand stays current, so a component that
    * publishes its own outputs every tick does not reparse its settings. An entry
-   * already stale before the writes stays stale.
+   * already stale before the writes stays stale. `write` gets `from`, so one that runs at every tick needs no closure.
    */
-  writeUnparsed(component: ActorComponent, write: () => void): void {
+  writeUnparsed<A = undefined>(component: ActorComponent, write: (component: ActorComponent, from: A) => void, from?: A): void {
     const entry = this.entries.get(component);
     const current = entry !== undefined && entry.revision === component.variablesRevision;
-    write();
+    write(component, from as A);
     if (current) entry.revision = component.variablesRevision;
   }
 }

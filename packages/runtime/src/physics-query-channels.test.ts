@@ -197,8 +197,12 @@ describe("channel ignore lists", () => {
       expect(found("Static")).toEqual(["rock"]);
       expect(found("Dynamic")).toEqual(["pallet", "plank"]);
       expect(sync.channelListBuilds).toBe(2);
-      // A new body is listed by the next query.
+      // A new body is found by the next query; one that the channel ignores has its list made anew.
       spawn("pebble", 4, [rigid("static"), collider]);
+      sync.syncFromWorld(world);
+      expect(found("Static")).toEqual(["pebble", "rock"]);
+      expect(sync.channelListBuilds).toBe(2);
+      spawn("ball", 5, [rigid("dynamic"), collider]);
       sync.syncFromWorld(world);
       expect(found("Static")).toEqual(["pebble", "rock"]);
       expect(sync.channelListBuilds).toBe(3);

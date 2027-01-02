@@ -115,6 +115,10 @@ export class PhysicsConstraintSync {
     this.onUnjoined = onUnjoined;
   }
 
+  /** The constraints a pass found, by id. */
+  private readonly live: string[] = [];
+  private readonly removeGone = (_state: unknown, id: string): void => { if (!this.live.includes(id)) this.remove(id); };
+
   sync(options: {
     /** Whose constraint owners reconcile; none while no world is bound. */
     world: World | null;
@@ -136,13 +140,16 @@ export class PhysicsConstraintSync {
   }): void {
     const owners = options.world ? componentOwners(options.world, "PhysicsConstraintComponent") : [];
     if (owners.length === 0 && this.applied.size === 0) return;
-    const live = new Set<string>();
+    const live = this.live;
+    live.length = 0;
     // A failing constraint keeps its last usable joint; the others still
     // reconcile and absent joints are released before the failure is reported.
     let failure: Error | undefined;
-    for (const owner of owners) {
+    for (let index = 0; index < owners.length; index += 1) {
+      const owner = owners[index]!;
       if (owner.destroyed || options.findActor(owner.guid) !== owner || !options.eligible(owner)) continue;
-      for (const component of owner.components) {
+      for (let at = 0; at < owner.components.length; at += 1) {
+        const component = owner.components[at]!;
         if (component.destroyed || component.owner !== owner || component.classId !== "PhysicsConstraintComponent") continue;
         let identity = this.identities.get(component);
         if (identity?.owner !== owner) {
@@ -150,8 +157,8 @@ export class PhysicsConstraintSync {
           this.identities.set(component, identity);
         }
         const { id } = identity;
-        if (live.has(id)) continue;
-        live.add(id);
+        if (live.includes(id)) continue;
+        live.push(id);
         try {
           // Disabling must release a joint even while another authored field is invalid.
           if (component.getVariable("enabled") === false) {
@@ -230,7 +237,7 @@ export class PhysicsConstraintSync {
         }
       }
     }
-    for (const id of this.applied.keys()) if (!live.has(id)) this.remove(id);
+    this.applied.forEach(this.removeGone);
     if (failure) throw failure;
   }
 
@@ -262,8 +269,8 @@ export class PhysicsConstraintSync {
   private readProperties(component: ActorComponent): ConstraintProperties {
     const descriptor = this.propertyScratch;
     let length = 0;
-    for (const name of PROPERTY_NAMES) {
-      const value = component.getVariable(name);
+    for (let index = 0; index < PROPERTY_NAMES.length; index += 1) {
+      const value = component.getVariable(PROPERTY_NAMES[index]!);
       descriptor[length++] = value;
       if (value && typeof value === "object") {
         const vector = value as Record<string, unknown>;

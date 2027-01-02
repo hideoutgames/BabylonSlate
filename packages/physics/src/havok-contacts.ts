@@ -220,8 +220,8 @@ export class HavokContacts {
   /** Whether the pair still exists and reports, and each dynamic body of it (at least one) sleeps. */
   private asleepTogether(bodies: readonly [number, number]): boolean {
     let dynamic = false, reporting = false;
-    for (const hpBodyId of bodies) {
-      const record = this.host.bodies.get(this.host.bodyIdByHpId.get(hpBodyId) ?? "");
+    for (let index = 0; index < bodies.length; index += 1) {
+      const record = this.host.bodies.get(this.host.bodyIdByHpId.get(bodies[index]!) ?? "");
       if (!record) return false;
       reporting ||= record.reporting;
       if (record.desc.motionType !== "dynamic") continue;

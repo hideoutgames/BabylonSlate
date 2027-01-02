@@ -144,29 +144,45 @@ export class PhysicsBodyClassifier {
    * takes the actor over only while it simulates (`suppressActorBody`).
    */
   movementDrive(actor: Actor): MovementDrive | undefined {
-    let movement: ActorComponent | undefined;
-    let rigid: ActorComponent | undefined;
-    for (const component of actor.components) {
-      if (component.destroyed || component.owner !== actor) continue;
-      switch (component.classId) {
-        case "RigidBodyComponent":
-          rigid ??= component;
-          break;
-        case "WaterBuoyancyComponent":
-        case "NavAgentComponent":
-          return undefined;
-        case "MovementComponent":
-          if (movement) return undefined;
-          movement = component;
-          break;
-      }
-    }
-    if (!movement) return undefined;
+    if (!this.findMotor(actor)) return undefined;
+    const movement = this.motor!, rigid = this.motorBody;
     if (!rigid) return { component: movement, dynamic: false, mass: 1, gravityScale: 1 };
     const props = this.rigidProps(rigid);
     return props.motionType === "static" ? undefined
       : { component: movement, dynamic: props.motionType === "dynamic", mass: Math.max(props.mass, MIN_MOVEMENT_MASS),
         gravityScale: props.gravityScale };
+  }
+
+  /** Whether `movementDrive` gives the actor one. */
+  hasMovementDrive(actor: Actor): boolean {
+    return this.findMotor(actor) && (!this.motorBody || this.rigidProps(this.motorBody).motionType !== "static");
+  }
+
+  /** What `findMotor` found last. */
+  private motor: ActorComponent | undefined;
+  private motorBody: ActorComponent | undefined;
+
+  /** Finds the one Movement that may move the actor, and the Rigid Body it would move; false without one, or beside another motion owner. */
+  private findMotor(actor: Actor): boolean {
+    this.motor = this.motorBody = undefined;
+    const { components } = actor;
+    for (let index = 0; index < components.length; index += 1) {
+      const component = components[index]!;
+      if (component.destroyed || component.owner !== actor) continue;
+      switch (component.classId) {
+        case "RigidBodyComponent":
+          this.motorBody ??= component;
+          break;
+        case "WaterBuoyancyComponent":
+        case "NavAgentComponent":
+          return false;
+        case "MovementComponent":
+          if (this.motor) return false;
+          this.motor = component;
+          break;
+      }
+    }
+    return this.motor !== undefined;
   }
 
   rigidComponent(actor: Actor): ActorComponent | undefined {
