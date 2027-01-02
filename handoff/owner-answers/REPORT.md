@@ -374,4 +374,103 @@ Thirteen in the runtime, for each point of the brief that belongs to P2: off, on
    - *Recommended:* no. The name speaks of loading a save, and in a room every actor is new each time.
    - Yes: one setting for both ways of coming back.
 
+# 14. The fix rounds, and saves that hold streamed Scenes (P3)
+
+Every branch below holds main at `93c5fb3b24`. Take them in this order; each one contains the one before it, apart from the last two.
+
+| Branch | Head | What is new |
+| --- | --- | --- |
+| `agent/is-loading-game-s15ag` | `978f06f652` | C1 fixed, C2 on the page |
+| `agent/persistent-state-p1-s15ah` | `adbf62c9b6` | The merges only |
+| `agent/persistent-state-p2-s15al` | `86131d7e29` | S1 to S4 |
+| `agent/persistent-state-p3-s15at` | `4251f923d7` | P3, new branch |
+| `agent/play-class-by-text-s15ak` | `6c8c741f4c` | A Scene that only text names has its Classes |
+| `agent/hosts-parity-clean-s15aj` | `3f6eefd1bf` | The tests of the last review |
+
+When the last two meet, the paragraph in `docs/publishing/index.md` that begins "The same goes for a Class that a script names only by text" has to go. I have not done that, as neither branch holds the other.
+
+## C1: fixed
+
+When the load was held, On Game Loaded ran twice over values that a Begin Play had changed. It now runs once, after the saved values are back. Two tests failed first, with "Game finds 2 and 2": a pause of the host, and a Begin Play that waits for a Class.
+
+## C2: my choice, and a proposal that needs your yes
+
+**I built the page only.** It says to leave a variable that names a helper without a Save Game component out of the save. The other way changes what a load does, so I have not started it. It is question 1 below.
+
+**One sentence for the owner:** I recommend that a load leaves such a variable alone, because the helper that Begin Play has just made is there and working, and emptying the only reference to it breaks a game that did nothing wrong.
+
+## Class by text
+
+A Scene that nothing but text names now brings its Classes with it, and those of its parents. **Limit:** a Class that such a Scene finds only through an Asset Registry search of a folder is still not brought.
+
+## The hosts' tests
+
+- **Clocks:** ticks too long for the game to catch up with are left out of the measure. The time in the background is compared with the clocks before and after it. I proved that the test can fail by turning off the three places in the engine that each drop that time: with one or two of them off it rightly still passes, with all three it fails.
+- **Pictures:** the picture must show the red bars, or for the settings test more than a flat color, and differ between window sizes. In the settings test the game has a fixed resolution, so the second window is now larger and not merely taller.
+
+## Persistent State: S1 to S4
+
+A room of 1,000 actors, without drawing, on this machine. The figures after the change are the middle of three runs.
+
+| Milliseconds | Before | After |
+| --- | --- | --- |
+| Writing the room down, nothing happened in it | 37 in one piece | 14, longest step 2 |
+| Writing it down, every actor moved | 35 in one piece | 18, longest step 2 |
+| Putting the state in as it loads, nothing happened | 26 | 0.2 |
+| Putting it in, every actor moved | 22 in one piece | 11, longest step 1 |
+| Putting back what a Begin Play changed | 19 to 20 | 2 to 3 |
+| Memory, nothing happened | 924 KB | 41 bytes |
+| Memory, one in ten moved | 926 KB | 30 KB |
+| Memory, every actor moved | 946 KB | 298 KB |
+
+- **S1:** only what differs is encoded, one actor a step. The Scene is Unloading and stands still, but other scripts may still write to its actors, so the last step writes those again that changed since their turn.
+- **S2:** the kept state is text, and only the differences.
+- **S3 and S4:** the pages and the comment are as you asked.
+- **A small fault of my own, fixed:** a room inside a room that was unloaded by itself was not forgotten together with the outer one.
+
+## P3: what a save does now
+
+A save holds every streamed Scene with Persistent State on, loaded or not, and which were loaded. Load Game works in this order:
+
+1. It gets the files of the rooms it will load. If one does not come, the load fails and the game stays as it was.
+2. It restores the fields and the main Scene's actors.
+3. It replaces all kept state and removes the loaded rooms with Persistent State, without Destroyed.
+4. It loads them again, and those that were loaded at the save. The game stands still meanwhile, so no one falls.
+5. Their Begin Play and State Restored run, then On Game Loaded, then Completed.
+
+Rooms with the setting off are neither saved nor touched. A save from another main Scene restores no rooms. After the game was changed, what is gone is skipped with one warning for each room.
+
+**A fault that the tests found before it could ship:** spawned actors are numbered anew in each session, so a saved room could clash with, or point at, another actor. A save now gives them lasting names.
+
+**To know:**
+
+- A variable of the main Scene that names an actor in such a room is empty after a load. The page says to find the actor again in On Game Loaded.
+- An actor inside a room that runs Load Game itself never gets to Completed, as the load replaces it. The page says so.
+- **For Auto Load:** a room that a script had loaded by hand, with Auto Load also on, is not held by that script any more after Load Game. Auto Load unloads it once the player is far away. Keeping the hold needs a way to ask Auto Load for it and to give it back; I left its code alone.
+
+## Checks
+
+| Check | Is Loading and P1, `adbf62c9b6` | P2, `86131d7e29` | P3, `4251f923d7` | Class by text, `6c8c741f4c` |
+| --- | --- | --- | --- | --- |
+| Tests of every changed file | 15 files, 480 passed | 23 files, 831 passed | 24 files, 849 passed | 4 files, 77 passed |
+| All tests of the runtime | 294 files, 4,506 passed, 32 skipped | 295 files, 4,522 passed, 32 skipped | 296 files, 4,540 passed, 32 skipped | 291 files, 4,489 passed, 32 skipped |
+| Other packages that concern games | 6,138 passed, 8 skipped | 6,138 passed, 8 skipped | 6,138 passed, 8 skipped | 6,137 passed, 8 skipped |
+| Editor, Feature Test, docs, player | 2,611 passed, 13 skipped | 2,611 passed, 13 skipped | 2,611 passed, 13 skipped | 2,609 passed, 13 skipped |
+| Tooling | 316 of 316 | 316 of 316 | 316 of 316 | 316 of 316 |
+| Browser | 5 of 5 | 9 of 9 | running | 2 of 2 |
+| Types, eslint, public hygiene, import cycles | Clean | Clean | Clean | Clean |
+
+**Five runs in a row:** Persistent State 5 of 5; Class by text 5 of 5 before main was merged in; saved rooms pending; the six files of the hosts' tests 5 of 5 before main was merged in, each with all 9 tests, and 9 of 9 once after it.
+
+Not tried on a phone or tablet, nor with a room near the size limit of a save.
+
+## Questions for the owner
+
+1. **Should a load leave a variable alone that the save had to store as empty (C2)?**
+   - *Recommended:* yes. The save marks such a reference, and the second writing after Begin Play skips it, so the helper that Begin Play made stays known. It costs a mark in the save, and the variable keeps what Begin Play set instead of None.
+   - No: as now, with the advice on the page.
+2. **When a room is loaded now but was away at the save, should Load Game load it again?**
+   - *Recommended:* yes, as built and as the brief says. It comes back as it was saved.
+   - No: it goes away, exactly as at the save.
+
 Skills used: writing-tests, wait-efficiently.
