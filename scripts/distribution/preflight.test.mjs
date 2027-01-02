@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { preflight } from "./preflight.mjs";
+import { requiredVerifyJobs } from "../verification-policy.mjs";
 
 const sha = "a".repeat(40);
 const request = { channel: "test", platforms: "all", version: "1.0.0", sourceSha: sha, runNumber: 4, runAttempt: 1, workflowRef: "refs/heads/main", eventName: "workflow_dispatch", dryRun: true };
@@ -16,7 +17,7 @@ function fixture(patch = {}) {
       if (path === "/branches/main") return { protected: true, protection: { required_status_checks: { contexts: [] } } };
       if (path === "/rules/branches/main") return [];
       if (path.startsWith("/actions/workflows/verify.yml/runs")) return { workflow_runs: [{ id: 42, head_sha: sha, status: "completed", conclusion: "success", event: "push" }] };
-      if (path === "/actions/runs/42/jobs?per_page=100&filter=latest") return { jobs: ["static", "unit-packages", "unit-editor-logic", "unit-editor-dom", "unit", ...Array.from({ length: 6 }, (_, i) => `e2e (${i + 1})`)].map(name => ({ name, head_sha: sha, status: "completed", conclusion: "success" })) };
+      if (path === "/actions/runs/42/jobs?per_page=100&filter=latest") return { jobs: requiredVerifyJobs.map(name => ({ name, head_sha: sha, status: "completed", conclusion: "success" })) };
       if (path.startsWith("/git/ref/tags/") || path.startsWith("/releases/tags/")) return null;
       throw new Error(`Unexpected read ${path}`);
     },
