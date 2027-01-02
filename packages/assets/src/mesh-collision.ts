@@ -280,6 +280,13 @@ export function complexCollisionModelGuids(documents: Iterable<unknown>): Set<st
   return guids;
 }
 
+/** Whether a NavMesh in any of these documents is built while the game runs (Type Dynamic). */
+export function hasDynamicNavMesh(documents: Iterable<unknown>): boolean {
+  let dynamic = false;
+  eachComponent(documents, (classId, { type }) => { dynamic ||= classId === "NavMeshComponent" && type === "dynamic"; });
+  return dynamic;
+}
+
 /**
  * Model GUIDs whose triangles a Dynamic NavMesh may ask for while the game runs: every Model of a Mesh component that does
  * not leave navigation out, in any document, once one of them has such a NavMesh. A streamed Scene's Models are ground of

@@ -191,6 +191,7 @@ function flushComponentCommands(rt: RuntimeComposition): void {
   rt.renderEmitter.flushLights();
   rt.renderEmitter.flushComponentTransforms();
   rt.renderEmitter.flushTilemapCells();
+  rt.attachedSounds.sync();
 }
 
 /** Tick phase 5, after the frame id advanced. */

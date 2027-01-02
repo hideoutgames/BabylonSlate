@@ -32,9 +32,9 @@ export function navMeshAutoBakeProperties(
   for (const actor of scene.actors) {
     for (const component of actor.components) {
       if (component.classId !== "NavMeshComponent") continue;
-      if (!parseNavMeshActorSettings(component.properties).autoBakeOnSave) {
-        continue;
-      }
+      const { autoBakeOnSave, type } = parseNavMeshActorSettings(component.properties);
+      // A Dynamic one has no bake.
+      if (!autoBakeOnSave || type === "dynamic") continue;
       rows.push(component.properties);
     }
   }

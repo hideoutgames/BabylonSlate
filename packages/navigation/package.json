@@ -11,7 +11,7 @@
     "./chunk": "./src/chunk.ts",
     "./settings": "./src/settings.ts",
     "./bake": "./src/bake.ts",
-    "./dynamic": "./src/dynamic.ts",
+    "./dynamic": "./src/navigation-dynamic.ts",
     "./bake-worker": "./src/bake-worker.ts"
   },
   "scripts": {

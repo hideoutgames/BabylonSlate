@@ -4,6 +4,7 @@ import type { Actor, ActorComponent } from "@haptic/object-model";
 import { particleSystemGuidOf } from "./component-assets";
 import type { OwnerAdmission } from "./owner-admission";
 import { particleComponentOverrides } from "./particle-parameter-bindings";
+import type { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import { componentVoiceId, type RuntimeVoices } from "./runtime-voices";
 import type { ScriptHostServices } from "./script-host";
 
@@ -154,6 +155,7 @@ interface AudioHostDeps {
   emit(command: CommandMessage): void;
   /** The session's live voices and their fades (`RuntimeVoices`). */
   voices: Pick<RuntimeVoices, "isLive" | "fade" | "volumeOf" | "pitchOf" | "isPaused" | "setPaused" | "masterVolume" | "channelVolume">;
+  attachedSounds: Pick<RuntimeAttachedSounds, "attach">;
   /** Whether the game pause holds the voice (`GamePauseVoices.holds`): Resume Sound leaves such a voice held. */
   heldByGamePause(voiceId: string): boolean;
 }
@@ -165,6 +167,8 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
   return {
     playSound: (asset, volume, options) => {
       const level = Number(volume ?? 1);
+      const voiceId = options?.voiceId ?? deps.scriptVoiceId();
+      const place = options?.attach ? deps.attachedSounds.attach(voiceId, options.attach) : {};
       deps.emit({
         type: "playSound",
         assetGuid: String(asset ?? ""),
@@ -172,8 +176,10 @@ export function createAudioHostBindings(deps: AudioHostDeps): Pick<ScriptHostSer
         frameId: deps.frameId(),
         emitterActorGuid: options?.emitterActorGuid ?? null,
         loop: options?.loop,
-        voiceId: options?.voiceId ?? deps.scriptVoiceId(),
+        voiceId,
+        ...place,
         ...(options?.unplaced ? { unplaced: true } : {}),
+        ...(options?.nonSpatial ? { nonSpatial: true } : {}),
         ...(options?.location ? { location: options.location } : {}),
         ...(options?.pitch !== undefined && options.pitch !== 1 ? { pitch: options.pitch } : {}),
       });

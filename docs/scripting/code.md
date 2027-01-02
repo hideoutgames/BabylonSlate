@@ -259,7 +259,7 @@ override async beginPlay() {
   const hit = Engine.Physics.lineTrace({ x: 0, y: 2, z: 0 }, { x: 0, y: -10, z: 0 });
   if (hit.hit) this.log("ground at", hit.distance);
   await Engine.Timers.delay(1);
-  Engine.Audio.playSound(this.clickSound);
+  Engine.Audio.playSound2d(this.clickSound);
 }
 ```
 
@@ -285,7 +285,7 @@ To use an asset in code, choose **Copy Asset Reference** on it in the **Content 
 ```ts
 override async beginPlay() {
   const click = Engine.Assets.loadAsset<Audio>("assets/Sounds/Click.hasset#3f2a…");
-  Engine.Audio.playSound(click);
+  Engine.Audio.playSound2d(click);
 
   const enemy = Engine.Assets.loadAsset<Class>("assets/Enemy.class.hasset#91c4…");
   await Engine.Actor.spawnActor(enemy);

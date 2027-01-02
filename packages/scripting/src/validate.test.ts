@@ -544,7 +544,7 @@ describe("validateGraphs", () => {
         flowEntry(),
         {
           id: "play",
-          typeId: "audio.play",
+          typeId: "audio.playAttached",
           position: { x: 200, y: 0 },
           pins: [
             pin("execIn", "exec", "in", EXEC),

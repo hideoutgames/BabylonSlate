@@ -82,6 +82,11 @@ With no node selected, the **Inspector** shows these settings. Some apply to onl
 | Default Normals | **Model Normals** or **Flat Normals**, used when the Normal input is unconnected. Surface and Landscape. |
 | Use Material Attributes | The output node takes one wire with the whole surface in place of an input for each value. See [**Make Material Attributes**](../scripting/material/make-material-attributes.md). What was connected moves to one, and comes back when you turn it off: behind any other node, such as a blend, through a [**Break Material Attributes**](../scripting/material/break-material-attributes.md). Surface, Landscape and Decal. |
 | Bounds Padding (Local) | Enlarges culling bounds for Materials that move vertices, so displaced meshes do not vanish at screen edges. Surface and Landscape. |
+| Emit Light | Objects with this Material light what is near them. Off by default. Surface only. See [Light from glowing Materials](../graphics/lighting.md#light-from-glowing-materials). |
+| Light Color | With Emit Light on. **From Emissive** takes the color the Material shows, as long as colors and parameters alone decide it. **Custom** takes the one you pick. |
+| Custom Light Color | With Light Color on Custom. |
+| Light Intensity | With Emit Light on. Multiplies the light that the object's size and color give. Default 1. |
+| Light Range | With Emit Light on. How far past the object its light reaches, in centimetres. Default 500 (5 m). |
 
 Each domain has its own output node: [Material Output](../scripting/material/material-output.md) for Surface and Landscape, [Post-Process Output](../scripting/material/post-process-output.md), [Particle Output](../scripting/material/particle-output.md), [Text Output](../scripting/material/text-output.md), [Decal Output](../scripting/material/decal-output.md) and [User Interface Output](../scripting/material/user-interface-output.md).
 
