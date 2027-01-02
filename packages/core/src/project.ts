@@ -625,7 +625,7 @@ export type ActorDefaults = {
   tickInterval?: number;
   /** Keep ticking while a script has paused the game (Set Game Paused). */
   tickOnPause?: boolean;
-  /** Begin Play on Load: run Event Begin Play on an actor that Load Game makes, before its saved values are put back. */
+  /** Begin Play on Load: run Event Begin Play on an actor that Load Game makes, before its saved values are put back, or that comes back with a streamed Scene (Persistent State). */
   beginPlayOnLoad?: boolean;
   /**
    * Root Scale: X/Y/Z multipliers baked into the Class's top-level components in every template (placed and

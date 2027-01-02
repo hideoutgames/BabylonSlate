@@ -87,7 +87,7 @@ What does not:
 
 When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What cannot be kept, such as an object that **Event Begin Play** creates, stays as it makes it. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
 
-**Begin Play on Load** in a class's [Actor Defaults](../scripting/events.md#actor-defaults) is for save games: in a streamed scene every actor begins play each time.
+The first time a scene loads, every actor runs **Event Begin Play**. When the scene comes back, an actor whose class has **Begin Play on Load** off in its [Actor Defaults](../scripting/events.md#actor-defaults) does not run it, nor do its components: it is there as it was kept, and **Event On State Restored** still runs. The same goes for actors that were spawned there.
 
 Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
 

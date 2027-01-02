@@ -20,7 +20,7 @@ Runs once when an actor or one of its components starts playing.
 - Sounds and effects that play on start have begun before the first Begin Play of their actor, so a component can stop one there.
 - A component that destroys its actor there ends it: the other components and the actor do not begin play, and do not run [**Event On Actor Destroyed**](event-on-actor-destroyed.md).
 - An actor attached to another is an actor of its own: it runs after the components and the Begin Play of each actor before it.
-- An actor that [**Load Game**](load-game.md) makes runs it with its saved values, which are put back after it ([Begin Play after a load](../save-games.md#begin-play-after-a-load)). **Begin Play on Load** in the Actor Defaults of its class turns that off.
+- An actor that [**Load Game**](load-game.md) makes runs it with its saved values, which are put back after it ([Begin Play after a load](../save-games.md#begin-play-after-a-load)). **Begin Play on Load** in the Actor Defaults of its class turns that off, and likewise for a streamed Scene that comes back with [**Persistent State**](../../scenes/streaming.md#keep-a-scene-as-it-was).
 - A component added while the game runs begins play as it is added.
 - Placed actors run it before their first [**Event Tick**](event-tick.md). [**Get Delta Seconds**](get-delta-seconds.md) returns 0 there, because no frame has run yet.
 - Not available in Game Instance or subsystem classes; use [**Event On Init**](event-on-init.md) there.

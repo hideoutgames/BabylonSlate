@@ -384,6 +384,39 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
     } finally { game.runtime.stop(); }
   });
 
+  it("begins play on each actor as its Scene first loads, and as it comes back only where Begin Play on Load is on", async () => {
+    const begins = (name: string) => ({ onBeginPlay: `${say(`"${name} begins with " + self.getVariable("$gold") + " " + ctx.isLoading()`)} self.setVariable("$gold", 100);`, onStateRestored: say(`"${name} restored"`), onTick: say(`"${name} ticks"`) });
+    const gold = { variables: [variable("m-gold", "gold", "int", 5)] };
+    const off = { beginPlayOnLoad: false } as CompiledScript["actorDefaults"];
+    // Its component begins with it, or not at all. One in code turns the setting off itself.
+    const part = script("Part", { onBeginPlay: say(`"Part begins"`) }, { parentClassId: "ActorComponent" });
+    const withPart = at("still", 2, { classId: "Still" });
+    withPart.components.push({ ...createMeshComponent("part", "box"), classId: "Part", properties: {} });
+    const game = await play({ scenes: { room: room(at("busy", 1, { classId: "Busy" }), withPart) }, scripts: [script("Busy", begins("Busy"), gold as never), script("Still", begins("Still"), { ...gold, actorDefaults: off } as never), script("Made", begins("Made"), { ...gold, actorDefaults: off } as never), part, PLAYER] });
+    try {
+      const told = () => game.said().filter((line) => !line.endsWith("ticks"));
+      await game.load();
+      expect(told()).toEqual(["Busy begins with 5 false", "Part begins", "Still begins with 5 false"]);
+      (game.runtime as unknown as { scriptHost: { services: { spawnActor(classId: string, transform: undefined, owner: Actor): unknown } } }).scriptHost.services.spawnActor("Made", undefined, game.find("busy"));
+      await game.tick();
+      expect(told()).toEqual(["Made begins with 5 false"]);
+      for (const name of ["busy", "still", "Made"]) game.find(name).setVariable("$gold", 40);
+      for (let visit = 0; visit < 2; visit++) {
+        await game.reload();
+        const lines = game.said();
+        expect(lines.filter((line) => !line.endsWith("ticks"))).toEqual(["Busy begins with 40 true", "Busy restored", "Still restored", "Made restored"]);
+        // It is in the game all the same.
+        for (const name of ["Busy", "Still", "Made"]) expect(lines).toContain(`${name} ticks`);
+        expect(["busy", "still", "Made"].map((name) => game.find(name).getVariable("$gold"))).toEqual([40, 40, 40]);
+      }
+      await game.unload();
+      game.runtime.streams.clearPersistentState(game.target());
+      game.said();
+      await game.load();
+      expect(told()).toEqual(["Busy begins with 5 false", "Part begins", "Still begins with 5 false"]);
+    } finally { game.runtime.stop(); }
+  });
+
   it("leaves out a component added in play and an object made in play, with one warning for the Scene", async () => {
     const keeper = script("Keeper", { onBeginPlay: `self.setVariable("$bag", ctx.createObject("Bag")); self.setVariable("$loose", 5);` }, { variables: [variable("m-bag", "bag", "object", null, { typeClassId: "Bag" }), variable("m-n", "n")] } as never);
     const bag = script("Bag", {}, { parentClassId: "Object" });
