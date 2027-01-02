@@ -772,6 +772,7 @@ export function createHostMembers(host: HostMembersHost): HostContextMembers {
     getLocalDateNow: () => localCalendarDate(Date.now()),
     setGamePaused: (paused) => services.setGamePaused?.(paused === true),
     isGamePaused: () => services.isGamePaused?.() ?? false,
+    isLoading: () => services.isLoading?.() ?? false,
     setInputMode: (mode) => services.setInputMode?.(mode),
     getInputMode: () => services.getInputMode?.() ?? INPUT_MODE_LABELS[DEFAULT_INPUT_MODE],
     setMouseLock: (enabled) => services.setMouseLock?.(enabled === true),

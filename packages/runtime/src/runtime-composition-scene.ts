@@ -32,6 +32,8 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
     releaseAssets: (ownerGuid) => rt.assetPreloads.releaseOwner(ownerGuid),
     releaseScriptState: (owner) => rt.scriptHost.releaseObject(owner),
     activateScriptState: (owner) => rt.scriptHost.activateGlobalEvents(owner),
+    constructScript: (actor) => rt.scriptHost.construct(actor),
+    gameLoading: () => rt.gameLoading,
     ownerCreated: (owner) => rt.scriptHost.notePhysicsTickOwner(owner),
     prepareActorCreation: (actor) => rt.physics.forActor(actor)?.prepareForCreation(actor, rt.world),
     reportError: (error) => { rt.reportError(error); },
@@ -206,6 +208,7 @@ export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDr
       if (guid) void rt.assetPreloads.acquire([guid], actor.guid, { priority: "High" });
     },
     releaseClasses: (ownerId) => rt.assetPreloads.releaseOwner(ownerId),
+    gameLoading: () => rt.gameLoading,
     savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,

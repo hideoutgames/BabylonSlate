@@ -282,7 +282,7 @@ describe("runtime Save Game", () => {
       expect(hero(next.runtime).getVariable("loadedTarget")).toBe(restored);
       expect(hero(next.runtime).getVariable("parentId")).toBe("companion");
       expect(hero(next.runtime).getVariable("$targetComponent")).toBe(restored.components.find((component) => component.sourceId === "inventory"));
-      expect(restored.getVariable("begins")).toBeUndefined();
+      expect(restored.getVariable("begins")).toBe(1);
       expect(restored.getVariable("loadedHealth")).toBe(18);
       expect(extra.destroyed).toBe(true);
     } finally { next.runtime.stop(); }

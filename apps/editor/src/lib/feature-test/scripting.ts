@@ -122,6 +122,8 @@ const CLASS = {
   sceneWatcher: "FT_GameSceneWatcher",
   dataProbe: "FT_DataProbe",
   saveProbe: "FT_DataSaveProbe",
+  saveMark: "FT_DataSaveMark",
+  saveMarkQuiet: "FT_DataSaveMarkQuiet",
   streamLoader: "FT_StreamLoader",
   editorProbe: "FT_EditorProbe",
   editorMath: "FT_EditorMath",
@@ -2350,12 +2352,38 @@ async function saveDataProbe(
 }
 
 /**
+ * What the Save Probe spawns, saves, destroys and loads again: the load makes it, and its Event Begin Play runs with
+ * Is Loading on True. The quiet one turns Begin Play on Load off, so True never runs in it.
+ */
+async function saveSaveMarks(ctx: FeatureTestContext, materialGuid: string | null): Promise<void> {
+  for (const quiet of [false, true]) {
+    await saveClass(ctx, quiet ? CLASS.saveMarkQuiet : CLASS.saveMark, "Actor", classGraph({
+      components: [scaledMesh("prefab-mesh", "sphere", 0.2, materialGuid), comp("prefab-save", "SaveGameComponent", {})],
+      nodes: [
+        gNode("begin", "flow.event.beginPlay", 0, 0),
+        gNode("loading", "saveGame.isLoading", 220, 0),
+        quiet ? gNode("again", "debug.assert", 440, 100, { "default:condition": false, "default:message": "Save Mark Quiet began play on a load with Begin Play on Load off" })
+          : printText("again", 440, 100, "ft-data-save-mark", "Save Mark began play again as Load Game made it", 8),
+      ],
+      edges: [gExec("begin", "loading"), gWire("loading", "true", "again", "execIn")],
+      ...(quiet ? { actorDefaults: { beginPlayOnLoad: false } } : {}),
+    }), DATA_FOLDER);
+  }
+}
+
+/**
  * Load Game, increment the Visits Save Field, store a range and a curve in Structure Save Fields and a Tag and an
  * Enum member in their own fields, Save Game, then read them back and assert them; a Save Game Component keeps Visits.
  * It then clears Visits and runs Load Game again, asserting it reports the actors restored (the save is this Scene's),
- * the component restored Visits and the field reads what was saved.
+ * the component restored Visits and the field reads what was saved. That load also makes the two Save Marks again,
+ * which it spawned before the save and destroyed after it.
  */
 async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, font: string, materialGuid: string | null): Promise<PlacedClass> {
+  await saveSaveMarks(ctx, materialGuid);
+  const markAt = (x: number) => {
+    const [px, py, pz] = ctx.zone("scripting").at(x, 0.45, -9);
+    return { position: { x: px, y: py, z: pz }, rotation: { x: 0, y: 0, z: 0, w: 1 }, scale: { x: 1, y: 1, z: 1 } };
+  };
   const savedSpeed = savedSpeedField(types.speedMode.guid);
   const visits = varMember("ft-data-var-visits", "Visits", "int", 0);
   const savedRange = varMember("ft-data-var-saved-range", "SavedRange", "struct", { Min: 3, Max: 7 }, {
@@ -2398,6 +2426,12 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gNode("next-visits", "math.add", 440, 300, { aType: "int", bType: "int", "default:b": 1 }),
       setVar("set-visits", visits, 660, 0),
       gNode("store-visits", "saveGame.setField", 900, 0, VISITS_FIELD),
+      // Beside the probe (its place in the scene), and gone again before the load that makes them.
+      ...(["mark", "quiet"] as const).flatMap((id, index) => [
+        gNode(id, "actor.spawn", 660 + index * 240, 1560, { "default:classId": index ? CLASS.saveMarkQuiet : CLASS.saveMark,
+          "default:transform": markAt(index ? 10.2 : 8.8) }),
+        gNode(`end-${id}`, "actor.destroy", 1860 + index * 240, 1560),
+      ]),
       gNode("save", "saveGame.saveGame", 1140, 0),
       format("saved-text", 1380, 220, "Saved visits {visits}"),
       printText("saved", 1620, 0, "ft-data-save", undefined, 8),
@@ -2430,7 +2464,9 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gWire("get-saved-curve", "value", "store-curve", "value"),
       gExec("store-curve", "store-tag"),
       gExec("store-tag", "store-speed"),
-      gExec("store-speed", "save"),
+      ...gChain("store-speed", "mark", "quiet", "save"),
+      gWire("mark", "out", "end-mark", "target"),
+      gWire("quiet", "out", "end-quiet", "target"),
       gWire("save", "completed", "assert-range", "execIn"),
       gWire("stored-range", "value", "stored-bounds", "in"),
       gWire("stored-bounds", "Min", "clamp-stored", "min"),
@@ -2444,7 +2480,7 @@ async function saveSaveProbe(ctx: FeatureTestContext, types: ScriptingTypes, fon
       gExec("assert-tag", "assert-speed"),
       gWire("stored-speed", "value", "assert-speed", "actual"),
       gExec("assert-speed", "saved"),
-      ...gChain("saved", "clear-visits"),
+      ...gChain("saved", "end-mark", "end-quiet", "clear-visits"),
       gWire("clear-visits", "execOut", "reload", "execIn"),
       gWire("reload", "completed", "assert-reloaded-visits", "execIn"),
       gWire("reloaded-visits", "value", "assert-reloaded-visits", "actual"),

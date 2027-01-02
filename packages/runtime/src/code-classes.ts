@@ -1,6 +1,6 @@
 import type { InfiniteLoopCounter } from "@haptic/debugger";
 import { CODE_COMPONENT_CLASS_ID, CODE_COMPONENT_CLASS_PROPERTY, classVariableKey } from "@haptic/core";
-import { Actor, ActorComponent, codeBaseMembersFor, codeBaseTicksOnPause, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject, type GameInstance } from "@haptic/object-model";
+import { Actor, ActorComponent, codeBaseBeginsOnLoad, codeBaseMembersFor, codeBaseTicksOnPause, codeReferenceBasesOf, engineClassAncestry, engineScriptApiFor, hydrateClassVariableValue, EngineObject, type GameInstance } from "@haptic/object-model";
 import { camelCaseName } from "@haptic/scripting";
 import { deliverCodeResult, missingCodeResult, type CodeCall } from "./code-results";
 import type { CompiledScript, LoadedScript, ScriptContext } from "./script-context-types";
@@ -63,6 +63,16 @@ function defineTickOnPause(prototype: object): void {
     configurable: true,
     get(this: Instance) { return this.self.tickOnPause; },
     set(this: Instance, value: unknown) { this.self.tickOnPause = value === true; },
+  });
+}
+
+/** `beginPlayOnLoad`: the actor's own Begin Play on Load, which a graph Class sets in its Class Defaults. */
+function defineBeginPlayOnLoad(prototype: object): void {
+  type Instance = { self: Actor };
+  Object.defineProperty(prototype, "beginPlayOnLoad", {
+    configurable: true,
+    get(this: Instance) { return this.self.beginPlayOnLoad; },
+    set(this: Instance, value: unknown) { this.self.beginPlayOnLoad = value !== false; },
   });
 }
 
@@ -803,6 +813,7 @@ export class CodeClassTable {
     // A base that ticks has `tickEnabled` (on) and `tickInterval` (seconds; 0: every frame), read by `tick` each frame.
     if (members.some((member) => member.eventType === CODE_TICK_EVENT_TYPE)) defineTickProperties(base.prototype);
     if (codeBaseTicksOnPause(engineClassId)) defineTickOnPause(base.prototype);
+    if (codeBaseBeginsOnLoad(engineClassId)) defineBeginPlayOnLoad(base.prototype);
     for (const member of members) {
       const fallback = member.fallback;
       const method = fallback === undefined

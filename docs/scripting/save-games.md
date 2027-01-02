@@ -51,7 +51,7 @@ A **Set Save** node given a value its field cannot hold, such as text for an Int
 
 ## Save actors
 
-To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. An actor starts at rest where a load or [New Game](class/new-game.md) puts it; its speed is not saved. Actors spawned during play are saved too, and a load creates them again. If your game spawns such an actor itself in every session, give it the same ID each time with [Register Save Actor](class/register-save-actor.md), so that a load restores that one instead of replacing it. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. Restored actors do not run Event Begin Play again; to let them react to a load, bind them to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
+To save an actor's position and selected variables, add a [Save Game](../components/save-game.md) component to it (**Add Component > General > Save Game**) and pick what to save. A moving physics body saves where its last physics step left it, not the pose drawn between steps. An actor starts at rest where a load or [New Game](class/new-game.md) puts it; its speed is not saved. Actors spawned during play are saved too, and a load creates them again. If your game spawns such an actor itself in every session, give it the same ID each time with [Register Save Actor](class/register-save-actor.md), so that a load restores that one instead of replacing it. [Event On Game Loaded](class/event-on-game-loaded.md) runs on the Game Instance and Game Subsystems after a load has restored them. An actor that the load makes runs its [Event Begin Play](class/event-begin-play.md) ([Begin Play after a load](#begin-play-after-a-load)). To let an actor that is still there react to a load, bind it to an [Event Dispatcher](event-dispatchers.md) that the Game Instance calls from On Game Loaded.
 
 Saved actors belong to the scene that is active when you save, and a load restores them only in that scene. In any other scene it loads the fields alone ([Games with several levels](#games-with-several-levels)). Actors in streamed scenes and Scene Layers are not saved. Store progress that spans scenes in Save Game fields.
 
@@ -80,6 +80,35 @@ A save also loads after you change the level it was made in. The load restores t
 - An actor whose saved parent is attached to it now keeps the parent and the place it has.
 
 Classes that have not loaded yet are no problem: **Load Game** loads what the spawned actors of the save need before it restores them. Only a Class that the game has and cannot load or spawn, for example because its code has an error, stops the load with `incompatible`. The error message names the Class and the reason. Nothing is restored then, and the game stays as it is.
+
+## Begin Play after a load
+
+Every actor that **Load Game** makes runs its [Event Begin Play](class/event-begin-play.md): a spawned actor of the save, and a placed one that your game had destroyed. An actor that is there already does not run it again. [Is Loading](class/is-loading.md) runs **True** in it.
+
+- **The saved values are there first.** A Begin Play that picks a color by the saved **Team** sees the team of the save.
+- **They are put back afterwards.** Once all of these actors have begun play, every actor of the save and every Save Game field has its saved value again, also where a Begin Play changed it. So an enemy that fills up its **Health** in Begin Play comes back with the health it was saved with, and a count that each enemy adds itself to stays right. What is not saved keeps what Begin Play made of it. Past a [Delay](class/delay.md) in Begin Play, a graph writes what it likes.
+- **Event On Game Loaded** runs after that.
+- To leave it out for a Class, turn **Begin Play on Load** off in its [Actor Defaults](events.md#actor-defaults). Its actors then come back with their saved values alone.
+
+[New Game](class/new-game.md) runs no **Event Begin Play**.
+
+## Actors that spawn others
+
+An actor that spawns another one in its [Event Begin Play](class/event-begin-play.md) can put [Is Loading](class/is-loading.md) in between:
+
+1. Connect **Event Begin Play** to **Is Loading**.
+2. Connect its **False** output to [Spawn Actor](class/spawn-actor.md).
+
+Then the actor spawns it in the ordinary course of the game, and not in the Begin Play that a load runs. Leave **True** empty, or use it for what has to happen after a load only.
+
+If the spawned actor has a [Save Game](../components/save-game.md) component, a load never leaves two of them, with **Is Loading** or without: the save holds that actor, so one that a Begin Play spawned, before the load or during it, is removed without its [Event On Actor Destroyed](class/event-on-actor-destroyed.md). Save the variable that names it too, and it names the one of the save.
+
+Without the component, the save does not know the spawned actor. An actor that the load makes spawns it again, which is what you want for a weapon that is the same each time: connect it to **True** as well, or leave **Is Loading** out. Two things to watch:
+
+- **Leave the variable that names it out of the save.** A save cannot name such an actor, so it stores the variable as empty. After a load that empty value replaces what **Event Begin Play** set: the weapon is there, but its owner no longer knows it. Untick the variable in the owner's Save Game component, and it keeps the new one.
+- **Spawn it at once.** What is spawned after a [Delay](class/delay.md), or only once its class has loaded, comes after the saved values are back. An actor with a Save Game component spawned that late stays beside the one of the save. Keep **Preload Class** on in **Spawn Actor**, and use **Is Loading** in front of a Delay.
+
+[New Game](class/new-game.md) removes the spawned actors with the component and runs no **Event Begin Play**, so spawn them again after it if your game needs them.
 
 ## Games with several levels
 

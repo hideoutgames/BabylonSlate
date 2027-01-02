@@ -1213,6 +1213,7 @@ Nodes for Class graphs: the event graphs and functions of Objects, Actors, compo
 | [Get Save Data](get-save-data.md) | Returns the current values of the default Save Game as one record. |
 | [Get Save Field](get-save-field.md) | Returns the value of a Save Game field, chosen by its permanent field ID. |
 | [List Saves](list-saves.md) | Lists the saved slots of a profile. |
+| [Is Loading](is-loading.md) | Runs **True** while the game loads a save, and **False** at any other time. |
 | [Load Game](load-game.md) | Restores the game from a saved slot. |
 | [New Game](new-game.md) | Resets the game's save data to its defaults, ready for a fresh playthrough. |
 | [Register Save Actor](register-save-actor.md) | Gives a spawned actor a persistent ID, so that loading a save restores the one your game spawned instead of replacing it. |

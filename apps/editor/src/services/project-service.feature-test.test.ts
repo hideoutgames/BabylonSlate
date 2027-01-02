@@ -1361,6 +1361,8 @@ describe("FeatureTest starter", () => {
       "FT_AudioMixProbe read the mixer and set FT_AudioCues to 0.5",
       // Materials: a chained Material Instance's own and inherited parameters, set and reset.
       "FT_MatParameterProbe read, set and reset FT_MatSurfaceInstanceMetal's Roughness",
+      // Save Game: the actor that the probe saved and destroyed begins play as Load Game makes it.
+      "Save Mark began play again as Load Game made it",
       // Physics: Line Trace Distance onto a static box, Box Overlap Actors counting the untouched stack.
       "FT_PhysQueryProbe traced the Ramp Bumper and overlapped 15 stack boxes",
       // Movement drives a weightless body up in its first second; the overlay pit holds all its boxes once settled.

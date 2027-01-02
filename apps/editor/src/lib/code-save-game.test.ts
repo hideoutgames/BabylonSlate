@@ -270,10 +270,11 @@ describe("Save Games from Code", () => {
       params: [{ name: "fromVersion", type: "number", source: { kind: "arg", key: "fromVersion" } }] });
   });
 
-  it("name the hand-written field functions where the field nodes are excluded", () => {
+  it("name the hand-written functions where their nodes are excluded", () => {
     const api = codeNodeApi();
     const reasons = Object.fromEntries(api.excluded.filter((entry) => entry.id.startsWith("saveGame.")).map((entry) => [entry.id, entry.reason]));
     expect(reasons).toEqual({
+      "saveGame.isLoading": "It answers by the output that runs: use Engine.SaveGame.isLoading (hand-written), which returns a Bool.",
       "saveGame.getField": "Its field is set up in the node: use Engine.SaveGame.getSaveField (hand-written), which takes the field's name.",
       "saveGame.setField": "Its field is set up in the node: use Engine.SaveGame.setSaveField (hand-written), which takes the field's name.",
       "saveGame.migrationGetField": "Its field is set up in the node: use Engine.SaveGame.getMigrationField (hand-written), which takes the field's name.",
@@ -289,6 +290,27 @@ describe("Save Games from Code", () => {
     expect(code.errors).toEqual([]);
     // The version 1 save's 7 coins, counted in hundreds then.
     expect(code.lines).toEqual(["coins 700"]);
+  });
+
+  it("tells from isLoading that a load is running, and not after an await", async () => {
+    const source = `export default class Progress extends GameInstance {
+  override async gameLoaded() {
+    this.log("in the event", Engine.SaveGame.isLoading());
+    await Engine.Timers.delay(0.01);
+    this.log("later", Engine.SaveGame.isLoading());
+  }
+
+  override async init() {
+    this.log("at the start", Engine.SaveGame.isLoading());
+    await Engine.SaveGame.loadGame();
+    this.log("completed", Engine.SaveGame.isLoading());
+  }
+}`, storage = new MemoryStorage();
+    await savedAtVersion1(storage, 7);
+    const code = await play(await compiled([{ name: "Progress", parent: "GameInstance", source }]), "Progress", storage, VERSION_1, true);
+    expect(code.errors).toEqual([]);
+    expect(code.lines.slice(0, 2)).toEqual(["at the start false", "in the event true"]);
+    expect(code.lines.slice(2).sort()).toEqual(["completed false", "later false"]);
   });
 
   it("runs the several levels example of the Classes in Code page: the fields load in Level 1, then the actors in the saved Level 2", async () => {

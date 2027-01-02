@@ -22,7 +22,7 @@ import { GUIDE_OWNERS } from "../lib/documentation-targets";
 /** Open Class tabs override saved ancestor Actor Defaults. */
 const CLASS_KINDS = ["graph"] as const;
 
-type ActorDefaultFlag = "generateHitEvents" | "generateOverlapEvents" | "tickOnPause";
+type ActorDefaultFlag = "generateHitEvents" | "generateOverlapEvents" | "tickOnPause" | "beginPlayOnLoad";
 
 /** The defaults a Class document carries for its instances. */
 type ClassDefaults = Pick<SerializedGraph, "actorDefaults" | "gameInstanceDefaults">;
@@ -181,6 +181,11 @@ export function ActorDefaultsGrid({
           ...flagRow("tickOnPause", "Tick on Pause"),
           description: "Keep ticking, with this actor's components, Delays and tweens, while the game is paused.",
         },
+        // No save holds what is in a Scene Layer.
+        ...(ancestors.includes("SceneLayerActor") ? [] : [{
+          ...flagRow("beginPlayOnLoad", "Begin Play on Load"),
+          description: "Run Event Begin Play on an actor that Load Game makes, before its saved values are put back.",
+        }]),
         {
           id: "actorTags",
           kind: "tag-container",

@@ -15,6 +15,7 @@ import {
   type TickContext,
   type World,
 } from "@haptic/object-model";
+import type { GameLoading } from "./game-loading";
 import { CODE_COMPONENT_CLASS_ID } from "@haptic/core";
 import type { SceneLayers } from "./scene-layers";
 import type { SceneStreams } from "./scene-streams";
@@ -39,6 +40,10 @@ interface OwnerAdmissionHost {
    * now on (`ScriptHost.activateGlobalEvents`), also before its own Begin Play or On Init has run.
    */
   activateScriptState(owner: EngineObject): void;
+  /** Before `beginPlayOnLoad` of an actor is read: a Code class sets it in its constructor (`ScriptHost.construct`). */
+  constructScript?(actor: Actor): void;
+  /** Whether a save is being restored, and by it this owner (`GameLoading`). Absent for a host without saves. */
+  gameLoading?(): GameLoading;
   /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
   ownerCreated?(owner: EngineObject): void;
   /** Right before the Begin Play of an actor's components and its own: its physics body is created if no physics pass has made it yet. */
@@ -74,6 +79,8 @@ interface WaitingGroup {
 
 /** Keys of the groups that have neither a Scene Layer nor a streamed Scene. */
 const MAIN_SCENE = "main scene", UNGATED = "ungated";
+
+const inSceneLayer = (owner: EngineObject): boolean => owner instanceof SceneLayer || !!actorOf(owner)?.sceneLayerId;
 
 /** The actor `owner` is, belongs to as a component, or is a material of; null for any other object. */
 function actorOf(owner: EngineObject): Actor | null {
@@ -266,10 +273,12 @@ export class OwnerAdmission {
       for (const component of actor.components) if (!component.destroyed && component.classId !== CODE_COMPONENT_CLASS_ID) this.host.activateScriptState(component);
     }
     if (!owner.destroyed && owner !== actor) this.host.activateScriptState(owner);
-    // Restored actors already contain checkpoint values. Begin Play must not
-    // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
-    // runs after restoration.
-    if (this.host.saveBoundaryActive()) {
+    const loading = this.host.gameLoading?.(), ofRestore = loading?.makes === true;
+    if (ofRestore && actor && !actor.destroyed && !inSceneLayer(owner)) this.host.constructScript?.(actor);
+    // An actor that a load makes has its saved values by now: it begins play once the load is done, which then puts
+    // them back (`SaveGameWorld.settle`), unless its Class turned Begin Play on Load off. So does one in a Scene Layer
+    // (a Layer Component's content), which no save holds. What New Game makes again does not begin play.
+    if (this.host.saveBoundaryActive() && !inSceneLayer(owner) && !(ofRestore && actor?.beginPlayOnLoad)) {
       this.created.add(owner);
       this.join(owner, actor);
       return;
@@ -285,7 +294,7 @@ export class OwnerAdmission {
       // One of its components has destroyed the actor: neither the others nor the actor begin play any more.
       if (actor && actor.destroyQueued && !this.entered.get(actor)) return;
       this.created.add(owner);
-      this.guard(create);
+      if (loading) loading.event(ofRestore, () => this.guard(create)); else this.guard(create);
       // After Begin Play: the first Event Physics Tick never runs ahead of it.
       this.join(owner, actor);
     });
@@ -301,15 +310,17 @@ export class OwnerAdmission {
   /**
    * An owner's authored destruction: dropped queued work, and On Destroyed only after its creation ran. Its script
    * state goes either way, after On Destroyed (which may still Call its dispatchers): an owner destroyed before Begin
-   * Play, during a save boundary or without a script still had dispatcher bindings others made to it.
+   * Play, during a save boundary or without a script still had dispatcher bindings others made to it. A load removes
+   * actors without a word, as it makes them, but for what is in a Scene Layer, which no save holds.
    */
   runDestroyed(owner: EngineObject, destroy: () => void): void {
     this.host.releaseAssets(owner.guid);
     this.drop(owner);
     try {
-      if (this.host.saveBoundaryActive()) return;
+      if (this.host.saveBoundaryActive() && !inSceneLayer(owner)) return;
       if (!this.created.has(owner)) return;
-      this.guard(destroy);
+      const loading = this.host.gameLoading?.();
+      if (loading?.makes) loading.event(true, () => this.guard(destroy)); else this.guard(destroy);
       // The owner still counts as valid in its hook, so it may have asked for more.
       this.host.releaseAssets(owner.guid);
     } finally {
@@ -345,6 +356,9 @@ export class OwnerAdmission {
       this.drainActor(actor);
     } else this.flush();
   }
+
+  /** Runs what waits for an actor and its components, its Begin Play included, as far as it may run. */
+  beginActor(actor: Actor): void { this.drainActor(actor); }
 
   drop(owner: EngineObject): void {
     const waiting = this.pending.get(owner);

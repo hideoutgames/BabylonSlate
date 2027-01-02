@@ -123,6 +123,12 @@ export function codeBaseTicksOnPause(base: string): boolean {
   return engineClassAncestry(base).some((id) => id === "Actor" || id === "GameInstance");
 }
 
+/** Whether a Code class of engine base `base` has `beginPlayOnLoad`: an actor that a save can hold. */
+export function codeBaseBeginsOnLoad(base: string): boolean {
+  const ancestry = engineClassAncestry(base);
+  return ancestry.includes("Actor") && !ancestry.includes("SceneLayerActor");
+}
+
 const DELTA_SECONDS: EngineScriptPin = { name: "deltaSeconds", typeId: "float", direction: "out" };
 
 /**

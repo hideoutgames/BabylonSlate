@@ -9,6 +9,7 @@ import { RuntimeDataCatalog } from "./data-catalog";
 import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, SaveGameService, TimelineClipAssetCatalogEntry } from "@haptic/core";
 import type { SessionBoundaries, RuntimeSaveGameOptions } from "./session-boundaries";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
+import { GameLoading } from "./game-loading";
 import { RuntimeAssetPreloads } from "./asset-preloads";
 import type { ParticlesFinishedReason, RuntimeAssetLoadState, RuntimeAssetPreloadHostResult } from "@haptic/core";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
@@ -339,6 +340,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly spriteClips = new SpriteClipTrace();
   /** Each actor's shown sprite frame as last sent with its 2D light casters (`spriteLightKey`). */
   private readonly spriteLightKeys = new WeakMap<Actor, unknown>();
+  readonly gameLoading = new GameLoading();
   readonly assetPreloads = new RuntimeAssetPreloads(command => this.emit(command));
   /** Blocking Scene stream and asset loads hold the simulation here; a settled hold resumes it. */
   readonly blocks = new SimulationBlocks({
