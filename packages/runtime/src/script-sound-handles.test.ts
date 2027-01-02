@@ -7,6 +7,7 @@ import type { GraphEdge, GraphNode } from "@haptic/scripting";
 import { createDefaultNodeRegistry } from "@haptic/scripting-nodes";
 import { createInProcessRuntime } from "./driver";
 import { GamePauseVoices } from "./runtime-game-pause";
+import { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import { RuntimeVoices } from "./runtime-voices";
 import { ScriptHost } from "./script-host";
 import { compileClassScript, graphNode, startGraphScenario, wire } from "./testing/graph-scenario";
@@ -22,7 +23,8 @@ function soundContext(heldByGamePause: (voiceId: string) => boolean = () => fals
   const host = new ScriptHost({
     log: () => {}, print: () => {}, destroyActor: () => {}, reportError: () => {}, delay: async () => {},
     executeConsoleCommand: () => ({ success: true, output: "" }),
-    ...createAudioHostBindings({ frameId: () => 7, scriptVoiceId: () => voices.scriptVoiceId(), emit, voices, heldByGamePause }),
+    ...createAudioHostBindings({ frameId: () => 7, scriptVoiceId: () => voices.scriptVoiceId(), emit, voices, heldByGamePause,
+      attachedSounds: new RuntimeAttachedSounds({ isLive: (voiceId) => voices.isLive(voiceId), findActor: () => undefined, emit }) }),
   });
   const hero = new Actor({ classId: "Hero", guid: "hero" });
   return { ctx: host.createContext(hero, 0, 0), host, hero, voices, commands, emit };
@@ -31,7 +33,7 @@ function soundContext(heldByGamePause: (voiceId: string) => boolean = () => fals
 describe("Sound Handle nodes", () => {
   it("reads a playing sound's volume, mid-fade included, and 0 once it has stopped", () => {
     const { ctx, voices, emit } = soundContext();
-    const sound = ctx.playSound("clip", 0.5);
+    const sound = ctx.playSound2D("clip", 0.5);
     expect(ctx.getSoundVolume(sound)).toBe(0.5);
 
     ctx.fadeInSound(sound, 2, 0.8);
@@ -44,7 +46,7 @@ describe("Sound Handle nodes", () => {
 
   it("plays at full volume, and reads so, when Volume is not a number", () => {
     const { ctx, commands } = soundContext();
-    const sound = ctx.playSound("clip", Number.NaN);
+    const sound = ctx.playSound2D("clip", Number.NaN);
     expect(commands[0]).toMatchObject({ type: "playSound", volume: 1 });
     expect(ctx.getSoundVolume(sound)).toBe(1);
   });
@@ -54,14 +56,14 @@ describe("Sound Handle nodes", () => {
     const helmet = new ActorComponent({ classId: "ActorComponent", guid: "helmet" });
     hero.attachComponent(helmet);
     for (const owner of [hero, helmet, new GameInstance({ classId: "GameInstance", guid: "game" })])
-      host.createContext(owner, 0, 0).playSound("clip", 1);
+      host.createContext(owner, 0, 0).playSoundAttached("clip");
     expect(commands.map((command) => command.type === "playSound" ? [command.emitterActorGuid, command.unplaced] : null))
       .toEqual([["hero", undefined], ["hero", undefined], ["game", true]]);
   });
 
   it("names each script voice by its handle and drives it through the handle", () => {
     const { ctx, voices, commands, emit } = soundContext();
-    const first = ctx.playSound("clip", 0.5);
+    const first = ctx.playSound2D("clip", 0.5);
     const located = ctx.playSoundAtLocation("clip", { x: 1, y: 2, z: 3 }, 1, 2);
     expect([first, located]).toEqual([{ Id: 1 }, { Id: 2 }]);
     expect(commands.map((command) => command.type === "playSound" ? [command.voiceId, command.emitterActorGuid, command.location, command.pitch] : null))
@@ -101,22 +103,46 @@ describe("Sound Handle nodes", () => {
     expect(commands).toEqual([]);
   });
 
+  it("plays Play Sound 2D with no place, from any owner, and drives it through its handle as any sound", () => {
+    const { ctx, host, commands, voices } = soundContext();
+    const click = ctx.playSound2D("click", 0.5, 2);
+    expect(commands).toEqual([expect.objectContaining({ type: "playSound", assetGuid: "click", volume: 0.5, pitch: 2, voiceId: "script:1", nonSpatial: true,
+      // Its owner still decides when the game pause holds it and a Scene change ends it.
+      emitterActorGuid: "hero" })]);
+    // Whether it loops is the asset's own setting.
+    expect(commands[0]).toMatchObject({ loop: undefined });
+    host.createContext(new GameInstance({ classId: "GameInstance", guid: "game" }), 0, 0).playSound2D("click");
+    expect(commands.at(-1)).toMatchObject({ emitterActorGuid: "game", nonSpatial: true, volume: 1 });
+    expect(ctx.playSound2D("")).toEqual({ Id: 0 });
+
+    commands.length = 0;
+    ctx.pauseSound(click);
+    expect([ctx.isSoundPaused(click), ctx.isSoundPlaying(click), ctx.getSoundPitch(click)]).toEqual([true, true, 2]);
+    ctx.resumeSound(click);
+    ctx.setSoundVolume(click, 0.25);
+    ctx.setSoundPitch(click, 1);
+    ctx.fadeInSound(click, 1, 1);
+    ctx.fadeOutSound(click, 0);
+    expect(commands.map((command) => command.type)).toEqual(["setVoicePaused", "setVoicePaused", "setVoiceGain", "setVoicePitch", "setVoiceGain", "setVoiceGain", "stopSound"]);
+    expect(voices.isLive("script:1")).toBe(false);
+  });
+
   it("plays from the actor when a component's script or a Function Library it calls plays the sound", () => {
     const { host, hero, commands } = soundContext();
     const gun = new ActorComponent({ classId: "Gun", guid: "gun" });
     hero.attachComponent(gun);
-    host.createContext(gun, 0, 0).playSound("clip");
+    host.createContext(gun, 0, 0).playSoundAttached("clip");
     host.createContext(gun, 0, 0).playSoundAtLocation("clip", { x: 1, y: 2, z: 3 });
     // A static function has no self, only the object that called it.
-    host.createContext(null, 0, 0, {}, { callerOwner: gun }).playSound("clip");
-    host.createContext(null, 0, 0).playSound("clip");
+    host.createContext(null, 0, 0, {}, { callerOwner: gun }).playSoundAttached("clip");
+    host.createContext(null, 0, 0).playSoundAttached("clip");
     expect(commands.map((command) => command.type === "playSound" ? command.emitterActorGuid : null)).toEqual(["hero", "hero", "hero", null]);
   });
 
   it("plays at the Pitch Multiplier given and reads it back as the voice plays it, 0 once it has stopped", () => {
     const { ctx, commands } = soundContext();
-    const plain = ctx.playSound("clip", 1);
-    const raised = ctx.playSound("clip", 1, 2);
+    const plain = ctx.playSound2D("clip", 1);
+    const raised = ctx.playSound2D("clip", 1, 2);
     expect(commands.map((command) => command.type === "playSound" ? command.pitch : null)).toEqual([undefined, 2]);
     expect([ctx.getSoundPitch(plain), ctx.getSoundPitch(raised)]).toEqual([1, 2]);
     // The host plays a pitch multiplier between 0.25 and 4.
@@ -128,7 +154,7 @@ describe("Sound Handle nodes", () => {
 
   it("pauses and resumes a playing sound where it is, its fade waiting with it", () => {
     const { ctx, voices, commands, emit } = soundContext();
-    const sound = ctx.playSound("clip", 1);
+    const sound = ctx.playSound2D("clip", 1);
     ctx.fadeOutSound(sound, 2);
     commands.length = 0;
     ctx.pauseSound(sound);
@@ -160,7 +186,7 @@ describe("Sound Handle nodes", () => {
   it("leaves a sound the game pause holds held on Resume Sound, and the game pause's end leaves a paused sound paused", () => {
     const held = new Set<string>(["script:1"]);
     const { ctx, voices, commands } = soundContext((voiceId) => held.has(voiceId));
-    const sound = ctx.playSound("clip", 1);
+    const sound = ctx.playSound2D("clip", 1);
     ctx.pauseSound(sound);
     ctx.resumeSound(sound);
     expect(commands.filter((command) => command.type === "setVoicePaused")).toEqual([]);
@@ -195,7 +221,7 @@ describe("Sound Handle nodes", () => {
 });
 
 describe("Sound nodes in a compiled graph", () => {
-  it("fade, set, pause and resume the sound Play Sound returned, and read it back", async () => {
+  it("fade, set, pause and resume the sound Play Sound 2D returned, and read it back", async () => {
     const registry = createDefaultNodeRegistry();
     const nodes: GraphNode[] = [graphNode(registry, "begin", "flow.event.beginPlay")];
     const edges: GraphEdge[] = [];
@@ -203,7 +229,7 @@ describe("Sound nodes in a compiled graph", () => {
     const then = (id: string, type: string, inputs: Record<string, unknown> = {}) => {
       nodes.push(graphNode(registry, id, type, Object.fromEntries(Object.entries(inputs).map(([pin, value]) => [`default:${pin}`, value]))));
       edges.push(wire(previous, "execOut", id, "execIn"));
-      if (type.startsWith("audio.") && type !== "audio.play") edges.push(wire("play", "handle", id, "handle"));
+      if (type.startsWith("audio.") && type !== "audio.play2D") edges.push(wire("play", "handle", id, "handle"));
       previous = id;
     };
     /** Prints Get Sound Volume, then Get Sound Pitch. */
@@ -215,7 +241,7 @@ describe("Sound nodes in a compiled graph", () => {
         edges.push(wire(`${id}-${pin}`, pin, `${id}-${pin}-print`, "value"));
       }
     };
-    then("play", "audio.play", { asset: "clip", volume: 0.25 });
+    then("play", "audio.play2D", { asset: "clip", volume: 0.25 });
     read("played");
     then("in", "audio.fadeIn", { duration: 1, volume: 7 });
     then("half", "timers.delay", { duration: 0.5 });
@@ -251,7 +277,7 @@ describe("A fade on a slow device", () => {
     const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, onCommand: (command) => commands.push(command),
       playScene: { ...createDefaultScene(), actors: [createActor("hero", "Hero", { classId: "Hero" })] } });
     await runtime.loadScripts([{ assetGuid: "hero-script", classId: "Hero", parentClassId: "Actor", anchors: [],
-      source: 'export function onBeginPlay(ctx) { ctx.fadeInSound(ctx.playSound("clip", 1), 1, 1); }',
+      source: 'export function onBeginPlay(ctx) { ctx.fadeInSound(ctx.playSound2D("clip", 1), 1, 1); }',
       entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }] }]);
     runtime.realizePlayWorld();
     runtime.start();

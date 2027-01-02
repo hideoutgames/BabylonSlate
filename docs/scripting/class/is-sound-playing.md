@@ -20,4 +20,4 @@ Returns whether a sound is still playing.
 
 ## Notes
 
-- True from **Play Sound** until the sound ends, is stopped or has faded out. A looping sound plays until it is stopped.
+- True from the node that plays the sound until the sound ends, is stopped or has faded out. A looping sound plays until it is stopped.

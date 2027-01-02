@@ -136,7 +136,12 @@ export const INPUT_GAMEPAD_AXIS_NAMES = [
   "Left Stick Y",
   "Right Stick X",
   "Right Stick Y",
+  // Named apart from the buttons the same triggers are.
+  "Left Trigger Axis",
+  "Right Trigger Axis",
 ] as const;
+/** The trigger axes, from 0 at rest to 1 pulled through: how far each is pressed as a button. By axis, its button. */
+export const INPUT_GAMEPAD_TRIGGER_AXES: readonly (readonly [axis: number, button: number])[] = [[4, 6], [5, 7]];
 /** `mouseAxis` codes: how far the mouse moved, right and up positive. */
 const MOUSE_AXES = [
   ["MouseX", "x", "Mouse X"],

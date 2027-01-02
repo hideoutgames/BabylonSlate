@@ -468,6 +468,7 @@ export function createSnapshots(rt: RuntimeComposition, options: RuntimeDriverOp
     canPublish: () => rt.admission.canTickScene() || rt.admission.hasReadyLayers(),
     applyOverlayLayouts: () => rt.overlay.applyLayouts(),
     retireDetachedStreams: () => rt.streams.retireDetached(),
+    soundPlaceLeft: (actor) => rt.attachedSounds.placeLeft(actor),
     removedActors: () => rt.behaviourTrees.emitSnapshot(true),
     recorder: () => rt.ticks.recorder,
     profilePublish: (milliseconds) => rt.ticks.profilePublish(milliseconds),

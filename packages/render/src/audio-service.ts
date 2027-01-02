@@ -10,6 +10,7 @@ import {
   computeDopplerPlaybackRate,
   createDefaultAudioPayload,
   decodeAudioReverbChunk,
+  flattenAudioReverbField,
   interpolateAudioReverb,
   isDryAudioReverbFallback,
   mimeForAudioBytes,
@@ -28,7 +29,8 @@ import {
   type ResolvedSoundAttenuation,
   type SoundAttenuationLibraryEntry,
 } from "@haptic/assets";
-import type { CommandMessage } from "@haptic/bridge";
+import type { CommandMessage, VoiceOffset } from "@haptic/bridge";
+import { multiplyQuatsRaw, rotateVectorRawInto, UNITS_PER_METRE } from "@haptic/core";
 import type { AudioDebugVoiceSnapshot } from "./audio-debug";
 import { AudioBufferCache } from "./audio-buffer-cache";
 import { assetMessageLabel, reasonSuffix } from "./asset-message-label";
@@ -43,6 +45,10 @@ import type {
 
 const EMPTY_AUDIO_BYTES = new Uint8Array(0);
 /** Where a spatial voice's panner sits until a pose lands on it. */
+/** In a 2D Scene a sound points somewhere on X and Y from a twentieth of a degree off Z: less is what rounding leaves of a turn. */
+const LEAST_AIM = 1e-3;
+/** And is beside the listener from a hundredth of a millimetre. */
+const LEAST_DISTANCE = 1e-5 * UNITS_PER_METRE;
 const ORIGIN_POSE: Readonly<AudioPose> = { x: 0, y: 0, z: 0 };
 
 export type AudioDiagnostic = {
@@ -124,6 +130,7 @@ type QueuedCommand = Extract<
   | { type: "stopSound" }
   | { type: "setVoiceGain" }
   | { type: "setVoicePitch" }
+  | { type: "setVoiceOffset" }
   | { type: "setVoicePaused" }
   | { type: "setChannelVolume" }
   | { type: "setGlobalVolume" }
@@ -150,6 +157,16 @@ type LiveVoice = {
   assetPitch: number;
   /** Play Sound at Location: the fixed spatial position used instead of the emitter's pose. */
   fixedPose: AudioPose | null;
+  /** Play Sound Attached: where the voice is on its emitter, null at the emitter itself. */
+  offset: VoiceOffset | null;
+  /** The emitter's place as the voice was played, for the time no snapshot has one. */
+  emitterPlace: AudioPose | null;
+  /** The bone or socket of its emitter's model it follows. */
+  bone: string | null;
+  /** The point of the world it starts at, until its bone is there to take it along (`offset`). */
+  boneWorld: VoiceOffset | null;
+  /** Where that puts the voice now: scratch of `voiceEmitterPose`. */
+  offsetPose: AudioPose | null;
   reverbSend: boolean;
   muffleThroughWalls: boolean;
   previousPose: AudioPose | null;
@@ -235,6 +252,7 @@ function isAudioCommand(command: CommandMessage): command is QueuedCommand {
     command.type === "stopSound" ||
     command.type === "setVoiceGain" ||
     command.type === "setVoicePitch" ||
+    command.type === "setVoiceOffset" ||
     command.type === "setVoicePaused" ||
     command.type === "setChannelVolume" ||
     command.type === "setGlobalVolume"
@@ -260,6 +278,29 @@ type PlaySoundCommand = Extract<CommandMessage, { type: "playSound" }>;
 function finitePose(location: PlaySoundCommand["location"]): AudioPose | null {
   if (!location || ![location.x, location.y, location.z].every(Number.isFinite)) return null;
   return { x: location.x, y: location.y, z: location.z };
+}
+
+/** Play Sound Attached's offset, or null (the emitter itself) when absent or not finite. */
+function finiteOffset(offset: VoiceOffset | undefined): VoiceOffset | null {
+  return offset && [offset.x, offset.y, offset.z, offset.qx, offset.qy, offset.qz, offset.qw].every(Number.isFinite) ? offset : null;
+}
+
+/** `offset` from `emitter`, in its axes, written to `into`. */
+function offsetPlace(emitter: AudioPose, offset: VoiceOffset, into: AudioPose): AudioPose {
+  const turn = { x: emitter.qx ?? 0, y: emitter.qy ?? 0, z: emitter.qz ?? 0, w: emitter.qw ?? 1 };
+  const at = rotateVectorRawInto(turn, offset.x, offset.y, offset.z, { x: 0, y: 0, z: 0 });
+  const facing = multiplyQuatsRaw(turn, { x: offset.qx, y: offset.qy, z: offset.qz, w: offset.qw });
+  into.x = emitter.x + at.x; into.y = emitter.y + at.y; into.z = emitter.z + at.z;
+  into.qx = facing.x; into.qy = facing.y; into.qz = facing.z; into.qw = facing.w;
+  return into;
+}
+
+/** Where `place` is from `emitter`, in its axes: what `offsetPlace` takes back to it. */
+function offsetFrom(emitter: AudioPose, place: VoiceOffset): VoiceOffset {
+  const back = { x: -(emitter.qx ?? 0), y: -(emitter.qy ?? 0), z: -(emitter.qz ?? 0), w: emitter.qw ?? 1 };
+  const at = rotateVectorRawInto(back, place.x - emitter.x, place.y - emitter.y, place.z - emitter.z, { x: 0, y: 0, z: 0 });
+  const turn = multiplyQuatsRaw(back, { x: place.qx, y: place.qy, z: place.qz, w: place.qw });
+  return { x: at.x, y: at.y, z: at.z, qx: turn.x, qy: turn.y, qz: turn.z, qw: turn.w };
 }
 
 /** What the voice cap ranks a voice by, and the queue a play that waits for the first gesture. */
@@ -336,6 +377,9 @@ export class AudioService {
   /** Latest pose of each emitter slot; see {@link collectEmitterSlots}. */
   private readonly slotPoses = new Map<number, AudioPose>();
   private emitterPoseSource: ((slotId: number) => AudioPose | undefined) | null = null;
+  private bonePoseSource: ((slotId: number, bone: string) => AudioPose | undefined) | null = null;
+  /** Where each waiting play's sound was as its emitter went, before it could start. */
+  private readonly departed = new WeakMap<PlaySoundCommand, AudioPose>();
   private readonly voices = new Map<string, LiveVoice>();
   /**
    * Streamed voices still starting (their media element loading). They hold no place on the command chain, so other
@@ -363,6 +407,12 @@ export class AudioService {
    */
   private listenerKnown = false;
   private reverbField: AudioReverbField | null = null;
+  /** The field as it was baked; `reverbField` is it as the Scene hears it (`setTwoDScene`). */
+  private bakedReverb: AudioReverbField | null = null;
+  /** A 2D Scene: sounds and the listener are on X and Y alone, whatever their depth. */
+  private twoDScene = false;
+  /** A pose on the plane, reused between voices. */
+  private readonly flatPose: AudioPose = { x: 0, y: 0, z: 0 };
   /** The listener pose the backend last took (null: none landed yet), in a store reused between writes. */
   private sentListener: AudioPose | null = null;
   private readonly sentListenerStore: AudioPose = { x: 0, y: 0, z: 0 };
@@ -592,9 +642,36 @@ export class AudioService {
   }
 
   setReverbField(bytes: Uint8Array | null | undefined): void {
-    this.reverbField = bytes ? decodeAudioReverbChunk(bytes) : null;
+    this.bakedReverb = bytes ? decodeAudioReverbChunk(bytes) : null;
+    this.applyReverbField();
+  }
+
+  private applyReverbField(): void {
+    this.reverbField = this.bakedReverb && this.twoDScene ? flattenAudioReverbField(this.bakedReverb) : this.bakedReverb;
     this.refreshReverbWet();
     this.refreshSpatialVoices(false);
+  }
+
+  /**
+   * Whether the Scene that plays is a 2D one, where Z-Order only says what is drawn in front: distance, side, Doppler,
+   * walls and reverb then count X and Y alone, the listener's too. Sounds that play on hear the new Scene's way.
+   */
+  setTwoDScene(twoD: boolean): void {
+    if (this.twoDScene === twoD) return;
+    this.twoDScene = twoD;
+    if (twoD) this.listener = { ...this.listener, z: 0 };
+    // A change of depth between the two is no movement.
+    for (const voice of this.voices.values()) voice.previousPose = null;
+    this.applyReverbField();
+  }
+
+  /** `pose` as the Scene hears it. In a 2D Scene the result holds until the next call. */
+  private heard(pose: AudioPose): AudioPose {
+    return this.twoDScene ? Object.assign(copyPose(pose, this.flatPose), { z: 0 }) : pose;
+  }
+
+  private distance(a: AudioPose, b: AudioPose): number {
+    return Math.hypot(a.x - b.x, a.y - b.y, this.twoDScene ? 0 : a.z - b.z);
   }
 
   setProjectAudioSettings(settings: {
@@ -628,8 +705,30 @@ export class AudioService {
   }
 
   /** Despawn: a voice outliving its emitter must not follow the slot's next owner. */
-  forgetActorSlot(actorGuid: string, slotId: number): void {
-    if (this.actorSlots.get(actorGuid) === slotId) this.actorSlots.delete(actorGuid);
+  forgetActorSlot(actorGuid: string, slotId: number, left?: VoiceOffset): void {
+    if (this.actorSlots.get(actorGuid) !== slotId) return;
+    for (const voice of this.voices.values()) {
+      if (voice.emitterActorGuid !== actorGuid || !voice.spatial || voice.fixedPose) continue;
+      const place = this.voiceEmitterPose(voice);
+      if (place) voice.fixedPose = { ...place };
+    }
+    for (const plays of this.pendingPlays.values()) for (const command of plays) if (command.emitterActorGuid?.trim() === actorGuid) this.keepPlace(command, slotId, finiteOffset(left));
+    this.actorSlots.delete(actorGuid);
+  }
+
+  /** A play that still waits loses its emitter: its sound starts where that `left` it, which the page may not have drawn. */
+  private keepPlace(command: PlaySoundCommand, slotId: number, left: AudioPose | null): void {
+    const bone = command.emitterBone ? this.bonePoseSource?.(slotId, command.emitterBone) : undefined;
+    if (!bone && command.emitterWorld) {
+      this.departed.set(command, { ...command.emitterWorld });
+      return;
+    }
+    const emitter = bone ?? left ?? this.emitterPoseSource?.(slotId) ?? finiteOffset(command.emitterPlace);
+    if (!emitter) return;
+    const moved = this.queue.find((waiting) => waiting.type === "setVoiceOffset" && waiting.voiceId === command.voiceId);
+    const offset = command.emitterWorld ? offsetFrom(emitter, command.emitterWorld)
+      : finiteOffset((moved?.type === "setVoiceOffset" && moved.offset) || command.emitterOffset);
+    this.departed.set(command, offset ? offsetPlace(emitter, offset, { x: 0, y: 0, z: 0 }) : { ...emitter });
   }
 
   handleCommand(command: CommandMessage): void {
@@ -699,7 +798,7 @@ export class AudioService {
   /** A waiting play as the voice cap would rank it, but for its distance, which nothing has placed yet. */
   private rankOf(command: PlaySoundCommand): VoiceRank {
     const audio = normalizeAudioPayload(this.library.audio.get(command.assetGuid) ?? createDefaultAudioPayload());
-    const attenuation = audio.soundAttenuationGuid ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
+    const attenuation = audio.soundAttenuationGuid && command.nonSpatial !== true ? this.attenuations.get(audio.soundAttenuationGuid) : undefined;
     const placed = finitePose(command.location) !== null || (!!command.emitterActorGuid?.trim() && command.unplaced !== true);
     return {
       spatial: attenuation && placed ? spatialPlayOptions(attenuation) : null,
@@ -801,7 +900,8 @@ export class AudioService {
     }
   }
 
-  private applyListener(pose: AudioPose): void {
+  private applyListener(given: AudioPose): void {
+    const pose = this.twoDScene ? { ...given, z: 0 } : given;
     this.listener = pose;
     this.listenerKnown = true;
     if (this.sentListener && samePose(this.sentListener, pose)) return;
@@ -809,7 +909,41 @@ export class AudioService {
     this.sentListener = landed ? copyPose(pose, this.sentListener ?? this.sentListenerStore) : null;
   }
 
-  private sendVoicePose(voice: LiveVoice, pose: AudioPose): void {
+  /**
+   * Where a voice's panner goes. In a 2D Scene it stands before the listener by the voice's Inner Radius, a metre at
+   * least: a sound is near the middle within it, moves to the side past it, and never jumps from ear to ear as it passes.
+   */
+  private pannerPose(voice: LiveVoice, pose: AudioPose): AudioPose {
+    if (!this.twoDScene) return { ...pose };
+    const panner = { ...pose, z: Math.max(voice.spatial?.innerRadius ?? 0, UNITS_PER_METRE) };
+    return voice.spatial?.cone ? this.aimedFlat(panner) : panner;
+  }
+
+  /**
+   * `panner`, which stands before the listener, turned so that the angle its Cone is judged by is the one on X and Y
+   * between where the sound points and the listener. A sound that points along Z, as a Sprite does as it stands, or is
+   * where the listener is, has none: it is heard as from in front of it.
+   */
+  private aimedFlat(panner: AudioPose): AudioPose {
+    const { qx = 0, qy = 0, qz = 0, qw = 1 } = panner;
+    const facing = { x: 2 * (qx * qz + qw * qy), y: 2 * (qy * qz - qw * qx) };
+    const to = { x: this.listener.x - panner.x, y: this.listener.y - panner.y, z: -panner.z };
+    const aimed = Math.hypot(facing.x, facing.y), away = Math.hypot(to.x, to.y);
+    const angle = aimed < LEAST_AIM || away < LEAST_DISTANCE ? 0
+      : Math.acos(Math.min(1, Math.max(-1, (facing.x * to.x + facing.y * to.y) / (aimed * away))));
+    // Any direction at that angle from the listener does: the one in the plane of the listener's direction and up.
+    const distance = Math.hypot(to.x, to.y, to.z), flat = Math.hypot(to.x, to.z);
+    const ahead = { x: to.x / distance, y: to.y / distance, z: to.z / distance };
+    const up = { x: -ahead.y * to.x / flat, y: flat / distance, z: -ahead.y * to.z / flat };
+    const aim = { x: ahead.x * Math.cos(angle) + up.x * Math.sin(angle), y: ahead.y * Math.cos(angle) + up.y * Math.sin(angle), z: ahead.z * Math.cos(angle) + up.z * Math.sin(angle) };
+    // The turn that takes forward (+Z) there; half a turn about Y for straight back.
+    const length = Math.hypot(aim.x, aim.y, 1 + aim.z);
+    if (length < 1e-6) return Object.assign(panner, { qx: 0, qy: 1, qz: 0, qw: 0 });
+    return Object.assign(panner, { qx: -aim.y / length, qy: aim.x / length, qz: 0, qw: (1 + aim.z) / length });
+  }
+
+  private sendVoicePose(voice: LiveVoice, heard: AudioPose): void {
+    const pose = this.twoDScene ? this.pannerPose(voice, heard) : heard;
     if (voice.sentPose && samePose(voice.sentPose, pose)) return;
     voice.sentPose = this.backend.setVoicePose(voice.voiceId, pose) ? copyPose(pose, voice.sentPose) : null;
   }
@@ -838,11 +972,7 @@ export class AudioService {
    */
   private distanceGain(spatial: AudioSpatialPlayOptions, position: AudioPose): number {
     if (!this.listenerKnown) return 0;
-    const listener = this.listener;
-    return computeAttenuationGain(
-      Math.hypot(position.x - listener.x, position.y - listener.y, position.z - listener.z),
-      spatial,
-    );
+    return computeAttenuationGain(this.distance(position, this.listener), spatial);
   }
 
   /** Whether a listener pose has arrived; until one has, spatial voices are silent. */
@@ -878,6 +1008,14 @@ export class AudioService {
    */
   setEmitterPoseSource(source: ((slotId: number) => AudioPose | undefined) | null): void {
     this.emitterPoseSource = source;
+  }
+
+  /**
+   * Where a bone or socket of a slot's model is: `source(slotId, bone)`, undefined while that model has none of that
+   * name. The returned object may be reused by the next call.
+   */
+  setBonePoseSource(source: ((slotId: number, bone: string) => AudioPose | undefined) | null): void {
+    this.bonePoseSource = source;
   }
 
   /**
@@ -959,11 +1097,12 @@ export class AudioService {
     this.decodedLoads.clear();
     this.retiredClipKeys.clear();
     this.library = emptyLibrary();
-    this.reverbField = null;
+    this.reverbField = this.bakedReverb = null;
     this.sessionChannelVolumes.clear();
     this.actorSlots.clear();
     this.slotPoses.clear();
     this.emitterPoseSource = null;
+    this.bonePoseSource = null;
     this.backend.dispose();
     this.sentListener = null;
     this.listenerKnown = false;
@@ -976,7 +1115,6 @@ export class AudioService {
     this.lastGain = null;
     this.lastDistance = null;
     this.wet = 0;
-    this.reverbField = null;
     this.lastSnapshotAt = null;
     this.showAudioDebug = false;
     this.publishStats();
@@ -1056,6 +1194,17 @@ export class AudioService {
       this.sendVoiceRate(voice, voice.pitch);
       return;
     }
+    if (command.type === "setVoiceOffset") {
+      const voice = this.voices.get(command.voiceId);
+      if (!voice) return;
+      // Let go of its emitter, it stays in the world where that and the last offset had it.
+      if (command.offset === null) {
+        const place = this.voiceEmitterPose(voice);
+        if (place) voice.fixedPose = { ...place };
+        else voice.emitterActorGuid = null;
+      } else voice.offset = finiteOffset(command.offset);
+      return;
+    }
     let ticket: StartTicket | void = undefined;
     try {
       if (!this.stoppedPlays.has(command)) ticket = await this.play(command, generation);
@@ -1118,8 +1267,8 @@ export class AudioService {
     command: PlaySoundCommand,
     generation: number,
   ): Promise<StartTicket | void> {
-    if (!this.prepareAsset) return this.playPrepared(command, generation);
-    const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+    if (!this.prepareAsset) return this.playPrepared(command, this.voiceIdOf(command), generation);
+    const voiceId = this.voiceIdOf(command);
     const controller = new AbortController();
     this.preparingVoices.get(voiceId)?.abort(new Error("Audio voice replaced during loading."));
     this.preparingVoices.set(voiceId, controller);
@@ -1136,7 +1285,7 @@ export class AudioService {
       });
       await Promise.race([acquire, cancelled]);
       controller.signal.throwIfAborted();
-      return await this.playPrepared({ ...command, voiceId }, generation, owned);
+      return await this.playPrepared(command, voiceId, generation, owned);
     } catch (error) {
       if (!controller.signal.aborted && this.isCurrent(generation)) this.onDiagnostic?.({
         code: "audio.load_failed", assetGuid: command.assetGuid,
@@ -1149,8 +1298,13 @@ export class AudioService {
     }
   }
 
+  private voiceIdOf(command: PlaySoundCommand): string {
+    return command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+  }
+
+  /** `command` is the one that was sent, never a copy: what is noted while it waits (`departed`) is noted on it. */
   private async playPrepared(
-    command: PlaySoundCommand, generation: number,
+    command: PlaySoundCommand, voiceId: string, generation: number,
     sourceOwner?: { transferred: boolean; release?: () => void; signal?: AbortSignal },
   ): Promise<StartTicket | void> {
     const assetGuid = command.assetGuid;
@@ -1162,7 +1316,6 @@ export class AudioService {
     const clip = pickWeightedAudioClip(payload.clips, drawOr(command.clipRoll, this.random));
     const assetPitch = resolveAudioPitch(payload, drawOr(command.pitchRoll, this.random));
     const pitch = assetPitch * clampPitchMultiplier(command.pitch ?? 1);
-    const fixedPose = finitePose(command.location);
     const cacheKey = this.clipKey(assetGuid, clip.chunkId);
     const streamed = resolved.playbackMode === "streamed";
     let decoded: Uint8Array = EMPTY_AUDIO_BYTES;
@@ -1242,9 +1395,10 @@ export class AudioService {
       this.cache.pin(cacheKey);
     }
 
-    const voiceId = command.voiceId?.trim() || `voice-${++this.voiceSeq}`;
+    // Read now that nothing is left to wait for: its actor may have gone while the clip loaded.
+    const fixedPose = finitePose(command.location) ?? this.departed.get(command) ?? null;
     this.stopVoice(voiceId);
-    const attenuation = payload.soundAttenuationGuid
+    const attenuation = payload.soundAttenuationGuid && command.nonSpatial !== true
       ? (this.attenuations.get(payload.soundAttenuationGuid) ?? null)
       : null;
     const emitter = command.emitterActorGuid?.trim() || null;
@@ -1273,6 +1427,11 @@ export class AudioService {
       pitch,
       assetPitch,
       fixedPose,
+      offset: finiteOffset(command.emitterOffset),
+      emitterPlace: finiteOffset(command.emitterPlace),
+      bone: command.emitterBone?.trim() || null,
+      boneWorld: finiteOffset(command.emitterWorld),
+      offsetPose: null,
       reverbSend: resolved.environmentReverb,
       muffleThroughWalls: resolved.muffleThroughWalls,
       previousPose: null,
@@ -1301,7 +1460,7 @@ export class AudioService {
       ...(spatial ? { attenuation: voice.attenuation } : {}),
       loop,
       spatial,
-      ...(startPose ? { pose: { ...startPose } } : {}),
+      ...(startPose ? { pose: this.pannerPose(voice, startPose) } : {}),
       reverbSend: resolved.environmentReverb,
       clipChunkId: clip.chunkId,
     };
@@ -1557,13 +1716,8 @@ export class AudioService {
         this.sendVoiceMuffle(voice, 0);
         continue;
       }
-      const slotId =
-        voice.emitterActorGuid !== null
-          ? this.actorSlots.get(voice.emitterActorGuid)
-          : undefined;
-      const pose =
-        voice.fixedPose ?? (slotId !== undefined ? this.slotPoses.get(slotId) : undefined);
-      if (!pose) {
+      const placed = this.voiceEmitterPose(voice);
+      if (!placed) {
         this.lastDistance = null;
         this.sendVoiceMuffle(voice, 0);
         // The panner stays where the last pose that landed put it (at the origin before any did).
@@ -1578,13 +1732,11 @@ export class AudioService {
         }
         continue;
       }
+      const pose = this.heard(placed);
       this.sendVoicePose(voice, pose);
       this.refreshVoiceMuffle(voice, pose);
       this.sendVoiceAttenuation(voice, voice.spatial, pose);
-      const dx = pose.x - this.listener.x;
-      const dy = pose.y - this.listener.y;
-      const dz = pose.z - this.listener.z;
-      this.lastDistance = Math.hypot(dx, dy, dz);
+      this.lastDistance = this.distance(pose, this.listener);
       const doppler = voice.spatial.doppler;
       // Doppler uses snapshot dt only: a listener-only refresh (dt === 0) must
       // not write playbackRate 1 over the last snapshot's result.
@@ -1681,8 +1833,16 @@ export class AudioService {
     if (voice.fixedPose) return voice.fixedPose;
     if (voice.emitterActorGuid === null) return undefined;
     const slotId = this.actorSlots.get(voice.emitterActorGuid);
-    if (slotId === undefined) return undefined;
-    return this.slotPoses.get(slotId);
+    const bone = voice.bone !== null && slotId !== undefined ? this.bonePoseSource?.(slotId, voice.bone) : undefined;
+    if (voice.boneWorld) {
+      if (!bone) return voice.boneWorld;
+      voice.offset = offsetFrom(bone, voice.boneWorld);
+      voice.boneWorld = null;
+    }
+    // Its own word is for an actor that no snapshot holds: one just spawned, or gone before the page heard of it.
+    const emitter = bone ?? (slotId !== undefined ? this.slotPoses.get(slotId) : undefined) ?? voice.emitterPlace ?? undefined;
+    if (!emitter || !voice.offset) return emitter;
+    return offsetPlace(emitter, voice.offset, voice.offsetPose ??= { x: 0, y: 0, z: 0 });
   }
 
   private collectDebugVoices(): AudioDebugVoiceSnapshot[] {
@@ -1701,11 +1861,7 @@ export class AudioService {
         innerRadius = voice.spatial.innerRadius;
         maxRadius = voice.spatial.maxRadius;
         if (pose && this.listenerKnown) {
-          distance = Math.hypot(
-            pose.x - this.listener.x,
-            pose.y - this.listener.y,
-            pose.z - this.listener.z,
-          );
+          distance = this.distance(pose, this.listener);
           // Within Max Radius the falloff curve applies; beyond it the voice is silent.
           insideRadius = distance <= maxRadius;
         }

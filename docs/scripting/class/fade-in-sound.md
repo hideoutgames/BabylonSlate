@@ -23,7 +23,7 @@ Raises a sound from silent to a volume over time.
 
 ## Notes
 
-- Connect it straight after **Play Sound** so the sound starts silent.
+- Connect it straight after the node that plays the sound, so the sound starts silent.
 - A duration of 0 or below sets the volume at once.
 - The fade waits while [Pause Sound](pause-sound.md) or a [paused game](set-game-paused.md) holds the sound, and goes on when it plays again.
 - A sound played by an actor with **Tick on Pause** keeps playing, and fading, while the game is paused.

@@ -116,6 +116,7 @@ import type { FrameOptions, TickPipeline } from "./tick-pipeline";
 import type { SnapshotPublisher } from "./snapshot-publisher";
 import type { RenderCommandEmitter } from "./render-command-emitter";
 import type { AudioParticleEmitter } from "./audio-particle-emitter";
+import { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import { componentVoiceId, RuntimeVoices } from "./runtime-voices";
 import { GamePauseVoices, ticksWhilePaused } from "./runtime-game-pause";
 import { RuntimeInputMode } from "./runtime-input-mode";
@@ -316,6 +317,11 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   // Leaf services, built by field initializers: they take no other subsystem.
   /** Voices `emit` started and has not stopped, for trace frames and restore; draws their clip and pitch. */
   readonly voices = new RuntimeVoices(() => this.seed);
+  readonly attachedSounds = new RuntimeAttachedSounds({
+    isLive: (voiceId) => this.voices.isLive(voiceId),
+    findActor: (guid) => this.world.findActor(guid),
+    emit: (command) => this.emit(command),
+  });
   readonly particles = new RuntimeParticles((actorGuid) => Boolean(this.world.findActor(actorGuid)?.sceneLayerId));
   /** Get Frames per Second over the last second of real frames. */
   readonly frameRate = new FrameRateMeter();
@@ -592,6 +598,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     // 5. The World and the subsystems that take it directly.
     this.world = createWorld(this, options, registry);
     this.physicsInterpolation.observe(this.world);
+    this.attachedSounds.observe(this.world);
     this.snapshots = createSnapshots(this, options);
     this.ticks = createTickPipeline(this, options);
     this.dynamicMeshes = createDynamicMeshes(this);

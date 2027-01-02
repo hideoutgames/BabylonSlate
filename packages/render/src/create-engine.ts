@@ -258,7 +258,7 @@ import { applyAnimStateToScene, ejectAllPlaySprites, onceMissingClip, sceneAnimH
 import { AnimVisibilityGate } from "./anim-visibility";
 import { InsideFrustumWatches } from "./inside-frustum";
 import { shareFootPlacementBounds } from "./anim-foot-placement";
-import { applyBoneAttachmentAudioPoses } from "./bone-attachment";
+import { applyBoneAttachmentAudioPoses, createBonePoses } from "./bone-attachment";
 import { actorMeshSlot, isWorldSurface } from "./picking";
 import { mapCanvasPointer } from "./pick-coords";
 import { refreshJoystick2DMaterials } from "./joystick2d-mesh";
@@ -2771,6 +2771,7 @@ function initializeEngine(
       applyBoneAttachmentAudioPoses(binding, probe);
       return probe[0]!.position;
     });
+    audioService.setBonePoseSource(createBonePoses(binding));
   }
   let lastDrawCalls = 0;
   /** The view's frames' draws by pass (`RenderDiagnostics.drawPasses`); `last` is the last frame it drew. */
@@ -4371,7 +4372,7 @@ function initializeEngine(
         const actorGuid = captureActorSlots.get(command.slotId);
         if (actorGuid) runtimeTransformTools?.actorRemoved(actorGuid, command.slotId);
         if (actorGuid) renderTargetCaptures.removeActor(actorGuid);
-        audioService?.forgetActorSlot(command.actorGuid, command.slotId);
+        audioService?.forgetActorSlot(command.actorGuid, command.slotId, command.place);
         captureActorSlots.delete(command.slotId);
         runtimeActorIdentities.delete(command.slotId);
         runtimeComponentTokens.delete(command.slotId);
@@ -5217,6 +5218,7 @@ function initializeEngine(
       applySceneDocumentRenderSettings(sceneData);
       outlineHost.refreshSettings();
       applySerializedSceneEnvironment(scene, sceneData, environmentOptions());
+      audioService?.setTwoDScene(sceneData.viewportMode === "2d");
       scheduler.invalidate("asset");
     },
     setPixelMatchedCameras: (lens) => {

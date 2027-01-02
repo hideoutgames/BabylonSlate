@@ -1698,18 +1698,18 @@ describe("scriptPaletteNodes", () => {
     }
   });
 
-  it("lists Play Sound and mixer volume nodes on Actor and Class with volume 1", () => {
+  it("lists Play Sound Attached and mixer volume nodes on Actor and Class with volume 1", () => {
     const actor = scriptPaletteNodes(registry, { parentClass: "Actor" });
     const klass = scriptPaletteNodes(registry, { parentClass: "Object" });
     for (const nodes of [actor, klass]) {
-      expect(nodes.some((node) => node.id === "audio.play")).toBe(true);
+      expect(nodes.some((node) => node.id === "audio.playAttached")).toBe(true);
       expect(nodes.some((node) => node.id === "audio.setChannelVolume")).toBe(
         true,
       );
       expect(nodes.some((node) => node.id === "audio.setGlobalVolume")).toBe(
         true,
       );
-      for (const id of ["audio.play", "audio.setChannelVolume", "audio.setGlobalVolume"]) {
+      for (const id of ["audio.playAttached", "audio.setChannelVolume", "audio.setGlobalVolume"]) {
         const volume = nodes
           .find((node) => node.id === id)
           ?.pins?.find((pin) => pin.id === "volume");

@@ -7600,6 +7600,54 @@ describe("Play createEngine view", () => {
     expect(editor.handle.scaling.getLevel()).toBe(1);
   });
 
+  it("hears a sound of the 2D Scene that plays on X and Y alone, and of a 3D one by its true distance", async () => {
+    const { createDefaultAudioPayload } = await import("@haptic/assets");
+    const { FakeAudioPlaybackBackend } = await import("./audio-playback-backend");
+    const backend = new FakeAudioPlaybackBackend();
+    const engine = sharedEngine();
+    const runRenderLoop = vi.spyOn(engine, "runRenderLoop");
+    const handle = createEngine(new FakeCanvas() as unknown as HTMLCanvasElement, {
+      sharedEngine: engine,
+      playMode: true,
+      audioBackend: backend,
+      audioBytes: new Map([["hum", new Uint8Array([1, 2, 3, 4])]]),
+      audioLibrary: {
+        mixerGuid: null,
+        mixers: new Map(),
+        channels: new Map(),
+        audio: new Map([["hum", { ...createDefaultAudioPayload(), soundAttenuationGuid: "near" }]]),
+        attenuations: new Map([["near", {
+          innerRadius: 0, maxRadius: 10_000, falloff: "linear", falloffCurveGuid: null, customCurve: null,
+          spatialisation: "equalPower", cone: null, doppler: null,
+        }]]),
+      },
+    });
+    handles.push(handle);
+    await handle.unlockAudio();
+    const presentSlotAt = (frameId: number, z: number) => {
+      const buf = new Float32Array(snapshotFloatCount(8));
+      writeSnapshotHeader(buf, { frameId, tickIndex: frameId, actorCount: 1, scriptMs: 0, physicsMs: 0 });
+      writeActorSlot(buf, 0, {
+        slotId: 1, position: { x: 5_000, y: 0, z }, rotation: { x: 0, y: 0, z: 0, w: 1 },
+        scale: { x: 1, y: 1, z: 1 }, flags: SNAPSHOT_FLAG_VISIBLE,
+      });
+      handle.pushSnapshot(buf);
+      runRenderLoop.mock.calls[0]![0]();
+    };
+    const environment = (viewportMode: "2d" | "3d") => handle.applySceneEnvironment({ ...createDefaultScene(), viewportMode });
+    environment("2d");
+    handle.applyCommand({ type: "spawn", slotId: 1, actorGuid: "speaker", classId: "Actor" });
+    handle.applyCommand({ type: "playSound", assetGuid: "hum", volume: 1, frameId: 1, voiceId: "v1", emitterActorGuid: "speaker" });
+    const heard = () => backend.attenuations.get("v1");
+    await vi.waitFor(() => { presentSlotAt(1, 0); expect(heard()).toBeGreaterThan(0); });
+    const near = heard();
+    presentSlotAt(2, 7_000);
+    expect(heard()).toBe(near);
+    environment("3d");
+    presentSlotAt(3, 7_000);
+    expect(heard()).toBeLessThan(near!);
+  });
+
   it("holds a spatial voice still after its emitter despawns and another actor reuses the slot", async () => {
     const { createDefaultAudioPayload } = await import("@haptic/assets");
     const { FakeAudioPlaybackBackend } = await import("./audio-playback-backend");

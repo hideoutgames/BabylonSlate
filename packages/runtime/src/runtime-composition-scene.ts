@@ -245,6 +245,7 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     physicsKind: () => rt.physics.kind,
     viewportMode: () => rt.playScene?.viewportMode,
     snapshotSerial: () => rt.snapshots.serial,
+    soundPlaceLeft: (actor) => rt.attachedSounds.placeLeft(actor),
     renderSlots: () => rt.renderSlots,
     renderEmitter: () => rt.renderEmitter,
     audioParticles: () => rt.audioParticles,

@@ -47,6 +47,7 @@ export * from "./color-palettes";
 export * from "./palette-color-values";
 export * from "./timeline-clips";
 export * from "./animation-tick-mode";
+export * from "./attach-location";
 export * from "./anim-bone-pose";
 export * from "./anim-spring-bones";
 export * from "./timeline-evaluate";

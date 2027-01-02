@@ -904,6 +904,28 @@ describe("AudioService", () => {
     service.dispose();
   });
 
+  it("plays a Play Sound 2D voice at its full level wherever the listener is, whatever Sound Attenuation its Audio has", async () => {
+    const backend = new FakeAudioPlaybackBackend();
+    const diagnostics: unknown[] = [];
+    const service = new AudioService({ backend, onDiagnostic: (entry) => diagnostics.push(entry) });
+    const attenuations = { near: { innerRadius: 1, maxRadius: 10, falloff: "linear" as const, falloffCurveGuid: null, spatialisation: "equalPower" as const, cone: null, doppler: { enabled: true, factor: 1 } } };
+    const audio = { click: { ...createDefaultAudioPayload(), volume: 0.8, loop: true, soundAttenuationGuid: "near" } };
+    service.setLibrary(library({ audio, attenuations }));
+    service.setSourceBytes("click", new Uint8Array([1]));
+    await service.unlockAsync();
+    service.noteActorSlot("speaker", 1);
+    service.handleCommand({ type: "playSound", assetGuid: "click", volume: 0.5, frameId: 1, voiceId: "ui", emitterActorGuid: "speaker", nonSpatial: true });
+    await service.flush();
+    expect(backend.plays).toEqual([expect.objectContaining({ spatial: null, gain: 0.4, loop: true })]);
+    expect(backend.plays[0]!.attenuation).toBeUndefined();
+    service.syncSnapshot([{ slotId: 1, position: { x: 900, y: 0, z: 0 } }], { x: -900, y: 0, z: 0 });
+    // A library replaced by the next load makes it no place either.
+    service.setLibrary(library({ audio, attenuations }));
+    expect([backend.poses.has("ui"), backend.attenuations.has("ui"), service.hasSpatialVoices()]).toEqual([false, false, false]);
+    expect(diagnostics).toEqual([]);
+    service.dispose();
+  });
+
   it("multiplies the authored pitch by the play call's and Set Sound Pitch's multiplier", async () => {
     const backend = new FakeAudioPlaybackBackend();
     const service = new AudioService({ backend });

@@ -47,6 +47,7 @@ import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import type { RuntimeSubsystems } from "./runtime-subsystems";
+import type { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import type { RuntimeVoices } from "./runtime-voices";
 import type { RuntimeParticles } from "./runtime-particles";
 import type { RuntimeParticleEffects } from "./runtime-particle-effects";
@@ -179,6 +180,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
 
   // Subsystems.
   readonly voices: RuntimeVoices;
+  readonly attachedSounds: RuntimeAttachedSounds;
   readonly particles: RuntimeParticles;
   readonly globalParameters: RuntimeGlobalParameters;
   readonly particleEffects: RuntimeParticleEffects;
