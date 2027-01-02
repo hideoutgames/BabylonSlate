@@ -4,6 +4,8 @@ import { Actor, ActorComponent } from "./objects";
 /** A Portal's authored link into the Scene that `streaming` streams, by the ids the other Portal has there. */
 export interface StreamedPortalLink {
   readonly streaming: Actor;
+  /** That Scene, as the actor names it: the link is for no other one. */
+  readonly sceneGuid: string;
   readonly actorId: string;
   readonly componentId: string;
 }
@@ -96,7 +98,7 @@ export function hydrateScenePropertyReferences(actors: readonly Actor[]): void {
       if (object instanceof ActorComponent && object.classId === PORTAL_CLASS_ID && name === "linkTo") {
         const link = value instanceof ActorComponent ? null : portalLinkOf(value), streaming = link?.streamingActorId ? byId.get(link.streamingActorId) : undefined;
         if (link?.streamingActorId) {
-          if (streaming) links.push([object, { streaming, actorId: link.actorId, componentId: link.componentId }]);
+          if (streaming) links.push([object, { streaming, sceneGuid: String(streaming.components.find(({ classId }) => classId === "SceneStreamingComponent")?.getVariable("sceneGuid") ?? ""), actorId: link.actorId, componentId: link.componentId }]);
           staged.push([object, name, null]);
           continue;
         }

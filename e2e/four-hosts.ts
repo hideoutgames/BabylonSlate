@@ -10,6 +10,7 @@ import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
 import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
+import { saveAllIfEnabled } from "./save-all";
 
 /** One game as the editor plays it, as its Preview Build, and as the two packages its Packaging dialog makes. */
 export const HOSTS = ["Play", "Preview Build", "package with the debugger", "package"] as const;
@@ -40,6 +41,8 @@ export interface TestGame {
   actors: SerializedActor[];
   settings?: (settings: ProjectSettings) => void;
   scene?: (scene: SerializedScene) => void;
+  /** What a person does in the editor before the game starts or is packaged, each time the project is opened; it is saved after. */
+  author?: (page: Page) => Promise<void>;
   /** More files of the project, by path. */
   files?: (versions: ReturnType<typeof createDefaultMigrationRegistry>) => Promise<Record<string, Uint8Array>>;
 }
@@ -83,6 +86,9 @@ const asked = (game: TestGame) => game.trusts ?? Object.keys(game.classes).sort(
 async function openProject(page: Page, game: TestGame, bundleDebugger: boolean): Promise<void> {
   await openMinimalTestProject(page, await projectFiles(game, bundleDebugger));
   await openMainScene(page);
+  if (!game.author) return;
+  await game.author(page);
+  await saveAllIfEnabled(page);
 }
 
 /** What the Packaging dialog downloads, as a server would serve it. */

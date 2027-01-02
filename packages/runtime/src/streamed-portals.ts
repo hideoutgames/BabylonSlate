@@ -5,7 +5,7 @@ import type { SceneStreams } from "./scene-streams";
 import { componentOwners } from "./world-component-index";
 
 /** One Scene Streaming actor on the way to a Portal, and the ids of what is meant in its Scene, as that Scene has them. */
-type Level = { streaming: Actor; /** Null for whichever Scene it streams. */ assetGuid: string | null; ids: readonly string[] };
+type Level = { streaming: Actor; assetGuid: string; ids: readonly string[] };
 /** Where a Portal of a streamed copy stands, outermost first: what is left to find it by once its copy is gone. */
 type Place = readonly Level[];
 
@@ -99,7 +99,7 @@ export class StreamedPortals {
       return { exit: link, awaited: null };
     }
     const authored = streamedPortalLinkOf(component);
-    const place = link instanceof ActorComponent ? this.places.get(link) : authored && placeOfAuthored(authored);
+    const place = link instanceof ActorComponent ? this.places.get(link) : authored && this.placeOfAuthored(authored);
     if (!place) return NOWHERE;
     const found = this.find(place);
     if (found === "gone" || found === null) {
@@ -131,7 +131,7 @@ export class StreamedPortals {
     if (index < 0) return null;
     for (let streaming = place[index]!.streaming; ; index++) {
       const { assetGuid, ids } = place[index]!, copy = streams.copyOf(streaming);
-      if (assetGuid !== null && (copy?.assetGuid ?? streams.targetGuid(streaming)) !== assetGuid) return null;
+      if ((copy?.assetGuid ?? streams.targetGuid(streaming)) !== assetGuid) return null;
       if (!copy || !this.ready(streaming)) return streaming;
       const actor = world.findActor(streamedCopyId(copy.scene.guid, ids[0]!));
       if (!actor || actor.destroyed) return "gone";
@@ -145,6 +145,10 @@ export class StreamedPortals {
   private liveId(place: Place): string | null {
     const { streaming, ids } = place[place.length - 1]!, copy = this.host.streams().copyOf(streaming);
     return copy ? streamedCopyId(copy.scene.guid, ...ids) : null;
+  }
+
+  private placeOfAuthored({ streaming, sceneGuid, actorId, componentId }: StreamedPortalLink): Place {
+    return [{ streaming, assetGuid: this.host.streams().targetGuid(streaming, sceneGuid), ids: [actorId, componentId] }];
   }
 
   /** Where a live Portal stands; null for one that is in no copy, or that a script spawned there. */
@@ -162,8 +166,4 @@ export class StreamedPortals {
     this.places.set(component, place);
     return place;
   }
-}
-
-function placeOfAuthored({ streaming, actorId, componentId }: StreamedPortalLink): Place {
-  return [{ streaming, assetGuid: null, ids: [actorId, componentId] }];
 }

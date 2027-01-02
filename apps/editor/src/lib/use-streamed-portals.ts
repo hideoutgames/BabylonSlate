@@ -26,7 +26,7 @@ export function useStreamedPortals(
   const { loadAssetDocument } = useDocumentActions(), { assetRegistry, registryEpoch } = useRegistryState();
   const openScenes = useOpenDocumentsOfKinds(SCENE_KINDS);
   const [loaded, setLoaded] = useState<ReadonlyMap<string, SerializedScene | null>>(new Map());
-  const streamed = [...streamedSceneGuids(scene)].filter(([actorId]) => wanted.has(actorId));
+  const streamed = !wanted.size ? [] : [...streamedSceneGuids(scene)].filter(([actorId]) => wanted.has(actorId));
   const targets = JSON.stringify(streamed.map(([actorId, guid]) => [actorId, guid, assetRegistry?.getByGuid?.(guid)?.path ?? null]));
   // Kept while the same Scenes are open unchanged: an edit of `scene` itself is none of these.
   const openRef = useRef(openScenes);

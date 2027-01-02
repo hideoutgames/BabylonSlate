@@ -670,6 +670,20 @@ describe("a Portal that a script links into a streamed copy", () => {
       }, { room: sceneOf([portal("inner", 0), portal("busy", 500, "inner")]) });
     });
 
+    it.each([["before the first visit", 0], ["after one", 1]])("rests while the Scene Streaming actor has another Target Scene, set %s", async (_when, visits) => {
+      await play([player(-5000), linkedPortal("door", 0, into("inner")), stream("a", 90_000)], async (session) => {
+        const { actor, run, state } = session, target = (guid: string) => actor("a").components[0]!.setVariable("sceneGuid", guid);
+        const visit = async () => { sees(session, "door"); await run(3); const seen = state("a"); sees(session); await run(13); return seen; };
+        for (let index = 0; index < visits; index++) expect(await visit()).toBe("Loaded");
+        target("elsewhere");
+        expect(await visit()).toBe("Unloaded");
+        expect(told(session, "door")).toEqual([null, undefined]);
+        target("room");
+        expect(await visit()).toBe("Loaded");
+        expect(session.commands.filter((command) => command.type === "log" && command.category === "Portal")).toEqual([]);
+      }, { room: room(), elsewhere: room() });
+    });
+
     it("gives way to a script's Link Portal for good", async () => {
       await play([player(-5000), linkedPortal("door", 0, into("inner")), portal("home", 3000), stream("a", 90_000)], async (session) => {
         link(session, session.actor("door"), session.actor("home"));

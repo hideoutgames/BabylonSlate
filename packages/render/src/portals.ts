@@ -1097,8 +1097,10 @@ function ownerFor(scene: Scene): ScenePortals {
   return owner;
 }
 
-/** A Portal of a Scene document: the editor's surfaces name themselves by its ids. */
-/** What the editor draws a Portal from. It shows no streamed Scene, so a link into one is black there. */
+/**
+ * What the editor draws a Portal of a Scene document from: surfaces name themselves by its ids. The editor shows no
+ * streamed Scene, so a link into one is black there.
+ */
 export function authoredPortalSurface(actorId: string, component: Pick<SerializedComponent, "id" | "properties">): PortalSurfaceOptions {
   const properties = parsePortalProperties(component.properties);
   const link = portalLinkOf(properties.linkTo);
