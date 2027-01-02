@@ -30,7 +30,7 @@ import { FrameGraphSharedOutlineTask, sharedOutlineTargetBytes } from "./shared-
 import { isSelectionVariant, selectionVariantCount } from "./selection-variants";
 import type { FrameGraphTextureHandle } from "@babylonjs/core/FrameGraph/frameGraphTypes";
 import type { FrameGraphRenderPass } from "@babylonjs/core/FrameGraph/Passes/renderPass";
-import { endAlphaToCoverage, guardAlphaToCoverageBlending } from "./alpha-to-coverage";
+import { drawAlphaCoverage } from "./alpha-to-coverage";
 import {
   gpuDebugOff, sceneDrawsAsLayer, sceneMultisampleCount, sceneRenderingSettings, sceneWaterQualityRevision, setScenePixelArtDrawing, setScenePixelArtGrid,
 } from "./render-settings";
@@ -2131,8 +2131,7 @@ export class ForwardSceneFrameGraph {
         this.objects.depthTexture = drawDepth;
         this.objects.isMainObjectRenderer = true;
         // Alpha-tested draws turn alpha-to-coverage on for themselves (`alpha-to-coverage.ts`); nothing after the pass keeps it.
-        guardAlphaToCoverageBlending(scene.getEngine());
-        this.objects.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
+        drawAlphaCoverage(scene, this.objects.objectRenderer);
         this.objects.spreadsFirstDraws = !this.auxiliary;
         // The strict outline mask reads the scene's depth after this pass where a chain or the view's own pair holds
         // it as a texture (the backbuffer's cannot be read): resolved by sample where the pass is multisampled.
@@ -2202,8 +2201,7 @@ export class ForwardSceneFrameGraph {
         // scene's depth after both needs that one resolved too: until then the water is missing from it.
         const blended = this.water?.transparent ?? this.decalSplit?.transparent;
         if (blended && samples > 1 && (outlineDepth !== undefined || (spatialReadsDepth && !gpuDebugOff(scene, "blendeddepth")))) blended.resolveMSAADepth = true;
-        this.water?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
-        this.decalSplit?.transparent.objectRenderer.onFinishRenderingObservable.add(() => endAlphaToCoverage(scene.getEngine()));
+        if (blended) drawAlphaCoverage(scene, blended.objectRenderer);
         this.objects.neverDraws = this.water || this.late ? this.skipLateOnly : undefined;
         // Screen-Space Shadows draw before the objects, which read them (as does the water split's own opaque pass, which
         // draws through the objects' renderer and so its render pass).

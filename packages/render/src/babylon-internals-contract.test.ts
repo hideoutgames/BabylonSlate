@@ -270,7 +270,8 @@ const INVENTORY: Record<string, Row[]> = {
   "node material blocks (every NodeMaterialBlock subclass)": BUILD_STATE,
   "particle graph blocks (every NodeParticleBlock subclass)": PARTICLE_BLOCK,
   "allocation-checkpoint.ts": [field("Engine", "_renderTargetWrapperCache", "array")],
-  "alpha-to-coverage.ts": [method("Material", "_afterBind")],
+  // Re-implements the color mask.
+  "alpha-to-coverage.ts": [method("Material", "_afterBind"), method("Engine", "_applyColorWriteState"), field("Engine", "_colorWrite", "boolean"), field("Engine", "_colorWriteChanged", "boolean")],
   "anim-foot-placement.ts": [field("Mesh", "_thinInstanceDataStorage", "object")],
   // Re-implements the track interpolation.
   "anim-pose.ts": [method("Animation", "_interpolate")],

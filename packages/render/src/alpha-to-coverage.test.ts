@@ -2,10 +2,11 @@ import { afterEach, expect, it } from "vitest";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
+import { ObjectRenderer } from "@babylonjs/core/Rendering/objectRenderer";
 import { Scene } from "@babylonjs/core/scene";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { drawsAlphaCoverage, endAlphaToCoverage, guardAlphaToCoverageBlending, registerAlphaToCoverage } from "./alpha-to-coverage";
+import { drawAlphaCoverage, drawsAlphaCoverage, endAlphaToCoverage, registerAlphaToCoverage } from "./alpha-to-coverage";
 
 type CoverageEngine = NullEngine & { getAlphaToCoverage(): boolean };
 
@@ -44,8 +45,9 @@ it("turns alpha-to-coverage on only for a registered Material's alpha-tested mes
 
 it("ends alpha-to-coverage when the engine starts blending and when a pass ends", () => {
   const { engine, scene, draw } = fixture();
-  guardAlphaToCoverageBlending(engine);
-  guardAlphaToCoverageBlending(engine);
+  const renderer = new ObjectRenderer("objects", scene);
+  drawAlphaCoverage(scene, renderer);
+  drawAlphaCoverage(scene, renderer);
   const masked = new StandardMaterial("masked", scene);
   registerAlphaToCoverage(masked);
   const mesh = MeshBuilder.CreatePlane("cutout", {}, scene);
@@ -58,4 +60,37 @@ it("ends alpha-to-coverage when the engine starts blending and when a pass ends"
   expect(draw(masked, mesh, 4)).toBe(true);
   endAlphaToCoverage(engine);
   expect(engine.getAlphaToCoverage()).toBe(false);
+});
+
+it("leaves the alpha of a view cleared opaque alone, and writes the coverage into one cleared see-through", () => {
+  const { engine, scene, draw } = fixture();
+  let mask = [true, true, true, true];
+  const gl = { SAMPLE_ALPHA_TO_COVERAGE: 0x809e, enable: () => {}, disable: () => {}, colorMask: (...next: boolean[]) => { mask = next; } };
+  const native = engine as unknown as { _gl: unknown; _applyColorWriteState(): void };
+  native._gl = gl;
+  const renderer = new ObjectRenderer("objects", scene);
+  drawAlphaCoverage(scene, renderer);
+  const masked = new StandardMaterial("masked", scene), other = new StandardMaterial("other", scene);
+  registerAlphaToCoverage(masked);
+  const mesh = MeshBuilder.CreatePlane("cutout", {}, scene);
+  /** The color mask of `material`'s draw. */
+  const written = (material: StandardMaterial) => { draw(material, mesh, 4); native._applyColorWriteState(); return mask.map(Number).join(""); };
+  const pass = (alpha: number) => {
+    scene.clearColor.a = alpha;
+    renderer.onBeforeRenderingManagerRenderObservable.notifyObservers(0);
+    const masks = [written(masked), written(other), written(masked)];
+    // A depth pre-pass turns the color off for a draw and on again: the alpha stays as it was.
+    engine.setColorWrite(false);
+    masks.push(written(masked));
+    engine.setColorWrite(true);
+    masks.push(written(masked));
+    renderer.onFinishRenderingObservable.notifyObservers(renderer);
+    return [...masks, mask.map(Number).join("")];
+  };
+  expect({ opaque: pass(1), seeThrough: pass(0), elsewhere: written(masked) }).toEqual({
+    opaque: ["1110", "1111", "1110", "0000", "1110", "1111"],
+    seeThrough: ["1111", "1111", "1111", "0000", "1111", "1111"],
+    elsewhere: "1111",
+  });
+  native._gl = undefined;
 });
