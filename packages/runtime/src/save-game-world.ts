@@ -219,6 +219,8 @@ export class SaveGameWorld {
 
   /** The load that made actors which begin play after it, until `settle`. */
   private unsettled: StagedWorldSave | null = null;
+  /** Actors that loads made and whose second writing has yet to come: those of a load before the newest as well. */
+  private unbegun: readonly Actor[] = [];
 
   constructor(host: SaveGameWorldHost) { this.host = host; }
 
@@ -336,6 +338,7 @@ export class SaveGameWorld {
    * included, or Play stopped: the entries would hold departed actors until the next Save Game call.
    */
   forgetTracked(): void {
+    this.unbegun = [];
     this.tracked.clear();
     this.reportedOmissions.clear();
   }
@@ -962,7 +965,10 @@ export class SaveGameWorld {
     // Only now: a load that failed and rolled back leaves what was moving in motion.
     const placed = new Set(snapshot.actors.flatMap((saved) => saved.transform ? [targets.get(saved.id)!] : []));
     this.finishCommit(() => this.host.synchronize([...targets.values()].filter((actor) => !actor.destroyed), [], placed, reparented));
-    this.unsettled = [...prepared.values()].some((actor) => actor.beginPlayOnLoad) ? staged as StagedWorldSave : null;
+    // One of an earlier load may still wait for its Begin Play in a held game.
+    this.unbegun = [...this.unbegun.filter((actor) => !actor.destroyed), ...prepared.values()];
+    this.unsettled = this.unbegun.some((actor) => actor.beginPlayOnLoad) ? staged as StagedWorldSave : null;
+    if (!this.unsettled) this.unbegun = [];
     // One report per load: the load succeeded, but these saved values were not restored as saved.
     if (problems.length) {
       this.finishCommit(() => this.host.reportWarning("save.values_not_restored", `${outcome} ${problems.join(" ")}`));
@@ -1002,8 +1008,8 @@ export class SaveGameWorld {
     this.finishCommit(() => this.host.world.flushPending());
   }
 
-  /** The actors that the last load made, until `settle`. */
-  loadedActors(): readonly Actor[] { return this.unsettled ? [...this.unsettled.prepared.values()] : []; }
+  /** The actors that loads made, until `settle`. */
+  loadedActors(): readonly Actor[] { return this.unbegun; }
 
   /** Whether the actors of the last load begin play now, so that `settle` has to follow. */
   get settles(): boolean { return this.unsettled !== null; }
@@ -1016,6 +1022,7 @@ export class SaveGameWorld {
   settle(): void {
     const staged = this.unsettled;
     this.unsettled = null;
+    this.unbegun = [];
     if (!staged || staged.snapshot.sceneId !== this.host.sceneId()) return;
     const { snapshot, targets, plans, skipped } = staged;
     this.host.world.flushPending();
@@ -1049,5 +1056,6 @@ export class SaveGameWorld {
     this.apply(this.stage(snapshot as unknown as SaveGameValue), "New Game could not put back everything as the Scene began.");
     // What New Game makes again does not begin play.
     this.unsettled = null;
+    this.unbegun = [];
   }
 }
