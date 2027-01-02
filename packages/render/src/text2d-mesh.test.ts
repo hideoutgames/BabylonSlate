@@ -510,6 +510,9 @@ describe("text2DRedraw", () => {
     { title: "another colour", from: { text: "HI", color: [1, 0, 0] }, to: { text: "HI", color: [0, 1, 0] } },
     { title: "another wrap box", from: { text: "AB AB", wrapWidth: 400, wrapHeight: 200 }, to: { text: "AB AB", wrapWidth: 40, wrapHeight: 90 } },
     { title: "leading spaces", from: { text: "GO" }, to: { text: "  GO" } },
+    { title: "another size", from: { text: "SIZE", size: 32 }, to: { text: "SIZE", size: 20 } },
+    { title: "another language", from: { text: "Hello, world" }, to: { text: "Привет, мир 日本語" } },
+    { title: "another outline and weight", from: { text: "LOOK" }, to: { text: "LOOK", bold: true, outline: 2, outlineColor: [0, 0, 1] } },
     { title: "many more characters than it drew", from: { text: "A" }, to: { text: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" } },
   ])("draws $title as a new text would, with the meshes and atlas it has", ({ from, to }) => {
     const host = scene();
@@ -542,6 +545,13 @@ describe("text2DRedraw", () => {
     expect(drawn.batches[0]!.positions).toHaveLength(glyphs * 12);
     expect(drawn.batches[0]!.texels).toHaveLength(glyphs);
     expect(drawn.batches[0]!.texels.every((texels) => texels.slice(2).some((value) => value > 0))).toBe(true);
+  });
+
+  it("leaves a text in another font to a rebuild, which draws it in that font", () => {
+    const fonts = { fontCssStackByGuid: new Map([["a", "FontA"], ["b", "FontB"]]) };
+    const text = createText2DMesh(scene(), "label", { text: "AB", size: 32, fontAssetGuid: "a" }, fonts);
+    expect(text2DRedraw(text, { text: "AB", size: 32, fontAssetGuid: "b" }, fonts)).toBeNull();
+    expect(createText2DMesh(text.getScene(), "label", { text: "AB", size: 32, fontAssetGuid: "b" }, fonts).metadata).toMatchObject({ text2dFontStack: "FontB" });
   });
 
   it("reports the bytes of the glyphs it holds", () => {

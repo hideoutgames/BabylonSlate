@@ -288,7 +288,9 @@ export function text2DCharacters(text: string): Array<{ ch: string; start: numbe
   /** Whether a variation selector here would belong to the last character. */
   let selects = false;
   let start = 0;
-  for (const ch of text) {
+  for (let at = 0; at < text.length;) {
+    const code = text.codePointAt(at)!, ch = code > 0xffff ? text.slice(at, at + 2) : text[at]!;
+    at += ch.length;
     // Every undrawn code point is a soft hyphen (U+00AD) or comes after it.
     if (ch >= "\u00ad" && UNDRAWN_CHARACTER.test(ch)) {
       if (selects && VARIATION_SELECTOR.test(ch)) characters.at(-1)!.ch += ch;
@@ -344,19 +346,21 @@ export function text2DFormattedText(
   };
   for (const span of spans) {
     pending += span.pauseBefore ?? 0;
-    const formatted = { style: span.style, effects: span.effects };
+    const { style, effects } = span;
     if (span.kind === "image") {
       hold();
-      units.push({ ...formatted, kind: "image", guid: span.guid, size: span.size, index: index++ });
+      units.push({ style, effects, kind: "image", guid: span.guid, size: span.size, index: index++ });
       continue;
     }
-    for (const { ch } of text2DCharacters(span.text)) {
+    const characters = text2DCharacters(span.text);
+    for (let at = 0; at < characters.length; at += 1) {
+      const { ch } = characters[at]!;
       if (ch === "\n") {
-        units.push({ ...formatted, kind: "lineBreak" });
+        units.push({ style, effects, kind: "lineBreak" });
         continue;
       }
       hold();
-      units.push({ ...formatted, kind: "glyph", ch, index: index++ });
+      units.push({ style, effects, kind: "glyph", ch, index: index++ });
     }
   }
   hold();

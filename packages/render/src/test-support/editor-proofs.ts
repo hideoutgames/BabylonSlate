@@ -84,7 +84,7 @@ export { warmSpawnables } from "../spawnable-warm";
 export { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "../sprite-quad";
 export { createText2DMesh, text2DRedraw } from "../text2d-mesh";
 export { createTilemapMeshes } from "../tilemap-mesh";
-export { uiControl2DMesh } from "../ui-controls2d-mesh";
+export { createUIControl2DMesh, uiControl2DMesh } from "../ui-controls2d-mesh";
 export { UnlitSurfaceBlock } from "../unlit-material-blocks";
 export { atlasImageProcessing, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "../unlit-material";
 export { setSceneBindsPreviousEffects } from "../variant-swaps";

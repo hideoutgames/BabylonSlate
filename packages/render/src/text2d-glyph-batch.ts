@@ -24,15 +24,16 @@ export type GlyphBatchQuad = {
 /** The quads' extent along their lines, pen to advance (`text2dPenBox`): what a measure of a drawn text reads for a batch. */
 export function glyphBatchPenBox(quads: readonly GlyphBatchQuad[]): [number, number] {
   let min = Infinity, max = -Infinity;
-  for (const quad of quads) {
+  for (let index = 0; index < quads.length; index += 1) {
+    const quad = quads[index]!;
     min = Math.min(min, quad.pen?.[0] ?? quad.x - quad.width / 2);
     max = Math.max(max, quad.pen?.[1] ?? quad.x + quad.width / 2);
   }
   return [min, max];
 }
 
-/** Corner order of Babylon's `CreatePlane`, which the glyph UVs and winding follow. */
-const CORNERS = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const;
+/** Corner order of Babylon's `CreatePlane`, which the glyph UVs and winding follow: each corner's x and y. */
+const CORNERS = [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5] as const;
 
 /**
  * Write each quad's four corners (x, y, z) into `positions`. `counterX` and
@@ -46,13 +47,14 @@ export function writeGlyphBatchPositions(
   counterY = 1,
 ): void {
   let offset = 0;
-  for (const quad of quads) {
+  for (let index = 0; index < quads.length; index += 1) {
+    const quad = quads[index]!;
     const width = quad.width * quad.scaleX * counterX;
     const height = quad.height * quad.scaleY * counterY;
     const pivot = quad.shearPivot * quad.scaleY * counterY;
-    for (const [cornerX, cornerY] of CORNERS) {
-      const y = cornerY * height;
-      positions[offset++] = cornerX * width + (y - pivot) * quad.shear + quad.x;
+    for (let corner = 0; corner < CORNERS.length; corner += 2) {
+      const y = CORNERS[corner + 1]! * height;
+      positions[offset++] = CORNERS[corner]! * width + (y - pivot) * quad.shear + quad.x;
       positions[offset++] = y + quad.y;
       positions[offset++] = 0;
     }
@@ -69,6 +71,19 @@ export function glyphPlanePositions(width: number, height: number, shear: number
   return positions;
 }
 
+const WHOLE_TEXTURE = { u0: 0, v0: 0, u1: 1, v1: 1 } as const;
+
+/** Writes each quad's atlas rectangle into `uvs`, a corner after the other. */
+function writeGlyphBatchUvs(quads: readonly GlyphBatchQuad[], uvs: Float32Array): void {
+  for (let index = 0, at = 0; index < quads.length; index += 1) {
+    const rect = quads[index]!.uvs ?? WHOLE_TEXTURE;
+    uvs[at++] = rect.u0; uvs[at++] = rect.v0;
+    uvs[at++] = rect.u1; uvs[at++] = rect.v0;
+    uvs[at++] = rect.u1; uvs[at++] = rect.v1;
+    uvs[at++] = rect.u0; uvs[at++] = rect.v1;
+  }
+}
+
 /** Four vertices and two triangles per quad, in quad order, like that many plane meshes concatenated. */
 export function glyphBatchVertexData(quads: readonly GlyphBatchQuad[]): VertexData {
   const vertices = quads.length * 4;
@@ -77,13 +92,13 @@ export function glyphBatchVertexData(quads: readonly GlyphBatchQuad[]): VertexDa
   const uvs = new Float32Array(vertices * 2);
   const indices = vertices > 65535 ? new Uint32Array(quads.length * 6) : new Uint16Array(quads.length * 6);
   writeGlyphBatchPositions(quads, positions);
-  quads.forEach((quad, index) => {
+  writeGlyphBatchUvs(quads, uvs);
+  for (let index = 0, at = 0; index < quads.length; index += 1) {
     const base = index * 4;
-    const { u0, v0, u1, v1 } = quad.uvs ?? { u0: 0, v0: 0, u1: 1, v1: 1 };
-    uvs.set([u0, v0, u1, v0, u1, v1, u0, v1], base * 2);
     for (let corner = 0; corner < 4; corner++) normals[(base + corner) * 3 + 2] = -1;
-    indices.set([base, base + 1, base + 2, base, base + 2, base + 3], index * 6);
-  });
+    indices[at++] = base; indices[at++] = base + 1; indices[at++] = base + 2;
+    indices[at++] = base; indices[at++] = base + 2; indices[at++] = base + 3;
+  }
   const data = new VertexData();
   data.positions = positions;
   data.normals = normals;

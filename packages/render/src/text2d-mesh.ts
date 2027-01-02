@@ -43,6 +43,8 @@ import {
   resolveText2DFont,
   type BitmapAllocationLimits,
   type BitmapCanvasScratch,
+  type BitmapGlyphCell,
+  type BitmapGlyphMeasurement,
 } from "./text2d-bitmap";
 import { VisualBundle } from "./visual-bundle";
 import { materialRestore, setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
@@ -541,12 +543,24 @@ type Text2DDraft = Text2DSetup & { finish(): Text2DPlan };
  * releases it when the text goes, or releases it at once.
  */
 type Text2DPlan = Text2DSetup & {
-  glyphs: ReadonlyMap<string, AtlasGlyph>;
+  glyphs: ReadonlyMap<string, TextLetter>;
   /** The texels its glyphs hold, as bytes on the CPU and the GPU. */
   bitmapBytes: number;
   release: () => void;
   wrapW: number;
   wrapH: number;
+};
+
+/** A letter a text draws from a bitmap cell, once for every look it has in the text. */
+type TextLetter = {
+  ch: string;
+  style: RichTextStyle;
+  measured: BitmapGlyphMeasurement;
+  /** A pixel font's own cell measured it (the canvas's otherwise). */
+  native: boolean;
+  /** Rasterized, and placed in the Scene's atlas, once the text is finished. */
+  cell: BitmapGlyphCell | null;
+  glyph: AtlasGlyph | null;
 };
 
 /**
@@ -576,9 +590,7 @@ function draftText2D(
   const renderer = pixel ? "bitmap" : resolveText2DRenderer(parsed.renderer, hasPair);
   const glyphKey = (ch: string, style: RichTextStyle) =>
     pixel ? pixelGlyphKey(ch, style, fontStack, pixelSize) : bitmapGlyphKey(ch, style, fontStack);
-  const bitmapCells = new Map<string, ReturnType<typeof rasterizeBitmapGlyph>>();
-  const measured = new Map<string, ReturnType<typeof measureBitmapGlyph>>();
-  const requests = new Map<string, { ch: string; style: RichTextStyle }>();
+  const letters = new Map<string, TextLetter>();
   // One canvas serves every unique glyph of this build (Play redraws on text edits).
   const canvasScratch: BitmapCanvasScratch = {};
   // Every bitmap glyph of a build has one texel density: measured for the limits as it is drawn. A Scene Layer's Scene
@@ -586,21 +598,18 @@ function draftText2D(
   // fallback glyphs) keeps the device scale.
   const deviceRasterScale = bitmapGlyphRasterScale();
   let rasterScale = pixel ? deviceRasterScale : bitmapGlyphRasterScale(scene);
-  const pixelMeasured = new Map<string, NonNullable<ReturnType<typeof measurePixelGlyph>>>();
   /** Note a bitmap glyph for the atlas (its cell measured for the limits) and answer its rasterized ink bounds, once it has them. */
   const measure = (ch: string, style: RichTextStyle) => {
     const key = glyphKey(ch, style);
-    let cell = measured.get(key);
-    if (!cell) {
+    let letter = letters.get(key);
+    if (!letter) {
       const native = pixel ? measurePixelGlyph(ch, style, fontStack, pixelSize, canvasScratch) : null;
-      if (native) pixelMeasured.set(key, native);
-      cell = native ?? measureBitmapGlyph(ch, style, fontStack, canvasScratch, rasterScale);
-      measured.set(key, cell);
-      requests.set(key, { ch, style });
+      letter = { ch, style, measured: native ?? measureBitmapGlyph(ch, style, fontStack, canvasScratch, rasterScale), native: native !== null, cell: null, glyph: null };
+      letters.set(key, letter);
     }
-    const bounds = bitmapCells.get(key)?.inkBounds;
+    const bounds = letter.cell?.inkBounds;
     if (!bounds) return undefined;
-    const unit = pixelMeasured.has(key) ? text2DPixelScaleOf(style, pixelSize) : 1;
+    const unit = letter.native ? text2DPixelScaleOf(style, pixelSize) : 1;
     return { top: bounds.top * unit, bottom: bounds.bottom * unit };
   };
   const atlas = renderer === "msdf" && json ? parsedText2DMsdfAtlas(json) : null;
@@ -614,10 +623,11 @@ function draftText2D(
   };
   let layout = layOut();
   // A custom metrics provider may not have requested bitmap measurements.
-  for (const item of layout.items) {
-    if (item.kind === "glyph" && item.source !== "msdf" && item.ch?.trim()) {
-      measure(item.ch, item.style);
-    }
+  let images = false;
+  for (let index = 0; index < layout.items.length; index += 1) {
+    const item = layout.items[index]!;
+    if (item.kind === "image") images = true;
+    if (item.kind === "glyph" && item.source !== "msdf" && item.ch?.trim()) measure(item.ch, item.style);
   }
   const limits: BitmapAllocationLimits = {
     maxTextureSize: Math.min(options.bitmapLimits?.maxTextureSize ?? Infinity, scene.getEngine().getCaps().maxTextureSize),
@@ -625,47 +635,51 @@ function draftText2D(
     retainedBytes: options.bitmapLimits?.retainedBytes ?? 0,
   };
   if (rasterScale > deviceRasterScale) {
-    rasterScale = fitLayerRasterScale(rasterScale, deviceRasterScale, [...measured.values()], (scale) => {
-      for (const [key, request] of requests) {
-        measured.set(key, measureBitmapGlyph(request.ch, request.style, fontStack, canvasScratch, scale));
-      }
-      return [...measured.values()];
+    rasterScale = fitLayerRasterScale(rasterScale, deviceRasterScale, cellsOf(letters), (scale) => {
+      for (const letter of letters.values()) letter.measured = measureBitmapGlyph(letter.ch, letter.style, fontStack, canvasScratch, scale);
+      return cellsOf(letters);
     }, limits);
   }
   // The text's glyphs share the Scene's atlas, but the limits stay those of a text that packed its own: what they
   // refused, they refuse.
-  const hasBitmapGlyphs = planBitmapGlyphAtlas([...measured.values()], limits) !== null;
+  const hasBitmapGlyphs = planBitmapGlyphAtlas(cellsOf(letters), limits) !== null;
   const setup: Text2DSetup = {
     parsed, rich, fade, hitTest, fontGuid, atlasGuid, png, msdf: atlas, fontStack, pixel, pixelSize, renderer, glyphKey, layout,
     bitmap: hasBitmapGlyphs,
   };
   const finish = (): Text2DPlan => {
     const weight = overlayHardCutouts(scene) ? "platform" : "outline";
-    for (const [key, request] of requests) {
-      const native = pixelMeasured.has(key) ? rasterizePixelGlyph(request.ch, request.style, fontStack, pixelSize, limits, canvasScratch) : null;
-      bitmapCells.set(key, native ?? rasterizeBitmapGlyph(request.ch, request.style, fontStack, limits, measured.get(key), canvasScratch, rasterScale, weight));
-    }
-    // The rasterized cells' ink bounds place inline images; sizes are the measured ones.
-    if (!options.metrics) layout = layOut();
+    letters.forEach((letter) => {
+      const native = letter.native ? rasterizePixelGlyph(letter.ch, letter.style, fontStack, pixelSize, limits, canvasScratch) : null;
+      letter.cell = native ?? rasterizeBitmapGlyph(letter.ch, letter.style, fontStack, limits, letter.measured, canvasScratch, rasterScale, weight);
+    });
+    // The rasterized cells' ink bounds place inline images, and nothing else: sizes are the measured ones.
+    if (images && !options.metrics) layout = layOut();
     const atlas = sceneGlyphAtlas(scene, pixel);
-    const glyphs = new Map<string, AtlasGlyph>();
-    const held = [...bitmapCells.values()];
     let released = false;
     const release = () => {
       if (released) return;
       released = true;
-      for (const cell of held.splice(0)) atlas.release(cell);
+      letters.forEach((letter) => { if (letter.glyph) atlas.release(letter.cell!); });
     };
     let bitmapBytes = 0;
-    for (const [key, cell] of bitmapCells) {
-      glyphs.set(key, atlas.acquire(cell));
+    letters.forEach((letter) => {
+      const cell = letter.cell!;
+      letter.glyph = atlas.acquire(cell);
       bitmapBytes += cell.width * cell.height * 8;
-    }
+    });
     const wrapW = parsed.wrapWidth > 0 ? parsed.wrapWidth : Math.max(layout.width, 0.01);
     const wrapH = parsed.wrapHeight > 0 ? parsed.wrapHeight : Math.max(layout.height, 0.01);
-    return { ...setup, layout, glyphs, bitmapBytes, release, wrapW, wrapH };
+    return { ...setup, layout, glyphs: letters, bitmapBytes, release, wrapW, wrapH };
   };
   return { ...setup, finish };
+}
+
+/** The cells the letters may need, for the limits. */
+function cellsOf(letters: ReadonlyMap<string, TextLetter>): BitmapGlyphMeasurement[] {
+  const cells: BitmapGlyphMeasurement[] = [];
+  letters.forEach((letter) => { cells.push(letter.measured); });
+  return cells;
 }
 
 /** The tallest bitmap glyph cell, in texels, a raised raster scale may draw (`fitLayerRasterScale`). */
@@ -733,24 +747,35 @@ const msdfStyleKey = (text: Text2DSetup, item: Text2DLayoutItem): string => {
 
 /** The atlas glyph a bitmap item draws, once the text's glyphs are placed. */
 const bitmapGlyphOf = (plan: Text2DPlan, item: Text2DLayoutItem): AtlasGlyph | undefined =>
-  item.ch ? plan.glyphs.get(plan.glyphKey(item.ch, item.style)) : undefined;
+  (item.ch && plan.glyphs.get(plan.glyphKey(item.ch, item.style))?.glyph) || undefined;
 
 /**
  * The batch `item` draws in, by the material its glyphs share (its MSDF style, or the atlas page of its bitmap
  * glyph), or null when it draws as a plane of its own. Static glyphs that share a material draw as one mesh per
  * material. A Text Material binds each glyph's own state and a reveal mode animates glyphs individually, so those
  * texts keep one plane per glyph, as do letter effects, images, underlines and glyphs with a private fallback
- * material. A measured text whose glyphs are not placed yet (no `glyphs`) counts its bitmap glyphs as one batch.
+ * material.
  */
-function glyphBatchKey(text: Text2DSetup & { glyphs?: Text2DPlan["glyphs"] }, item: Text2DLayoutItem): string | null {
-  const { parsed, rich } = text;
-  if (parsed.materialGuid || (rich && parsed.appearModes.length > 0)) return null;
-  if (item.kind !== "glyph" || hasLetterEffects(item)) return null;
+function glyphBatchKey(text: Text2DPlan, item: Text2DLayoutItem): string | null {
+  if (!drawsInBatch(text, item)) return null;
   if (drawsMsdf(text, item)) return `msdf:${msdfStyleKey(text, item)}`;
-  if (!item.ch || !text.bitmap) return null;
-  if (!text.glyphs) return "bitmap";
-  const glyph = text.glyphs.get(text.glyphKey(item.ch, item.style));
-  return glyph ? `bitmap:${glyph.page.id}` : null;
+  const glyph = bitmapGlyphOf(text, item);
+  return glyph ? glyph.page.batchKey : null;
+}
+
+/** Whether `item` draws in a batch rather than as a plane of its own, as far as a measured text knows it. */
+function drawsInBatch(text: Text2DSetup, item: Text2DLayoutItem): boolean {
+  const { parsed, rich } = text;
+  if (parsed.materialGuid || (rich && parsed.appearModes.length > 0)) return false;
+  if (item.kind !== "glyph" || hasLetterEffects(item)) return false;
+  return drawsMsdf(text, item) || (Boolean(item.ch) && text.bitmap);
+}
+
+/** Whether all that a measured text draws does so in batches. */
+function drawsInBatches(text: Text2DSetup): boolean {
+  const { items } = text.layout;
+  for (let index = 0; index < items.length; index += 1) if (drawsLayoutItem(items[index]!) && !drawsInBatch(text, items[index]!)) return false;
+  return true;
 }
 
 /** A batch a text would draw: `page` is the atlas page of a bitmap batch whose glyphs are placed. */
@@ -759,12 +784,9 @@ type PlannedBatch = { key: string; index: number; quads: GlyphBatchQuad[]; page:
 /**
  * The batches a text's glyphs draw in, keyed as `glyphBatchKey` and in the order of each batch's first glyph (at
  * `index` in the layout), which is the order `createText2DMesh` creates them in; null when anything draws as a
- * plane of its own. `quad` fills each batch's quads.
+ * plane of its own. Each holds its glyphs' quads.
  */
-function glyphBatches(
-  text: Text2DSetup & { glyphs?: Text2DPlan["glyphs"] },
-  quad?: (item: Text2DLayoutItem) => GlyphBatchQuad,
-): PlannedBatch[] | null {
+function glyphBatches(text: Text2DPlan): PlannedBatch[] | null {
   const batches = new Map<string, PlannedBatch>();
   for (let index = 0; index < text.layout.items.length; index++) {
     const item = text.layout.items[index]!;
@@ -773,10 +795,10 @@ function glyphBatches(
     if (!key) return null;
     let batch = batches.get(key);
     if (!batch) {
-      const page = drawsMsdf(text, item) ? null : text.glyphs?.get(text.glyphKey(item.ch ?? "", item.style))?.page ?? null;
+      const page = drawsMsdf(text, item) ? null : bitmapGlyphOf(text, item)?.page ?? null;
       batches.set(key, batch = { key, index, quads: [], page });
     }
-    if (quad) batch.quads.push(quad(item));
+    batch.quads.push(glyphBatchQuad(text, item));
   }
   return [...batches.values()];
 }
@@ -1049,9 +1071,9 @@ export function text2DRedraw(
   const draft = draftText2D(root.getScene(), properties, assets, options);
   if (draft.parsed.materialGuid || draft.renderer !== built.renderer || draft.fontGuid !== built.fontGuid || draft.atlasGuid !== built.atlasGuid ||
     draft.fontStack !== built.fontStack || (draft.pixel ? draft.pixelSize : 0) !== built.pixelSize || draft.hitTest !== built.hitTest ||
-    !glyphBatches(draft)) return null;
+    !drawsInBatches(draft)) return null;
   const plan = draft.finish();
-  const next = glyphBatches(plan, (item) => glyphBatchQuad(plan, item));
+  const next = glyphBatches(plan);
   // The same batches in the same order: MSDF batches of the same style, and bitmap batches, whose page may differ.
   if (!next || next.length !== built.batches.length || !next.every((batch, order) => {
     const key = built.batches[order]!.key;
