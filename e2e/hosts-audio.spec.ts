@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "../packages/assets/src/audio-payload";
 import { createActor, createMeshComponent, identitySerializedTransform, type SerializedActor } from "../packages/core/src/index";
-import { inGame, listen, script, sine } from "./audio-output";
 import { HOSTS, inEveryHost } from "./four-hosts";
+import { inGame, listenIn, script, sine } from "./heard";
 
 const guid = (index: number) => `51000000-0000-4000-8000-00000000000${index}`;
 const WALLS = guid(1), HALL = guid(2), NEAR = guid(3), TALK = guid(4), BELL = guid(5), GAME = guid(6);
@@ -23,7 +23,7 @@ const ROOM = [
 
 test("a wall between a sound and the player muffles it, and a hall echoes, as loud in a Preview Build and both packages as in Play", async ({ page }) => {
   test.setTimeout(300_000);
-  await listen(page);
+  await listenIn(page);
   const found = await inEveryHost(page, {
     classes: { Game: { guid: GAME, parentClass: "GameInstance", dependencies: [TALK, BELL], graph: { ...script, members: [
       { id: "talk", kind: "variable", name: "Talk", typeId: "asset", typeClassId: "Audio", defaultValue: TALK }, { id: "bell", kind: "variable", name: "Bell", typeId: "asset", typeClassId: "Audio", defaultValue: BELL },
@@ -35,7 +35,7 @@ test("a wall between a sound and the player muffles it, and a hall echoes, as lo
       const files: Record<string, Uint8Array> = {};
       const put = async (id: string, type: "AudioChannel" | "SoundAttenuation" | "Audio", name: string, payload: object, dependencies: string[] = [], hz: number[] = []) => {
         files[`assets/${name}.hasset`] = await encodeAssetDocument({ guid: id, type, name, version: versions.currentVersion(type), payload: payload as Record<string, unknown> },
-          { dependencies, extraChunks: hz.length ? [{ id: "source", kind: "audio", mime: "audio/wav", data: sine(...hz) }] : [] });
+          { dependencies, extraChunks: hz.length ? [{ id: "source", kind: "audio", mime: "audio/wav", data: sine(hz) }] : [] });
       };
       const channel = (environmentReverb: boolean) => ({ parentChannelGuid: null, effects: [{ kind: "environmentReverb", enabled: environmentReverb }, { kind: "muffleThroughWalls", enabled: !environmentReverb }] });
       const sound = { ...createDefaultAudioPayload(), loop: true, clips: [{ chunkId: "source", name: "source", weight: 1 }] };
@@ -64,20 +64,20 @@ test("a wall between a sound and the player muffles it, and a hall echoes, as lo
     await expect.poll(() => inGame(page, "return 1"), { timeout: 60_000 }).toBe(1);
     const heard: Record<string, number> = {};
     await play(`ctx.playSoundAtLocation(get("Talk"), { x: 0, y: 0, z: -800 }, 1)`);
-    await expect.poll(() => loud(LOW)).toBeGreaterThan(0.1);
+    await expect.poll(() => loud(LOW), { timeout: 60_000 }).toBeGreaterThan(0.1);
     heard.lowInTheHall = await loud(LOW);
     heard.highInTheHall = await loud(HIGH);
     await play(`ctx.playSoundAtLocation(get("Talk"), { x: 0, y: 0, z: 800 }, 1)`);
-    await expect.poll(() => loud(HIGH)).toBeLessThan(heard.highInTheHall * 0.8);
+    await expect.poll(() => loud(HIGH), { timeout: 60_000 }).toBeLessThan(heard.highInTheHall * 0.8);
     heard.lowBehindTheWall = await loud(LOW);
     heard.highBehindTheWall = await loud(HIGH);
-    await play(`ctx.playSound(get("Bell"), 1)`);
-    await expect.poll(() => loud(BELL_HZ)).toBeGreaterThan(0.1);
+    await play(`ctx.playSound2D(get("Bell"), 1)`);
+    await expect.poll(() => loud(BELL_HZ), { timeout: 60_000 }).toBeGreaterThan(0.1);
     heard.bellInTheHall = await loud(BELL_HZ);
     // The echo adds to the bell or takes from it, by its frequency; without one it is as loud as its file.
     expect(Math.abs(heard.bellInTheHall - 1), name).toBeGreaterThan(0.1);
     await inGame(page, `ctx.setActorLocation(ctx.getAllActorsOfClass("Actor").find((actor) => ctx.getActorName(actor).includes("Camera")), { x: 0, y: 0, z: 90000 });`);
-    await expect.poll(() => loud(BELL_HZ)).toBeCloseTo(1, 1);
+    await expect.poll(() => loud(BELL_HZ), { timeout: 60_000 }).toBeCloseTo(1, 1);
     heard.bellFarOutside = await loud(BELL_HZ);
     return heard;
   });

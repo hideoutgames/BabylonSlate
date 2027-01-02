@@ -59,6 +59,7 @@ export function navMeshPropertyRows(
   context: ComponentPropertyContext,
 ): PropertyRow[] {
   const settings = parseNavMeshActorSettings(component.properties);
+  const dynamic = settings.type === "dynamic";
   const cells = cellStatuses(settings);
   const defaults = DEFAULT_NAV_MESH_SETTINGS;
   const mismatch = planeStatus(settings.plane, context.physicsWorld);
@@ -71,8 +72,11 @@ export function navMeshPropertyRows(
       options: [
         { value: "static", label: "Static" },
         { value: "dynamicObstacles", label: "Dynamic Obstacles" },
+        { value: "dynamic", label: "Dynamic" },
       ],
-      description: "Takes effect at the next bake: with Dynamic Obstacles, NavMesh Blockers and Add Obstacle cut holes in the mesh while the game runs.",
+      description: dynamic ? "Built while the game runs, and follows changes to the level."
+        : "Takes effect at the next bake, except for Dynamic, which is built while the game runs.",
+      ...(!dynamic && context.sceneStreams ? { status: "Agents do not walk in streamed Scenes. Dynamic covers them." } : {}),
       onChange: (next) => update("type", next),
     },
     {
@@ -203,7 +207,7 @@ export function navMeshPropertyRows(
       min: 0,
       onChange: (next) => update("detailSampleMaxError", next),
     },
-    // Dynamic Obstacles always bakes in tiles.
+    // The other types are always made in tiles.
     ...(settings.type === "static" ? [{
       kind: "enum" as const,
       id: rowId(actorId, component.id, "tiled"),
@@ -216,22 +220,22 @@ export function navMeshPropertyRows(
       ],
       onChange: (next: string) => update("tiled", next === "tiled"),
     }] : []),
-    {
-      kind: "boolean",
+    ...(dynamic ? [] : [{
+      kind: "boolean" as const,
       id: rowId(actorId, component.id, "autoBakeOnSave"),
       label: "Auto Bake on Save",
       value: settings.autoBakeOnSave,
-      onChange: (next) => update("autoBakeOnSave", next),
-    },
+      onChange: (next: boolean) => update("autoBakeOnSave", next),
+    }]),
     {
       kind: "boolean",
       id: rowId(actorId, component.id, "bakeBoundsEnabled"),
-      label: "Bake Bounds",
+      label: dynamic ? "Bounds" : "Bake Bounds",
       value: settings.bakeBoundsEnabled,
       onChange: (next) => update("bakeBoundsEnabled", next),
     },
-    bakeBoundsRow(actorId, component, settings, "bakeBoundsMin", "Bake Bounds Min", update),
-    bakeBoundsRow(actorId, component, settings, "bakeBoundsMax", "Bake Bounds Max", update),
+    bakeBoundsRow(actorId, component, settings, "bakeBoundsMin", dynamic ? "Bounds Min" : "Bake Bounds Min", update),
+    bakeBoundsRow(actorId, component, settings, "bakeBoundsMax", dynamic ? "Bounds Max" : "Bake Bounds Max", update),
   ];
   // A flat floor has no use for these; the bake then takes their defaults, and the stored values wait for Ground.
   const hidden = new Set(settings.plane === "xy" ? NAV_XY_UNUSED_SETTINGS.map((key) => rowId(actorId, component.id, key)) : []);

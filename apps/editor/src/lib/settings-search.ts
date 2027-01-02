@@ -55,6 +55,7 @@ const SCALABILITY_QUALITY_ROWS: readonly SearchRow[] = [
   ["Volumetric Detail", "quality-postprocessing-volumetric-detail", "Fog Steps Resolution Quality"],
   ["Local Light Budget Mode", "quality-lighting-mode", "Auto Manual"],
   ["Local Light Budget", "quality-lighting-budget"],
+  ["Allow Emissive Light", "quality-lighting-emissive"],
 ];
 const SCALABILITY_SHADOW_ROWS: readonly SearchRow[] = [
   ["Shadows Enabled", "device-shadow-enabled"],

@@ -16,6 +16,7 @@ export {
   type MaterialStage,
 } from "./catalog";
 export {
+  DEFAULT_MATERIAL_EMIT_LIGHT,
   MATERIAL_PREVIEW_MESHES,
   createDefaultMaterialDocument,
   createDefaultMaterialFunctionDocument,
@@ -29,6 +30,7 @@ export {
   type MaterialBlendMode,
   type MaterialDependencies,
   type MaterialDocument,
+  type MaterialEmitLight,
   type MaterialFunctionDocument,
   type MaterialFunctionPin,
   type MaterialGraphEdge,
@@ -39,6 +41,8 @@ export {
 } from "./document";
 export {
   lowerMaterialDocument,
+  materialTextureUnits,
+  EMIT_LIGHT_MATERIAL_TEXTURES,
   materialCompileKeyFromLowering,
   type MaterialBuildPlan,
   type MaterialBufferRequirements,
@@ -54,6 +58,7 @@ export {
   materialTextureReads,
   type MaterialTextureRead,
 } from "./lower";
+export { emittedLightColor } from "./emit-light";
 export { lowerMaterialDocumentCached } from "./lower-cache";
 export { createWaterMaterialDocument } from "./water-materials";
 export type { TypeResolver } from "./resolve";

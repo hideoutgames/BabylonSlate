@@ -4,7 +4,7 @@ import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultAudioChannelPayload, createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "../packages/assets/src/audio-payload";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
-import { inGame, listen, script, sine } from "./audio-output";
+import { inGame, listenIn, script, sine } from "./heard";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
@@ -51,7 +51,7 @@ const expectHeard = (page: Page, hz: number, [left, right]: [number, number]) =>
   expect.poll(() => heard(page, hz), { message: `${hz} Hz`, timeout: 15_000 }).toEqual([left, right].map((level) => [expect.closeTo(level, 1), expect.closeTo(level, 1)]));
 
 test("a game's sounds come out as loud, and on the side, as its volumes, its mixer and their places say", async ({ page }) => {
-  await listen(page);
+  await listenIn(page);
   await openMinimalTestProject(page, await project());
   await openMainScene(page);
   await expectPlayRefusedUntilTrusted(page, ["Game"]);
@@ -64,7 +64,7 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
   const song = (code: string) => inGame(page, `const game = ctx.getGameInstance(), song = state.song; ${code}`);
 
   // Mixer 0.8 × channel 0.5 × the play's 0.5.
-  await song(`state.song = ctx.playSound(ctx.getVariableFrom(game, "Song"), 0.5);`);
+  await song(`state.song = ctx.playSound2D(ctx.getVariableFrom(game, "Song"), 0.5);`);
   await expectHeard(page, SONG_HZ, [0.2, 0.2]);
   await song(`ctx.setSoundVolume(song, 1); ctx.setChannelVolume(ctx.getVariableFrom(game, "Music"), 1);`);
   await expectHeard(page, SONG_HZ, [0.8, 0.8]);
@@ -85,6 +85,20 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
   // Half way between the radii on the right, then close on the left.
   await inGame(page, `state.engine = ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: 600, y: 0, z: 0 }, 1);`);
   await expectHeard(page, ENGINE_HZ, [0, 0.5]);
-  await inGame(page, `ctx.stopSoundHandle(state.engine); ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: -50, y: 0, z: 0 }, 1);`);
+  await inGame(page, `ctx.stopSoundHandle(state.engine); state.engine = ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: -50, y: 0, z: 0 }, 1);`);
   await expectHeard(page, ENGINE_HZ, [1, 0]);
+
+  // The same spatial asset with no place.
+  await inGame(page, `ctx.stopSoundHandle(state.engine); state.engine = ctx.playSound2D(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), 1);`);
+  await expectHeard(page, ENGINE_HZ, [1, 1]);
+  await inGame(page, `ctx.stopSoundHandle(state.engine);`);
+  await expectHeard(page, ENGINE_HZ, [0, 0]);
+
+  // On an actor, 100 to the right of it: it goes with the actor, and ends with it.
+  await inGame(page, `state.car = ctx.spawnActor("Actor", { position: { x: 500, y: 0, z: 0 } }); ctx.playSoundAttached(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), state.car, "", { x: 100, y: 0, z: 0 }, null, undefined, true);`);
+  await expectHeard(page, ENGINE_HZ, [0, 0.5]);
+  await inGame(page, `ctx.setActorLocation(state.car, { x: -150, y: 0, z: 0 });`);
+  await expectHeard(page, ENGINE_HZ, [1, 0]);
+  await inGame(page, `ctx.destroyActor(state.car);`);
+  await expectHeard(page, ENGINE_HZ, [0, 0]);
 });

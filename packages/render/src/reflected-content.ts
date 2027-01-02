@@ -30,6 +30,7 @@ import { meshEnvironmentRevision } from "./mesh-environment";
 import { overlayVisualStyle } from "./overlay-visual-style";
 import { projectBox } from "./project-box";
 import { renderSettingsOwner, sceneRenderingSettings } from "./render-settings";
+import { emissiveLightRevision } from "./emissive-light";
 import { forEachShadowChangeSince, shadowChangeSequence, type ShadowChange } from "./shadow-change-journal";
 import { hasStaticThinInstances } from "./shadow-material-policy";
 import { hasPerMeshBindings, unlitBinding } from "./unlit-material-blocks";
@@ -321,6 +322,9 @@ export class ReflectedContent {
     state.value(settings.localQualityOverrides);
     state.value(settings.lightsDebug);
     state.value(settings.waterRevision);
+    // The light of glowing objects, which may stand outside the reflected view.
+    state.value(settings.emissiveLight);
+    state.value(emissiveLightRevision(scene));
   }
 
   private lightState(light: Light): void {

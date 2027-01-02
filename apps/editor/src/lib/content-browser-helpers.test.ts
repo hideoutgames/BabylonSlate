@@ -2394,7 +2394,7 @@ describe("content-browser-helpers", () => {
     }
     expect(
       filterInspectorPinPickerAssets(picker, [bloom, albedo], [], {
-        nodeType: "audio.play",
+        nodeType: "audio.playAttached",
       }),
     ).toEqual(picker);
   });

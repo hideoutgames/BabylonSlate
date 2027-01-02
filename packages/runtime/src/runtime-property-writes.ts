@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { StreamedPortals } from "./streamed-portals";
 import type { CommandMessage } from "@haptic/bridge";
 import {
   BACKGROUND_BLUR_CLASS_ID,
@@ -63,6 +64,7 @@ interface RuntimePropertyWritesHost {
     "emitMeshAssignment">;
   uiControls(): Pick<UIControls2DRuntime, "refresh">;
   layerComponents(): Pick<LayerComponents, "sync">;
+  streamedPortals(): Pick<StreamedPortals, "linked">;
   overlay(): Pick<SceneLayerOverlay, "refreshControl" | "requestLayouts" | "refreshComponent" | "noteRenderTransform" | "noteOpacity">;
   textAppear(): Pick<Text2DAppearRuntime, "refresh">;
   /** Deformer and component transform changes made during a tick are sent after it. */
@@ -230,7 +232,10 @@ export class RuntimePropertyWrites {
       return;
     }
     // Where a portal leads and whether it lets actors through is asked every frame (`PortalTravel`): nothing drawn is made anew.
-    if (component.classId === PORTAL_CLASS_ID && (propertyName === "linkTo" || propertyName === "teleportEnabled")) return;
+    if (component.classId === PORTAL_CLASS_ID && (propertyName === "linkTo" || propertyName === "teleportEnabled")) {
+      if (propertyName === "linkTo") this.host.streamedPortals().linked(component);
+      return;
+    }
     const slotId = this.host.renderSlots().recordedSlot(owner);
     const renderEmitter = this.host.renderEmitter();
     // Set Visibility changes only what the component draws: physics, sound and navigation stay as they are.

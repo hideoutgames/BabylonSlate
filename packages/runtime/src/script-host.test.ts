@@ -2593,14 +2593,14 @@ describe("script host runs compiled graphs", () => {
     runtime.stop();
   });
 
-  it("emits a playSound command when Begin Play runs audio.play", async () => {
+  it("emits a playSound command when Begin Play runs Play Sound Attached", async () => {
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "event-graph",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "play", "audio.play", {
+        node(registry, "play", "audio.playAttached", {
           "default:asset": "jump.wav",
           "default:volume": 0.5,
         }),

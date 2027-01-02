@@ -26,7 +26,8 @@ import { RuntimeConsole } from "./runtime-console";
 import { recordDiagnostic } from "./runtime-error-reporting";
 import { createWorldInputProvider } from "./runtime-host-input";
 import { RuntimeInspectorService } from "./runtime-inspector-service";
-import { dynamicNavMeshOf, RuntimeNavigation } from "./runtime-navigation";
+import { RuntimeNavigation } from "./runtime-navigation";
+import { dynamicNavMeshOf } from "./runtime-navigation-scene";
 import { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import { RuntimeParticleEffects } from "./runtime-particle-effects";
 import { RuntimePropertyWrites } from "./runtime-property-writes";
@@ -90,6 +91,7 @@ export function createNavigation(rt: RuntimeComposition): RuntimeNavigation {
       warnAsset(rt, sceneGuid, "nav.unreadable_navmesh", message, cause instanceof Error ? cause.stack : undefined);
     },
     tickIndex: () => rt.world.clock.tickIndex,
+    gameTimeSeconds: () => rt.gameTimeSeconds,
     seed: () => rt.seed,
     dynamicNavMesh: (sceneGuid) => sceneGuid === rt.playSceneGuid ? dynamicNavMeshOf(rt.playScene) : null,
     viewActor: () => rt.camera.cameraActor(),
@@ -284,6 +286,7 @@ export function createPropertyWrites(rt: RuntimeComposition, options: RuntimeDri
     renderEmitter: () => rt.renderEmitter,
     uiControls: () => rt.uiControls,
     layerComponents: () => rt.layerComponents,
+    streamedPortals: () => rt.streamedPortals,
     overlay: () => rt.overlay,
     textAppear: () => rt.textAppear,
     ticks: () => rt.ticks,
@@ -468,6 +471,7 @@ export function createSnapshots(rt: RuntimeComposition, options: RuntimeDriverOp
     canPublish: () => rt.admission.canTickScene() || rt.admission.hasReadyLayers(),
     applyOverlayLayouts: () => rt.overlay.applyLayouts(),
     retireDetachedStreams: () => rt.streams.retireDetached(),
+    soundPlaceLeft: (actor) => rt.attachedSounds.placeLeft(actor),
     removedActors: () => rt.behaviourTrees.emitSnapshot(true),
     recorder: () => rt.ticks.recorder,
     profilePublish: (milliseconds) => rt.ticks.profilePublish(milliseconds),
@@ -570,6 +574,8 @@ export function createPortalTravel(rt: RuntimeComposition): PortalTravel {
     frame: () => rt.frameId,
     eligible: (actor) => rt.admission.canTickActor(actor),
     slot: (actor) => rt.actorSlot(actor),
+    present: (actor) => rt.streams.actorReady(actor),
+    rooms: () => rt.streamedPortals.rooms(),
     streamedBy: (actor) => rt.streams.actorInstance(actor)?.actor,
     carry: (actor, map, parent, turnsVelocity) => {
       const physics = rt.physics.forActor(actor);

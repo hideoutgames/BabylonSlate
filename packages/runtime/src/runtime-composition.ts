@@ -1,4 +1,5 @@
 import type { LayerComponents } from "./layer-components";
+import type { StreamedPortals } from "./streamed-portals";
 import type { LoadingDeadlines } from "./loading-deadlines";
 import type { RuntimeGlobalParameters } from "./runtime-global-parameters";
 import { isThenable } from "./tick-wait";
@@ -47,6 +48,7 @@ import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
 import type { RuntimePropertyWrites } from "./runtime-property-writes";
 import type { RuntimeSubsystems } from "./runtime-subsystems";
+import type { RuntimeAttachedSounds } from "./runtime-attached-sounds";
 import type { RuntimeVoices } from "./runtime-voices";
 import type { RuntimeParticles } from "./runtime-particles";
 import type { RuntimeParticleEffects } from "./runtime-particle-effects";
@@ -179,6 +181,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
 
   // Subsystems.
   readonly voices: RuntimeVoices;
+  readonly attachedSounds: RuntimeAttachedSounds;
   readonly particles: RuntimeParticles;
   readonly globalParameters: RuntimeGlobalParameters;
   readonly particleEffects: RuntimeParticleEffects;
@@ -231,6 +234,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly overlay: SceneLayerOverlay;
   readonly layers: SceneLayers;
   readonly layerComponents: LayerComponents;
+  readonly streamedPortals: StreamedPortals;
   readonly dataCatalog: RuntimeDataCatalog;
   readonly curveCatalog: ReadonlyMap<string, CurveAssetCatalogEntry>;
   readonly cameraShakeCatalog: ReadonlyMap<string, CameraShakeCatalogEntry>;

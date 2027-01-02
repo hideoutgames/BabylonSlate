@@ -10,6 +10,7 @@ import {
   collectStaticAudioGeometry,
   decodeAudioReverbChunk,
   encodeAudioReverbChunk,
+  flattenAudioReverbField,
   geometryHashForAudioBake,
   interpolateAudioReverb,
   isDryAudioReverbFallback,
@@ -321,6 +322,24 @@ describe("audio reverb bake", () => {
       const floor = [60, 180, 300, 420, 540].flatMap((x) => [60, 180, 300, 420, 540].map((z) => turn(x, z)));
       expect([degrees, floor.filter(([x, z]) => at(x, 170, z).wet === 0.5).length >= 18]).toEqual([degrees, true]);
     }
+  });
+
+  it("closes a room in a 2D Scene by its walls on X and Y, whatever their depth, and not by a backdrop", () => {
+    // Four walls 300 units behind the plane, without a front or a back: a room seen from above, or cut open from the side.
+    const walls = (depth: number) => [[0, 0, 1000, 15], [0, 985, 1000, 15], [0, 0, 15, 1000], [985, 0, 15, 1000]].flatMap(([x, y, width, height]) =>
+      moved(shell(width!, height!, 200), x!, y!, depth));
+    const wetAt = (triangles: ReturnType<typeof walls>, flat: boolean) => {
+      const baked = decodeAudioReverbChunk(bakeAudioReverb({ triangles }))!;
+      const field = flat ? flattenAudioReverbField(baked) : baked;
+      return (x: number, y: number) => interpolateAudioReverb({ x, y, z: 0 }, field.probes, field.occupancy).wet;
+    };
+    const room = wetAt(walls(300), true);
+    expect([room(500, 500), room(200, 300)]).toEqual([0.5, 0.5]);
+    expect(room(-1500, 500)).toBeLessThan(0.3);
+    // Heard from the plane in depth, those walls close nothing in.
+    expect(wetAt(walls(300), false)(500, 500)).toBeLessThan(0.3);
+    // A backdrop behind everything faces along Z.
+    expect(wetAt(moved(shell(3000, 3000, 20), -1000, -1000, 400), true)(500, 500)).toBeLessThan(0.3);
   });
 
   describe("under slanted roofs", () => {
