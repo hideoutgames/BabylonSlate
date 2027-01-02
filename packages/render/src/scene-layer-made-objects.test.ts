@@ -3,27 +3,35 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { Scene } from "@babylonjs/core/scene";
 import { countMade } from "@haptic/test-kit/made-objects";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sceneDrawBatcher } from "./draw-batching";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
+import { LayerDrawList } from "./layer-draw-list";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
 
-// The comparison with a full read, every so many frames, makes what it likes.
-vi.mock("./layer-drawable-meshes", async (load) => ({ ...await load<typeof import("./layer-drawable-meshes")>(), LAYER_FULL_CHECK_INTERVAL: Infinity }));
+/** How often a layer compares what it kept with a full read: never, unless a test wants that too. */
+const checks = vi.hoisted(() => ({ interval: Infinity, usual: 0 }));
+vi.mock("./layer-drawable-meshes", async (load) => {
+  const module = await load<typeof import("./layer-drawable-meshes")>();
+  checks.usual = module.LAYER_FULL_CHECK_INTERVAL;
+  return { ...module, get LAYER_FULL_CHECK_INTERVAL() { return checks.interval; } };
+});
 
 const FRAMES = 32;
 
 /** What a frame of a HUD like the Feature Test's makes that the language makes for it: see `countMade`. */
 describe("what a Scene Layer's frame makes anew", () => {
-  let engine: NullEngine, compositor: SceneLayerCompositor, meshes: readonly AbstractMesh[], step = 0;
+  let engine: NullEngine, compositor: SceneLayerCompositor, scene: Scene, meshes: readonly AbstractMesh[], step = 0;
 
   beforeAll(async () => {
     engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1 }));
     compositor = new SceneLayerCompositor({ engine });
-    const { scene } = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(SCENE_LAYER_HUD_CANVAS.width, SCENE_LAYER_HUD_CANVAS.height) });
+    ({ scene } = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null, canvas: layerCanvas(SCENE_LAYER_HUD_CANVAS.width, SCENE_LAYER_HUD_CANVAS.height) }));
     const textures = new Map<string, RawTexture>();
     buildSceneLayerHud(scene, {
       panelMaterial: new StandardMaterial("overlay", scene),
@@ -72,4 +80,52 @@ describe("what a Scene Layer's frame makes anew", () => {
   it.each(WHEN)("hears what changed and keeps its draw lists without an iterator %s", (_when, change) => {
     expect(made(["render-change-journal.ts", "layer-draw-list.ts", "layer-drawable-meshes.ts", "ortho-depth-fit.ts", "framegraph-forward-scene.ts"], change)).toEqual([]);
   });
+
+  it.each(WHEN)("fills its lists again in the room they have %s", (_when, change) => {
+    const relist = vi.spyOn(LayerDrawList.prototype as unknown as { relist(...args: unknown[]): void }, "relist");
+    frame();
+    const list = relist.mock.contexts[0] as object;
+    relist.mockRestore();
+    checks.interval = checks.usual;
+    const emptied = new Map<string, number>(), undo = [watchLists(sceneDrawBatcher(scene)!, emptied), watchLists(list, emptied)];
+    try {
+      for (let index = 0; index < FRAMES * 2; index += 1) { step += 1; change(); frame(); }
+    } finally {
+      checks.interval = Infinity;
+      for (const restore of undo.reverse()) restore();
+    }
+    // A visual read again once refills its own short lists.
+    expect([...emptied].filter(([, count]) => count > 1).map(([path, count]) => `${path}: ${count / FRAMES / 2}`)).toEqual([]);
+  });
 });
+
+/**
+ * Notes in `emptied` each list below `root` that holds something when its `length` is set to 0, which gives up its room
+ * (`FrameList`): by its path. Walks Haptic's own objects alone. Returns what puts the lists back.
+ */
+function watchLists(root: object, emptied: Map<string, number>): () => void {
+  const undo: Array<() => void> = [], watched = new Map<unknown, unknown>(), seen = new Set<unknown>();
+  const own = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !ArrayBuffer.isView(value) &&
+    !("getClassName" in value) && !("getScene" in value) && !("_scene" in value) && !("onDisposeObservable" in value) && !(value instanceof Map) && !(value instanceof Set) && !(value instanceof WeakMap);
+  const walk = (owner: Record<string, unknown>, path: string) => {
+    if (seen.has(owner)) return;
+    seen.add(owner);
+    for (const key of Object.keys(owner)) {
+      const value = owner[key], at = Array.isArray(owner) ? `${path}[]` : `${path}.${key}`;
+      if (!own(value)) continue;
+      walk(value, at);
+      if (!Array.isArray(value)) continue;
+      const proxy = watched.get(value) ?? new Proxy(value, {
+        set(target, name, next) {
+          if (name === "length" && next === 0 && target.length > 0) emptied.set(at, (emptied.get(at) ?? 0) + 1);
+          return Reflect.set(target, name, next);
+        },
+      });
+      watched.set(value, proxy);
+      owner[key] = proxy;
+      undo.push(() => { if (owner[key] === proxy) owner[key] = value; });
+    }
+  };
+  walk(root as Record<string, unknown>, root.constructor.name);
+  return () => { for (const restore of undo) restore(); };
+}

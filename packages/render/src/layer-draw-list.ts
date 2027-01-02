@@ -1,4 +1,4 @@
-import { FrameMap } from "@haptic/core";
+import { FrameList, FrameMap } from "@haptic/core";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import type { FrameGraph } from "@babylonjs/core/FrameGraph/frameGraph";
 import type { Material } from "@babylonjs/core/Materials/material";
@@ -241,7 +241,7 @@ export class LayerDrawList {
   private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
   private readonly polled = new Set<Entry>();
-  private readonly moved: Part[] = [];
+  private readonly moved = new FrameList<Part>();
   /** Members the list cannot represent. */
   private blocked = 0;
   private valid = false;
@@ -260,7 +260,7 @@ export class LayerDrawList {
   private retaining = false;
   private checking = false;
   /** The group arrays it filled this render, unmarked after the pass. */
-  private readonly installed: object[] = [];
+  private readonly installed = new FrameList<object>();
   /** The meshes the batcher drew last frame: Babylon's mesh loop and the cull's output while retaining. */
   readonly outputMeshes: AbstractMesh[] = [];
   private readonly candidates: ISmartArrayLike<AbstractMesh> = { data: this.outputMeshes, length: 0 };
@@ -348,7 +348,7 @@ export class LayerDrawList {
     if (fullPath) {
       this.work.fullPathFrames += 1;
       this.valid = false;
-      this.moved.length = 0;
+      this.moved.clear();
       this.reader.drain(ignore);
       return this.drawableCandidates();
     }
@@ -357,7 +357,7 @@ export class LayerDrawList {
       this.fallBack(blocker);
       // Nothing is kept meanwhile: the list is read anew once it may draw again.
       this.valid = false;
-      this.moved.length = 0;
+      this.moved.clear();
       this.reader.drain(ignore);
       return this.drawableCandidates();
     }
@@ -370,8 +370,8 @@ export class LayerDrawList {
     if (blocked) {
       this.fallBack(blocked);
       // The entries stay up to date; their lists are sorted again once the list may draw.
-      for (const part of this.moved) this.mark(part.key);
-      this.moved.length = 0;
+      for (let index = 0; index < this.moved.length; index += 1) this.mark(this.moved.items[index]!.key);
+      this.moved.clear();
       return this.drawableCandidates();
     }
     this.relist(renderer, meshes);
@@ -506,23 +506,30 @@ export class LayerDrawList {
 
   /** Whether the renderer's or its groups' settings the list reads changed since the last render. */
   private readSettings(renderer: ObjectRenderer): boolean {
-    const values = this.settings;
-    let at = 0, changed = false;
-    const put = (value: unknown) => {
-      if (at >= values.length || values[at] !== value) { values[at] = value; changed = true; }
-      at += 1;
-    };
-    put(this.scene.skipFrustumClipping);
-    put(renderer.forceLayerMaskCheck);
-    put(renderer.customIsReadyFunction);
-    put(renderer.refreshRate);
     const groups = (renderer as unknown as RendererInternals)._renderingManager._renderingGroups;
-    for (let index = 0; index < groups.length; index += 1) {
+    let changed = this.setting(0, this.scene.skipFrustumClipping);
+    changed = this.setting(1, renderer.forceLayerMaskCheck) || changed;
+    changed = this.setting(2, renderer.customIsReadyFunction) || changed;
+    changed = this.setting(3, renderer.refreshRate) || changed;
+    let at = 4;
+    for (let index = 0; index < groups.length; index += 1, at += 5) {
       const group = groups[index] as unknown as GroupInternals | undefined;
-      put(group); put(group?._opaqueSortCompareFn); put(group?._alphaTestSortCompareFn); put(group?._transparentSortCompareFn); put(group?.disableDepthPrePass);
+      changed = this.setting(at, group) || changed;
+      changed = this.setting(at + 1, group?._opaqueSortCompareFn) || changed;
+      changed = this.setting(at + 2, group?._alphaTestSortCompareFn) || changed;
+      changed = this.setting(at + 3, group?._transparentSortCompareFn) || changed;
+      changed = this.setting(at + 4, group?.disableDepthPrePass) || changed;
     }
-    if (values.length !== at) { values.length = at; changed = true; }
+    if (this.settings.length !== at) { this.settings.length = at; changed = true; }
     return changed;
+  }
+
+  /** Keeps setting `at`; true when it was another. */
+  private setting(at: number, value: unknown): boolean {
+    const values = this.settings;
+    if (at < values.length && values[at] === value) return false;
+    values[at] = value;
+    return true;
   }
 
   private frustum(): Plane[] {
@@ -751,7 +758,7 @@ export class LayerDrawList {
   private relist(renderer: ObjectRenderer, meshes: readonly AbstractMesh[]): void {
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
     for (let index = 0; index < this.moved.length; index += 1) {
-      const part = this.moved[index]!;
+      const part = this.moved.items[index]!;
       const list = this.lists.get(part.key);
       if (!list || list.dirty) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
@@ -759,7 +766,7 @@ export class LayerDrawList {
       if (!inPlace(list, part, compare)) list.dirty = true;
     }
     const kept = this.moved.length > 0;
-    this.moved.length = 0;
+    this.moved.clear();
     let dirty = false;
     for (let index = 0; index < this.made.length; index += 1) {
       const list = this.made[index]!;
@@ -833,8 +840,8 @@ export class LayerDrawList {
   }
 
   private unmarkInstalled(): void {
-    for (let index = 0; index < this.installed.length; index += 1) setPresortedPass(this.installed[index]!, false);
-    this.installed.length = 0;
+    for (let index = 0; index < this.installed.length; index += 1) setPresortedPass(this.installed.items[index]!, false);
+    this.installed.clear();
   }
 
   /** A check frame: the lists the retained path would hand the batcher, to compare with Babylon's. */

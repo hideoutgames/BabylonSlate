@@ -12,7 +12,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
-import { sameOverlayClip, type OverlayLayoutRect } from "@haptic/core";
+import { FrameList, sameOverlayClip, type OverlayLayoutRect } from "@haptic/core";
 import {
   DRAW_BATCH_ALPHA_KIND, DRAW_BATCH_CLIP_KIND, DRAW_BATCH_COLOR_KIND, DRAW_BATCH_MSDF_KINDS, DRAW_BATCH_TEXEL_KIND, DRAW_BATCH_TEXT_KINDS, DRAW_BATCH_TINT_KIND, DRAW_BATCH_WORLD_KINDS, isBoundedMaterial, isDrawBatchMaterial,
   DRAW_BATCH_TEXTURES, drawBatchDefined, drawBatchShared, drawnProgram, isDrawBatchTextMaterial, markDrawBatchMesh, mixesBatchTextures, requestBatchProgram, standForDrawBatchMember, withoutBatchDefines,
@@ -205,6 +205,8 @@ interface TextureSet { material: Material; textures: Array<Sampling | null>; use
 /** A pass's batch: its draws in order and a rectangle around what they cover. */
 interface Batch {
   entries: Entry[];
+  /** How many of them the grouping under way has given it. */
+  seated: number;
   minX: number;
   minY: number;
   maxX: number;
@@ -214,7 +216,7 @@ interface Batch {
   /** The fill its slot holds for it, but for the members in `unfilled`; -1 when its pass was grouped anew. */
   serial: number;
   /** The members read again since its slot was filled. */
-  unfilled: Entry[];
+  unfilled: FrameList<Entry>;
 }
 
 /** A pass's work kept between frames, and what it was made from pass-wide. */
@@ -237,9 +239,9 @@ interface PassRecord {
   /** The textures its draws sample, in sets a batch holds (`seatTextures`), kept from grouping to grouping. */
   sets: TextureSet[];
   /** Members that cover nothing, and are in no batch. */
-  uncovered: Entry[];
+  uncovered: FrameList<Entry>;
   /** Members the journal named since the pass last drew. */
-  dirty: Entry[];
+  dirty: FrameList<Entry>;
   /** Members the journal cannot hear (`Entry.polled`). */
   polled: Entry[];
   /** Its members by why they draw on their own, and those that may batch. */
@@ -714,12 +716,12 @@ function createEntry(subMesh: SubMesh, record: PassRecord | null): Entry {
 }
 
 function createBatch(): Batch {
-  return { entries: [], minX: 0, minY: 0, maxX: 0, maxY: 0, slot: null, serial: -1, unfilled: [] };
+  return { entries: [], seated: 0, minX: 0, minY: 0, maxX: 0, maxY: 0, slot: null, serial: -1, unfilled: new FrameList() };
 }
 
 function createRecord(): PassRecord {
   return {
-    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, sets: [], uncovered: [], dirty: [], polled: [], tally: emptyTally(),
+    transparent: false, sorted: [], entries: [], batches: [], batchCount: 0, grouped: false, listChanged: false, loose: false, loosePasses: 0, orderAt: 0, sets: [], uncovered: new FrameList(), dirty: new FrameList(), polled: [], tally: emptyTally(),
     transform: new Float64Array(16), marginX: 0, marginY: 0, gridWidth: 0, gridHeight: 0, eyeX: 0, eyeY: 0, eyeZ: 0, atlas: null, atlasRevision: -1, mixing: false, latticeRevision: -1,
     readinessRevision: -1, renderPassId: -1, checkAt: 0, checkMember: 0, checkDue: 0,
   };
@@ -933,11 +935,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private questions = 0;
   /** Puts the pass's draws into batches, with the draws it was given last, the kind of each and each kind's first. */
   private readonly schedule = new DrawSchedule();
-  private readonly scheduled: Entry[] = [];
+  private readonly scheduled = new FrameList<Entry>();
   /** Draws whose texture is in no set yet (`seatTextures`). */
   private readonly unseated: Entry[] = [];
   private readonly kinds: number[] = [];
-  private readonly firsts: Entry[] = [];
+  private readonly firsts = new FrameList<Entry>();
   /** Per draw key, the kinds of draws that have it (empty between `plan` calls). */
   private readonly kindsOfKey = new Map<object, number[]>();
   private readonly spans = new Spans();
@@ -974,7 +976,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   };
   private readonly scratchBounds: Bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   /** Members whose bounds a pass found changed. */
-  private readonly boundsChanged: Entry[] = [];
+  private readonly boundsChanged = new FrameList<Entry>();
   /** Steps `outOfOrder` may still take for the pass at hand. */
   private orderSteps = 0;
   private readonly scratchCorner = { x: 0, y: 0, z: 0 };
@@ -987,8 +989,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Whether `warmPrograms` left some to ask for, as the driver had no room for them: it goes on with the next Engine frame. */
   private warming = false;
   /** The meshes drawn in the Engine frame `drawnFrame` (`drawn`) and in the frame that drew before it (`drawnBefore`). */
-  private drawn: AbstractMesh[] = [];
-  private drawnBefore: AbstractMesh[] = [];
+  private drawn = new FrameList<AbstractMesh>();
+  private drawnBefore = new FrameList<AbstractMesh>();
   private drawnFrame = -1;
 
   constructor(scene: Scene) {
@@ -1134,7 +1136,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   }
 
   outputs(): readonly AbstractMesh[] {
-    return this.drawnFrame === this.scene.getEngine().frameId ? this.drawnBefore : this.drawn;
+    return (this.drawnFrame === this.scene.getEngine().frameId ? this.drawnBefore : this.drawn).array();
   }
 
   /** The first pass of an Engine frame starts its list of drawn meshes (the last frame's is kept for `outputs`), and asks for programs still to be asked for. */
@@ -1144,7 +1146,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const before = this.drawnBefore;
     this.drawnBefore = this.drawn;
     this.drawn = before;
-    before.length = 0;
+    before.clear();
     this.drawnFrame = frame;
     if (this.warming) this.warmPrograms();
   }
@@ -1174,13 +1176,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     this.reader?.dispose();
     this.reader = null;
     this.checkEntry = null;
-    this.scheduled.length = this.firsts.length = 0;
+    this.scheduled.clear();
+    this.firsts.clear();
     this.atlas?.dispose();
     this.atlas = null;
     this.warming = false;
     for (const material of [...this.warmed.keys()]) this.cool(material);
-    this.drawn.length = 0;
-    this.drawnBefore.length = 0;
+    this.drawn.clear();
+    this.drawnBefore.clear();
   }
 
   /**
@@ -1308,16 +1311,17 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     for (const batch of record.batches) {
       if (batch.slot?.owner === batch) batch.slot.owner = null;
       batch.slot = null;
-      batch.entries.length = batch.unfilled.length = 0;
+      batch.entries.length = 0;
+      batch.unfilled.clear();
     }
     for (const entry of record.entries) this.forget(entry);
     record.batches.length = 0;
     record.batchCount = 0;
     record.sets.length = 0;
-    record.uncovered.length = 0;
+    record.uncovered.clear();
     record.entries.length = 0;
     record.sorted.length = 0;
-    record.dirty.length = 0;
+    record.dirty.clear();
     record.polled.length = 0;
     record.grouped = false;
   }
@@ -1413,9 +1417,9 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       stampDraw(entry);
       entry.queued = false;
     }
-    record.dirty.length = 0;
+    record.dirty.clear();
     record.listChanged = false;
-    for (const batch of record.batches) batch.unfilled.length = 0;
+    for (const batch of record.batches) batch.unfilled.clear();
     this.group(record, true);
     for (const batch of record.batches) batch.serial = -1;
     this.keepPassInputs(record, eye);
@@ -1457,13 +1461,14 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (sceneUnscopedReadinessRevision(this.scene) !== record.readinessRevision || this.scene.getEngine().currentRenderPassId !== record.renderPassId)
       for (const entry of entries) entry.readyKnown = false;
     for (let index = 0; index < record.polled.length; index += 1) markDirty(record.polled[index]!);
-    const reread = all ? entries : record.dirty;
+    // The list grows while it is read where a reading names another.
+    const reread = all ? entries : record.dirty.items;
     let regroup = moved || record.listChanged;
     record.listChanged = false;
     let rereadCount = 0;
     const boundsChanged = this.boundsChanged;
-    boundsChanged.length = 0;
-    for (let step = 0; step < reread.length; step += 1) {
+    boundsChanged.clear();
+    for (let step = 0; step < (all ? count : record.dirty.length); step += 1) {
       const entry = reread[step]!;
       entry.queued = false;
       // One the list let go of since it was named.
@@ -1498,14 +1503,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       }
     }
     this.orderSteps = ORDER_STEPS_PER_DRAW * count;
-    for (let index = 0; !regroup && index < boundsChanged.length; index += 1) if (this.orderSteps < 0 || this.outOfOrder(record, boundsChanged[index]!)) regroup = true;
+    for (let index = 0; !regroup && index < boundsChanged.length; index += 1) if (this.orderSteps < 0 || this.outOfOrder(record, boundsChanged.items[index]!)) regroup = true;
     if (boundsChanged.length > 0) record.loose = true;
-    boundsChanged.length = 0;
-    if (!all) record.dirty.length = 0;
-    else {
-      for (const entry of entries) entry.queued = false;
-      record.dirty.length = 0;
-    }
+    boundsChanged.clear();
+    if (all) for (const entry of entries) entry.queued = false;
+    record.dirty.clear();
     if (regroup) this.regroup(record, moved);
     this.keepPassInputs(record, eye);
     this.work.rereadMembers += rereadCount;
@@ -1542,8 +1544,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     for (let index = 0; index < record.batchCount; index += 1) {
       const batch = batches[index]!, slot = batch.slot;
       if (slot && batch.serial >= 0 && slot.owner === batch && slot.serial === batch.serial)
-        kept.set(batch.entries[0]!, { members: [...batch.entries], slot, serial: batch.serial, unfilled: [...batch.unfilled] });
-      batch.unfilled.length = 0;
+        kept.set(batch.entries[0]!, { members: [...batch.entries], slot, serial: batch.serial, unfilled: batch.unfilled.items.slice(0, batch.unfilled.length) });
+      batch.unfilled.clear();
     }
     try {
       this.group(record, bound);
@@ -1554,7 +1556,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         if (!fill || fill.members.length !== members.length || fill.members.some((entry, at) => entry !== members[at])) continue;
         batch.slot = fill.slot;
         batch.serial = fill.serial;
-        batch.unfilled.push(...fill.unfilled);
+        for (const entry of fill.unfilled) batch.unfilled.push(entry);
         // The camera or the output's size moved what their clips leave, or their textures have other numbers.
         for (const entry of members) if (entry.restyled && !entry.unfilled) { entry.unfilled = true; batch.unfilled.push(entry); }
         fill.slot.owner = batch;
@@ -1615,7 +1617,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     entry.binding = unlit ? unlitBinding(mesh) : null;
     entry.cell = this.cellOf(entry.binding?.texture);
     entry.text = text;
-    if (!unlit) drawBatchShared(material)?.(mesh, (value) => { entry.shared.push(value); });
+    if (!unlit) readShared(entry, material, mesh);
     entry.clip = clip ?? null;
     entry.bake = bake;
     entry.layout = layout;
@@ -1830,16 +1832,17 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
    */
   private plan(entries: readonly Entry[]): number {
     const { scheduled, kinds, firsts, kindsOfKey } = this;
-    scheduled.length = kinds.length = firsts.length = 0;
+    scheduled.clear();
+    firsts.clear();
     for (let step = 0; step < entries.length; step += 1) {
       const entry = entries[step]!;
       if (!entry.mesh || coversAny(entry)) {
+        kinds[scheduled.length] = this.kindOf(entry);
         scheduled.push(entry);
-        kinds.push(this.kindOf(entry));
       }
     }
     kindsOfKey.clear();
-    return this.schedule.schedule(scheduled, scheduled.length, (index) => kinds[index]!, firsts.length);
+    return this.schedule.schedule(scheduled.items, scheduled.length, (index) => kinds[index]!, firsts.length);
   }
 
   /** The number of the draws that can share one with `entry`, among those `plan` has seen; one that cannot batch has its own. */
@@ -1849,7 +1852,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (entry.mesh) {
       const key = drawKey(entry), known = kindsOfKey.get(key);
       if (known) {
-        for (let index = 0; index < known.length; index += 1) if (sameDraw(firsts[known[index]!]!, entry)) return known[index]!;
+        for (let index = 0; index < known.length; index += 1) if (sameDraw(firsts.items[known[index]!]!, entry)) return known[index]!;
         known.push(kind);
       } else kindsOfKey.set(key, [kind]);
     }
@@ -1873,26 +1876,29 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     while (batches.length < record.batchCount) batches.push(createBatch());
     for (let step = 0; step < batches.length; step += 1) {
       const batch = batches[step]!;
-      batch.entries.length = 0;
+      batch.seated = 0;
       batch.minX = batch.minY = Number.POSITIVE_INFINITY;
       batch.maxX = batch.maxY = Number.NEGATIVE_INFINITY;
     }
     const { scheduled, schedule: { seats } } = this;
     for (let index = 0; index < scheduled.length; index += 1) {
-      const entry = scheduled[index]!, batch = batches[seats[index]!]!;
+      const entry = scheduled.items[index]!, batch = batches[seats[index]!]!;
       entry.batch = seats[index]!;
-      batch.entries.push(entry);
+      batch.entries[batch.seated++] = entry;
       if (entry.minX < batch.minX) batch.minX = entry.minX;
       if (entry.minY < batch.minY) batch.minY = entry.minY;
       if (entry.maxX > batch.maxX) batch.maxX = entry.maxX;
       if (entry.maxY > batch.maxY) batch.maxY = entry.maxY;
     }
-    uncovered.length = 0;
+    // Cut to length after they are filled: emptied first, they would give up their room.
+    for (let step = 0; step < batches.length; step += 1) batches[step]!.entries.length = batches[step]!.seated;
+    uncovered.clear();
     for (let step = 0; step < entries.length; step += 1) {
       const entry = entries[step]!;
       if (entry.batch < 0) uncovered.push(entry);
     }
-    scheduled.length = this.firsts.length = 0;
+    scheduled.clear();
+    this.firsts.clear();
   }
 
   /** Babylon's readiness gate's answer for `entry`, kept while nothing named it and the readiness revision stands. */
@@ -1930,7 +1936,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     }
     // Nothing of these would show. Their programs are asked for all the same, for when something does.
     for (let index = 0; index < record.uncovered.length; index += 1) {
-      const entry = record.uncovered[index]!;
+      const entry = record.uncovered.items[index]!;
       stats.uncovered += 1;
       this.ready(entry);
       rendered(entry.mesh!);
@@ -2102,7 +2108,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       vertex += entry.filledVertices;
       index += entry.filledIndices;
     }
-    batch.unfilled.length = 0;
+    batch.unfilled.clear();
     sampleFor(slot, members);
     slot.vertexCount = vertexCount;
     slot.indexCount = indexCount;
@@ -2148,12 +2154,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   private refill(slot: Slot, batch: Batch): void {
     this.spans.clear();
     for (let index = 0; index < batch.unfilled.length; index += 1) {
-      const entry = batch.unfilled[index]!;
+      const entry = batch.unfilled.items[index]!;
       entry.unfilled = entry.restyled = false;
       styleOf(entry);
       writeMember(slot, entry, entry.vertexAt, entry.indexAt, entry.vertexAt, this.spans);
     }
-    batch.unfilled.length = 0;
+    batch.unfilled.clear();
     sampleFor(slot, batch.entries);
     this.upload(slot);
   }
@@ -2188,7 +2194,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     let missed: Miss | null = null;
     while (!missed && record.checkAt <= record.batchCount && (verifies || record.checkDue >= 1)) {
       const batch = record.checkAt < record.batchCount ? record.batches[record.checkAt]! : null;
-      const members = batch ? batch.entries : record.uncovered, at = record.checkMember++;
+      const members = batch ? batch.entries : record.uncovered.array(), at = record.checkMember++;
       if (at >= members.length) {
         record.checkAt += 1;
         record.checkMember = 0;
@@ -2277,7 +2283,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
    */
   private checkBatches(record: PassRecord): Miss | null {
     const { entries, batches, batchCount, uncovered } = record;
-    let seated = uncovered.length, other = uncovered.findIndex((entry) => entry.batch >= 0 || !entry.mesh || coversAny(entry)) >= 0 ? "uncovered" : "";
+    let seated = uncovered.length, other = uncovered.array().findIndex((entry) => entry.batch >= 0 || !entry.mesh || coversAny(entry)) >= 0 ? "uncovered" : "";
     for (let index = 0; index < batchCount; index += 1) {
       const members = batches[index]!.entries;
       seated += members.length;
@@ -2307,7 +2313,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       this.regroup(record, false);
       this.work.tightenedPasses += 1;
     }
-    this.scheduled.length = this.firsts.length = 0;
+    this.scheduled.clear();
+    this.firsts.clear();
   }
 
   /** Which of `slot`'s arrays differ from what a fill would write now for `kept`, read afresh as `entry`; null when it holds just that. */
@@ -2355,6 +2362,11 @@ const ANY_CHANGE = -1;
  * because its style crosses full opacity has its readiness marked: `markBlendChange`).
  */
 const KEEPS_READINESS = RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style;
+
+/** What an authored Material reads beyond its Material and vertices. Its own function: a closure's variables are made at every call of the one that holds it. */
+function readShared(entry: Entry, material: Material, mesh: Mesh): void {
+  drawBatchShared(material)?.(mesh, (value) => { entry.shared.push(value); });
+}
 
 /** Marks `entry` to be read again at its record's next pass, for changes of `kinds`. */
 function markDirty(entry: Entry, kinds: number = ANY_CHANGE): void {
@@ -2462,9 +2474,9 @@ function coversAny(bounds: Bounds): boolean {
 }
 
 /** Whether each of a filled batch's `unfilled` members still has as many vertices and indices as it was filled with. */
-function refillable(unfilled: readonly Entry[]): boolean {
+function refillable(unfilled: FrameList<Entry>): boolean {
   for (let index = 0; index < unfilled.length; index += 1) {
-    const entry = unfilled[index]!;
+    const entry = unfilled.items[index]!;
     if (entry.bake?.copy.length !== entry.filledVertices * 3 || entry.indices?.length !== entry.filledIndices) return false;
   }
   return true;
