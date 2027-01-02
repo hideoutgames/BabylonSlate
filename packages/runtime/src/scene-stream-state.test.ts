@@ -340,6 +340,42 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
     } finally { game.runtime.stop(); }
   });
 
+  it.each([0, 1, 2])("keeps a Scene that is already unloading as the one around it begins to, whichever is written down first (%i steps ahead)", async (ahead) => {
+    // Each unload waits in front of its steps by itself, so the small outer Scene can be done long before the inner one.
+    const waiting: Array<{ signal: AbortSignal; next: () => void }> = [];
+    let hold = false;
+    const game = await play({ scenes: { room: room(at("crate", 2, { classId: "Quiet" }), door("hatch", "cellar")), cellar: room(...Array.from({ length: 5 }, (_, index) => at(`jar-${index}`, index, { classId: "Quiet" }))) }, scripts: [QUIET, PLAYER],
+      options: { cooperativeSceneLoading: { stepsPerYield: 1, yieldControl: (signal) => hold ? new Promise<void>((next) => { waiting.push({ signal, next }); }) : Promise.resolve() } } });
+    try {
+      await game.load();
+      const hatch = game.inside().find(({ classId }) => classId === "SceneStreamingActor")!.guid;
+      await game.load(hatch);
+      game.find("jar-4", hatch).transform.position.x = 44;
+      game.find("crate").transform.position.x = 20;
+      hold = true;
+      const inner = game.runtime.unloadSceneStream(game.target(hatch));
+      for (let step = 0; step < ahead; step++) { await vi.waitFor(() => expect(waiting).toHaveLength(1)); waiting.pop()!.next(); }
+      await vi.waitFor(() => expect(waiting).toHaveLength(1));
+      const { signal } = waiting[0]!;
+      // What a script does to it now is later than its own unload, so that does not count.
+      game.find("jar-4", hatch).transform.position.x = 55;
+      const outer = game.runtime.unloadSceneStream(game.target());
+      let done = false;
+      void outer.then(() => { done = true; });
+      await vi.waitFor(() => {
+        const mine = waiting.findIndex((entry) => entry.signal !== signal);
+        if (mine >= 0) waiting.splice(mine, 1)[0]!.next();
+        expect(done).toBe(true);
+      }, { interval: 1 });
+      hold = false;
+      waiting.splice(0).forEach(({ next }) => next());
+      await inner.catch(() => {});
+      await game.load();
+      await game.load(hatch);
+      expect([x(game.find("crate")), x(game.find("jar-4", hatch))]).toEqual([20, 44]);
+    } finally { game.runtime.stop(); }
+  });
+
   it.each(["Clear Persistent State", "Clear Persistent State of the Scene inside", "New Game", "the setting turned off"])("does not keep what is still being written down when %s comes", async (what) => {
     const game = await slow({ scenes: { room: room(at("crate", 2, { classId: "Quiet" }), door("hatch", "cellar")), cellar: room(at("barrel", 3, { classId: "Quiet" })) }, scripts: [QUIET, PLAYER] });
     try {

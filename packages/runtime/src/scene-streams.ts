@@ -202,6 +202,8 @@ export class SceneStreams implements RuntimeSubsystem {
   private toKeep(stream: SceneStream, outer: string | null = null): KeptStream[] {
     const states = this.host.states();
     if (!this.persistent(stream.actor)) { states.drop(stream.actor.guid); return []; }
+    // Its own unload noted it, with the Scenes inside it. What of that is not stored yet, this one stores as well.
+    if (stream.state === "Unloading") return stream.writing ?? [];
     const nested: KeptStream[] = [];
     for (const actor of stream.actors) {
       this.leaving.add(actor);
