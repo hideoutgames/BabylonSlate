@@ -376,7 +376,7 @@ Thirteen in the runtime, for each point of the brief that belongs to P2: off, on
 
 # 14. The fix rounds, and saves that hold streamed Scenes (P3)
 
-Every branch below holds main at `93c5fb3b24`. Take them in this order; each one contains the one before it, apart from the last two.
+**Newer heads are in section 15**, with the points of the reviews and the newer figures. Every branch below holds main at `93c5fb3b24`. Take them in this order; each one contains the one before it, apart from the last two.
 
 | Branch | Head | What is new |
 | --- | --- | --- |
@@ -457,10 +457,10 @@ Rooms with the setting off are neither saved nor touched. A save from another ma
 | Other packages that concern games | 6,138 passed, 8 skipped | 6,138 passed, 8 skipped | 6,138 passed, 8 skipped | 6,137 passed, 8 skipped |
 | Editor, Feature Test, docs, player | 2,611 passed, 13 skipped | 2,611 passed, 13 skipped | 2,611 passed, 13 skipped | 2,609 passed, 13 skipped |
 | Tooling | 316 of 316 | 316 of 316 | 316 of 316 | 316 of 316 |
-| Browser | 5 of 5 | 9 of 9 | running | 2 of 2 |
+| Browser | 5 of 5 | 9 of 9 | see section 15 | 2 of 2 |
 | Types, eslint, public hygiene, import cycles | Clean | Clean | Clean | Clean |
 
-**Five runs in a row:** Persistent State 5 of 5; Class by text 5 of 5 before main was merged in; saved rooms pending; the six files of the hosts' tests 5 of 5 before main was merged in, each with all 9 tests, and 9 of 9 once after it.
+**Five runs in a row:** Persistent State 5 of 5; Class by text 5 of 5 before main was merged in; saved rooms see section 15; the six files of the hosts' tests 5 of 5 before main was merged in, each with all 9 tests, and 9 of 9 once after it.
 
 Not tried on a phone or tablet, nor with a room near the size limit of a save.
 
@@ -472,5 +472,57 @@ Not tried on a phone or tablet, nor with a room near the size limit of a save.
 2. **When a room is loaded now but was away at the save, should Load Game load it again?**
    - *Recommended:* yes, as built and as the brief says. It comes back as it was saved.
    - No: it goes away, exactly as at the save.
+
+# 15. The points of the reviews: D1, F1 to F4, the hosts' tests, and Move To in a tree
+
+| Branch | Head | State |
+| --- | --- | --- |
+| `agent/is-loading-game-s15ag` | `e543bccba2` | D1, one commit above `978f06f652` |
+| `agent/persistent-state-p2-s15al` | `b340582831` | F1 to F4, with main at `6602e03f88` and D1 |
+| `agent/persistent-state-p3-s15at` | `46113c8ca6` | P3 on top of that |
+| `agent/hosts-parity-clean-s15aj` | `00d54e927e` | Main at `6602e03f88`, the shared sound helper, the paragraph gone |
+| `agent/hosts-animation-ai-s15as` | `fb7af59a9e` | The Behaviour Tree's Move to fails when no way leads on |
+
+## D1: two loads, or a load and a New Game, in a held game
+
+Fixed. The waiting second writing belongs to its own load, and a newer load or a New Game takes its place. Each load keeps its On Game Loaded, in a game that is as the last one left it. Three tests failed first.
+
+**A second half of the same case:** the newer load finds the actors of the first one there, still waiting for their Begin Play. It made none itself, so it expected no second writing, and their Begin Play changed its fields. They now count for it.
+
+## F1 to F4
+
+Each has a test that failed first on the old code.
+
+- **F1:** a row lists what could not be kept, and putting back passes over it. The same holds for engine settings that cannot be kept and for names that no Class variable has. The Keeper has a live `bag` after both reloads.
+- **F2:** Clear Persistent State and New Game mark what is being written, rooms inside included, so nothing is stored. The setting turned off meanwhile counts as well.
+- **F3:** I chose the state at the call. All values are noted at once as Unload Scene runs, which is cheap. Only comparing and encoding is spread over steps. So what is kept is the same on every device, and what other scripts do to the room afterwards is lost with it. The page says so.
+- **F4:** falls away with that, as the rooms inside are noted in the same moment.
+
+**What else the 8 ms of real time decide, in one line:** the tick in which a streamed Scene is ready and its Begin Play runs, the tick in which an unloaded one is gone, and, with two Scenes loading at once, which of them begins play first; inside one Scene the order is fixed.
+
+## The figures, now from a test in the repository
+
+`HAPTIC_STREAM_BENCH=1 pnpm test packages/runtime/src/scene-stream-state.bench.test.ts`, 1,000 actors with a mesh and a body each, the middle of five runs on this machine:
+
+| Milliseconds | Nothing changed | One in ten | All changed |
+| --- | --- | --- | --- |
+| Noting the room, at once | 5.2 | 5.5 | 5.3 |
+| Writing it down, in steps | 6.7 | 6.7 | 10.6 |
+| The longest of those steps | 2.0 | 2.6 | 1.9 |
+| Putting it in as it loads | 0.2 | 1.2 | 8.9 |
+| The longest of those steps | 0.2 | 0.3 | 1.2 |
+| Putting back what Begin Play changed | 2.2 | 2.2 | 2.3 |
+| Kept, in bytes | 53 | 30,731 | 306,833 |
+
+So the longest single piece is now the 5 ms of noting. That is the price of F3.
+
+## The hosts' tests
+
+- **"Different looks"** is gone. The test now asks that the bars keep 40, 23, 40 and 0 units from the four edges at each window shape.
+- **A flaky check of my own, fixed:** the slider test failed twice. It took any value from 0.70 to 0.79, so it could log one from the middle of the drag. It now waits for the end, 0.78.
+
+## Checks
+
+The near tests of each branch passed: 173 for D1, 175 for P2, 189 for P3 with all save tests. Tooling passed 316 of 316 for D1. The full checks of P2 and P3 and five browser runs of each changed test are running; their results follow here.
 
 Skills used: writing-tests, wait-efficiently.
