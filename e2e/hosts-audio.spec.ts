@@ -52,7 +52,7 @@ test("a wall between a sound and the player muffles it, and a hall echoes, as lo
       const read = () => evaluate((hz: number) => (window as unknown as { __heard(hz: number): [number, number][] }).__heard(hz).flat(), hz);
       let last = await read();
       await expect.poll(async () => {
-        const now = await read(), steady = Math.max(...now, ...last) - Math.min(...now, ...last) < 0.02;
+        const now = await read(), steady = Math.max(...now, ...last) - Math.min(...now, ...last) < 0.005;
         last = now;
         return steady;
       }, { message: `${hz} Hz in ${name} settles`, timeout: 20_000, intervals: [400] }).toBe(true);
