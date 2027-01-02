@@ -1,7 +1,7 @@
 // Its FrameGraph work needs Babylon's engine extensions on any Engine, including one a caller made without createEngine.
 import "./babylon-registrations";
 import type { Camera } from "@babylonjs/core/Cameras/camera";
-import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import type { IShadowGenerator, ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import type { Light } from "@babylonjs/core/Lights/light";
 import type { InternalTexture } from "@babylonjs/core/Materials/Textures/internalTexture";
 import type { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -308,20 +308,29 @@ export class ManagedShadowObjectRendererTask extends FrameGraphObjectRendererTas
  */
 export function unsupportedManagedShadows(scene: Scene): string | undefined {
   if (scene.lights.length === 0) return undefined;
-  const controller = findSceneShadowController(scene);
-  for (const light of scene.lights) {
-    for (const [camera, generator] of light.getShadowGenerators() ?? []) {
-      const owned = camera === null ? controller?.boundGenerator(light) : controller?.viewBoundGenerator(light, camera);
-      if (!owned || owned !== generator)
-        return "Unmanaged shadow allocations are not supported.";
-      if (owned.camera !== camera)
-        return "Camera-specific shadow allocations are not supported.";
-      if (!generator.getShadowMap()?.getInternalTexture())
-        return "The admitted shadow allocation is not ready for FrameGraph import.";
-    }
+  checked.controller = findSceneShadowController(scene);
+  checked.reason = undefined;
+  for (let index = 0; index < scene.lights.length && !checked.reason; index += 1) {
+    checked.light = scene.lights[index]!;
+    checked.light.getShadowGenerators()?.forEach(checkGenerator);
   }
-  return undefined;
+  checked.controller = undefined;
+  checked.light = undefined;
+  return checked.reason;
 }
+
+/** What `unsupportedManagedShadows` is at, for the one visitor it keeps: it asks for every map several times a frame. */
+const checked: { controller: ReturnType<typeof findSceneShadowController>; light: Light | undefined; reason: string | undefined } =
+  { controller: undefined, light: undefined, reason: undefined };
+const checkGenerator = (generator: IShadowGenerator, camera: Camera | null): void => {
+  if (checked.reason) return;
+  const { controller } = checked, light = checked.light!;
+  const owned = camera === null ? controller?.boundGenerator(light) : controller?.viewBoundGenerator(light, camera);
+  if (!owned || owned !== generator) checked.reason = "Unmanaged shadow allocations are not supported.";
+  else if (owned.camera !== camera) checked.reason = "Camera-specific shadow allocations are not supported.";
+  else if (!generator.getShadowMap()?.getInternalTexture())
+    checked.reason = "The admitted shadow allocation is not ready for FrameGraph import.";
+};
 
 /**
  * An ordered, external-resource bridge, not an allocator. The controller owns

@@ -64,15 +64,20 @@ type CasterBounds = ReturnType<ShadowCasterList["bounds"]>;
 export class ShadowViewMaps {
   /** Views with their own sun maps, by camera. */
   private readonly views = new Map<Camera, View>();
+  /** The same views, in the order they were claimed: what every sync and frame walks. */
+  private readonly viewList: View[] = [];
   /** Effective settings of the last sync, which views mirror. */
   private settings: ShadowSettings | null = null;
   /** The last sync's atlas edge, which mirrors take tiles of. */
   private atlasEdge = 0;
   private readonly entries: ReadonlyMap<Light, Entry>;
+  private readonly entryList: readonly Entry[];
   private readonly maps: ShadowMapContext;
   private readonly scene: Scene;
-  constructor(entries: ReadonlyMap<Light, Entry>, maps: ShadowMapContext) {
+  /** `entryList` holds what `entries` does, in its order: a sync walks it for every view. */
+  constructor(entries: ReadonlyMap<Light, Entry>, entryList: readonly Entry[], maps: ShadowMapContext) {
     this.entries = entries;
+    this.entryList = entryList;
     this.maps = maps;
     this.scene = maps.scene;
   }
@@ -86,6 +91,7 @@ export class ShadowViewMaps {
     else {
       view = { camera, claims: 1, cascades: Math.max(1, cascades), maps: new Map(), refused: new Map(), pending: new Set() };
       this.views.set(camera, view);
+      this.viewList.push(view);
       this.syncView(view, casterBounds);
     }
     const claimed = view;
@@ -102,7 +108,10 @@ export class ShadowViewMaps {
   }
   /** Whether a capture's own map found no room in the atlas: the capture then reads the scene view's (a reflection reads none). */
   fallsBack(): boolean {
-    for (const view of this.views.values()) if (view.refused.size && !isReflectionCamera(view.camera)) return true;
+    for (let index = 0; index < this.viewList.length; index += 1) {
+      const view = this.viewList[index]!;
+      if (view.refused.size && !isReflectionCamera(view.camera)) return true;
+    }
     return false;
   }
   /**
@@ -113,7 +122,7 @@ export class ShadowViewMaps {
     this.settings = settings;
     this.atlasEdge = atlasEdge;
     let changed = false;
-    for (const view of this.views.values()) if (this.syncView(view, casterBounds)) changed = true;
+    for (let index = 0; index < this.viewList.length; index += 1) if (this.syncView(this.viewList[index]!, casterBounds)) changed = true;
     return changed;
   }
   /** Whether no view has its own maps and the last sync mirrored with `settings`: a sync with them changes nothing. */
@@ -126,14 +135,22 @@ export class ShadowViewMaps {
    */
   prune(): boolean {
     let dropped = false;
-    for (const view of this.views.values())
-      for (const [light, map] of view.maps) if (this.stale(light, map.mirrors) && this.dropViewMap(view, light)) dropped = true;
+    for (let index = 0; index < this.viewList.length; index += 1) if (this.dropStale(this.viewList[index]!)) dropped = true;
     return dropped;
   }
   /** Every view's map, view by view. */
   forEachMap(action: (map: ViewMap) => void): void {
-    for (const view of this.views.values()) for (const map of view.maps.values()) action(map);
+    for (let index = 0; index < this.viewList.length; index += 1) this.viewList[index]!.maps.forEach(action);
   }
+  /** Every view's generator, view by view. */
+  forEachGenerator(action: (generator: ShadowGenerator) => void): void {
+    const outer = this.generatorAction;
+    this.generatorAction = action;
+    this.forEachMap(this.actOnGenerator);
+    this.generatorAction = outer;
+  }
+  private generatorAction: ((generator: ShadowGenerator) => void) | null = null;
+  private readonly actOnGenerator = ({ generator }: ViewMap): void => this.generatorAction!(generator);
   /** `camera`'s own maps. */
   forEachMapOf(camera: Camera, action: (map: ViewMap) => void): void {
     const view = this.views.get(camera);
@@ -165,12 +182,13 @@ export class ShadowViewMaps {
   ): boolean {
     const settings = this.settings;
     let changed = false;
-    for (const [light, map] of view.maps) if (this.stale(light, map.mirrors) && this.dropViewMap(view, light)) changed = true;
-    for (const [light, { mirrors }] of view.refused)
+    if (this.dropStale(view)) changed = true;
+    if (view.refused.size > 0) for (const [light, { mirrors }] of view.refused)
       if (this.entries.get(light)?.generator !== mirrors) view.refused.delete(light);
     if (!settings) return changed;
     const now = performance.now();
-    for (const entry of this.entries.values()) {
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
       const source = entry.generator;
       if (!(entry.light instanceof DirectionalLight) || entry.status !== "active" || !source || entry.standby)
         continue;
@@ -187,6 +205,18 @@ export class ShadowViewMaps {
     }
     return changed;
   }
+  /** Drops the view's mirrors whose scene map was released or replaced; whether any was. */
+  private dropStale(view: View): boolean {
+    const held = view.maps.size;
+    this.pruned = view;
+    view.maps.forEach(this.dropIfStale);
+    this.pruned = null;
+    return view.maps.size !== held;
+  }
+  private pruned: View | null = null;
+  private readonly dropIfStale = (map: ViewMap, light: Light): void => {
+    if (this.stale(light, map.mirrors)) this.dropViewMap(this.pruned!, light);
+  };
   /** Whether a mirror of `light`'s map `mirrors` outlived it: the scene map was released or replaced since. */
   private stale(light: Light, mirrors: ShadowGenerator): boolean {
     const entry = this.entries.get(light);
@@ -275,7 +305,10 @@ export class ShadowViewMaps {
     return true;
   }
   private releaseView(view: View): Promise<void> {
-    if (this.views.get(view.camera) === view) this.views.delete(view.camera);
+    if (this.views.get(view.camera) === view) {
+      this.views.delete(view.camera);
+      this.viewList.splice(this.viewList.indexOf(view), 1);
+    }
     for (const light of [...view.maps.keys()]) this.dropViewMap(view, light);
     view.refused.clear();
     return Promise.all([...view.pending]).then(() => {});

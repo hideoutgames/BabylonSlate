@@ -137,12 +137,15 @@ function compareAuthoredOrder(a: Light, b: Light): number {
 
 /** The first enabled sun in scene order lights the Scene alone, regardless of shadow settings. */
 export function syncDirectionalLightPolicy(scene: Scene): void {
+  const { lights } = scene;
   let owner: Light | undefined;
-  for (const light of scene.lights) {
+  for (let index = 0; index < lights.length; index += 1) {
+    const light = lights[index]!;
     if (!(light instanceof DirectionalLight) || !isIlluminatingLight(light)) continue;
     if (!owner || compareAuthoredOrder(light, owner) < 0) owner = light;
   }
-  for (const light of scene.lights) {
+  for (let index = 0; index < lights.length; index += 1) {
+    const light = lights[index]!;
     if (!(light instanceof DirectionalLight)) continue;
     const enabled = storedEnabled(light);
     if (light !== owner && isIlluminatingLight(light)) excluded.add(light);

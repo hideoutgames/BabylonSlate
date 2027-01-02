@@ -1,6 +1,5 @@
 import type { Camera } from "@babylonjs/core/Cameras/camera";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
-import type { Light } from "@babylonjs/core/Lights/light";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Scene } from "@babylonjs/core/scene";
 import { SHADOW_CAPACITY_PROFILES, SHADOW_HALF_TILE_CASCADES, type ShadowSettings } from "@haptic/core";
@@ -11,7 +10,7 @@ import {
   availableSceneShadowBytes,
   type ShadowCost,
 } from "./shadow-admission";
-import { cascadeTileSizes, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasEdge, shadowAtlasEdgeLimit, sunShadowAtlasEdge } from "./shadow-atlas";
+import { cascadeTileArea, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasEdge, shadowAtlasEdgeLimit, sunShadowAtlasEdge } from "./shadow-atlas";
 import { shadowDebugOff } from "./shadow-debug";
 import {
   admissionPasses,
@@ -59,8 +58,8 @@ export type ShadowAdmissionBudget = {
 };
 /** What a sync admits by (`planShadowAdmission`). */
 export type ShadowAdmissionInput = {
-  /** Iterated more than once: the Map itself, never its `values()`. */
-  readonly entries: ReadonlyMap<Light, Entry>;
+  /** In the order the lights registered. */
+  readonly entries: readonly Entry[];
   readonly settings: ShadowSettings;
   readonly camera: Camera | null;
   /** The last sync's selection camera. */
@@ -69,7 +68,7 @@ export type ShadowAdmissionInput = {
   readonly at: number;
   readonly budget: ShadowAdmissionBudget;
   /** A local light's squared distance to `camera` (`cameraDistanceSquared`); called only with a camera. */
-  readonly measure: (light: LocalShadowLight) => number;
+  readonly measure: (light: LocalShadowLight, camera: Camera) => number;
 };
 /** One entry's admission, which `applyShadowAdmission` writes back. */
 export type ShadowAdmissionDecision = {
@@ -82,7 +81,18 @@ export type ShadowAdmissionDecision = {
   dropRecovery: boolean;
   /** The admitted map's size; meaningful only when `status` is "active". */
   mapSize: number;
+  /** What a light that could hold a map is ranked by after its priority: a fresh map keeps its place, then the nearer goes first. */
+  resident: boolean;
+  rankDistance: number;
 };
+/** What a caller keeps between its plans: each plan with it writes the last one's lists and decisions again. */
+export type ShadowAdmissionScratch = {
+  readonly decisions: ShadowAdmissionDecision[];
+  readonly candidates: ShadowAdmissionDecision[];
+  readonly planned: ShadowAdmissionDecision[];
+  readonly entries: Entry[];
+};
+export const shadowAdmissionScratch = (): ShadowAdmissionScratch => ({ decisions: [], candidates: [], planned: [], entries: [] });
 export type ShadowAdmissionPlan = {
   /** In entry order. */
   readonly decisions: readonly ShadowAdmissionDecision[];
@@ -128,15 +138,16 @@ export function readShadowAdmissionBudget(
     0,
     Math.min(profile.passes, ENGINE_SHADOW_BUDGET.passes - other.passes),
   );
-  return {
+  const budget: { -readonly [Key in keyof ShadowAdmissionBudget]: ShadowAdmissionBudget[Key] } = {
     bytes: byteBudget,
     passes: passBudget,
     atlasEdge,
     atlasEdgeLimit: atlasEdge < levelEdge ? atlasEdge : shadowAtlasEdgeLimit(scene.getEngine()),
-    ...(none || atlasEdge < levelEdge ? { levelEdge } : {}),
-    ...(shadowDebugOff(scene, "atlasfit") ? { oversizedAtlas: true } : {}),
-    ...(shadowDebugOff(scene, "fulltiles") ? { halfTiles: true } : {}),
   };
+  if (none || atlasEdge < levelEdge) budget.levelEdge = levelEdge;
+  if (shadowDebugOff(scene, "atlasfit")) budget.oversizedAtlas = true;
+  if (shadowDebugOff(scene, "fulltiles")) budget.halfTiles = true;
+  return budget;
 }
 
 /** A local light's squared distance to `camera`, from its current world transform. */
@@ -151,28 +162,78 @@ export function cameraDistanceSquared(light: LocalShadowLight, camera: Camera): 
   );
 }
 
+/** Whether a light could hold a map now, with what stops it written to its decision. */
+function isShadowCandidate(decision: ShadowAdmissionDecision, input: ShadowAdmissionInput): boolean {
+  const { settings, camera } = input, { entry } = decision;
+  // Healthy entries build no request key.
+  if (entry.recovery && entry.recovery.requestKey !== allocationRequestKey(entry.light, settings))
+    decision.dropRecovery = true;
+  if (isDirectionalLightExcluded(entry.light)) {
+    decision.status = "non-illuminating";
+    return false;
+  }
+  if (!entry.light.isEnabled() || entry.light.intensity <= 0) {
+    // A Forward-dropped light keeps its map on standby, which ranks by distance.
+    if (entry.generator) measureDistance(decision, input);
+    return false;
+  }
+  if (!entry.requested) {
+    decision.status = "not-requested";
+    return false;
+  }
+  if (!settings.enabled) {
+    decision.status = "shadows-disabled";
+    return false;
+  }
+  if (entry.failedKey !== "" && entry.failedKey === allocationRequestKey(entry.light, settings)) {
+    decision.status = "allocation-failed";
+    decision.reason =
+      "shadow allocation failed at minimum size; awaiting settings change or context recovery";
+    return false;
+  }
+  const distanceSquared = measureDistance(decision, input);
+  if (camera && !(entry.light instanceof DirectionalLight) &&
+    distanceSquared > (settings.distance + entry.light.range) ** 2) {
+    decision.status = "outside-relevant-area";
+    return false;
+  }
+  decision.status = "budget-limited";
+  return true;
+}
+
+function measureDistance(decision: ShadowAdmissionDecision, { camera, measure }: ShadowAdmissionInput): number {
+  const { light } = decision.entry;
+  return decision.distanceSquared = camera && !(light instanceof DirectionalLight) ? measure(light, camera) : 0;
+}
+
+const byRank = (a: ShadowAdmissionDecision, b: ShadowAdmissionDecision): number =>
+  b.entry.priority - a.entry.priority ||
+  Number(b.resident) - Number(a.resident) ||
+  a.rankDistance - b.rankDistance ||
+  a.entry.light.uniqueId - b.entry.light.uniqueId;
+
+const isSun = (decision: ShadowAdmissionDecision): boolean => decision.entry.light instanceof DirectionalLight;
+const sunFirst = (a: ShadowAdmissionDecision, b: ShadowAdmissionDecision): number => Number(isSun(b)) - Number(isSun(a));
+
 /**
  * Which lights hold a map, and at what size, without writing to the entries: ranked by priority, residency and camera
  * distance (an incumbent's bonus included), the sun first, then within the light count and pass
- * budgets and the atlas's area. `applyShadowAdmission` writes the decisions back. With `reuse` (a caller's, kept between
- * its plans) the plan's decisions are that list, its decision objects reused: a later plan with it rewrites them.
+ * budgets and the atlas's area. `applyShadowAdmission` writes the decisions back. With `scratch` (a caller's, kept between
+ * its plans) the plan's decisions and planned entries are its lists, its decision objects reused: a later plan with it
+ * rewrites them.
  */
-export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowAdmissionDecision[]): ShadowAdmissionPlan {
-  const { entries, settings, camera, budget, measure } = input;
+export function planShadowAdmission(input: ShadowAdmissionInput, scratch = shadowAdmissionScratch()): ShadowAdmissionPlan {
+  const { entries, settings, camera, budget } = input;
   const cameraChanged = camera !== input.previousCamera;
   const selectionTime = input.at;
   const passBudget = budget.passes;
-  const measureDistance = (decision: ShadowAdmissionDecision) => {
-    const light = decision.entry.light;
-    decision.distanceSquared = camera && !(light instanceof DirectionalLight) ? measure(light) : 0;
-    return decision.distanceSquared;
-  };
-  const decisions = reuse ?? [];
-  let count = 0;
-  for (const entry of entries.values()) {
-    const decision = decisions[count++];
+  const { decisions, candidates, planned } = scratch;
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]!, decision = decisions[index];
     if (!decision) {
-      decisions.push({ entry, status: "disabled", reason: null, distanceSquared: undefined, dropRecovery: false, mapSize: 0 });
+      decisions.push({
+        entry, status: "disabled", reason: null, distanceSquared: undefined, dropRecovery: false, mapSize: 0, resident: false, rankDistance: 0,
+      });
       continue;
     }
     decision.entry = entry;
@@ -182,70 +243,33 @@ export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowA
     decision.dropRecovery = false;
     decision.mapSize = 0;
   }
-  decisions.length = count;
-  const candidates = decisions.filter((decision) => {
-    const entry = decision.entry;
-    // Healthy entries build no request key.
-    if (entry.recovery && entry.recovery.requestKey !== allocationRequestKey(entry.light, settings))
-      decision.dropRecovery = true;
-    if (isDirectionalLightExcluded(entry.light)) {
-      decision.status = "non-illuminating";
-      return false;
-    }
-    if (!entry.light.isEnabled() || entry.light.intensity <= 0) {
-      // A Forward-dropped light keeps its map on standby, which ranks by distance.
-      if (entry.generator) measureDistance(decision);
-      return false;
-    }
-    if (!entry.requested) {
-      decision.status = "not-requested";
-      return false;
-    }
-    if (!settings.enabled) {
-      decision.status = "shadows-disabled";
-      return false;
-    }
-    if (entry.failedKey !== "" && entry.failedKey === allocationRequestKey(entry.light, settings)) {
-      decision.status = "allocation-failed";
-      decision.reason =
-        "shadow allocation failed at minimum size; awaiting settings change or context recovery";
-      return false;
-    }
-    const distanceSquared = measureDistance(decision);
-    if (camera && !(entry.light instanceof DirectionalLight) &&
-      distanceSquared > (settings.distance + entry.light.range) ** 2) {
-      decision.status = "outside-relevant-area";
-      return false;
-    }
-    decision.status = "budget-limited";
-    return true;
-  });
+  decisions.length = entries.length;
+  // Each list is cut to its length after it is written: emptied first, it would give its room back.
+  let count = 0;
+  for (let index = 0; index < decisions.length; index += 1) {
+    const decision = decisions[index]!;
+    if (isShadowCandidate(decision, input)) candidates[count++] = decision;
+  }
+  candidates.length = count;
   // Nearest relevant lights win independently of brightness. A short minimum
   // residency and squared-distance bonus stabilize camera boundaries without
   // preventing an authored-priority change or a newly possessed camera.
-  const incumbent = (entry: Entry) => Boolean(entry.generator && !entry.standby && !cameraChanged);
-  const resident = (entry: Entry) => incumbent(entry) && selectionTime - entry.admittedAt < SHADOW_MIN_RESIDENCY_MS;
-  // Every candidate was measured above.
-  const distance = (decision: ShadowAdmissionDecision) =>
-    decision.distanceSquared! / (incumbent(decision.entry) ? SHADOW_INCUMBENT_DISTANCE_BONUS : 1);
-  candidates.sort(
-    (a, b) =>
-      b.entry.priority - a.entry.priority ||
-      Number(resident(b.entry)) - Number(resident(a.entry)) ||
-      distance(a) - distance(b) ||
-      a.entry.light.uniqueId - b.entry.light.uniqueId,
-  );
+  for (let index = 0; index < count; index += 1) {
+    const decision = candidates[index]!, { entry } = decision;
+    const incumbent = Boolean(entry.generator && !entry.standby && !cameraChanged);
+    decision.resident = incumbent && selectionTime - entry.admittedAt < SHADOW_MIN_RESIDENCY_MS;
+    // Every candidate was measured above.
+    decision.rankDistance = decision.distanceSquared! / (incumbent ? SHADOW_INCUMBENT_DISTANCE_BONUS : 1);
+  }
+  candidates.sort(byRank);
   const admitted: ShadowCost = { bytes: 0, passes: 0 };
   // Reserve the single sun before local maps regardless of local priorities.
-  candidates.sort(
-    (a, b) =>
-      Number(b.entry.light instanceof DirectionalLight) -
-      Number(a.entry.light instanceof DirectionalLight),
-  );
+  candidates.sort(sunFirst);
   let plannedLocal = 0;
   let plannedPasses = 0;
-  const planned = candidates.filter((decision) => {
-    const light = decision.entry.light;
+  count = 0;
+  for (let index = 0; index < candidates.length; index += 1) {
+    const decision = candidates[index]!, { light } = decision.entry;
     const directional = light instanceof DirectionalLight;
     const passes = admissionPasses(light, settings);
     decision.reason =
@@ -254,15 +278,16 @@ export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowA
         : plannedPasses + passes > passBudget
           ? "shadow face/pass budget"
           : null;
-    if (decision.reason) return false;
+    if (decision.reason) continue;
     plannedPasses += passes;
     if (!directional) plannedLocal += 1;
-    return true;
-  });
+    planned[count++] = decision;
+  }
+  planned.length = count;
   const halved = SHADOW_HALF_TILE_CASCADES[settings.profile];
   const firstScale = settings.firstCascadeScale;
   // A planned sun grows the atlas for its tiles at the size it asks for, or the one a failed allocation left it.
-  const sun = planned.find((decision) => decision.entry.light instanceof DirectionalLight);
+  const sun = planned.find(isSun);
   const sunRecovery = sun && !sun.dropRecovery ? sun.entry.recovery : null;
   const fitted = sun
     ? sunShadowAtlasEdge(budget.atlasEdge, budget.atlasEdgeLimit, Math.min(settings.mapSize, sunRecovery?.mapSize ?? Infinity),
@@ -280,14 +305,13 @@ export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowA
   // The sun, admitted first, leaves the atlas room for the local maps planned into it at the level's size (a point
   // light's six faces), at most half the atlas: local maps past that halve or wait, never the sun's shadow.
   let localTiles = 0;
-  for (const decision of planned)
-    if (!(decision.entry.light instanceof DirectionalLight))
-      localTiles += admissionPasses(decision.entry.light, settings);
+  for (let index = 0; index < count; index += 1)
+    if (!isSun(planned[index]!)) localTiles += admissionPasses(planned[index]!.entry.light, settings);
   const localReserve = Math.min(localTiles * Math.min(settings.localMapSize, fitted) ** 2, fitted ** 2 / 2);
   // Admitted totals never exceed the planned ones, so every planned entry still
   // fits the local and pass budgets; only atlas space can reject it here.
-  for (const decision of planned) {
-    const entry = decision.entry;
+  for (let index = 0; index < count; index += 1) {
+    const decision = planned[index]!, { entry } = decision;
     const directional = entry.light instanceof DirectionalLight;
     const passes = admissionPasses(entry.light, settings);
     const authoredSize = directional
@@ -313,16 +337,17 @@ export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowA
     mapSize = 2 ** Math.floor(Math.log2(mapSize));
     // A tile per cascade or face; a sun's first cascade may take a larger tile and its last ones half-edge tiles
     // (`cascadeTileSizes`).
-    const area = (size: number) => directional
-      ? cascadeTileSizes(size, passes, halved, firstScale, fitted).reduce((sum, tile) => sum + tile ** 2, 0)
-      : passes * size ** 2;
     const room = fitted ** 2 - atlasArea - (directional ? localReserve : 0);
-    while (mapSize >= 256 && area(mapSize) > room) mapSize /= 2;
+    let area = directional ? cascadeTileArea(mapSize, passes, halved, firstScale, fitted) : passes * mapSize ** 2;
+    while (mapSize >= 256 && area > room) {
+      mapSize /= 2;
+      area = directional ? cascadeTileArea(mapSize, passes, halved, firstScale, fitted) : passes * mapSize ** 2;
+    }
     if (mapSize < 256) {
       decision.reason = "shadow atlas space";
       continue;
     }
-    atlasArea += area(mapSize);
+    atlasArea += area;
     decision.mapSize = mapSize;
     decision.reason = recovery
       ? "shadow map reduced after allocation failure"
@@ -330,13 +355,15 @@ export function planShadowAdmission(input: ShadowAdmissionInput, reuse?: ShadowA
     decision.status = "active";
     admitted.passes += passes;
   }
-  return { decisions, planned: planned.map((decision) => decision.entry), admitted, atlasEdge };
+  for (let index = 0; index < count; index += 1) scratch.entries[index] = planned[index]!.entry;
+  scratch.entries.length = count;
+  return { decisions, planned: scratch.entries, admitted, atlasEdge };
 }
 
 /** Writes a plan's decisions to its entries. */
 export function applyShadowAdmission(plan: ShadowAdmissionPlan): void {
-  for (const decision of plan.decisions) {
-    const entry = decision.entry;
+  for (let index = 0; index < plan.decisions.length; index += 1) {
+    const decision = plan.decisions[index]!, { entry } = decision;
     entry.status = decision.status;
     entry.reason = decision.reason;
     if (decision.dropRecovery) entry.recovery = null;

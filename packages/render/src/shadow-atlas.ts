@@ -54,11 +54,6 @@ export function shadowAtlasEdge(engine: AbstractEngine, profile: ShadowProfile):
   return Math.min(2 ** Math.floor(Math.log2(fits)), shadowAtlasEdgeLimit(engine));
 }
 
-/** Whether tiles of `sizes` texels pack into an `edge`-texel atlas: largest first, power-of-two squares fill by area. */
-function holdsTiles(edge: number, sizes: readonly number[]): boolean {
-  return sizes.reduce((sum, size) => sum + size ** 2, 0) <= edge ** 2;
-}
-
 /**
  * The atlas edge a sun's cascades at map size `size` ask for (`cascadeTileSizes`): `edge`, the level's, while it holds
  * them; else the smallest larger power of two up to `limit` (`shadowAtlasEdgeLimit`) that does. Where none does, the
@@ -75,7 +70,8 @@ export function sunShadowAtlasEdge(
 ): number {
   for (let mapSize = size; mapSize >= 256; mapSize /= 2)
     for (let grown = edge; grown <= limit; grown *= 2)
-      if (holdsTiles(grown, cascadeTileSizes(mapSize, cascades, halved, firstScale, grown))) return grown;
+      // Largest first, power-of-two squares fill by area.
+      if (cascadeTileArea(mapSize, cascades, halved, firstScale, grown) <= grown ** 2) return grown;
   return edge;
 }
 
@@ -862,11 +858,22 @@ export function placeInPrivateAtlas<T>(atlas: PrivateShadowAtlas, build: () => T
  * 8192 atlas) keeps it; at Low and Medium (a 4096 atlas) it does not.
  */
 export function cascadeTileSizes(size: number, cascades: number, halved: number, firstScale = 1, edge = Infinity): number[] {
+  return Array.from({ length: cascades }, (_, index) => cascadeTileSize(index, size, cascades, halved, firstScale, edge));
+}
+
+/** The tile edge of one cascade (`cascadeTileSizes`). */
+function cascadeTileSize(index: number, size: number, cascades: number, halved: number, firstScale: number, edge: number): number {
+  if (index > 0) return index < Math.max(2, cascades - halved) ? size : size > 256 ? Math.max(256, size / 2) : size;
   let scale = firstScale;
   while (scale > 1 && size * scale > edge / 2) scale /= 2;
-  const full = Math.max(2, cascades - halved);
-  const far = size > 256 ? Math.max(256, size / 2) : size;
-  return Array.from({ length: cascades }, (_, index) => (index === 0 ? size * scale : index < full ? size : far));
+  return size * scale;
+}
+
+/** The texels of `cascadeTileSizes`' tiles together, without listing them: admission asks for it at each sync. */
+export function cascadeTileArea(size: number, cascades: number, halved: number, firstScale = 1, edge = Infinity): number {
+  let texels = 0;
+  for (let index = 0; index < cascades; index += 1) texels += cascadeTileSize(index, size, cascades, halved, firstScale, edge) ** 2;
+  return texels;
 }
 
 /** Allocates tiles of `sizes` texels in the Scene's `edge`-texel atlas, or none when one does not fit. */

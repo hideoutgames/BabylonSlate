@@ -188,6 +188,11 @@ export function unfittedCameraPlanes(camera: Camera): { near: number; far: numbe
   return { near: camera.minZ, far: camera.maxZ };
 }
 
+/** The near plane of `unfittedCameraPlanes`, for what reads it each frame. */
+export function unfittedCameraNear(camera: Camera): number {
+  return (fitsOrthographicDepth(camera) ? unfittedPlanes.get(camera)?.near : undefined) ?? camera.minZ;
+}
+
 /** The far plane of `unfittedCameraPlanes`, for the draws that read it each frame. */
 export function unfittedCameraFar(camera: Camera): number {
   return (fitsOrthographicDepth(camera) ? unfittedPlanes.get(camera)?.far : undefined) ?? camera.maxZ;

@@ -90,21 +90,28 @@ export class ShadowCasterClasses {
       }
       this.unplaced.clear();
     }
-    for (const mesh of this.asked) answer(mesh, castsNoShadowDepth(mesh, blendedDraws));
-    for (const { source, members } of this.batches.values()) {
-      if (!answersAlike(source)) {
-        for (const mesh of members) answer(mesh, castsNoShadowDepth(mesh, blendedDraws));
-        continue;
-      }
-      const [first] = members;
-      const noDepth = castsNoShadowDepth(first!, blendedDraws);
-      // The others follow only a change: `answer` tells for the first.
-      if (this.answers.get(source) === noDepth) continue;
-      this.answers.set(source, noDepth);
-      for (const mesh of members) answer(mesh, noDepth);
-    }
+    this.answer = answer;
+    this.asked.forEach(this.askOne);
+    this.batches.forEach(this.askBatch);
+    this.answer = null;
     this.check(blendedDraws, answer);
   }
+
+  /** What the `classify` under way tells; its visitors are kept, since it asks every caster in every frame. */
+  private answer: ((mesh: AbstractMesh, noDepth: boolean) => void) | null = null;
+  private readonly askOne = (mesh: AbstractMesh): void => this.answer!(mesh, castsNoShadowDepth(mesh, this.blended!));
+  private readonly askBatch = ({ source, members }: Batch): void => {
+    if (!answersAlike(source)) {
+      members.forEach(this.askOne);
+      return;
+    }
+    const first = members.values().next().value!;
+    const noDepth = castsNoShadowDepth(first, this.blended!);
+    // The others follow only a change: `answer` tells for the first.
+    if (this.answers.get(source) === noDepth) return;
+    this.answers.set(source, noDepth);
+    for (const mesh of members) this.answer!(mesh, noDepth);
+  };
 
   dispose(): void {
     this.reader?.dispose();

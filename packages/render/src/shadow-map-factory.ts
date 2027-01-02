@@ -36,7 +36,7 @@ import { beginShadowAllocationValidation } from "./shadow-allocation-validation"
 import { beginEngineAllocationCheckpoint } from "./allocation-checkpoint";
 import { awaitsFirstDraw, setAwaitingFirstDraw } from "./shadow-first-draw";
 import { hasRevealPending, isRevealPending } from "./reveal-pending";
-import { unfittedCameraPlanes } from "./ortho-depth-fit";
+import { unfittedCameraFar, unfittedCameraNear } from "./ortho-depth-fit";
 import { type EffectiveShadowBias, type LocalShadowLight, type ShadowEntry as Entry } from "./shadow-entry";
 import { CASCADE_LOG_ANCHOR, CASCADE_UNIFORM_LAMBDA, cascadeSplit } from "./cascade-split";
 
@@ -86,12 +86,11 @@ export interface ShadowMapContext {
 export function fitLocalShadowDepth(light: Light, camera: Camera | null): void {
   if (!(light instanceof PointLight || light instanceof SpotLight)) return;
   // A fitted 2D view's planes hold its content's depth, not a view distance: its unfitted ones stand in for them.
-  const planes = camera ? unfittedCameraPlanes(camera) : null;
-  const far = planes?.far || 10000;
+  const far = (camera && unfittedCameraFar(camera)) || 10000;
   const ranged = Number.isFinite(light.range) && light.range > 0 && light.range < far;
   // Babylon 9.40's camera defaults, the same values the unset fields resolve to.
   const maxZ = ranged ? light.range : camera ? far : undefined;
-  const minZ = planes ? planes.near || 0 : undefined;
+  const minZ = camera ? unfittedCameraNear(camera) || 0 : undefined;
   const depth = light as { shadowMinZ: number | undefined; shadowMaxZ: number | undefined };
   if (depth.shadowMaxZ !== maxZ) depth.shadowMaxZ = maxZ;
   if (depth.shadowMinZ !== minZ) depth.shadowMinZ = minZ;

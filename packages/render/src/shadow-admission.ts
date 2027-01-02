@@ -23,7 +23,10 @@ export const ENGINE_SHADOW_BUDGET = { bytes: 768 * 1024 ** 2, passes: 64 };
 /** Other Scenes' shadow bytes, less their exempt ones, and passes. */
 export function otherShadowReservations(scene: Scene): ShadowCost {
   const total = { bytes: 0, passes: 0 };
-  for (const [client, cost] of reservations.get(scene.getEngine()) ?? []) {
+  const clients = reservations.get(scene.getEngine());
+  // Mostly the only one: a walk over the others would be made anew at each sync.
+  if (!clients || (clients.size === 1 && clients.has(scene))) return total;
+  for (const [client, cost] of clients) {
     if (client === scene) continue;
     total.bytes += cost.bytes - (cost.exempt ?? 0);
     total.passes += cost.passes;
@@ -31,6 +34,7 @@ export function otherShadowReservations(scene: Scene): ShadowCost {
   return total;
 }
 
+/** Keeps the numbers of `cost`, not the object: a caller may write it again. */
 export function reserveSceneShadows(scene: Scene, cost: ShadowCost): void {
   const engine = scene.getEngine();
   reserveManagedShadowBytes(engine, scene, cost.bytes, cost.exempt ?? 0);
@@ -39,8 +43,13 @@ export function reserveSceneShadows(scene: Scene, cost: ShadowCost): void {
     clients = new Map();
     reservations.set(engine, clients);
   }
+  const held = clients.get(scene);
   if (cost.bytes === 0) clients.delete(scene);
-  else clients.set(scene, cost);
+  else if (held) {
+    held.bytes = cost.bytes;
+    held.passes = cost.passes;
+    held.exempt = cost.exempt;
+  } else clients.set(scene, { bytes: cost.bytes, passes: cost.passes, exempt: cost.exempt });
 }
 
 /** This Scene may replace its own shadows, but cannot spend any cluster lease. Exempt bytes are not in it. */

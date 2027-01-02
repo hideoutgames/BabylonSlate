@@ -49,24 +49,26 @@ const ledgers = new WeakMap<AbstractEngine, Ledger>();
 const leaseEngines = new WeakMap<ManagedRenderLease, AbstractEngine>();
 
 function ledger(engine: AbstractEngine): Ledger {
-  let value = ledgers.get(engine);
-  if (!value) {
-    value = {
-      limit: MANAGED_RENDER_BYTE_LIMIT,
-      shadowBytes: 0,
-      shadowExemptBytes: 0,
-      resourceBytes: 0,
-      pendingBytes: 0,
-      shadows: new Map(),
-      resources: new Map(),
-    };
-    ledgers.set(engine, value);
-    // Restoration rebuilds owners independently. Keep reservations until each
-    // owner disposes its old handles; clearing globally would over-admit siblings.
-    engine.onDisposeObservable.addOnce(() => {
-      ledgers.delete(engine);
-    });
-  }
+  return ledgers.get(engine) ?? openLedger(engine);
+}
+
+/** Its own function: what its closure holds is made at every call. */
+function openLedger(engine: AbstractEngine): Ledger {
+  const value: Ledger = {
+    limit: MANAGED_RENDER_BYTE_LIMIT,
+    shadowBytes: 0,
+    shadowExemptBytes: 0,
+    resourceBytes: 0,
+    pendingBytes: 0,
+    shadows: new Map(),
+    resources: new Map(),
+  };
+  ledgers.set(engine, value);
+  // Restoration rebuilds owners independently. Keep reservations until each
+  // owner disposes its old handles; clearing globally would over-admit siblings.
+  engine.onDisposeObservable.addOnce(() => {
+    ledgers.delete(engine);
+  });
   return value;
 }
 
@@ -127,6 +129,8 @@ export function limitManagedRenderBytes(
   value.limit = bytes;
 }
 
+const NOTHING_RESERVED = { bytes: 0, exempt: 0 } as const;
+
 /**
  * Existing shadow admission releases incompatible maps before replacing this cost. `exempt` of the `bytes` raise the
  * ceiling as much while reserved, taking no other allocation's room: a shadow atlas grown past its quality level's for
@@ -139,7 +143,7 @@ export function reserveManagedShadowBytes(
   exempt = 0,
 ): void {
   const value = ledger(engine);
-  const previous = value.shadows.get(owner) ?? { bytes: 0, exempt: 0 };
+  const previous = value.shadows.get(owner) ?? NOTHING_RESERVED;
   if (previous.bytes === bytes && previous.exempt === exempt) return;
   if (
     !Number.isSafeInteger(bytes) ||

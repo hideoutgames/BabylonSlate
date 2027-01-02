@@ -7,7 +7,7 @@ import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { normalizeShadowSettings, SHADOW_HALF_TILE_CASCADES, type ShadowProfile } from "@haptic/core";
-import { planShadowAdmission, type ShadowAdmissionBudget, type ShadowAdmissionDecision } from "./shadow-admission-plan";
+import { planShadowAdmission, shadowAdmissionScratch, type ShadowAdmissionBudget, type ShadowAdmissionDecision } from "./shadow-admission-plan";
 import { cascadeTileSizes, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasEdge, shadowAtlasEdgeLimit } from "./shadow-atlas";
 import { allocationRequestKey, type ShadowEntry } from "./shadow-entry";
 
@@ -39,7 +39,7 @@ const budget = (atlasEdge: number, atlasEdgeLimit = atlasEdge): ShadowAdmissionB
 function plan(
   lights: (SpotLight | PointLight | DirectionalLight)[], atlasEdge: number, localMapSize: number,
   sun: { mapSize: number; cascades: number; profile?: ShadowProfile; firstCascadeScale?: 1 | 2 } = { mapSize: 2048, cascades: 1 },
-  atlasEdgeLimit = atlasEdge, entries = new Map(lights.map((light) => [light, entry(light)])),
+  atlasEdgeLimit = atlasEdge, entries = lights.map(entry),
 ) {
   return planShadowAdmission({
     entries, settings: normalizeShadowSettings({ ...sun, maxLocalLights: 8, localMapSize }), camera: null,
@@ -85,19 +85,19 @@ describe("Shadow admission into the shadow atlas", () => {
     const host = scene();
     const spots = [0, 1, 2, 3, 4].map((index) => new SpotLight(`spot ${index}`, new Vector3(index, 4, 0), Vector3.Down(), 1, 2, host));
     const lamp = new PointLight("lamp", new Vector3(0, 2, 0), host);
-    const entries = new Map([...spots, lamp].map((light) => [light, entry(light)]));
+    const entries = [...spots, lamp].map(entry);
     const input = {
       entries, settings: normalizeShadowSettings({ mapSize: 2048, cascades: 1, maxLocalLights: 8, localMapSize: 1024 }), camera: null,
       previousCamera: null, at: 0, budget: budget(2048), measure: () => 0,
     };
-    const reuse: ShadowAdmissionDecision[] = [];
-    expect(planShadowAdmission(input, reuse).decisions).toBe(reuse);
-    const objects = [...reuse];
+    const reuse = shadowAdmissionScratch();
+    expect(planShadowAdmission(input, reuse).decisions).toBe(reuse.decisions);
+    const objects = [...reuse.decisions];
     const shape = (decisions: readonly ShadowAdmissionDecision[]) =>
       decisions.map(({ entry: { light }, status, reason, mapSize }) => [light.name, status, reason, mapSize]);
     // The first spot light goes out and the lamp withdraws its request: the fifth spot light takes the room.
     spots[0]!.setEnabled(false);
-    entries.get(lamp)!.requested = false;
+    entries.at(-1)!.requested = false;
     const replanned = planShadowAdmission(input, reuse).decisions;
     expect(replanned.every((decision, index) => decision === objects[index])).toBe(true);
     expect(shape(replanned)).toEqual([
@@ -107,7 +107,7 @@ describe("Shadow admission into the shadow atlas", () => {
     ]);
     expect(shape(replanned)).toEqual(shape(planShadowAdmission(input).decisions));
     // A light that leaves takes its decision with it.
-    entries.delete(lamp);
+    entries.pop();
     expect(planShadowAdmission(input, reuse).decisions).toHaveLength(5);
   });
 
@@ -155,7 +155,7 @@ describe("Shadow admission into the shadow atlas", () => {
     const lamp = new PointLight("lamp", new Vector3(0, 2, 0), host);
     const run = (lights: (SpotLight | PointLight | DirectionalLight)[], edge: number, limit: number, localMapSize: number, oversizedAtlas: boolean) =>
       planShadowAdmission({
-        entries: new Map(lights.map((light) => [light, entry(light)])),
+        entries: lights.map(entry),
         settings: normalizeShadowSettings({ mapSize: 2048, cascades: 3, profile: "medium", maxLocalLights: 8, localMapSize }), camera: null,
         previousCamera: null, at: 0, budget: { ...budget(edge, limit), oversizedAtlas }, measure: () => 0,
       });
@@ -276,7 +276,7 @@ describe("First Cascade Detail", () => {
     const high = (firstCascadeScale: 1 | 2) =>
       normalizeShadowSettings({ profile: "high", mapSize: 2048, cascades: 4, maxLocalLights: 8, localMapSize: 2048, firstCascadeScale });
     const sunSize = (held: ShadowEntry, firstCascadeScale: 1 | 2) => planShadowAdmission({
-      entries: new Map([[sun, held]]), settings: high(firstCascadeScale), camera: null, previousCamera: null, at: 0,
+      entries: [held], settings: high(firstCascadeScale), camera: null, previousCamera: null, at: 0,
       budget: budget(8192), measure: () => 0,
     }).decisions[0]!.mapSize;
     // A map built smaller under twice the map size.

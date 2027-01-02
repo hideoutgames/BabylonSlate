@@ -72,7 +72,7 @@ import {
   planShadowAdmission,
   readShadowAdmissionBudget,
   type ShadowAdmissionBudget,
-  type ShadowAdmissionDecision,
+  shadowAdmissionScratch,
   type ShadowAdmissionPlan,
 } from "./shadow-admission-plan";
 import {
@@ -86,7 +86,7 @@ import {
   type ShadowMapContext,
   type ShadowMapSlot,
 } from "./shadow-map-factory";
-import { ShadowViewMaps, type ViewShadows } from "./shadow-view-maps";
+import { ShadowViewMaps, type ViewMap, type ViewShadows } from "./shadow-view-maps";
 import {
   AtlasCascadedShadowGenerator, AtlasShadowGenerator, discardParkedShadowAtlas, liveShadowAtlasEdge, parkEmptyShadowAtlas, parkedShadowAtlasEdge,
   releaseEmptyShadowAtlas, SHADOW_ATLAS_BYTES_PER_TEXEL, shadowAtlasBytes, shadowAtlasRenderTarget,
@@ -196,8 +196,10 @@ export class SceneShadowController {
    * Engine's cascade support and the render mode. The same inputs keep the same settings object.
    */
   private effectiveFrom: { requested: ShadowSettings; cascades: boolean; mode: string } | null = null;
-  /** The decisions of each sync's admission plan, reused from one plan to the next. */
-  private readonly decisions: ShadowAdmissionDecision[] = [];
+  /** The lists and decisions of each sync's admission plan, reused from one plan to the next. */
+  private readonly planned = shadowAdmissionScratch();
+  /** The registered lights' entries in the order they registered, as `entries` has them: what each frame walks. */
+  private readonly entryList: Entry[] = [];
   /**
    * The Engine frame (`engine.frameId`) in which a sync released the atlas for one of another edge, or -1: no map is
    * built until a later frame, so the old and the resized atlas never live in the same frame.
@@ -249,12 +251,12 @@ export class SceneShadowController {
         },
       },
     };
-    this.views = new ShadowViewMaps(this.entries, this.maps);
+    this.views = new ShadowViewMaps(this.entries, this.entryList, this.maps);
     this.casterVariants = new ShadowCasterVariants(this.maps);
     const engine = scene.getEngine();
     const restored = engine.onContextRestoredObservable.add(() => {
       this.casterVariants.dispose();
-      for (const entry of this.entries.values()) {
+      for (const entry of this.entryList) {
         entry.failedKey = "";
         entry.recovery = null;
         entry.resetAllocation = true;
@@ -322,9 +324,10 @@ export class SceneShadowController {
       engine.onContextRestoredObservable.remove(restored);
       unwatchReveals();
       this.views.releaseAll();
-      for (const entry of this.entries.values()) entry.generator?.dispose();
+      for (const entry of this.entryList) entry.generator?.dispose();
       this.casterVariants.dispose();
       this.entries.clear();
+      this.entryList.length = 0;
       this.meshes.clear();
       this.drawing.clear();
       this.classes.dispose();
@@ -364,9 +367,14 @@ export class SceneShadowController {
         effectiveBias: [],
       };
       this.entries.set(light, entry);
+      this.entryList.push(entry);
       light.onDisposeObservable.addOnce(() => {
-        this.entries.get(light)?.generator?.dispose();
-        this.entries.delete(light);
+        const held = this.entries.get(light);
+        if (held) {
+          held.generator?.dispose();
+          this.entries.delete(light);
+          this.entryList.splice(this.entryList.indexOf(held), 1);
+        }
         this.views.forgetLight(light);
         markSceneReadinessDirty(this.scene, "shadowMap");
       });
@@ -528,31 +536,38 @@ export class SceneShadowController {
       casterBounds = this.spatial.bounds();
       readSunReceivers(this.scene, casterBounds?.min.y, this.views.fallsBack());
     }
-    for (const entry of this.entries.values())
-      if (entry.generator && !entry.standby) {
-        if (entry.generator instanceof CascadedShadowGenerator) {
-          casterBounds ??= this.spatial.bounds();
-          if (casterBounds)
-            entry.generator.shadowCastersBoundingInfo.reConstruct(
-              casterBounds.min,
-              casterBounds.max,
-            );
-        }
-        fitLocalShadowDepth(entry.generator.getLight(), this.scene.activeCamera);
-        this.refresh.apply(entry.generator);
-      }
-    // A view's maps draw later in this frame, from its own pass, when their refresh policy finds them changed.
-    this.views.forEachMap(({ generator }) => {
-      if (generator instanceof CascadedShadowGenerator) {
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (!entry.generator || entry.standby) continue;
+      if (entry.generator instanceof CascadedShadowGenerator) {
         casterBounds ??= this.spatial.bounds();
         if (casterBounds)
-          generator.shadowCastersBoundingInfo.reConstruct(casterBounds.min, casterBounds.max);
+          entry.generator.shadowCastersBoundingInfo.reConstruct(
+            casterBounds.min,
+            casterBounds.max,
+          );
       }
-    });
+      fitLocalShadowDepth(entry.generator.getLight(), this.scene.activeCamera);
+      this.refresh.apply(entry.generator);
+    }
+    // A view's maps draw later in this frame, from its own pass, when their refresh policy finds them changed.
+    this.viewBounds = casterBounds;
+    this.views.forEachMap(this.boundViewMap);
+    this.viewBounds = undefined;
   }
+  /** The casters' bounds the view maps under way take, read once for all of them. */
+  private viewBounds: ReturnType<ShadowCasterList["bounds"]>;
+  private readonly boundViewMap = ({ generator }: ViewMap): void => {
+    if (!(generator instanceof CascadedShadowGenerator)) return;
+    const bounds = this.viewBounds ??= this.spatial.bounds();
+    if (bounds) generator.shadowCastersBoundingInfo.reConstruct(bounds.min, bounds.max);
+  };
   /** Whether a sun map is drawn, the scene view's or a view's own. */
   private holdsSun(): boolean {
-    for (const entry of this.entries.values()) if (entry.generator instanceof CascadedShadowGenerator && !entry.standby) return true;
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (entry.generator instanceof CascadedShadowGenerator && !entry.standby) return true;
+    }
     return false;
   }
   /**
@@ -561,11 +576,9 @@ export class SceneShadowController {
    * happens (`ShadowCasterClasses`).
    */
   private classifyCasters(): void {
-    let blended = false;
-    this.forEachGenerator((generator) => {
-      if (generator.transparencyShadow) blended = true;
-    });
-    this.blendedDraws = blended;
+    this.blends = false;
+    this.forEachGenerator(this.noteBlending);
+    const blended = this.blendedDraws = this.blends;
     const misses = this.classes.misses;
     this.classes.classify(blended, this.casterDraws);
     this.refresh.noteStale("casterClasses", this.classes.misses - misses);
@@ -575,6 +588,11 @@ export class SceneShadowController {
    * part blends may draw. Read by `classifyCasters`, and by the maps' full list check (`ShadowMapContext.blendedDraws`).
    */
   private blendedDraws = false;
+  /** As `blendedDraws`, while `classifyCasters` reads the maps. */
+  private blends = false;
+  private readonly noteBlending = (generator: ShadowGenerator): void => {
+    if (generator.transparencyShadow) this.blends = true;
+  };
   private readonly casterDraws = (mesh: AbstractMesh, noDepth: boolean): void => {
     const draws = !noDepth;
     if (draws === this.drawing.has(mesh)) return;
@@ -611,7 +629,7 @@ export class SceneShadowController {
   }
   limits(): string[] {
     const limits = new Set<string>(this.roomLimit ? [this.roomLimit] : []);
-    for (const entry of this.entries.values())
+    for (const entry of this.entryList)
       if (entry.reason) limits.add(entry.reason);
     return [...limits];
   }
@@ -631,7 +649,7 @@ export class SceneShadowController {
     this.views.forEachMap((map) => {
       passes += map.passes;
     });
-    for (const { generator, standby } of this.entries.values())
+    for (const { generator, standby } of this.entryList)
       if (generator && !standby) passes += generatorPasses(generator);
     // The atlas whole; its tiles hold none of their own.
     return { passes, bytes: shadowAtlasBytes(this.scene) };
@@ -708,6 +726,291 @@ export class SceneShadowController {
     if (scene.meshes.length !== this.knownMeshCount - this.removedSinceScan)
       this.queueUnknownMeshes();
     const hadPending = this.pending.size > 0;
+    if (hadPending) this.applyPending();
+    const pass: SyncPass = { changed: hadPending, castersCurrent: false, casterBounds: undefined };
+    // Without a map nothing reads caster state, so the walk waits for the first
+    // allocation; kept snapshots make the late walk report only real changes.
+    const holding = this.holdsGenerator();
+    pass.castersCurrent = holding && mode === "full";
+    // Nor does anything read which casters draw while no light could ask for a map (a Scene Layer's, each time a visual
+    // joins): the first sync with a light asks them all.
+    if (!holding && this.entries.size === 0 && scene.lights.length === 0 && !this.casterVariants.isBuilt()) this.classes.pause();
+    else if (pass.castersCurrent || !holding) this.classifyCasters();
+    if (pass.castersCurrent) this.refresh.syncCasters(scene, this.drawing);
+    else if (!holding) this.refresh.dropRemovedCasters(this.drawing);
+    if (pass.castersCurrent) pass.casterBounds = this.spatial.bounds();
+    const state = sceneRenderingSettings(scene);
+    const requested = state.shadows;
+    const engineSupportsCascades = scene.getEngine()._features.supportCSM;
+    const settings = this.effectiveSettings(requested, engineSupportsCascades, state.mode);
+    this.planSettings = settings;
+    if (settings.enabled) this.casterVariants.follow(settings);
+    else this.casterVariants.dispose();
+    const camera = scene.activeCamera;
+    camera?.getViewMatrix();
+    const previousCamera = this.selectionCamera;
+    this.selectionCamera = camera;
+    const selectionTime = performance.now();
+    const budget = readShadowAdmissionBudget(scene, settings);
+    const plan = planShadowAdmission({
+      entries: this.entryList,
+      settings,
+      camera,
+      previousCamera,
+      at: selectionTime,
+      budget,
+      measure: cameraDistanceSquared,
+    }, this.planned);
+    // Read before the plan is applied, which clears each active entry's own flag.
+    const resetAll = this.resetRequested;
+    this.resetRequested = false;
+    applyShadowAdmission(plan);
+    const { planned, admitted, atlasEdge } = plan;
+    this.noteRoom(budget, plan);
+    // Release incompatible and retired maps before reserving/constructing their
+    // replacements; old and new sets must never overlap outside this envelope.
+    // A local map that only lost camera admission stays allocated for reuse,
+    // unless it is in an atlas of another edge: it serves no planned map there and would keep that atlas alive.
+    const engine = scene.getEngine();
+    if (resetAll) {
+      // `renderreset shadows`: every map goes, the views' own included, and the empty atlas with them. The planned maps
+      // wait `shadow atlas resizing` until a later Engine frame makes the atlas again, as for an atlas of another edge.
+      const held = liveShadowAtlasEdge(scene) !== 0;
+      for (const entry of this.entryList) this.release(entry, pass);
+      if (this.views.yieldAtlasTiles()) pass.changed = true;
+      releaseEmptyShadowAtlas(scene);
+      if (held && liveShadowAtlasEdge(scene) === 0) this.atlasReleasedFrame = engine.frameId;
+    }
+    const heldEdge = liveShadowAtlasEdge(scene);
+    // The atlas a disposed Scene parked on the Engine (`discardParkedShadowAtlas`) waits for a Scene that asks for shadows:
+    // one that asks for none frees it at once, and one that holds no atlas frees one of another edge a frame before it
+    // makes its own, as for its own atlas below.
+    if (parkedShadowAtlasEdge(engine) !== 0) {
+      let asks = false;
+      for (const entry of this.entryList) if (entry.requested) asks = true;
+      if (!settings.enabled || !asks) discardParkedShadowAtlas(engine);
+      else if (heldEdge === 0 && discardParkedShadowAtlas(engine, atlasEdge)) this.atlasReleasedFrame = engine.frameId;
+    }
+    // Mostly none: a light whose map another one may take over, or that keeps it on standby.
+    let donors: Entry[] | null = null;
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (entry.status === "active" && entry.generator &&
+        matchesAllocationKey(entry.key, entry.mapSize, entry.light, settings.cascades, atlasEdge, SHADOW_HALF_TILE_CASCADES[settings.profile],
+          settings.firstCascadeScale)) {
+        if (entry.standby) {
+          entry.standby = false;
+          entry.admittedAt = selectionTime;
+          neutralUntilRendered(entry.generator);
+          pass.changed = true;
+        }
+        continue;
+      }
+      if (entry.status !== "active" && entry.generator instanceof AtlasShadowGenerator &&
+        !entry.resetAllocation && entry.key?.atlasEdge === atlasEdge)
+        (donors ??= []).push(entry);
+      else this.release(entry, pass);
+    }
+    // The views' atlas mirrors of maps released above go too, before a replacement could need their tiles.
+    if (this.views.prune()) pass.changed = true;
+    // An atlas of another edge (another quality level's, or a sun's growth coming or going) is empty now and goes in
+    // this frame; the maps planned into the new one wait `budget-limited` until a later Engine frame builds it, so the
+    // two never live in the same frame. A GPU process that frees storage once the frame's commands finish would
+    // otherwise hold both.
+    if (heldEdge !== 0 && heldEdge !== atlasEdge) {
+      releaseEmptyShadowAtlas(scene);
+      // An atlas a tile still holds stays, and the first new map's allocation fails on it, rather than every map
+      // waiting for it.
+      if (liveShadowAtlasEdge(scene) === 0) this.atlasReleasedFrame = engine.frameId;
+    }
+    const atlasResizing = this.atlasResizing();
+    if (donors) this.reuseMaps(donors, plan, budget, settings, selectionTime, pass);
+    reserveSceneShadows(this.scene, admitted);
+    // An atlas grown for the sun's tiles (`sunShadowAtlasEdge`) that its first map could not allocate: the device
+    // cannot hold it, whatever its texture limit says. The sun asks for half its map from the next sync, which plans a
+    // smaller atlas, and no other map is built in this one.
+    const grown = atlasEdge > budget.atlasEdge;
+    let atlasRefused = false;
+    // One scene-wide light invalidation covers every retained generator's defines.
+    let materialsDirty = false;
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (entry.status !== "active") continue;
+      const directionalLight = entry.light instanceof DirectionalLight;
+      let mapSize = entry.mapSize;
+      const previousSettings = entry.settings;
+      entry.settings = settings;
+      if (entry.generator) {
+        applyShadowSettings(entry.generator, settings);
+        // Fade and automatic bias reach Haptic's Materials as HapticLights uniform values, read at every draw, so no
+        // define changes. The light-dirty mark only serves a Babylon light block, which no engine Material has.
+        if (!materialsDirty && ((entry.generator instanceof CascadedShadowGenerator &&
+            previousSettings?.fadeFraction !== settings.fadeFraction) ||
+            (directionalLight && previousSettings?.autoBias !== settings.autoBias))) {
+          materialsDirty = true;
+          pass.changed = true;
+          scene.markAllMaterialsAsDirty(Material.LightDirtyFlag);
+          markSceneReadinessDirty(scene, "shadowMap");
+          invalidateShadowReceiverHandoffs(scene);
+        }
+        // CSM freezes caster bounds; retained owners refresh them every sync.
+        if (entry.generator instanceof CascadedShadowGenerator) {
+          entry.generator.shadowMaxZ = settings.distance;
+          const { casterBounds } = pass;
+          if (casterBounds) entry.generator.shadowCastersBoundingInfo.reConstruct(casterBounds.min, casterBounds.max);
+        }
+        continue;
+      }
+      if (atlasRefused || atlasResizing) {
+        entry.status = "budget-limited";
+        entry.reason = atlasResizing ? "shadow atlas resizing" : "shadow atlas space";
+        continue;
+      }
+      // A map is built here, or its allocation fails and its status says so.
+      pass.changed = true;
+      // The first map reads caster state, bounds and spatial queries from here on.
+      this.currentCasters(pass);
+      // Halving is bounded by the normalized 8192 maximum and 256 floor. Failed
+      // attempts are fully released before smaller maps reuse the reservation.
+      while (mapSize >= 256) {
+        const cleanup = shadowAllocationCheckpoint(scene);
+        const makesAtlas = !shadowAtlasRenderTarget(scene);
+        try {
+          const generator = createShadowGenerator(this.maps, entry, mapSize, settings, null, pass.casterBounds, atlasEdge);
+          entry.generator = generator;
+          // Receivers may bind the new map before its first draw (a view keeps drawing while its casters compile).
+          neutralUntilRendered(generator);
+          markSceneReadinessDirty(scene, "shadowMap");
+          invalidateShadowReceiverHandoffs(scene);
+          entry.admittedAt = selectionTime;
+          entry.mapSize = mapSize;
+          entry.key = allocationKey(mapSize, entry.light, settings.cascades, atlasEdge, SHADOW_HALF_TILE_CASCADES[settings.profile],
+          settings.firstCascadeScale);
+          entry.failedKey = "";
+          if (entry.recovery)
+            entry.reason = "shadow map reduced after allocation failure";
+          break;
+        } catch (error) {
+          const requestKey = allocationRequestKey(entry.light, settings);
+          const reason = entry.reason;
+          entry.failedKey = requestKey;
+          entry.status = "allocation-failed";
+          entry.reason =
+            "shadow allocation failed at minimum size; awaiting settings change or context recovery";
+          const failures: unknown[] = [error];
+          try {
+            cleanup(entry.light.getShadowGenerator());
+          } catch (cleanupError) {
+            failures.push(cleanupError);
+          }
+          if (failures.length > 1) {
+            entry.reason = "shadow allocation cleanup failed";
+            throw new AggregateError(
+              failures,
+              "Shadow allocation and resource cleanup failed",
+              { cause: error },
+            );
+          }
+          // Standby maps are optional reuse; free them before reducing an admitted map. The views' maps give way too.
+          let reclaimed = false;
+          for (const other of this.entryList) {
+            if (!other.standby) continue;
+            this.release(other, pass);
+            reclaimed = true;
+          }
+          if (this.views.yieldAtlasTiles()) reclaimed = true;
+          if (reclaimed) {
+            entry.failedKey = "";
+            entry.status = "active";
+            entry.reason = reason;
+            continue;
+          }
+          if (grown && makesAtlas) {
+            const sun = planned.find((other) => other.light instanceof DirectionalLight)!;
+            sun.recovery = {
+              requestKey: allocationRequestKey(sun.light, settings),
+              mapSize: sun.mapSize / 2,
+              error: error instanceof Error ? error.message : String(error),
+            };
+            entry.failedKey = "";
+            entry.status = "budget-limited";
+            entry.reason = "shadow atlas space";
+            atlasRefused = true;
+            break;
+          }
+          mapSize /= 2;
+          entry.recovery = {
+            requestKey,
+            mapSize,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }
+      if (entry.generator) entry.status = "active";
+    }
+    // Failed constructors own no allocation. The atlas is counted whole, once, while it holds a map.
+    releaseEmptyShadowAtlas(scene);
+    const atlasBytes = shadowAtlasBytes(scene);
+    const live: ShadowCost = {
+      bytes: atlasBytes, passes: 0, exempt: atlasBytes - Math.min(atlasBytes, budget.atlasEdge ** 2 * SHADOW_ATLAS_BYTES_PER_TEXEL),
+    };
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (entry.generator && !entry.standby) live.passes += generatorPasses(entry.generator);
+    }
+    // An atlas that waits for the next frame keeps its room meanwhile: a view's graph built now must not take it.
+    reserveSceneShadows(scene, atlasResizing ? { ...admitted, passes: live.passes } : live);
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const entry = this.entryList[index]!;
+      if (!entry.generator || entry.standby) continue;
+      fitLocalShadowDepth(entry.generator.getLight(), scene.activeCamera);
+      // Without a walk this sync, apply() would compare stale caster state.
+      if (pass.castersCurrent) this.refresh.apply(entry.generator);
+    }
+    // Views mirror the maps admitted above, after their releases and replacements.
+    this.viewPass = pass;
+    try {
+      if (this.views.sync(settings, this.passBounds, atlasEdge)) pass.changed = true;
+    } finally {
+      this.viewPass = null;
+    }
+    return pass.changed;
+  }
+  /** The sync whose view maps are under way, for `passBounds`. */
+  private viewPass: SyncPass | null = null;
+  /** The casters' bounds as the sync under way reads them: only a view that builds a map asks. */
+  private readonly passBounds = (): ReturnType<ShadowCasterList["bounds"]> => {
+    const pass = this.viewPass!;
+    this.currentCasters(pass);
+    return pass.casterBounds;
+  };
+  /** Walks the casters for a sync that has not, before it reads their state. */
+  private currentCasters(pass: SyncPass): void {
+    if (pass.castersCurrent) return;
+    pass.castersCurrent = true;
+    this.classifyCasters();
+    this.refresh.syncCasters(this.scene, this.drawing);
+    pass.casterBounds = this.spatial.bounds();
+  }
+  /** Gives an entry's map up, in a sync. */
+  private release(entry: Entry, pass: SyncPass): void {
+    if (entry.generator) {
+      entry.generator.dispose();
+      markSceneReadinessDirty(this.scene, "shadowMap");
+      invalidateShadowReceiverHandoffs(this.scene);
+      pass.changed = true;
+    }
+    entry.generator = null;
+    entry.standby = false;
+    entry.effectiveBias.length = 0;
+    entry.key = null;
+  }
+  /**
+   * Applies the shadow participation of every mesh that waits for it (`setParticipation`, or a mesh just added). Its own
+   * function: what its closures hold is made at every call, and most syncs have none waiting.
+   */
+  private applyPending(): void {
+    const scene = this.scene;
     // Whether a pending mesh came out receiving differently, or joined or left the casters: what changes a Material
     // variant or a map's list. A pool member that changes moves to another group, which marks readiness itself.
     const applied: AbstractMesh[] = [];
@@ -763,133 +1066,19 @@ export class SceneShadowController {
     // membership; cached strict readiness no longer applies. A pending mesh that came out as it was (one that neither
     // casts nor receives, one queued twice) changed neither. Only those meshes' variants and their maps' lists changed.
     if (applied.length) markSceneReadinessDirty(scene, "shadowCasters", applied);
-    let changed = hadPending;
-    // Without a map nothing reads caster state, so the walk waits for the first
-    // allocation; kept snapshots make the late walk report only real changes.
-    const holding = this.holdsGenerator();
-    let castersCurrent = holding && mode === "full";
-    // Nor does anything read which casters draw while no light could ask for a map (a Scene Layer's, each time a visual
-    // joins): the first sync with a light asks them all.
-    if (!holding && this.entries.size === 0 && scene.lights.length === 0 && !this.casterVariants.isBuilt()) this.classes.pause();
-    else if (castersCurrent || !holding) this.classifyCasters();
-    if (castersCurrent) this.refresh.syncCasters(scene, this.drawing);
-    else if (!holding) this.refresh.dropRemovedCasters(this.drawing);
-    let casterBounds = castersCurrent ? this.spatial.bounds() : undefined;
-    const currentCasters = () => {
-      if (castersCurrent) return;
-      castersCurrent = true;
-      this.classifyCasters();
-      this.refresh.syncCasters(scene, this.drawing);
-      casterBounds = this.spatial.bounds();
-    };
-    const state = sceneRenderingSettings(scene);
-    const requested = state.shadows;
-    const engineSupportsCascades = scene.getEngine()._features.supportCSM;
-    const settings = this.effectiveSettings(requested, engineSupportsCascades, state.mode);
-    this.planSettings = settings;
-    if (settings.enabled) this.casterVariants.follow(settings);
-    else this.casterVariants.dispose();
-    const camera = scene.activeCamera;
-    camera?.getViewMatrix();
-    const previousCamera = this.selectionCamera;
-    this.selectionCamera = camera;
-    const selectionTime = performance.now();
-    const budget = readShadowAdmissionBudget(scene, settings);
-    const plan = planShadowAdmission({
-      entries: this.entries,
-      settings,
-      camera,
-      previousCamera,
-      at: selectionTime,
-      budget,
-      measure: (light) => cameraDistanceSquared(light, camera!),
-    }, this.decisions);
-    // Read before the plan is applied, which clears each active entry's own flag.
-    const resetAll = this.resetRequested;
-    this.resetRequested = false;
-    applyShadowAdmission(plan);
-    const { planned, admitted, atlasEdge } = plan;
-    this.noteRoom(budget, plan);
-    // CSM freezes caster bounds; retained owners refresh them every sync.
-    const maintainCascades = (entry: Entry) => {
-      if (!(entry.generator instanceof CascadedShadowGenerator)) return;
-      entry.generator.shadowMaxZ = settings.distance;
-      if (casterBounds)
-        entry.generator.shadowCastersBoundingInfo.reConstruct(
-          casterBounds.min,
-          casterBounds.max,
-        );
-    };
+  }
+  /**
+   * Hands maps whose lights lost them (`donors`) to the planned lights without one, and keeps the rest on standby while
+   * the pool and the budgets have room for them.
+   */
+  private reuseMaps(
+    donors: Entry[], { planned, admitted, atlasEdge }: ShadowAdmissionPlan, budget: ShadowAdmissionBudget, settings: ShadowSettings,
+    selectionTime: number, pass: SyncPass,
+  ): void {
+    const scene = this.scene;
     // Only map moves and standby retention compare serialized settings, by value: a level label (Custom, then the
     // level again) keeps every standby map.
     const settingsKey = shadowSettingsKey(settings);
-    const release = (entry: Entry) => {
-      if (entry.generator) {
-        entry.generator.dispose();
-        markSceneReadinessDirty(scene, "shadowMap");
-        invalidateShadowReceiverHandoffs(scene);
-        changed = true;
-      }
-      entry.generator = null;
-      entry.standby = false;
-      entry.effectiveBias.length = 0;
-      entry.key = null;
-    };
-    // Release incompatible and retired maps before reserving/constructing their
-    // replacements; old and new sets must never overlap outside this envelope.
-    // A local map that only lost camera admission stays allocated for reuse,
-    // unless it is in an atlas of another edge: it serves no planned map there and would keep that atlas alive.
-    const engine = scene.getEngine();
-    if (resetAll) {
-      // `renderreset shadows`: every map goes, the views' own included, and the empty atlas with them. The planned maps
-      // wait `shadow atlas resizing` until a later Engine frame makes the atlas again, as for an atlas of another edge.
-      const held = liveShadowAtlasEdge(scene) !== 0;
-      for (const entry of this.entries.values()) release(entry);
-      if (this.views.yieldAtlasTiles()) changed = true;
-      releaseEmptyShadowAtlas(scene);
-      if (held && liveShadowAtlasEdge(scene) === 0) this.atlasReleasedFrame = engine.frameId;
-    }
-    const heldEdge = liveShadowAtlasEdge(scene);
-    // The atlas a disposed Scene parked on the Engine (`discardParkedShadowAtlas`) waits for a Scene that asks for shadows:
-    // one that asks for none frees it at once, and one that holds no atlas frees one of another edge a frame before it
-    // makes its own, as for its own atlas below.
-    if (parkedShadowAtlasEdge(engine) !== 0) {
-      let asks = false;
-      for (const entry of this.entries.values()) if (entry.requested) asks = true;
-      if (!settings.enabled || !asks) discardParkedShadowAtlas(engine);
-      else if (heldEdge === 0 && discardParkedShadowAtlas(engine, atlasEdge)) this.atlasReleasedFrame = engine.frameId;
-    }
-    const donors: Entry[] = [];
-    for (const entry of this.entries.values()) {
-      if (entry.status === "active" && entry.generator &&
-        matchesAllocationKey(entry.key, entry.mapSize, entry.light, settings.cascades, atlasEdge, SHADOW_HALF_TILE_CASCADES[settings.profile],
-          settings.firstCascadeScale)) {
-        if (entry.standby) {
-          entry.standby = false;
-          entry.admittedAt = selectionTime;
-          neutralUntilRendered(entry.generator);
-          changed = true;
-        }
-        continue;
-      }
-      if (entry.status !== "active" && entry.generator instanceof AtlasShadowGenerator &&
-        !entry.resetAllocation && entry.key?.atlasEdge === atlasEdge)
-        donors.push(entry);
-      else release(entry);
-    }
-    // The views' atlas mirrors of maps released above go too, before a replacement could need their tiles.
-    if (this.views.prune()) changed = true;
-    // An atlas of another edge (another quality level's, or a sun's growth coming or going) is empty now and goes in
-    // this frame; the maps planned into the new one wait `budget-limited` until a later Engine frame builds it, so the
-    // two never live in the same frame. A GPU process that frees storage once the frame's commands finish would
-    // otherwise hold both.
-    if (heldEdge !== 0 && heldEdge !== atlasEdge) {
-      releaseEmptyShadowAtlas(scene);
-      // An atlas a tile still holds stays, and the first new map's allocation fails on it, rather than every map
-      // waiting for it.
-      if (liveShadowAtlasEdge(scene) === 0) this.atlasReleasedFrame = engine.frameId;
-    }
-    const atlasResizing = this.atlasResizing();
     // Hand a retained map to a same-kind winner instead of constructing one.
     // Farther donors are least likely to return.
     donors.sort((a, b) => b.distanceSquared - a.distanceSquared);
@@ -904,7 +1093,7 @@ export class SceneShadowController {
       const [donor] = donors.splice(index, 1) as [Entry];
       const generator = donor.generator as AtlasShadowGenerator;
       generator.moveTo(entry.light as LocalShadowLight);
-      changed = true;
+      pass.changed = true;
       // Same-kind lights exchange shader light indices, so receivers keep their
       // defines and effects. Otherwise dirty them as construction/disposal would.
       if (shadowSettingsKey(donor.settings) !== settingsKey ||
@@ -933,7 +1122,7 @@ export class SceneShadowController {
     // memory budgets allow; authored, eligibility and settings
     // changes still release immediately.
     let pooled = 0;
-    for (const entry of this.entries.values())
+    for (const entry of this.entryList)
       if (entry.status === "active" && !(entry.light instanceof DirectionalLight)) pooled++;
     // Standby maps are optional reuse within the scene's room.
     const standbyBudget = Math.max(0, Math.min(budget.bytes, availableSceneShadowBytes(scene)));
@@ -957,13 +1146,13 @@ export class SceneShadowController {
         pooled >= settings.maxLocalLights ||
         admitted.bytes - (admitted.exempt ?? 0) > standbyBudget
       ) {
-        release(entry);
+        this.release(entry, pass);
         continue;
       }
       pooled++;
       if (entry.standby) continue;
       entry.standby = true;
-      changed = true;
+      pass.changed = true;
       entry.effectiveBias.length = 0;
       generator.setDarkness(NEUTRAL_DARKNESS);
       setAwaitingFirstDraw(generator, false);
@@ -972,147 +1161,6 @@ export class SceneShadowController {
       if (map && map.refreshRate !== RenderTargetTexture.REFRESHRATE_RENDER_ONCE)
         map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
     }
-    reserveSceneShadows(this.scene, { ...admitted });
-    // An atlas grown for the sun's tiles (`sunShadowAtlasEdge`) that its first map could not allocate: the device
-    // cannot hold it, whatever its texture limit says. The sun asks for half its map from the next sync, which plans a
-    // smaller atlas, and no other map is built in this one.
-    const grown = atlasEdge > budget.atlasEdge;
-    let atlasRefused = false;
-    // One scene-wide light invalidation covers every retained generator's defines.
-    let materialsDirty = false;
-    for (const entry of this.entries.values()) {
-      if (entry.status !== "active") continue;
-      const directionalLight = entry.light instanceof DirectionalLight;
-      let mapSize = entry.mapSize;
-      const previousSettings = entry.settings;
-      entry.settings = settings;
-      if (entry.generator) {
-        applyShadowSettings(entry.generator, settings);
-        // Fade and automatic bias reach Haptic's Materials as HapticLights uniform values, read at every draw, so no
-        // define changes. The light-dirty mark only serves a Babylon light block, which no engine Material has.
-        if (!materialsDirty && ((entry.generator instanceof CascadedShadowGenerator &&
-            previousSettings?.fadeFraction !== settings.fadeFraction) ||
-            (directionalLight && previousSettings?.autoBias !== settings.autoBias))) {
-          materialsDirty = true;
-          changed = true;
-          scene.markAllMaterialsAsDirty(Material.LightDirtyFlag);
-          markSceneReadinessDirty(scene, "shadowMap");
-          invalidateShadowReceiverHandoffs(scene);
-        }
-        maintainCascades(entry);
-        continue;
-      }
-      if (atlasRefused || atlasResizing) {
-        entry.status = "budget-limited";
-        entry.reason = atlasResizing ? "shadow atlas resizing" : "shadow atlas space";
-        continue;
-      }
-      // A map is built here, or its allocation fails and its status says so.
-      changed = true;
-      // The first map reads caster state, bounds and spatial queries from here on.
-      currentCasters();
-      // Halving is bounded by the normalized 8192 maximum and 256 floor. Failed
-      // attempts are fully released before smaller maps reuse the reservation.
-      while (mapSize >= 256) {
-        const cleanup = shadowAllocationCheckpoint(scene);
-        const makesAtlas = !shadowAtlasRenderTarget(scene);
-        try {
-          const generator = createShadowGenerator(this.maps, entry, mapSize, settings, null, casterBounds, atlasEdge);
-          entry.generator = generator;
-          // Receivers may bind the new map before its first draw (a view keeps drawing while its casters compile).
-          neutralUntilRendered(generator);
-          markSceneReadinessDirty(scene, "shadowMap");
-          invalidateShadowReceiverHandoffs(scene);
-          entry.admittedAt = selectionTime;
-          entry.mapSize = mapSize;
-          entry.key = allocationKey(mapSize, entry.light, settings.cascades, atlasEdge, SHADOW_HALF_TILE_CASCADES[settings.profile],
-          settings.firstCascadeScale);
-          entry.failedKey = "";
-          if (entry.recovery)
-            entry.reason = "shadow map reduced after allocation failure";
-          break;
-        } catch (error) {
-          const requestKey = allocationRequestKey(entry.light, settings);
-          const reason = entry.reason;
-          entry.failedKey = requestKey;
-          entry.status = "allocation-failed";
-          entry.reason =
-            "shadow allocation failed at minimum size; awaiting settings change or context recovery";
-          const failures: unknown[] = [error];
-          try {
-            cleanup(entry.light.getShadowGenerator());
-          } catch (cleanupError) {
-            failures.push(cleanupError);
-          }
-          if (failures.length > 1) {
-            entry.reason = "shadow allocation cleanup failed";
-            throw new AggregateError(
-              failures,
-              "Shadow allocation and resource cleanup failed",
-              { cause: error },
-            );
-          }
-          // Standby maps are optional reuse; free them before reducing an admitted map. The views' maps give way too.
-          let reclaimed = false;
-          for (const other of this.entries.values()) {
-            if (!other.standby) continue;
-            release(other);
-            reclaimed = true;
-          }
-          if (this.views.yieldAtlasTiles()) reclaimed = true;
-          if (reclaimed) {
-            entry.failedKey = "";
-            entry.status = "active";
-            entry.reason = reason;
-            continue;
-          }
-          if (grown && makesAtlas) {
-            const sun = planned.find((other) => other.light instanceof DirectionalLight)!;
-            sun.recovery = {
-              requestKey: allocationRequestKey(sun.light, settings),
-              mapSize: sun.mapSize / 2,
-              error: error instanceof Error ? error.message : String(error),
-            };
-            entry.failedKey = "";
-            entry.status = "budget-limited";
-            entry.reason = "shadow atlas space";
-            atlasRefused = true;
-            break;
-          }
-          mapSize /= 2;
-          entry.recovery = {
-            requestKey,
-            mapSize,
-            error: error instanceof Error ? error.message : String(error),
-          };
-        }
-      }
-      if (entry.generator) entry.status = "active";
-    }
-    // Failed constructors own no allocation. The atlas is counted whole, once, while it holds a map.
-    releaseEmptyShadowAtlas(scene);
-    const atlasBytes = shadowAtlasBytes(scene);
-    const live: ShadowCost = {
-      bytes: atlasBytes, passes: 0, exempt: atlasBytes - Math.min(atlasBytes, budget.atlasEdge ** 2 * SHADOW_ATLAS_BYTES_PER_TEXEL),
-    };
-    for (const entry of this.entries.values()) {
-      if (!entry.generator) continue;
-      if (!entry.standby) live.passes += generatorPasses(entry.generator);
-    }
-    // An atlas that waits for the next frame keeps its room meanwhile: a view's graph built now must not take it.
-    reserveSceneShadows(scene, atlasResizing ? { ...admitted, passes: live.passes } : live);
-    for (const entry of this.entries.values())
-      if (entry.generator && !entry.standby) {
-        fitLocalShadowDepth(entry.generator.getLight(), scene.activeCamera);
-        // Without a walk this sync, apply() would compare stale caster state.
-        if (castersCurrent) this.refresh.apply(entry.generator);
-      }
-    // Views mirror the maps admitted above, after their releases and replacements.
-    if (this.views.sync(settings, () => {
-      currentCasters();
-      return casterBounds;
-    }, atlasEdge)) changed = true;
-    return changed;
   }
   /**
    * Debug (`renderreset shadows`): the next admission releases every map, the views' own included, and the atlas with
@@ -1120,7 +1168,7 @@ export class SceneShadowController {
    */
   resetAllocations(): void {
     this.resetRequested = true;
-    for (const entry of this.entries.values()) entry.resetAllocation = true;
+    for (const entry of this.entryList) entry.resetAllocation = true;
     markSceneReadinessDirty(this.scene, "shadowMap");
   }
   /**
@@ -1131,7 +1179,7 @@ export class SceneShadowController {
    */
   releaseMaps(): boolean {
     let released = false;
-    for (const entry of this.entries.values()) {
+    for (const entry of this.entryList) {
       if (entry.generator) {
         entry.generator.dispose();
         released = true;
@@ -1166,7 +1214,7 @@ export class SceneShadowController {
       census.maps += 1;
       if (map.refreshRate !== RenderTargetTexture.REFRESHRATE_RENDER_ONCE) census.continuous += 1;
     };
-    for (const entry of this.entries.values()) if (entry.generator && !entry.standby) count(entry.generator);
+    for (const entry of this.entryList) if (entry.generator && !entry.standby) count(entry.generator);
     this.views.forEachMap(({ generator }) => count(generator));
     return census;
   }
@@ -1178,18 +1226,21 @@ export class SceneShadowController {
     if (!writeSceneShadowDebug(this.scene, part, enabled)) return false;
     // `fulltiles`: the next admission builds every map again at its new size in the same atlas; a map kept at a size
     // smaller than it asks for would otherwise stay at the half size once the full tiles are back.
-    if (part === "fulltiles") for (const entry of this.entries.values()) entry.resetAllocation = true;
+    if (part === "fulltiles") for (const entry of this.entryList) entry.resetAllocation = true;
     this.forEachGenerator((generator) => generator.getShadowMap()?.resetRefreshCounter());
     return true;
   }
   /** Every allocated map: the scene view's (admitted or standby) and every view's own. */
   private forEachGenerator(action: (generator: ShadowGenerator) => void): void {
-    for (const entry of this.entries.values()) if (entry.generator) action(entry.generator);
-    this.views.forEachMap((map) => action(map.generator));
+    for (let index = 0; index < this.entryList.length; index += 1) {
+      const { generator } = this.entryList[index]!;
+      if (generator) action(generator);
+    }
+    this.views.forEachGenerator(action);
   }
   /** Caster state only drives allocated maps (admitted or standby) and their spatial queries. */
   private holdsGenerator(): boolean {
-    for (const entry of this.entries.values()) if (entry.generator) return true;
+    for (let index = 0; index < this.entryList.length; index += 1) if (this.entryList[index]!.generator) return true;
     return false;
   }
 }
@@ -1204,6 +1255,9 @@ function reaches(generator: ShadowGenerator, mesh: AbstractMesh): boolean {
   const cone = light instanceof SpotLight ? spotShadowCone(light.getShadowDirection(0), light.angle * (light.shadowAngleScale || 1)) : null;
   return casterWithinShadowRange(mesh, (light as LocalShadowLight).getAbsolutePosition(), light.range as number, cone);
 }
+
+/** What one sync finds on its way: whether it changed a map or a caster, and the casters once it has walked them. */
+type SyncPass = { changed: boolean; castersCurrent: boolean; casterBounds: ReturnType<ShadowCasterList["bounds"]> };
 
 /** Internal renderer lookup; observing a scene never installs a second owner. */
 export function findSceneShadowController(scene: Scene): SceneShadowController | undefined {
