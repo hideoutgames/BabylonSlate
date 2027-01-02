@@ -116,7 +116,8 @@ export function nodeWorldPose(node: AbstractMesh): LayerComponentPose {
 export class LayerComponentQuad {
   readonly mesh: Mesh;
   private material: NodeMaterial | null = null;
-  private materialKey = "";
+  private twoSided = false;
+  private blendMode: LayerComponentHost["blendMode"] | null = null;
   private texture: RenderTargetTexture | null = null;
 
   constructor(scene: Scene, name: string) {
@@ -152,29 +153,30 @@ export class LayerComponentQuad {
     if (!mesh.scaling.equals(scratchScale)) mesh.scaling.copyFrom(scratchScale);
     const rotation = mesh.rotationQuaternion ??= new Quaternion();
     if (!rotation.equals(scratchRotation)) rotation.copyFrom(scratchRotation);
+    if (!this.material || this.texture !== texture || this.twoSided !== host.twoSided || this.blendMode !== host.blendMode) this.makeMaterial(host, texture);
+    const inRange = host.maxDrawDistance <= 0 || !view || layerComponentViewDistance(mesh.position, view) <= host.maxDrawDistance;
+    const enabled = shown && host.visible && !!texture && node.isEnabled() && inRange;
+    if (mesh.isEnabled() !== enabled) mesh.setEnabled(enabled);
+  }
+
+  /** A Material of its own (its binding is the Material's): made again only for a new look or a new target. */
+  private makeMaterial(host: LayerComponentHost, texture: RenderTargetTexture | null): void {
     const translucent = host.blendMode === "translucent";
     const key: UnlitMaterialKey = { textured: true, backFaceCulling: !host.twoSided, fog: !translucent, role: "world", imageProcessing: "atlas",
       // A see-through element a Masked panel keeps shows its own colour, not that colour darkened by its alpha.
       ...(host.blendMode === "masked" ? { premultiplied: true } : {}) };
-    const id = JSON.stringify([key.backFaceCulling, key.fog, host.blendMode]);
-    const binding = {
-      texture, color: [1, 1, 1] as const, alpha: 1,
+    this.material?.dispose(false, false);
+    this.material = ownedUnlitMaterial(this.mesh.getScene(), key, {
+      texture, color: [1, 1, 1], alpha: 1,
       cutoff: host.blendMode === "masked" ? LAYER_COMPONENT_MASK_CUTOFF : 0,
       blend: translucent, textureAlpha: host.blendMode !== "opaque",
-    };
-    // A Material of its own (its binding is the Material's): made again only for a new key or a new target.
-    if (id !== this.materialKey || !this.material || this.texture !== texture) {
-      this.material?.dispose(false, false);
-      this.material = ownedUnlitMaterial(mesh.getScene(), key, binding);
-      // The canvas holds premultiplied colour and coverage, as the Scene Layer blit composites it.
-      if (translucent) this.material.alphaMode = Constants.ALPHA_PREMULTIPLIED;
-      this.materialKey = id;
-      this.texture = texture;
-      mesh.material = this.material;
-    }
-    const inRange = host.maxDrawDistance <= 0 || !view || layerComponentViewDistance(mesh.position, view) <= host.maxDrawDistance;
-    const enabled = shown && host.visible && !!texture && node.isEnabled() && inRange;
-    if (mesh.isEnabled() !== enabled) mesh.setEnabled(enabled);
+    });
+    // The canvas holds premultiplied colour and coverage, as the Scene Layer blit composites it.
+    if (translucent) this.material.alphaMode = Constants.ALPHA_PREMULTIPLIED;
+    this.twoSided = host.twoSided;
+    this.blendMode = host.blendMode;
+    this.texture = texture;
+    this.mesh.material = this.material;
   }
 
   /** Whether the quad shows inside `planes` (the world camera's frustum). */

@@ -4,6 +4,7 @@ import { MultiMaterial } from "@babylonjs/core/Materials/multiMaterial";
 import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import type { Effect } from "@babylonjs/core/Materials/effect";
 import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
+import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
@@ -14,11 +15,12 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
 import { Scene } from "@babylonjs/core/scene";
 import { readActorSlotInto } from "@haptic/bridge";
-import { FrameMap, FrameSet, KeptRotation, KeptVector, type RenderTransform2D } from "@haptic/core";
+import { FrameMap, FrameSet, KeptRotation, KeptVector, parseLayerComponentProperties, type RenderTransform2D } from "@haptic/core";
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { createDynamicRuntimeMesh, hasRevisionTrackedDynamicMesh } from "./dynamic-runtime-mesh";
 import { compileMaterialPlan } from "./material-compiler";
 import { bindDrawBatchTextures } from "./draw-batch-world-block";
+import { LayerComponentQuad } from "./layer-component-hosts";
 import { overlayClipPixels, PassClipPixels } from "./overlay-layout-render";
 import { memberLevel } from "./model-lod";
 import { mayReflectNow } from "./reflective-materials";
@@ -186,6 +188,19 @@ it("turns and scales a node by its render transform in every frame without an ob
   setNodeRenderTransform(node, { actor: transform, component: { ...transform, rotation: -10 }, actorRectSources: () => sources });
   // The lists, rectangle and affine it once made took 584 bytes.
   expect(allocatedBytesPerCall(() => { syncSceneRenderTransforms(scene); })).toBeLessThan(16);
+});
+
+it("keeps a Layer Component's quad under its node in every frame for the numbers of its place alone", () => {
+  const scene = sceneOf(), node = MeshBuilder.CreateBox("node", {}, scene), quad = new LayerComponentQuad(scene, "quad");
+  const host = parseLayerComponentProperties({ sceneLayerGuid: "hud", space: "world", drawSize: [400, 200] }), texture = new RenderTargetTexture("canvas", 4, scene);
+  const sync = () => { quad.sync(node, host as never, texture, true, null); };
+  sync();
+  const material = quad.mesh.material;
+  // Its Material's key and values, put together again in each frame, took 248 bytes.
+  expect(allocatedBytesPerCall(sync)).toBeLessThan(16);
+  expect(quad.mesh.material).toBe(material);
+  quad.sync(node, { ...host, blendMode: "opaque" } as never, texture, true, null);
+  expect(quad.mesh.material).not.toBe(material);
 });
 
 it("binds a draw batch's textures and measures a clip a pass without allocating", () => {

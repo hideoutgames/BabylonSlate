@@ -2363,10 +2363,13 @@ const ANY_CHANGE = -1;
  */
 const KEEPS_READINESS = RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style;
 
-/** What an authored Material reads beyond its Material and vertices. Its own function: a closure's variables are made at every call of the one that holds it. */
+/** What an authored Material reads beyond its Material and vertices, for which each reading of a visual asks: through one kept function. */
 function readShared(entry: Entry, material: Material, mesh: Mesh): void {
-  drawBatchShared(material)?.(mesh, (value) => { entry.shared.push(value); });
+  sharedValues = entry.shared;
+  drawBatchShared(material)?.(mesh, keepShared);
 }
+let sharedValues: number[] = [];
+const keepShared = (value: number): void => { sharedValues.push(value); };
 
 /** Marks `entry` to be read again at its record's next pass, for changes of `kinds`. */
 function markDirty(entry: Entry, kinds: number = ANY_CHANGE): void {
