@@ -15,7 +15,6 @@ import { createSeededRng, DEFAULT_SORTING_LAYERS, type OverlayLayoutEntry } from
 import { createDefaultMaterialDocument, lowerMaterialDocument } from "@haptic/shader-graph";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
-import { lookByTurns } from "./test-support/two-views";
 import { CameraShakeView } from "./camera-shake-view";
 import { CoverInputs } from "./cover-inputs";
 import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
@@ -709,12 +708,5 @@ describe("what the plan costs", () => {
       expect(allocatedBytesPerCall(game.frame)).toBeLessThan(8);
       dispose!();
     }
-  }, 60_000);
-
-  // What a plan makes anew is counted in `sprite-cover-anew.test.ts`. Bytes change with what V8 has inlined, so here only
-  // what comes to kilobytes: an object for each of many numbers, or a list of what draws.
-  it.each([["one image", 1], ["two images by turns, so that each draw over what fades changes its image", 2]])("allocates less than 2 KB as the plan is made anew each frame, of %s", (_name, images) => {
-    const game = field(100, 20, 0, images), planner = sceneCoverPlanner(game.scene)!, turn = lookByTurns(game.camera, [-500, 300]);
-    expect(allocatedBytesPerCall(() => { turn(); planner(game.camera); })).toBeLessThan(2_000);
   }, 60_000);
 });

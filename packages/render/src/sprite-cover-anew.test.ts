@@ -1,20 +1,9 @@
-import { Camera } from "@babylonjs/core/Cameras/camera";
-import { UniversalCamera } from "@babylonjs/core/Cameras/universalCamera";
 import { BoundingSphere } from "@babylonjs/core/Culling/boundingSphere";
-import { RawTexture } from "@babylonjs/core/Materials/Textures/rawTexture";
-import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { Mesh } from "@babylonjs/core/Meshes/mesh";
-import { Scene } from "@babylonjs/core/scene";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
-import { createHeadlessEngine } from "./large-world";
 import { sceneShadowController } from "./shadow-controller";
-import { RENDERING_GROUP } from "./sorting";
-import { sceneCoverPlanner } from "./sprite-cover-order";
-import { lookByTurns } from "./test-support/two-views";
+import { coveredSprites } from "./test-support/covered-sprites";
 import * as unlit from "./unlit-material";
 import * as blocks from "./unlit-material-blocks";
-import { setSceneWorldSpriteBatching, worldSpriteBatcher } from "./world-sprite-batcher";
 
 vi.mock("./unlit-material", async (importOriginal) => { const module = await importOriginal<typeof unlit>(); return { ...module, setUnlitMaterial: vi.fn(module.setUnlitMaterial) }; });
 vi.mock("./unlit-material-blocks", async (importOriginal) => { const module = await importOriginal<typeof blocks>(); return { ...module, updateUnlitBinding: vi.fn(module.updateUnlitBinding) }; });
@@ -22,42 +11,10 @@ vi.mock("./unlit-material-blocks", async (importOriginal) => { const module = aw
 let dispose: (() => void) | undefined;
 afterEach(() => { vi.restoreAllMocks(); dispose?.(); dispose = undefined; });
 
-/**
- * 100 opaque Sprites in a row, each overlapping the ones beside it, and 20 see-through ones under them, of `images` by
- * turns, seen from two places by turns. What draws once more differs in number and in image, so some of what draws it goes
- * back to the pool each time, and some changes its image and its batch.
- */
 function covered(images: number) {
-  const engine = adaptNullEngineFrameGraph(createHeadlessEngine());
-  engine.getCaps().instancedArrays = true;
-  const scene = new Scene(engine), camera = new UniversalCamera("camera", new Vector3(0, 0, -1000), scene);
-  dispose = () => { scene.dispose(); engine.dispose(); };
-  camera.setTarget(Vector3.Zero());
-  camera.minZ = 1; camera.maxZ = 10_000;
-  camera.mode = Camera.ORTHOGRAPHIC_CAMERA;
-  camera.orthoLeft = -800; camera.orthoRight = 800; camera.orthoTop = 450; camera.orthoBottom = -450;
-  scene.activeCamera = camera;
-  setSceneWorldSpriteBatching(scene, true);
-  const batcher = worldSpriteBatcher(scene);
-  const textures = Array.from({ length: images }, () => { const texture = new RawTexture(new Uint8Array(4).fill(255), 1, 1, 5, scene); texture.isReady = () => true; return texture; });
-  const add = (index: number, at: number, alpha: number) => {
-    const root = new Mesh(`${alpha < 1 ? "glass" : "solid"}-${index}`, scene);
-    root.position.set((at % 100) * 16 - 790, -440, 0);
-    root.scaling.set(30, 30, 1);
-    root.alphaIndex = alpha < 1 ? 0 : 1; root.renderingGroupId = RENDERING_GROUP.world;
-    const handle = batcher.attach(root, { width: 1, height: 1, pivotX: 0.5, pivotY: 0.5, shadingMode: "unlit" });
-    (handle.primary as unknown as { texture: unknown }).texture = textures[index % images];
-    if (alpha < 1) handle.setLook({ tint: [1, 1, 1, alpha], flipX: false, flipY: false });
-  };
-  for (let index = 0; index < 100; index += 1) add(index, index, 1);
-  for (let index = 0; index < 20; index += 1) add(index, index * 5, 0.5);
-  scene.incrementRenderId();
-  batcher.flush();
-  const planner = sceneCoverPlanner(scene)!, look = lookByTurns(camera, [-500, 300]);
-  const turn = () => { look(); return planner(camera) as unknown as object; };
-  /** The images of what draws once more, in order. */
-  const drawn = () => { turn(); return (batcher as unknown as { copies: Array<{ texture: { uniqueId: number } }> }).copies.map(({ texture }) => texture.uniqueId); };
-  return { engine, scene, batcher, turn, drawn };
+  const sprites = coveredSprites(images);
+  ({ dispose } = sprites);
+  return sprites;
 }
 
 const isOurs = (value: object): boolean => {
@@ -95,8 +52,8 @@ function watchLists(owner: object, seen: (what: string) => void): void {
 }
 
 describe.each([["one image", 1], ["two images by turns, so that each draw over what fades changes its image", 2]])("the plan, made anew for two views by turns, of %s", (_name, images) => {
-  // Counted, and not in bytes: V8 makes an object of a number here and not there, by what it has optimised and inlined.
-  // Kilobytes a frame are for `sprite-cover-order.test.ts`, and an object for each fraction for `sprite-cover-allocation.test.ts`.
+  // What is made and dropped at once is for `sprite-cover-temporaries.test.ts`, which sees every object but not why: here,
+  // what is made anew in place of what was kept. An object for each fraction is for `sprite-cover-allocation.test.ts`.
   it("makes nothing anew: what it keeps, what it hands on, the room of its lists, its meshes and their Materials stay", () => {
     const { engine, scene, batcher, turn, drawn } = covered(images), turns = () => { for (let call = 0; call < 20; call += 1) turn(); };
     const [left, right] = [drawn(), drawn()];

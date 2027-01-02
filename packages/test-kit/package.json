@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./allocated-bytes": "./src/allocated-bytes.ts",
-    "./environment-fixtures": "./src/environment-fixtures.ts"
+    "./environment-fixtures": "./src/environment-fixtures.ts",
+    "./traced-allocations": "./src/traced-allocations.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
