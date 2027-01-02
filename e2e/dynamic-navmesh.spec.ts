@@ -1,15 +1,11 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { encodeGlbJsonBin } from "../packages/assets/src/importers/glb-parse";
-import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { normalizeModelPayload } from "../packages/assets/src/model-payload";
-import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
-import { createActor, createDefaultScene, identitySerializedTransform, MAIN_SCENE_FILE } from "../packages/core/src/index";
-import { openMinimalTestProject } from "./minimal-project";
-import { openMainScene } from "./open-test-project";
-import { clickPlayAndWaitForOverlay, waitForPreviewBuildBoot } from "./play";
+import { createActor, createDefaultScene, createSceneStreamingActor, identitySerializedTransform } from "../packages/core/src/index";
+import { expectAlike, inEveryHost, onEvent } from "./four-hosts";
 
-const MODEL = "5a7e0000-0000-4000-8000-0000000000e1";
+const MODEL = "5a7e0000-0000-4000-8000-0000000000e1", ROOM = "5a7e0000-0000-4000-8000-0000000000e2";
 
 /** A Model that is one quad 20 m wide and faces up. */
 function floorGlb(): Uint8Array {
@@ -23,51 +19,63 @@ function floorGlb(): Uint8Array {
   }, bin);
 }
 
-/** A Guard whose Class sends it over a floor that only a Model makes, and prints how that ended and where it is. */
-async function project(): Promise<Map<string, Uint8Array>> {
-  const files = await minimalProjectFiles();
-  const versions = createDefaultMigrationRegistry(), transform = identitySerializedTransform();
-  const save = async (path: string, guid: string, type: string, name: string, payload: Record<string, unknown>, extra = {}) =>
-    files.set(path, await encodeAssetDocument({ guid, type, name, version: versions.currentVersion(type), payload }, extra));
-  const node = (id: string, type: string, data: Record<string, unknown> = {}) => ({ id, type, position: { x: 0, y: 0 }, data });
-  const wire = (source: string, sourceHandle: string, target: string, targetHandle: string) =>
-    ({ id: `${source}-${sourceHandle}-${target}-${targetHandle}`, source, sourceHandle, target, targetHandle });
-  await save("assets/Guard.class.hasset", "5a7e0000-0000-4000-8000-0000000000e0", "Class", "Guard", {
-    nodes: [
-      node("begin", "flow.event.beginPlay"),
-      node("move", "navigation.moveTo", { implicitSelf: true, "default:destination": { x: 600, y: 0, z: 300 } }),
-      node("where", "transform.getLocation"), node("print", "debug.print", { "default:duration": 120 }),
-    ],
-    edges: [wire("begin", "execOut", "move", "execIn"), wire("move", "onFinished", "print", "execIn"), wire("where", "out", "print", "value")],
-    members: [], components: [],
-  }, { parentClass: "Actor" });
-  await save("assets/Floor.model.hasset", MODEL, "Model", "Floor", {}, {
-    headerPayload: { ...normalizeModelPayload({}) }, extraChunks: [{ id: "source", kind: "geometry", mime: "model/gltf-binary", data: floorGlb() }],
-  });
-  const scene = createDefaultScene();
-  scene.actors = [
-    ...scene.actors.filter((actor) => actor.id === scene.settings.defaultCameraActorId),
-    createActor("navmesh", "NavMesh", { components: [{ id: "navmesh-c", classId: "NavMeshComponent", properties: { type: "dynamic" }, parentId: null, transform }] }),
-    createActor("floor", "Floor", { components: [{ id: "floor-mesh", classId: "MeshComponent", properties: { assetGuid: MODEL }, parentId: null, transform }] }),
-    createActor("guard", "Guard One", { classId: "Guard", transform: { ...transform, position: [-300, 0, 300] },
-      components: [{ id: "guard-nav", classId: "NavAgentComponent", properties: { maxSpeed: 400 }, parentId: null, transform }] }),
-  ];
-  await save(MAIN_SCENE_FILE, "00000000-0000-4000-8000-000000000001", "Scene", "Main", scene as unknown as Record<string, unknown>);
-  return files;
+/**
+ * The guard asks for a way into a room that is not there yet, has it stream in, walks over the seam of the two Scenes
+ * and says where it is every third of a second, and asks again once the room has gone.
+ */
+const GUARD = `
+const from = { x: -600, y: 0, z: 300 }, to = { x: 1500, y: 0, z: -200 };
+const room = ctx.getActorOfClass("SceneStreamingActor");
+const built = async () => { do { for (let tick = 0; tick < 5; tick++) await ctx.delayOneTick(); } while (ctx.isNavigationBeingBuilt()); };
+await built();
+say("alone", ctx.isPathValid(from, to));
+await ctx.loadSceneBlocking(room);
+await built();
+say("joined", ctx.isPathValid(from, to) + ", corners " + ctx.findPathTo(from, to).length);
+ctx.moveTo(ctx.self, to);
+const places = [];
+for (let tick = 1; tick <= 400; tick++) {
+  await ctx.delayOneTick();
+  if (tick % 20 === 0) { const at = ctx.getActorWorldLocation(ctx.self); places.push(Math.round(at.x) + " " + Math.round(at.z)); }
 }
+say("walk", places.join(", "));
+await ctx.unloadSceneBlocking(room);
+await built();
+say("left", ctx.isPathValid(from, to));`;
 
-test("an agent walks over a Model's floor that no one baked, in Play and in a Preview Build", async ({ page }) => {
+test("an agent walks over floors that no one baked, its Scene's and a streamed room's, in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
-  await openMinimalTestProject(page, await project());
-  await openMainScene(page);
-  const reached = (overlay: ReturnType<Page["getByTestId"]>) => expect(overlay).toContainText(/x: (5[2-9]\d|60\d)[.,].* z: (29\d|30\d)/, { timeout: 60_000 });
-  await clickPlayAndWaitForOverlay(page);
-  await reached(page.getByTestId("print-overlay"));
-  await page.getByTestId("play-overlay-close").click();
-  await page.getByTestId("debug-menu").click();
-  await page.getByTestId("preview-build-toggle").click();
-  await page.getByTestId("play-preview").click();
-  await waitForPreviewBuildBoot(page);
-  await reached(page.frameLocator('[data-testid="preview-build-iframe"]').getByTestId("print-overlay"));
-  await page.getByTestId("preview-build-close").click();
+  const transform = identitySerializedTransform();
+  const floor = (id: string) => createActor(id, id, { components: [{ id: `${id}-mesh`, classId: "MeshComponent", properties: { assetGuid: MODEL }, parentId: null, transform }] });
+  const found = await inEveryHost(page, {
+    classes: { Guard: { guid: "5a7e0000-0000-4000-8000-0000000000e0", graph: onEvent("flow.event.beginPlay", GUARD) } },
+    actors: [
+      createActor("navmesh", "NavMesh", { components: [{ id: "navmesh-c", classId: "NavMeshComponent", properties: { type: "dynamic" }, parentId: null, transform }] }),
+      floor("floor"),
+      createActor("guard", "Guard One", { classId: "Guard", transform: { ...transform, position: [-600, 0, 300] },
+        components: [{ id: "guard-nav", classId: "NavAgentComponent", properties: { maxSpeed: 400 }, parentId: null, transform }] }),
+      createSceneStreamingActor("door", ROOM, "Room", { ...transform, position: [2000, 0, 0] }),
+    ],
+    files: async (versions) => {
+      const room = createDefaultScene();
+      room.settings.defaultCameraActorId = null;
+      room.actors = [floor("room-floor")];
+      return {
+        "assets/Floor.model.hasset": await encodeAssetDocument({ guid: MODEL, type: "Model", name: "Floor", version: versions.currentVersion("Model"), payload: {} }, {
+          headerPayload: { ...normalizeModelPayload({}) }, extraChunks: [{ id: "source", kind: "geometry", mime: "model/gltf-binary", data: floorGlb() }],
+        }),
+        "assets/Room.scene.hasset": await encodeAssetDocument({ guid: ROOM, type: "Scene", name: "Room", version: versions.currentVersion("Scene"), payload: room as unknown as Record<string, unknown> }),
+      };
+    },
+  }, async ({ said }) => {
+    await expect(said("left")).toBeVisible({ timeout: 90_000 });
+    return Promise.all(["alone", "joined", "walk", "left"].map((key) => said(key).innerText()));
+  });
+  const [alone, joined, walk, left] = found.Play;
+  expect([alone, left]).toEqual(["alone: false", "left: false"]);
+  expect(joined).toMatch(/^joined: true, corners [2-9]/);
+  // Over the seam at 1,000 and on to where it was sent.
+  const [x, z] = walk!.split(", ").at(-1)!.split(" ").map(Number);
+  expect(Math.hypot(x! - 1500, z! + 200)).toBeLessThan(80);
+  expectAlike(found);
 });
