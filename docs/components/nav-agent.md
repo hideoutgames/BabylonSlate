@@ -4,11 +4,11 @@ component: NavAgentComponent
 
 # Nav Agent
 
-Lets an actor find and follow paths across the baked NavMesh.
+Lets an actor find and follow paths across the NavMesh.
 
 ## Add it
 
-Select an actor, then choose **Add Component > AI > Nav Agent**. The scene needs a baked [NavMesh](nav-mesh.md).
+Select an actor, then choose **Add Component > AI > Nav Agent**. The scene needs a [NavMesh](nav-mesh.md), baked or of Type **Dynamic**.
 
 ## Settings
 

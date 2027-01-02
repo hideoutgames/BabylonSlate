@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { listenIn, sine } from "./heard";
 import { createActor, identitySerializedTransform, type SerializedGraph } from "../packages/core/src/index";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultAudioChannelPayload, createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "../packages/assets/src/audio-payload";
@@ -9,16 +10,6 @@ const guid = (n: number) => `41000000-0000-4000-8000-${String(n).padStart(12, "0
 const MIXER = guid(1), MUSIC = guid(2), NEAR = guid(3), SONG = guid(4), ENGINE = guid(5), GAME = guid(6);
 /** What each sound plays, in Hz, so the output tells them apart. */
 const SONG_HZ = 600, ENGINE_HZ = 1400;
-
-/** A second of a sine at half the full scale: 16 bit, mono, 48 kHz. */
-function sine(hz: number): Uint8Array {
-  const rate = 48_000, bytes = new Uint8Array(44 + rate * 2), view = new DataView(bytes.buffer);
-  const text = (at: number, value: string) => [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
-  text(0, "RIFF"); view.setUint32(4, 36 + rate * 2, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, rate * 2, true);
-  for (let i = 0; i < rate; i++) view.setInt16(44 + i * 2, Math.round(16_383 * Math.sin((2 * Math.PI * hz * i) / rate)), true);
-  return bytes;
-}
 
 /** A Game Instance that runs, in its next tick, the code a test asks for. */
 const script: SerializedGraph = {
@@ -84,33 +75,7 @@ const expectHeard = (host: GameHost, hz: number, [left, right]: [number, number]
 
 test("a game's sounds come out as loud, and on the side, as its volumes, its mixer and their places say, in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
-  await page.addInitScript(() => {
-    // Listens in on everything that is connected to the speakers.
-    const taps: { context: BaseAudioContext; sides: AnalyserNode[] }[] = [], heard = new WeakSet<AudioNode>(), connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
-    AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode, ...rest: unknown[]) {
-      const result = connect.call(this, to, ...rest);
-      if (to instanceof AudioDestinationNode && !heard.has(this)) {
-        heard.add(this);
-        const stereo = this.context.createGain(), split = this.context.createChannelSplitter(2), sides = [0, 1].map(() => this.context.createAnalyser());
-        stereo.channelCount = 2; stereo.channelCountMode = "explicit";
-        connect.call(this, stereo); connect.call(stereo, split);
-        sides.forEach((side, at) => { side.fftSize = 8192; connect.call(split, side, at); });
-        taps.push({ context: this.context, sides });
-      }
-      return result;
-    } as typeof AudioNode.prototype.connect;
-    (window as unknown as { __audioTime: unknown }).__audioTime = () => taps[0]!.context.currentTime;
-    (window as unknown as { __heard: unknown }).__heard = (hz: number) => [0, 1].map((side) => [0, 4096].map((from) => taps.reduce((sum, { context, sides }) => {
-      const data = new Float32Array(8192);
-      sides[side]!.getFloatTimeDomainData(data);
-      let re = 0, im = 0, total = 0;
-      for (let i = 0; i < 4096; i++) {
-        const share = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / 4096), turn = (2 * Math.PI * hz * i) / context.sampleRate;
-        re += data[from + i]! * share * Math.cos(turn); im += data[from + i]! * share * Math.sin(turn); total += share;
-      }
-      return sum + (2 * Math.hypot(re, im)) / total / 0.5;
-    }, 0)));
-  });
+  await listenIn(page);
   await inEveryHost(page, game, async (host) => {
     // The first click lets a page play.
     await host.canvas.click();
@@ -118,7 +83,7 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
     const song = (code: string) => inGame(page, `const game = ctx.getGameInstance(), song = state.song; ${code}`);
 
     // Mixer 0.8 × channel 0.5 × the play's 0.5.
-    await song(`state.song = ctx.playSound(ctx.getVariableFrom(game, "Song"), 0.5);`);
+    await song(`state.song = ctx.playSound2D(ctx.getVariableFrom(game, "Song"), 0.5);`);
     await expectHeard(host, SONG_HZ, [0.2, 0.2]);
     await song(`ctx.setSoundVolume(song, 1); ctx.setChannelVolume(ctx.getVariableFrom(game, "Music"), 1);`);
     await expectHeard(host, SONG_HZ, [0.8, 0.8]);
@@ -141,11 +106,23 @@ test("a game's sounds come out as loud, and on the side, as its volumes, its mix
     await expectHeard(host, ENGINE_HZ, [0, 0.5]);
     await inGame(page, `ctx.stopSoundHandle(state.engine); state.engine = ctx.playSoundAtLocation(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), { x: -50, y: 0, z: 0 }, 1);`);
     await expectHeard(host, ENGINE_HZ, [1, 0]);
+
+    // The same spatial asset with no place.
+    await inGame(page, `ctx.stopSoundHandle(state.engine); state.engine = ctx.playSound2D(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), 1);`);
+    await expectHeard(host, ENGINE_HZ, [1, 1]);
     await inGame(page, `ctx.stopSoundHandle(state.engine);`);
     await expectHeard(host, ENGINE_HZ, [0, 0]);
 
+    // On an actor, 100 to the right of it: it goes with the actor, and ends with it.
+    await inGame(page, `state.car = ctx.spawnActor("Actor", { position: { x: 500, y: 0, z: 0 } }); ctx.playSoundAttached(ctx.getVariableFrom(ctx.getGameInstance(), "Engine"), state.car, "", { x: 100, y: 0, z: 0 }, null, undefined, true);`);
+    await expectHeard(host, ENGINE_HZ, [0, 0.5]);
+    await inGame(page, `ctx.setActorLocation(state.car, { x: -150, y: 0, z: 0 });`);
+    await expectHeard(host, ENGINE_HZ, [1, 0]);
+    await inGame(page, `ctx.destroyActor(state.car);`);
+    await expectHeard(host, ENGINE_HZ, [0, 0]);
+
     // A paused game holds the Radio's sound. The Game Instance ticks on pause, so its own plays on.
-    await inGame(page, `globalThis.__radio = true; state.song = ctx.playSound(ctx.getVariableFrom(ctx.getGameInstance(), "Song"), 0.5);`);
+    await inGame(page, `globalThis.__radio = true; state.song = ctx.playSound2D(ctx.getVariableFrom(ctx.getGameInstance(), "Song"), 0.5);`);
     await expectHeard(host, ENGINE_HZ, [0, 1]);
     await song(`ctx.setGamePaused(true);`);
     await expectHeard(host, ENGINE_HZ, [0, 0]);

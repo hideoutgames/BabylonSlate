@@ -388,7 +388,7 @@ export const ENGINE_ONLY_LOOP_BODY_NODES: ReadonlySet<string> = new Set([
   "transform.set", "transform.setLocation", "transform.setRotation", "transform.setScale",
   "transform.addLocalOffset", "transform.addLocalRotation", "transform.addWorldOffset", "transform.addWorldRotation",
   "physics.addForce", "physics.addImpulse", "physics.addTorque",
-  "audio.play", "audio.playAtLocation", "light.setColor", "light.setEnabled", "light.setIntensity",
+  "audio.playAttached", "audio.play2D", "audio.playAtLocation", "light.setColor", "light.setEnabled", "light.setIntensity",
   "sprite.setFlip", "sprite.setTint", "tilemap.setTile", "tilemap.clearTile",
 ]);
 

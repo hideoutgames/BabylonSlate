@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./app-identity": "./src/app-identity.ts",
     "./platform-directives": "./src/platform-directives.ts",
+    "./player-file-names": "./src/player-file-names.ts",
     "./pointer-release": "./src/pointer-release.ts"
   },
   "scripts": {

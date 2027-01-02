@@ -93,8 +93,8 @@ describe("an empty required input in Play", () => {
   it.each([
     ["Attach Actor with no Parent", "actor.attach", "execOut",
       "\"Parent\" on Attach Actor is not connected, so the node reads None. Wire an object into it."],
-    ["Play Sound with no Sound", "audio.play", "execOut",
-      "\"Asset\" on Play Sound has no asset chosen, so the node plays nothing. Choose one or wire one in."],
+    ["Play Sound Attached with no Sound", "audio.playAttached", "execOut",
+      "\"Sound\" on Play Sound Attached has no asset chosen, so the node plays nothing. Choose one or wire one in."],
     ["For Each with no Array", "flow.forEach", "completed",
       "\"Array\" on For Each is not connected, so the node reads an empty Array. Wire a value into it."],
   ])("runs %s without an error, and Play continues: a warning", async (_name, typeId, then, message) => {
@@ -108,8 +108,8 @@ describe("an empty required input in Play", () => {
   it.each([
     ["Get Float Curve Object", "curveObject.getFloat", "curveAsset", { show: { pin: "object", via: "actor.isValid" } },
       ["warning", "\"Curve Asset\" on Get Float Curve Object has no asset chosen, so the node outputs None. Choose one or wire one in."]],
-    ["Play Sound", "audio.play", "asset", {},
-      ["warning", "\"Asset\" on Play Sound has no asset chosen, so the node plays nothing. Choose one or wire one in."]],
+    ["Play Sound Attached", "audio.playAttached", "asset", {},
+      ["warning", "\"Sound\" on Play Sound Attached has no asset chosen, so the node plays nothing. Choose one or wire one in."]],
     ["Create Scene Layer", "scene-layer.create", "asset", { show: { pin: "out", via: "actor.isValid" } },
       ["error", "\"Asset\" on Create Scene Layer has no asset chosen, so the node cannot create a Scene Layer. Choose one or wire one in."]],
   ] as const)("reports %s whose asset was deleted exactly as one with no asset chosen", async (_name, typeId, pinId, options, report) => {
@@ -123,10 +123,10 @@ describe("an empty required input in Play", () => {
     expect(await playEmpty(typeId, "execOut", cleared, options)).toEqual(neverChosen);
   });
 
-  it("warns about a Play Sound pick cleared to nothing exactly as about one never chosen", async () => {
-    const result = await playEmpty("audio.play", "execOut", { "default:asset": "" });
+  it("warns about a Play Sound Attached pick cleared to nothing exactly as about one never chosen", async () => {
+    const result = await playEmpty("audio.playAttached", "execOut", { "default:asset": "" });
     expect(result.missing).toEqual([[
-      "warning", "\"Asset\" on Play Sound has no asset chosen, so the node plays nothing. Choose one or wire one in.",
+      "warning", "\"Sound\" on Play Sound Attached has no asset chosen, so the node plays nothing. Choose one or wire one in.",
     ]]);
     expect(result.errors).toEqual([]);
     expect(result.prints).toHaveLength(3);
@@ -284,8 +284,8 @@ describe("an empty required input in Play", () => {
     expect(result.prints).toHaveLength(3);
   });
 
-  it("plays no sound with Play Sound and no asset: nothing reaches the audio host", async () => {
-    expect((await playEmpty("audio.play")).sent).not.toContain("playSound");
+  it("plays no sound with Play Sound Attached and no asset: nothing reaches the audio host", async () => {
+    expect((await playEmpty("audio.playAttached")).sent).not.toContain("playSound");
   });
 
   it("unloads nothing with Unload Asset and no asset: a warning that says so", async () => {

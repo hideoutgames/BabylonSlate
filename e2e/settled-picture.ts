@@ -3,8 +3,10 @@ import { expect, type Locator } from "@playwright/test";
 
 export interface SettledPicture {
   hash: string;
-  /** Pixels of pure red, and how many different colors the picture has. */
+  /** Pixels of pure red, and how far from the left, top, right and bottom edge of the picture the outermost ones are. */
   red: number;
+  gaps: [number, number, number, number];
+  /** How many different colors the picture has. */
   colors: number;
 }
 
@@ -32,12 +34,14 @@ export async function settledPicture(canvas: Locator, width: number, height: num
     const image = await createImageBitmap(await (await fetch(source)).blob()), copy = new OffscreenCanvas(image.width, image.height).getContext("2d")!;
     copy.drawImage(image, 0, 0);
     const { data } = copy.getImageData(0, 0, image.width, image.height), colors = new Set<number>();
-    let red = 0;
+    let red = 0, left = image.width, top = image.height, right = -1, bottom = -1;
     for (let at = 0; at < data.length; at += 4) {
       colors.add((data[at]! << 16) | (data[at + 1]! << 8) | data[at + 2]!);
-      if (data[at]! > 200 && data[at + 1]! < 40 && data[at + 2]! < 40) red++;
+      if (!(data[at]! > 200 && data[at + 1]! < 40 && data[at + 2]! < 40)) continue;
+      const x = (at / 4) % image.width, y = Math.floor(at / 4 / image.width);
+      red++; left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = Math.max(bottom, y);
     }
-    return { red, colors: colors.size };
+    return { red, gaps: [left, top, image.width - 1 - right, image.height - 1 - bottom] as [number, number, number, number], colors: colors.size };
   }, `data:image/png;base64,${picture.toString("base64")}`);
   return { hash: last, ...counted };
 }

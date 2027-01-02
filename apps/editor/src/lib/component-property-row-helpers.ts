@@ -58,6 +58,8 @@ export type ComponentPropertyContext = {
   physicsWorld: "3d" | "2d";
   /** Whether an actor of the open 3D Scene has a Camera component; undefined where that says nothing (a 2D Scene, a Class). */
   sceneHasCamera?: boolean;
+  /** Whether the open Scene has Scene Streaming actors, asked while a NavMesh is selected. */
+  sceneStreams?: boolean;
   onPickAsset: (request: AssetPickRequest) => void;
   actorLabel?: (actorId: string) => string | undefined;
   actorComponents?: (actorId: string) => readonly SerializedComponent[];

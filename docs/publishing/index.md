@@ -5,7 +5,7 @@
 ## Before you package
 
 1. Set **Project Settings > Game > Startup Scene**. The exported game always starts there, whatever **Start in Open Scene** says.
-2. Bake each NavMesh your scenes use. Packaging does not bake navigation.
+2. Bake each NavMesh your scenes use, except those of Type **Dynamic**, which the game builds itself. Packaging does not bake navigation.
 3. Try a [Preview Build](preview-build.md) to check the packaged game.
 
 ## Package the game
@@ -231,8 +231,6 @@ Asset Registry nodes ([Find Assets](../scripting/class/find-assets.md), **Get As
 
 ::: tip
 A folder or path built while the game runs, for example joined from strings or read from a variable, is not packaged. Add its folder to **Always Package Folders**. In Play, a query that misses project assets for this reason logs a warning naming the folder, once per folder. Play also warns once when such a folder does not exist in the project or holds no assets.
-
-The same goes for a Class that a script names only by text, for example in an [Execute Script](../scripting/class/execute-script.md) node. Play finds it, because it has every Class of the project. A Preview Build and an exported game do not, and the script fails there with **missing from the asset catalog**. Refer to the Class with a variable or a pin, or put its folder in **Always Package Folders**.
 :::
 
 ## Release and debugger builds

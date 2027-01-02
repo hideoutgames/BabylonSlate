@@ -118,17 +118,23 @@ test("Scene Layer controls take focus, keys, clicks, drags and text alike in Pla
   expectAlike(await inEveryHost(page, game, drive));
 });
 
+const SIZES = [[1280, 720], [900, 900], [1400, 600]] as const;
+
 test("a Scene Layer looks the same at every window size in Play, a Preview Build and both packages", async ({ page }) => {
   test.setTimeout(300_000);
   const found = await inEveryHost(page, game, async ({ canvas, said }) => {
     await expect(said("values")).toHaveText(/Name.text=Initial/, { timeout: 30_000 });
     const looks: SettledPicture[] = [];
-    for (const [width, height] of [[1280, 720], [900, 900], [1400, 600]] as const) looks.push(await settledPicture(canvas, width, height));
+    for (const [width, height] of SIZES) looks.push(await settledPicture(canvas, width, height));
     await page.setViewportSize({ width: 1280, height: 720 });
     return looks;
   });
-  // Another picture at each size, and each shows the bars.
-  expect(new Set(found.Play.map((look) => look.hash)).size).toBe(3);
-  for (const look of found.Play) expect(look.red).toBeGreaterThan(500);
+  // The bars keep their distance from the left, top, right and bottom edge in the units of the layer, whatever the shape
+  // of the window: one at the top left, one at the bottom right, and the one between grows and shrinks with the width.
+  for (const [index, [width, height]] of SIZES.entries()) {
+    const unit = Math.min(width / 1280, height / 720), look = found.Play[index]!;
+    for (const [edge, gap] of [40, 23, 40, 0].entries()) expect(Math.abs(look.gaps[edge]! - gap * unit), `edge ${edge} at ${width} x ${height}`).toBeLessThanOrEqual(1);
+    expect(look.red).toBeGreaterThan(5000 * unit);
+  }
   expectAlike(found);
 });

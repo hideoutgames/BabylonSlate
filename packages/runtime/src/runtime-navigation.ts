@@ -38,6 +38,7 @@ import { ParsedComponentProperties } from "./parsed-component-properties";
 import { actorLocalPhysicsTransform, type PhysicsWorldSync } from "./physics-sync";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 import { TickWait } from "./tick-wait";
+import { carriedByNavAgent, hasLiveNavAgent } from "./nav-agent-owners";
 import { componentOwners } from "./world-component-index";
 
 interface RuntimeNavigationHost {
@@ -71,6 +72,8 @@ interface RuntimeNavigationHost {
   navigationFinished(): void;
   /** The World clock's tick, so a move never finishes in the tick that started it. */
   tickIndex(): number;
+  /** Game time that has passed, this tick's included: it stops while the game is paused and follows time dilation. */
+  gameTimeSeconds(): number;
   /** The session's random seed; Get Random Point in Radius draws from its own stream of it. */
   seed(): number;
 }
@@ -99,9 +102,9 @@ interface AgentWalk extends NavPoint {
   reachable: boolean | null;
   /** It waits for the ground at its destination or under its agent to be built; `x`, `y`, `z` are then as they were asked. */
   waits: boolean;
-  /** The tick it began to wait in, or was sent in. */
+  /** The game time it began to wait at, or was sent at, in seconds. */
   since: number;
-  /** Ticks it had stood waiting for ground or for a way before (`GroundWalks.waited`). */
+  /** Seconds it had stood waiting for ground or for a way before (`GroundWalks.waited`). */
   waited: number;
   /** The agent stopped short without a route. */
   stranded: boolean;
@@ -111,6 +114,8 @@ interface AgentWalk extends NavPoint {
   moved: boolean;
   /** Ticks it has stood still in a row. */
   still: number;
+  /** Seconds of game time it has, while its way is not known. */
+  stood: number;
   /** It arrived, or its tracked move Failed: the agent does not set out for it again. */
   ended: boolean;
   /** The Behaviour Tree task run that walks it (its memory's `__moveRequested`) and decides itself when it arrived; else 0. */
@@ -157,14 +162,6 @@ const OBSTACLE_FAILURES: Record<Exclude<NavObstacleRefusal, "no-tile-cache">, { 
   layers: { code: "nav.obstacle_overlap", reason: "more than 8 floors or ramps pass each other at one height there." },
   size: { code: "nav.obstacle_size", reason: "its position and size must be finite numbers, and its size more than 0." },
 };
-
-/** The settings of a Scene's first NavMesh whose Type is Dynamic; null without one. */
-export function dynamicNavMeshOf(scene: SerializedScene | undefined): Record<string, unknown> | null {
-  for (const actor of scene?.actors ?? []) for (const { classId, properties } of actor.components) {
-    if (classId === "NavMeshComponent" && properties.type === "dynamic") return properties;
-  }
-  return null;
-}
 
 export function navPointFromUnknown(value: unknown): NavPoint | null {
   if (!value || typeof value !== "object") return null;
@@ -265,6 +262,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** Nav Agent → its parsed `height`; re-parsed only when that variable changes. */
   private readonly navAgentHeights = new WeakMap<ActorComponent, { height: unknown; value: number }>();
   private showNav = false;
+  /** The length of the last crowd step. */
+  private crowdSeconds = 0;
+  /** The Dynamic NavMesh the view last got: the tiles built by then, and when (`emitGround`). */
+  private shownGround = { built: 0, tick: 0 };
   /** The Dynamic blockers the view last got, and when (`emitNavBlockers`). */
   private shownNavBlockers = "";
   private lastNavBlockersMs = -Infinity;
@@ -434,10 +435,10 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       world: () => this.host.world(),
       ready: (actor) => this.host.streamActorReady(actor),
       streamOf: (actor) => this.host.streamOf(actor),
-      tickIndex: () => this.host.tickIndex(),
+      gameTimeSeconds: () => this.host.gameTimeSeconds(),
       solidShapes2D: (actor, component) => this.host.solidShapes2D(actor, component),
       carriedByAgent: (actor) => {
-        const carried = this.carriedByAgent(actor);
+        const carried = carriedByNavAgent(actor, (guid) => this.navFrameLookup(guid));
         if (carried) this.warnBlocker(actor, "nav.blocker_on_agent", BLOCKER_ON_AGENT);
         return carried;
       },
@@ -450,7 +451,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
         return actor && !actor.destroyed ? this.toNav(this.navActorWorldPosition(actor)) : null;
       },
       player: () => this.placeOfView(this.host.viewActor()),
-      tickIndex: () => this.host.tickIndex(),
+      gameTimeSeconds: () => this.host.gameTimeSeconds(),
       resume: (actorGuid, patient) => { this.resumeWalk(actorGuid, patient); },
     });
   }
@@ -485,7 +486,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   private setWalk(actorGuid: string, { x, y, z }: NavPoint, reachable: boolean | null, waited: number, waits: boolean): void {
     this.navTargetByActor.set(actorGuid, {
-      x, y, z, waits, since: this.host.tickIndex(), waited,
+      x, y, z, waits, since: this.host.gameTimeSeconds(), waited, stood: 0,
       reachable, stranded: false, revision: this.nav!.navMeshRevision(), moved: false, still: 0, ended: false, task: 0,
     });
   }
@@ -536,7 +537,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     return started;
   }
 
-  /** Sends the actor's agent to `target` (Recast's space), or warns why it cannot go and answers false. `patient`, it may wait for ground, as it has for `waited` ticks. */
+  /** Sends the actor's agent to `target` (Recast's space), or warns why it cannot go and answers false. `patient`, it may wait for ground, as it has for `waited` seconds. */
   private sendAgent(actor: Actor, target: NavPoint, patient = true, waited = 0): boolean {
     const actorGuid = actor.guid;
     const nav = this.nav;
@@ -750,6 +751,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (!nav.agentOnNavMesh(agentId)) {
       // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
       walk.still += 1;
+      if (walk.reachable === null) walk.stood += this.crowdSeconds;
       if (walk.still === MOVE_STILL_TICKS) this.warnMove(actor, "nav.agent_off_navmesh");
       return null;
     }
@@ -758,11 +760,12 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     const velocity = this.navAgentVelocity;
     if (nav.agentVelocityInto(agentId, velocity) && Math.hypot(velocity.x, velocity.z) > MOVE_STOPPED_SPEED) {
       walk.moved = true;
-      if (walk.reachable === null) walk.waited += walk.still;
-      walk.still = 0;
+      walk.waited += walk.stood;
+      walk.still = walk.stood = 0;
       return null;
     }
     walk.still += 1;
+    if (walk.reachable === null) walk.stood += this.crowdSeconds;
     // Without a route it has stopped at the end of its partial path, or was never able to leave. With one it waits its
     // turn in the crowd; that, and being stranded, only a change of the navmesh can end, so it is asked now and then.
     const revision = nav.navMeshRevision();
@@ -1059,7 +1062,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (target && !target.ended && !target.waits) {
       target.reachable = null;
       target.stranded = false;
-      target.still = 0;
+      target.still = target.stood = 0;
       if (this.nav.setAgentTarget(id, target)) target.revision = this.nav.navMeshRevision();
     }
     return false;
@@ -1323,7 +1326,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   private carveBlocker(nav: NavigationBackend, actor: Actor, transform: Transform): void {
     const { kind } = this.blockerProperties(actor)!;
-    const carried = this.carriedByAgent(actor);
+    const carried = carriedByNavAgent(actor, (guid) => this.navFrameLookup(guid));
     let blocker = this.dynamicBlockers.get(actor.guid);
     if (blocker && blocker.kind === kind && blocker.carried === carried && sameBlockerPose(blocker.pose, transform) &&
       (blocker.id || nav.freeObstaclePlaces() < blocker.needs)) return;
@@ -1352,19 +1355,6 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     else if (nav.moveObstacle(id, obstacle.kind, obstacle.pose, obstacle.size, obstacle.yaw, refused)) blocker.id = id;
   }
 
-  /** Whether `actor` or an actor it is attached to, however far up, has a Nav Agent. */
-  private carriedByAgent(actor: Actor): boolean {
-    if (hasLiveNavAgent(actor)) return true;
-    const seen = new Set([actor.guid]);
-    for (let guid = actorParentGuid(actor); guid && !seen.has(guid);) {
-      seen.add(guid);
-      const parent = this.navFrameLookup(guid);
-      if (!parent) return false;
-      if (hasLiveNavAgent(parent)) return true;
-      guid = actorParentGuid(parent);
-    }
-    return false;
-  }
 
   /** One crowd step; `dtSeconds` is the tick's captured step. */
   tickCrowd(actors: ReadonlyMap<string, Actor>, dtSeconds: number): void {
@@ -1381,7 +1371,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private stepCrowd(nav: NavigationBackend, actors: ReadonlyMap<string, Actor>, dtSeconds: number): void {
-    if (this.groundWalks) this.groundWalks.tick();
+    this.crowdSeconds = dtSeconds;
+    if (this.groundWalks) this.groundWalks.tick(dtSeconds);
     else this.syncNavBlockers(nav);
     this.returnAgentsToGround(nav);
     const worldTransforms = this.navAgentWorldTransforms();
@@ -1593,12 +1584,26 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */
   setShowNav(enabled: boolean): void {
-    // A Dynamic NavMesh has no bytes, and a bake the Scene still holds is not the mesh in use.
-    const navmesh = enabled && !this.ground && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
+    // A bake that a Scene with a Dynamic NavMesh still holds is not the mesh in use.
+    const navmesh = !enabled || this.navSceneGuid === null ? undefined
+      : this.ground ? this.groundBytes(this.ground) : this.sceneNavmeshBytes.get(this.navSceneGuid);
     this.host.emit({ type: "setShowNav", enabled, navmesh: navmesh ?? null });
     this.showNav = enabled;
     this.shownNavBlockers = "";
     this.emitNavBlockers(true);
+  }
+
+  private groundBytes(ground: NavigationGround): Uint8Array {
+    this.shownGround = { built: ground.mesh.built, tick: this.host.tickIndex() };
+    return ground.mesh.bytes();
+  }
+
+  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once in 60 ticks at most. */
+  private emitGround(): void {
+    const { ground, navSceneGuid, shownGround } = this;
+    if (!this.showNav || !ground || navSceneGuid === null) return;
+    if (ground.mesh.built === shownGround.built || this.host.tickIndex() - shownGround.tick < 60) return;
+    this.host.emit({ type: "setShowNav", enabled: true, navmesh: this.groundBytes(ground) });
   }
 
   /** The Dynamic blockers where they are now, for `shownav`: at most every 200 ms unless forced, and only on a change. */
@@ -1642,6 +1647,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** Stream crowd state while a navigation debug view is on, at most every 200 ms unless forced. */
   emitDebug(force = false): void {
     this.emitNavBlockers(force);
+    this.emitGround();
     if (!this.showPathfinding && !this.showNavAgent) return;
     const now = this.now();
     if (!force && now - this.lastNavigationDebugMs < 200) return;
@@ -1678,14 +1684,6 @@ const ROUTE_CHECK_TICKS = 30;
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();
-
-/** Whether the actor still has a live Nav Agent. */
-function hasLiveNavAgent(actor: Actor): boolean {
-  for (const component of actor.components) {
-    if (component.classId === "NavAgentComponent" && !component.destroyed) return true;
-  }
-  return false;
-}
 
 function setNavPoint(point: NavPoint, x: number, y: number, z: number): void {
   point.x = x;

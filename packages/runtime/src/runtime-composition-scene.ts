@@ -10,9 +10,10 @@ import { SceneLayerOverlay } from "./scene-layer-overlay";
 import { SceneLayers } from "./scene-layers";
 import { SceneRealizer } from "./scene-realizer";
 import type { AcquireRuntimeScene } from "./scene-source";
-import { actorChainWorldTransform } from "./actor-world-transform";
+import { actorChainWorldTransform, actorDisplayName } from "./actor-world-transform";
 import { SceneAutoStreams } from "./scene-auto-streams";
 import { SceneStreams } from "./scene-streams";
+import { StreamedPortals } from "./streamed-portals";
 import { SessionBoundaries } from "./session-boundaries";
 import { SimulationSession } from "./simulation-session";
 import { SimulationWaits } from "./simulation-waits";
@@ -65,6 +66,7 @@ export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDrive
     heldByUser: () => rt.heldByUser,
     slot: (actor) => rt.actorSlot(actor),
     syncPhysics: () => rt.physics.main.syncFromWorld(rt.world),
+    arrived: (streaming) => rt.streamedPortals.arrived(streaming),
     navigation: () => rt.navigation,
     removeActor: (actor) => rt.actors.remove(actor),
     cancelInvalidTweens: () => rt.tweens.cancelInvalid(),
@@ -85,6 +87,7 @@ export function createAutoStreams(rt: RuntimeComposition): SceneAutoStreams {
       return camera ? (root === camera ? [camera] : [camera, root!]) : [];
     },
     worldPosition: (actor) => actorChainWorldTransform(actor, (guid) => rt.world.findActor(guid))?.position ?? null,
+    portals: (fresh) => rt.portalTravel.placedPortals(fresh),
     viewPoint: () => {
       // A 2D Scene is seen through its Layer Camera until a camera actor is possessed.
       const camera = rt.physics.kind === "2d" ? rt.world.currentScene?.camera.state : undefined;
@@ -93,6 +96,16 @@ export function createAutoStreams(rt: RuntimeComposition): SceneAutoStreams {
     flat: () => rt.physics.kind === "2d",
     hold: (operation) => rt.blocks.hold(operation),
     reportError: (error) => { rt.reportError(error); },
+  });
+}
+
+export function createStreamedPortals(rt: RuntimeComposition): StreamedPortals {
+  return new StreamedPortals({
+    world: () => rt.world,
+    streams: () => rt.streams,
+    bounds: () => rt.autoStreams.bounds(),
+    warn: (component) => rt.emit({ type: "log", severity: "warning", category: "Portal", frameId: rt.frameId,
+      message: `The Portal "${component.owner ? actorDisplayName(component.owner) : ""}" is linked to a Portal that its streamed Scene no longer has, so it stays closed.` }),
   });
 }
 
@@ -245,6 +258,7 @@ export function createActorRealization(rt: RuntimeComposition): ActorRealization
     physicsKind: () => rt.physics.kind,
     viewportMode: () => rt.playScene?.viewportMode,
     snapshotSerial: () => rt.snapshots.serial,
+    soundPlaceLeft: (actor) => rt.attachedSounds.placeLeft(actor),
     renderSlots: () => rt.renderSlots,
     renderEmitter: () => rt.renderEmitter,
     audioParticles: () => rt.audioParticles,

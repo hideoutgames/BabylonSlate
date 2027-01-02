@@ -12,6 +12,7 @@ import {
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
 import { inertCameraInputs } from "./vite-inert-camera-inputs";
+import { dynamicNavMeshFile } from "./vite-dynamic-navmesh-file";
 import { nothingOfTheEditor } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
 import { isolatedEntry } from "./vite-isolated-entry";
@@ -100,7 +101,10 @@ function nothingImportsPlayerBack(): Plugin {
   };
 }
 
-/** Wasm runtimes the player page imports only on demand; everything else is in `player.js`. */
+/** The light of glowing Materials (Emit Light), which the page loads only for a game that has some. */
+const EMISSIVE_LIGHT = /[\\/](render[\\/]src[\\/]emissive-light-volume|shader-graph[\\/]src[\\/]emit-light)\.ts$/;
+
+/** Wasm runtimes the player page imports only on demand; everything else but the light of glowing Materials is in `player.js`. */
 const PAGE_ON_DEMAND_RUNTIME = /node_modules[\\/](@dimforge[\\/]rapier2d[^\\/]*|@babylonjs[\\/]havok|@recast-navigation[\\/]wasm)[\\/]/;
 
 export default defineConfig({
@@ -136,9 +140,10 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             platformModuleGroup(platformModuleState),
+            { name: "emissive-light", test: EMISSIVE_LIGHT, includeDependenciesRecursively: false },
             {
               name: "main",
-              test: (id: string) => !PAGE_ON_DEMAND_RUNTIME.test(id) && !platformModuleState.conditions.has(id),
+              test: (id: string) => !PAGE_ON_DEMAND_RUNTIME.test(id) && !EMISSIVE_LIGHT.test(id) && !platformModuleState.conditions.has(id),
             },
           ],
         },
@@ -154,6 +159,7 @@ export default defineConfig({
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
       nothingOfTheEditor(),
+      dynamicNavMeshFile(),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

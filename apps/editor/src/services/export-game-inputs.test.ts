@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDefaultScene, createDefaultSceneLayer, SCENE_SCHEMA_VERSION } from "@haptic/core";
+import { createActor, createDefaultScene, createDefaultSceneLayer, SCENE_SCHEMA_VERSION } from "@haptic/core";
 import { createDefaultParticleGraphDocument } from "@haptic/particle-graph";
 import type { IndexedAsset } from "@haptic/assets";
 import { loadFixtureExportDocuments } from "../testing/export-document-fixtures";
@@ -460,6 +460,9 @@ describe("loadExportDocuments", () => {
         chunkId === "navmesh" ? new Uint8Array([1, 2, 3]) : null,
     });
     expect(loaded.navmeshByGuid("scene-1")).toEqual(new Uint8Array([1, 2, 3]));
+    // A Dynamic NavMesh ignores the bake its Scene still holds, so no game ships it.
+    scene.actors.push(createActor("nav", "NavMesh", { components: [{ id: "nav-c", classId: "NavMeshComponent", properties: { type: "dynamic" } }] }));
+    expect(loaded.navmeshByGuid("scene-1")).toBeNull();
   });
 
   it("reads the Scene audioReverb extra chunk for packed Play", async () => {
