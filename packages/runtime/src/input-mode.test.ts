@@ -95,8 +95,11 @@ const scene = (playerId: string): SerializedScene => ({
   ],
 });
 
-/** A Play session with the Player in the Scene and a Menu layer whose actor has a 2D Button that can take focus. */
-async function play() {
+/**
+ * A Play session with the Player in the Scene and a Menu layer whose actor has a 2D Button that can take focus. With
+ * `loading` the Scene waits for the host to show it (`shown`), as in Play and a package.
+ */
+async function play({ loading = false } = {}) {
   const commands: CommandMessage[] = [];
   const menu = createDefaultSceneLayer();
   menu.actors = [createActor("menu", "Menu", {
@@ -110,7 +113,7 @@ async function play() {
   })];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, inputAssets,
-    playScene: scene("player"), playSceneGuid: "first", sceneLibrary: { next: scene("next-player") }, sceneLayerLibrary: { menu },
+    deferSceneModelsReady: loading, playScene: scene("player"), playSceneGuid: "first", sceneLibrary: { next: scene("next-player") }, sceneLayerLibrary: { menu },
     onCommand: (command) => commands.push(command),
   });
   await runtime.loadScripts([
@@ -163,7 +166,15 @@ async function play() {
   const press = () => {
     for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: menuActor.guid, componentId: "button", event });
   };
-  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, press, probe, axes };
+  /** The host shows the layers and the Scene that it was told of. */
+  const shown = (what: "sceneLayerRealized" | "sceneRealized") => {
+    for (const command of commands) {
+      if (command.type !== what) continue;
+      if (command.type === "sceneRealized") runtime.notifySceneModelsReady(command.sceneAssetGuid, command.sceneLoadId);
+      else if (command.type === "sceneLayerRealized") runtime.notifySceneLayerReady(command.layerId, command.layerLoadId);
+    }
+  };
+  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, press, probe, axes, shown };
 }
 
 const space = (phase: "down" | "up") => ({ kind: "key", code: "Space", phase });
@@ -496,6 +507,30 @@ describe("Set Input Mode", () => {
       run.runtime.stop();
     }
   });
+
+  it("tells a Scene that has loaded of the gamepads that are there by then, while a Scene Layer hears each one at once", async () => {
+    const run = await play({ loading: true });
+    const pads = () => run.lines().filter((line) => line.includes("-pad-"));
+    try {
+      run.shown("sceneLayerRealized");
+      // Pad 0 is there from the first frame, pad 1 comes and goes while the Scene loads.
+      run.step(pad(0), pad(1));
+      run.step({ kind: "gamepadDisconnect", gamepadIndex: 1 });
+      expect(pads()).toEqual(["layer-pad-on:0", "layer-pad-on:1", "layer-pad-off:1"]);
+      run.shown("sceneRealized");
+      run.step();
+      run.step();
+      expect(pads()).toEqual(["scene-pad-on:0"]);
+      // From then on both hear the same.
+      run.step(pad(2));
+      expect(pads().sort()).toEqual(["layer-pad-on:2", "scene-pad-on:2"]);
+      run.step({ kind: "gamepadDisconnect", gamepadIndex: 0 });
+      expect(pads().sort()).toEqual(["layer-pad-off:0", "scene-pad-off:0"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("keeps a direction held when Scene Only ends from focus navigation until released, while a fresh Activate works at once on what has the focus", async () => {
     const run = await play();
     const arrow = (phase: "down" | "up") => key("ArrowUp", phase);
