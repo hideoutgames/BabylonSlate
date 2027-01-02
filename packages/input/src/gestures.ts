@@ -104,15 +104,14 @@ export class GestureRecognizer {
 
   /**
    * `events` are this tick's Began, Moved and Ended or Cancelled records in
-   * input order; `touches` every contact down during the tick.
+   * input order; `touches` every contact down during the tick. What they come to is added to `values`.
    */
-  step(events: readonly TouchInput[], touches: readonly TouchInput[], deltaSeconds: number): Map<string, number> {
-    const values = new Map<string, number>();
+  step(events: readonly TouchInput[], touches: readonly TouchInput[], deltaSeconds: number, values = new Map<string, number>()): Map<string, number> {
     const latest = this.time + Math.max(0, deltaSeconds - USUAL_FRAME_SECONDS);
-    for (const record of events) this.apply(record, values, latest);
+    for (let index = 0; index < events.length; index += 1) this.apply(events[index]!, values, latest);
     this.time += deltaSeconds;
     let longPress = false;
-    for (const contact of this.contacts.values()) {
+    if (this.contacts.size > 0) for (const contact of this.contacts.values()) {
       if (!contact.longPress && contact.alone && contact.maxDistance <= GESTURE_SLOP_PX
         && this.time - contact.startTime >= LONG_PRESS_SECONDS - TIME_EPSILON) {
         contact.longPress = true;
@@ -173,7 +172,7 @@ export class GestureRecognizer {
    * (perhaps in a slot freed by another), only sets the baseline.
    */
   private twoFinger(touches: readonly TouchInput[], values: Map<string, number>): void {
-    const [first, second] = touches;
+    const first = touches[0], second = touches[1];
     if (!first || !second) {
       this.pair = null;
       return;

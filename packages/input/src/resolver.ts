@@ -1,7 +1,10 @@
 import {
+  FrameMap,
+  FrameSet,
   INPUT_GAMEPAD_TRIGGER_AXES,
   inputControlFromKey,
   inputKeyFromControl,
+  namePlaces,
   type InputKey,
   type InputTypeValue,
   type InputValueState,
@@ -92,7 +95,6 @@ interface ResolverInternals {
   touchAxes: Map<string, number>;
   connectedPads: Set<number>;
   modifiers: ModifierState;
-  previousHeldActions: Set<string>;
   cursor: { x: number; y: number; pressed: boolean };
   primaryPointerId: number | null;
   /** Live contacts by pointer id. */
@@ -184,6 +186,23 @@ function stickPairs(mapping: AxisMapping): Map<number, number> {
   return pairs;
 }
 
+const clamp = (value: number): number => Math.max(-1, Math.min(1, value));
+
+/** Notes a control's rising edge, if it is one of the keys. */
+function pressed(keys: InputKey[], device: Parameters<typeof inputKeyFromControl>[0], code: string): void {
+  const key = inputKeyFromControl(device, code);
+  if (key) keys.push(key);
+}
+
+/** Adds `value` to what `sums` holds under `name`. */
+function addTo(sums: FrameMap<string, Axis2DValue>, name: string, value: Axis2DValue): void {
+  const sum = sums.get(name);
+  // From 0, so a value of -0 comes to 0 as it does in a sum.
+  if (!sum) { sums.set(name, { x: 0 + value.x, y: 0 + value.y }); return; }
+  sum.x += value.x;
+  sum.y += value.y;
+}
+
 /** Length clamp for a 2D value: a diagonal is as long as a straight push. */
 function clampLength(value: Axis2DValue): void {
   const length = Math.hypot(value.x, value.y);
@@ -199,17 +218,22 @@ function actionBindingHeld(
 ): boolean {
   if (!binding.code) return false;
   if (!modifiersMatch(binding.modifiers, state.modifiers)) return false;
-  switch (binding.device) {
+  return controlHeld(binding.device, binding.code, state);
+}
+
+/** Whether a control is held, whatever its binding asks for beside it. */
+function controlHeld(device: ActionBinding["device"], code: string, state: ResolverInternals): boolean {
+  switch (device) {
     case "key":
-      return state.heldKeys.has(binding.code);
+      return state.heldKeys.has(code);
     case "mouseButton":
-      return state.heldPointerButtons.has(Number(binding.code));
+      return state.heldPointerButtons.has(Number(code));
     case "gamepadButton":
-      return state.heldGamepadButtons.has(binding.code);
+      return state.heldGamepadButtons.has(code);
     case "touch":
-      return touchControlValue(state, binding.code) > 0.5;
+      return touchControlValue(state, code) > 0.5;
     case "gamepadAxis":
-      return Math.abs(state.gamepadAxes.get(binding.code) ?? 0) > 0.5;
+      return Math.abs(state.gamepadAxes.get(code) ?? 0) > 0.5;
     default:
       return false;
   }
@@ -225,15 +249,7 @@ function axisBindingValue(
     case "key":
     case "mouseButton":
     case "gamepadButton": {
-      const held = actionBindingHeld(
-        {
-          device: binding.device,
-          code: binding.code,
-          modifiers: binding.modifiers,
-        },
-        state,
-      );
-      if (!held) return 0;
+      if (!controlHeld(binding.device, binding.code, state)) return 0;
       return applyAxisShape(binding.digitalValue ?? 1, binding);
     }
     case "touch": {
@@ -283,7 +299,7 @@ function contactPressure(pressure: number | undefined, fallback: number): number
 /** Whether every recognized control reads the same value from both maps. */
 function sameRecognizedValues(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
   if (a.size !== b.size) return false;
-  for (const [code, value] of a) {
+  if (a.size > 0) for (const [code, value] of a) {
     if (!Object.is(b.get(code), value)) return false;
   }
   return true;
@@ -318,7 +334,6 @@ export class InputResolver {
     touchAxes: new Map(),
     connectedPads: new Set(),
     modifiers: { shift: false, ctrl: false, alt: false, meta: false },
-    previousHeldActions: new Set(),
     cursor: { x: 0, y: 0, pressed: false },
     primaryPointerId: null,
     contacts: new Map(),
@@ -332,6 +347,8 @@ export class InputResolver {
   private readonly motion = new MotionInput();
   /** The tick being resolved, for touch velocities. */
   private tickSeconds = 0;
+  /** The actions held as of the last resolved tick, by name. */
+  private readonly previousHeldActions = new FrameSet<string>(namePlaces());
   private mappings: InputMappings;
   private inputStates: Record<string, InputValueState> = {};
   /** `mappingKeysShared` for the mappings object it was computed from; a binding change replaces that object. */
@@ -347,8 +364,24 @@ export class InputResolver {
   /** A gamepad's `${pad}:${index}` control keys by index, made once per pad and index. */
   private readonly padKeys = new Map<number, string[]>();
   // Scratch `resolve` rewrites each tick; none of it leaves the resolver.
-  private readonly heldNow = new Set<string>();
-  private readonly heldByName = new Map<string, boolean>();
+  private readonly heldNow = new FrameSet<string>(namePlaces());
+  private readonly holdNow = (name: string): void => this.heldNow.add(name);
+  private readonly heldByName = new FrameMap<string, boolean>(namePlaces());
+  /** The tick under way: its answers with the keys of its inputs, its game time and the modifiers held at the sample. */
+  private inputs: Record<string, InputValueState> = {};
+  private actions: Record<string, ActionState> = {};
+  private gameSeconds = 0;
+  private heldModifiers = 0;
+  private readonly inputKeys: string[] = [];
+  private inputCount = 0;
+  /** The event being sampled lets go of its control for the game, not for the player. */
+  private cancelling = false;
+  /** The map of recognized values the last tick but one held, which the next one fills. */
+  private spareRecognized = new Map<string, number>();
+  /** What the axes of one display name come to together. */
+  private readonly sums1D = new FrameMap<string, number>(namePlaces());
+  private readonly sums2D = new FrameMap<string, Axis2DValue>(namePlaces());
+  private readonly movements = new FrameMap<string, Axis2DValue>(namePlaces());
   private readonly axisValues: Axis2DValue[] = [];
   /** Each axis mapping's mouse movement, which adds to its clamped `axisValues`. */
   private readonly axisMovements: Axis2DValue[] = [];
@@ -388,6 +421,7 @@ export class InputResolver {
   fork(): InputResolver {
     const fork = InputResolver.follower(this);
     Object.assign(fork.state, structuredClone(this.state));
+    this.previousHeldActions.forEach((name) => fork.previousHeldActions.add(name));
     fork.inputStates = structuredClone(this.inputStates);
     for (const [pad, keys] of this.padKeys) fork.padKeys.set(pad, [...keys]);
     return fork;
@@ -402,7 +436,7 @@ export class InputResolver {
     this.state.gamepadAxes.clear();
     this.state.touchAxes.clear();
     this.state.connectedPads.clear();
-    this.state.previousHeldActions.clear();
+    this.previousHeldActions.clear();
     this.state.modifiers = { shift: false, ctrl: false, alt: false, meta: false };
     this.state.cursor.pressed = false;
     this.state.primaryPointerId = null;
@@ -453,59 +487,22 @@ export class InputResolver {
       this.motion.followCalibration(this.source.motion);
       this.gestures.followViewSize(this.source.gestures);
     }
-    const inputs: Record<string, InputValueState> = {};
-    const pressedKeys: InputKey[] = [];
-    const pressed = (
-      device: Parameters<typeof inputKeyFromControl>[0],
-      code: string,
-    ) => {
-      const key = inputKeyFromControl(device, code);
-      if (key) pressedKeys.push(key);
-    };
-    const clamp = (value: number) => Math.max(-1, Math.min(1, value));
-    /** The event being sampled lets go of its control for the game, not for the player. */
-    let cancelling = false;
-    const recordInput = (
-      mapping: ActionMapping | AxisMapping,
-      valueType: InputValueState["valueType"],
-      value: InputValueState["value"],
-    ) => {
-      const key = inputMappingKey(mapping);
-      const held =
-        typeof value === "object" ? value.x !== 0 || value.y !== 0 : !!value;
-      const previous = inputs[key] ?? this.inputStates[key];
-      const accumulated = inputs[key];
-      inputs[key] = {
-        input: { Name: mapping.name, Asset: mapping.id ?? "" },
-        valueType,
-        value,
-        ...(valueType !== "button" && held && typeof value !== "boolean" ? { activeValue: value }
-          : accumulated?.activeValue !== undefined ? { activeValue: accumulated.activeValue } : {}),
-        held,
-        started: !!accumulated?.started || (held && !previous?.held),
-        released: !!accumulated?.released || (!held && !!previous?.held),
-        heldSeconds: held ? (previous?.held ? previous.heldSeconds : 0) : 0,
-        // From the tick that started it to this one, which a tap within this tick has not reached.
-        lastHeldSeconds:
-          !held && previous?.held
-            ? previous.heldSeconds + (accumulated?.started ? 0 : dt)
-            : (previous?.lastHeldSeconds ?? 0),
-        ...(accumulated?.cancelled || (cancelling && !held && previous?.held) ? { cancelled: true as const } : {}),
-      };
-    };
-    const connections: GamepadConnectionEvent[] = [];
-    const touchEvents: TouchInput[] = [];
-    const dt = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0;
-    const inputDt = Number.isFinite(inputSeconds) ? Math.max(0, inputSeconds) : 0;
-    this.tickSeconds = inputDt;
-    this.beginTouchTick();
+    const inputs: Record<string, InputValueState> = (this.inputs = {});
     // Name lookups (`isActionHeld("Jump")`) cover every asset with that display
     // name; `inputs` keeps each asset's own state.
-    const actions: Record<string, ActionState> = {};
+    const actions: Record<string, ActionState> = (this.actions = {});
+    const pressedKeys: InputKey[] = [];
+    const connections: GamepadConnectionEvent[] = [];
+    const touchEvents: TouchInput[] = [];
+    const dt = (this.gameSeconds = Number.isFinite(deltaSeconds) ? Math.max(0, deltaSeconds) : 0);
+    const inputDt = Number.isFinite(inputSeconds) ? Math.max(0, inputSeconds) : 0;
+    this.tickSeconds = inputDt;
+    this.cancelling = false;
+    this.inputCount = 0;
+    this.beginTouchTick();
     const heldNow = this.heldNow;
     heldNow.clear();
-    for (const name of this.state.previousHeldActions) heldNow.add(name);
-    const heldByName = this.heldByName;
+    this.previousHeldActions.forEach(this.holdNow);
     // Each axis mapping's clamped value at the latest sample; `axes` reuses it.
     // Every sample writes every entry before anything reads it.
     const axisValues = this.axisValues;
@@ -514,118 +511,33 @@ export class InputResolver {
     const axisMovements = this.axisMovements;
     while (axisMovements.length < axisValues.length) axisMovements.push({ x: 0, y: 0 });
     axisMovements.length = axisValues.length;
-    // One pass reads every binding once and updates both per-asset `inputs` and
-    // name-keyed `actions`.
     this.refreshRules();
-    const modifiersUsed = this.modifiersUsed;
-    let heldModifiers = 0;
-    // A binding counts only if no held modifier it does not require is required by another binding on its control.
-    const yields = (binding: ActionBinding | AxisBinding) =>
-      heldModifiers !== 0 && (heldModifiers & (modifiersUsed.get(controlKey(binding)) ?? 0) & ~modifierMask(binding.modifiers)) !== 0;
-    const sample = () => {
-      heldModifiers = modifierMask(this.state.modifiers);
-      heldByName.clear();
-      for (const mapping of this.mappings.actions) {
-        if (this.leavesOut(mapping)) continue;
-        let held = false;
-        for (const binding of mapping.bindings) {
-          if (!yields(binding) && actionBindingHeld(binding, this.state)) {
-            held = true;
-            break;
-          }
-        }
-        heldByName.set(mapping.name, heldByName.get(mapping.name) === true || held);
-        recordInput(mapping, "button", held);
-      }
-      for (const [name, held] of heldByName) {
-        const wasHeld = heldNow.has(name);
-        const prior = actions[name];
-        actions[name] = {
-          held,
-          pressed: (prior?.pressed ?? false) || (held && !wasHeld),
-          released: (prior?.released ?? false) || (!held && wasHeld),
-        };
-        if (held) heldNow.add(name);
-        else heldNow.delete(name);
-      }
-      this.mappings.axes.forEach((mapping, index) => {
-        if (this.leavesOut(mapping)) return;
-        const twoD = mapping.kind === "2d";
-        const pairs = this.pairs[index]!;
-        let x = 0;
-        let y = 0;
-        const moved = axisMovements[index]!;
-        moved.x = 0;
-        moved.y = 0;
-        const bindings = mapping.bindings;
-        for (let i = 0; i < bindings.length; i++) {
-          const binding = bindings[i]!;
-          const partner = pairs.get(i);
-          if (partner !== undefined) {
-            const other = bindings[partner]!;
-            if (!yields(binding) && !yields(other)
-              && modifiersMatch(binding.modifiers, this.state.modifiers) && modifiersMatch(other.modifiers, this.state.modifiers)) {
-              // The pair is read once, at its X binding.
-              if (binding.component === "y") continue;
-              // One stick: the dead zone applies to its length, the larger of the two bindings' Dead Zones.
-              const rawX = this.state.gamepadAxes.get(binding.code) ?? 0;
-              const rawY = this.state.gamepadAxes.get(other.code) ?? 0;
-              const length = Math.hypot(rawX, rawY);
-              const live = deadZoneMagnitude(Math.min(1, length), Math.max(binding.deadZone ?? 0, other.deadZone ?? 0));
-              const factor = length > 0 ? live / length : 0;
-              x += applyAxisTuning(rawX * factor, binding);
-              y += applyAxisTuning(rawY * factor, other);
-              continue;
-            }
-          }
-          if (yields(binding)) continue;
-          const amount = axisBindingValue(binding, this.state);
-          if (binding.device === "mouseAxis") {
-            if (twoD && binding.component === "y") moved.y += amount;
-            else moved.x += amount;
-            continue;
-          }
-          if (twoD && binding.component === "y") y += amount;
-          else x += amount;
-        }
-        const value = axisValues[index]!;
-        if (twoD) {
-          value.x = x;
-          value.y = y;
-          clampLength(value);
-        } else {
-          value.x = clamp(x);
-          value.y = 0;
-        }
-        // The other controls clamp to a full deflection; how far the mouse moved is a distance, added whole.
-        recordInput(mapping, twoD ? "2d" : "1d", twoD ? { x: value.x + moved.x, y: value.y + moved.y } : value.x + moved.x);
-      });
-    };
 
     // Pulse gestures last one tick. Releasing them before the first sample
     // lets a pulse on the very next tick start the input again.
-    for (const code of PULSE_CODES) this.state.recognizedValues.delete(code);
+    if (this.state.recognizedValues.size > 0) for (const code of PULSE_CODES) this.state.recognizedValues.delete(code);
     // With no events, the first sample would read what the last one reads
     // unless recognition changes a value, so it waits for that answer. Shared
     // keys fold again on every sample, so they always take both.
     const idle = events.length === 0 && !this.mappingKeysShared();
     // A mapping change can release an action before the first new event arrives.
     // Observe that boundary so a fresh press of the replacement key keeps its edge.
-    if (!idle) sample();
+    if (!idle) this.sample();
     // Each event samples on its own so a press and release in one tick both
     // edge. An event that left every control `sample` reads unchanged (pointer
     // move, key repeat, steady stick) is skipped: a repeat sample rewrites the
     // same results unless mappings share an `inputs` key.
     let dirty = false;
     let keysShared: boolean | undefined;
-    const movement = { x: 0, y: 0 };
-    for (const event of events) {
-      cancelling = cancelsControl(event);
+    let movedX = 0, movedY = 0;
+    for (let index = 0; index < events.length; index += 1) {
+      const event = events[index]!;
+      this.cancelling = cancelsControl(event);
       switch (event.kind) {
         case "key": {
           const down = event.phase === "down";
           const wasHeld = this.state.heldKeys.has(event.code);
-          if (down && !wasHeld) pressed("key", event.code);
+          if (down && !wasHeld) pressed(pressedKeys, "key", event.code);
           if (down) this.state.heldKeys.add(event.code);
           else this.state.heldKeys.delete(event.code);
           if (down !== wasHeld) dirty = true;
@@ -668,7 +580,7 @@ export class InputResolver {
               event.phase === "down" &&
               !this.state.heldPointerButtons.has(event.button)
             )
-              pressed("mouseButton", String(event.button));
+              pressed(pressedKeys, "mouseButton", String(event.button));
             const heldButtons = new Set(contacts.get(event.pointerId));
             if (!sameMembers(this.state.heldPointerButtons, heldButtons))
               dirty = true;
@@ -694,7 +606,7 @@ export class InputResolver {
             const key = this.padKey(pad, i);
             if ((event.buttons[i] ?? 0) > 0.5) {
               if (!this.state.heldGamepadButtons.has(key)) {
-                pressed("gamepadButton", key);
+                pressed(pressedKeys, "gamepadButton", key);
                 dirty = true;
               }
               this.state.heldGamepadButtons.add(key);
@@ -709,7 +621,7 @@ export class InputResolver {
             const value = event.axes[i] ?? 0;
             const previous = this.state.gamepadAxes.get(key);
             if (Math.abs(value) > 0.5 && Math.abs(previous ?? 0) <= 0.5)
-              pressed("gamepadAxis", key);
+              pressed(pressedKeys, "gamepadAxis", key);
             if (!Object.is(previous, value)) dirty = true;
             this.state.gamepadAxes.set(key, value);
           }
@@ -754,8 +666,8 @@ export class InputResolver {
           break;
         case "mouseMove":
           // The tick's whole movement replaces the last tick's after the loop, as recognized values do.
-          movement.x += event.dx;
-          movement.y += event.dy;
+          movedX += event.dx;
+          movedY += event.dy;
           break;
         case "mouseLock":
           this.state.mouseLocked = event.locked;
@@ -764,66 +676,37 @@ export class InputResolver {
           break;
       }
       if (dirty || (keysShared ??= this.mappingKeysShared())) {
-        sample();
+        this.sample();
         dirty = false;
       }
     }
 
-    cancelling = false;
+    this.cancelling = false;
     this.settleTouchVelocities();
-    const touches = [...this.state.contacts.values(), ...this.state.liftedContacts]
-      .map((contact) => copyTouch(contact.touch))
-      .sort((a, b) => a.Finger - b.Finger);
-    const recognized = this.gestures.step(touchEvents, touches, inputDt);
-    for (const [code, value] of this.motion.step(inputDt)) recognized.set(code, value);
+    const touches = this.state.contacts.size > 0 || this.state.liftedContacts.length > 0 ? this.touches() : [];
+    const recognized = this.spareRecognized;
+    if (recognized.size > 0) recognized.clear();
+    this.gestures.step(touchEvents, touches, inputDt, recognized);
+    this.motion.step(inputDt, recognized);
     // Recognition neither reads nor writes what `sample` does, so an idle
     // tick's first sample can run here, still reading the earlier values.
     const last = this.state.mouseMovement;
-    if (idle && (last.x !== movement.x || last.y !== movement.y || !sameRecognizedValues(this.state.recognizedValues, recognized))) sample();
+    if (idle && (last.x !== movedX || last.y !== movedY || !sameRecognizedValues(this.state.recognizedValues, recognized))) this.sample();
+    this.spareRecognized = this.state.recognizedValues;
     this.state.recognizedValues = recognized;
-    this.state.mouseMovement = movement;
-    sample();
-    const previousHeld = this.state.previousHeldActions;
+    last.x = movedX;
+    last.y = movedY;
+    this.sample();
+    const previousHeld = this.previousHeldActions, rows = this.mappings.actions;
     previousHeld.clear();
-    for (const mapping of this.mappings.actions) {
-      if (heldNow.has(mapping.name)) previousHeld.add(mapping.name);
-    }
+    for (let index = 0; index < rows.length; index += 1) if (heldNow.has(rows[index]!.name)) previousHeld.add(rows[index]!.name);
 
-    // Assets sharing a display name add up like the bindings of one asset.
-    const sums1D = new Map<string, number>();
-    const sums2D = new Map<string, Axis2DValue>();
-    const movements = new Map<string, Axis2DValue>();
-    this.mappings.axes.forEach((mapping, index) => {
-      if (this.leavesOut(mapping)) return;
-      const value = axisValues[index]!;
-      const moved = axisMovements[index]!;
-      if (moved.x !== 0 || moved.y !== 0) {
-        const total = movements.get(mapping.name) ?? { x: 0, y: 0 };
-        movements.set(mapping.name, { x: total.x + moved.x, y: total.y + moved.y });
-      }
-      if (mapping.kind === "2d") {
-        const sum = sums2D.get(mapping.name) ?? { x: 0, y: 0 };
-        sums2D.set(mapping.name, { x: sum.x + value.x, y: sum.y + value.y });
-      } else {
-        sums1D.set(mapping.name, (sums1D.get(mapping.name) ?? 0) + value.x);
-      }
-    });
     const axes: Record<string, number> = {};
     const axes2D: Record<string, Axis2DValue> = {};
-    for (const [name, sum] of sums2D) {
-      clampLength(sum);
-      const moved = movements.get(name);
-      if (moved) {
-        sum.x += moved.x;
-        sum.y += moved.y;
-      }
-      axes2D[name] = sum;
-      // A 2D axis is also readable as its magnitude for getAxis callers.
-      axes[name] = Math.hypot(axes2D[name]!.x, axes2D[name]!.y);
-    }
-    for (const [name, sum] of sums1D) axes[name] = clamp(sum) + (movements.get(name)?.x ?? 0);
+    this.sumAxes(axes, axes2D);
 
-    for (const [key, value] of Object.entries(inputs)) {
+    for (let index = 0; index < this.inputCount; index += 1) {
+      const key = this.inputKeys[index]!, value = inputs[key]!;
       if (value.held && !value.started && this.inputStates[key]?.held)
         value.heldSeconds += dt;
     }
@@ -843,10 +726,177 @@ export class InputResolver {
     };
   }
 
+  // What `resolve` asks at every tick is a method each, with the tick's own values on the resolver: as functions inside
+  // it, they and what they share would be made for every tick of every resolver.
+
+  /** One pass reads every binding once and updates both per-asset `inputs` and name-keyed `actions`. */
+  private sample(): void {
+    const { heldByName } = this;
+    this.heldModifiers = modifierMask(this.state.modifiers);
+    heldByName.clear();
+    for (let index = 0; index < this.mappings.actions.length; index += 1) {
+      const mapping = this.mappings.actions[index]!, { bindings } = mapping;
+      if (this.leavesOut(mapping)) continue;
+      let held = false;
+      for (let at = 0; at < bindings.length; at += 1) {
+        const binding = bindings[at]!;
+        if (!this.yields(binding) && actionBindingHeld(binding, this.state)) {
+          held = true;
+          break;
+        }
+      }
+      heldByName.set(mapping.name, heldByName.get(mapping.name) === true || held);
+      this.recordInput(mapping, "button", held);
+    }
+    heldByName.forEach(this.recordAction);
+    for (let index = 0; index < this.mappings.axes.length; index += 1) {
+      const mapping = this.mappings.axes[index]!;
+      if (!this.leavesOut(mapping)) this.sampleAxis(mapping, index);
+    }
+  }
+
+  private sampleAxis(mapping: AxisMapping, index: number): void {
+    const twoD = mapping.kind === "2d";
+    const pairs = this.pairs[index]!;
+    let x = 0;
+    let y = 0;
+    const moved = this.axisMovements[index]!;
+    moved.x = 0;
+    moved.y = 0;
+    const bindings = mapping.bindings;
+    for (let i = 0; i < bindings.length; i++) {
+      const binding = bindings[i]!;
+      const partner = pairs.get(i);
+      if (partner !== undefined) {
+        const other = bindings[partner]!;
+        if (!this.yields(binding) && !this.yields(other)
+          && modifiersMatch(binding.modifiers, this.state.modifiers) && modifiersMatch(other.modifiers, this.state.modifiers)) {
+          // The pair is read once, at its X binding.
+          if (binding.component === "y") continue;
+          // One stick: the dead zone applies to its length, the larger of the two bindings' Dead Zones.
+          const rawX = this.state.gamepadAxes.get(binding.code) ?? 0;
+          const rawY = this.state.gamepadAxes.get(other.code) ?? 0;
+          const length = Math.hypot(rawX, rawY);
+          const live = deadZoneMagnitude(Math.min(1, length), Math.max(binding.deadZone ?? 0, other.deadZone ?? 0));
+          const factor = length > 0 ? live / length : 0;
+          x += applyAxisTuning(rawX * factor, binding);
+          y += applyAxisTuning(rawY * factor, other);
+          continue;
+        }
+      }
+      if (this.yields(binding)) continue;
+      const amount = axisBindingValue(binding, this.state);
+      if (binding.device === "mouseAxis") {
+        if (twoD && binding.component === "y") moved.y += amount;
+        else moved.x += amount;
+        continue;
+      }
+      if (twoD && binding.component === "y") y += amount;
+      else x += amount;
+    }
+    const value = this.axisValues[index]!;
+    if (twoD) {
+      value.x = x;
+      value.y = y;
+      clampLength(value);
+    } else {
+      value.x = clamp(x);
+      value.y = 0;
+    }
+    // The other controls clamp to a full deflection; how far the mouse moved is a distance, added whole.
+    this.recordInput(mapping, twoD ? "2d" : "1d", twoD ? { x: value.x + moved.x, y: value.y + moved.y } : value.x + moved.x);
+  }
+
+  /** A binding counts only if no held modifier it does not require is required by another binding on its control. */
+  private yields(binding: ActionBinding | AxisBinding): boolean {
+    return this.heldModifiers !== 0 &&
+      (this.heldModifiers & (this.modifiersUsed.get(controlKey(binding)) ?? 0) & ~modifierMask(binding.modifiers)) !== 0;
+  }
+
+  private readonly recordAction = (held: boolean, name: string): void => {
+    const wasHeld = this.heldNow.has(name);
+    const prior = this.actions[name];
+    this.actions[name] = {
+      held,
+      pressed: (prior?.pressed ?? false) || (held && !wasHeld),
+      released: (prior?.released ?? false) || (!held && wasHeld),
+    };
+    if (held) this.heldNow.add(name);
+    else if (wasHeld) this.heldNow.delete(name);
+  };
+
+  private recordInput(mapping: ActionMapping | AxisMapping, valueType: InputValueState["valueType"], value: InputValueState["value"]): void {
+    const key = inputMappingKey(mapping);
+    const held =
+      typeof value === "object" ? value.x !== 0 || value.y !== 0 : !!value;
+    const accumulated = this.inputs[key];
+    const previous = accumulated ?? this.inputStates[key];
+    const input = { Name: mapping.name, Asset: mapping.id ?? "" };
+    const activeValue = valueType !== "button" && held && typeof value !== "boolean" ? value : accumulated?.activeValue;
+    const started = !!accumulated?.started || (held && !previous?.held);
+    const released = !!accumulated?.released || (!held && !!previous?.held);
+    const heldSeconds = held ? (previous?.held ? previous.heldSeconds : 0) : 0;
+    // From the tick that started it to this one, which a tap within this tick has not reached.
+    const lastHeldSeconds =
+      !held && previous?.held
+        ? previous.heldSeconds + (accumulated?.started ? 0 : this.gameSeconds)
+        : (previous?.lastHeldSeconds ?? 0);
+    const state: InputValueState = activeValue !== undefined
+      ? { input, valueType, value, activeValue, held, started, released, heldSeconds, lastHeldSeconds }
+      : { input, valueType, value, held, started, released, heldSeconds, lastHeldSeconds };
+    if (accumulated?.cancelled || (this.cancelling && !held && previous?.held)) state.cancelled = true;
+    this.inputs[key] = state;
+    if (!accumulated) this.inputKeys[this.inputCount++] = key;
+  }
+
+  /** Every contact down during this tick, in Finger order. */
+  private touches(): TouchInput[] {
+    return [...this.state.contacts.values(), ...this.state.liftedContacts]
+      .map((contact) => copyTouch(contact.touch))
+      .sort((a, b) => a.Finger - b.Finger);
+  }
+
+  /** Assets sharing a display name add up like the bindings of one asset. */
+  private sumAxes(axes: Record<string, number>, axes2D: Record<string, Axis2DValue>): void {
+    const { sums1D, sums2D, movements } = this;
+    for (let index = 0; index < this.mappings.axes.length; index += 1) {
+      const mapping = this.mappings.axes[index]!, { name } = mapping;
+      if (this.leavesOut(mapping)) continue;
+      const value = this.axisValues[index]!, moved = this.axisMovements[index]!;
+      if (moved.x !== 0 || moved.y !== 0) addTo(movements, name, moved);
+      if (mapping.kind === "2d") addTo(sums2D, name, value);
+      else sums1D.set(name, (sums1D.get(name) ?? 0) + value.x);
+    }
+    this.answer.axes = axes;
+    this.answer.axes2D = axes2D;
+    sums2D.forEach(this.answer2D);
+    sums1D.forEach(this.answer1D);
+    sums1D.clear();
+    sums2D.clear();
+    movements.clear();
+  }
+
+  /** Where `sumAxes` puts the sums of the tick under way. */
+  private readonly answer: { axes: Record<string, number>; axes2D: Record<string, Axis2DValue> } = { axes: {}, axes2D: {} };
+  private readonly answer2D = (sum: Axis2DValue, name: string): void => {
+    clampLength(sum);
+    const moved = this.movements.get(name);
+    if (moved) {
+      sum.x += moved.x;
+      sum.y += moved.y;
+    }
+    this.answer.axes2D[name] = sum;
+    // A 2D axis is also readable as its magnitude for getAxis callers.
+    this.answer.axes[name] = Math.hypot(sum.x, sum.y);
+  };
+  private readonly answer1D = (sum: number, name: string): void => {
+    this.answer.axes[name] = clamp(sum) + (this.movements.get(name)?.x ?? 0);
+  };
+
   /** Free last tick's lifted fingers; live contacts start the tick unmoved. */
   private beginTouchTick(): void {
     this.state.liftedContacts.length = 0;
-    for (const contact of this.state.contacts.values()) {
+    if (this.state.contacts.size > 0) for (const contact of this.state.contacts.values()) {
       const touch = contact.touch;
       contact.baseX = touch.Position.x;
       contact.baseY = touch.Position.y;
@@ -868,7 +918,7 @@ export class InputResolver {
 
   /** Live contacts take this tick's velocity; lifted ones took it as they lifted. */
   private settleTouchVelocities(): void {
-    for (const contact of this.state.contacts.values()) {
+    if (this.state.contacts.size > 0) for (const contact of this.state.contacts.values()) {
       this.settleVelocity(contact);
       if (contact.moved) contact.moved.Velocity = { ...contact.touch.Velocity };
     }

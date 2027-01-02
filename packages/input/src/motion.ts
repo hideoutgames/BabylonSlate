@@ -98,12 +98,13 @@ export class MotionInput {
   }
 
   /** Ends the tick: its binding values, a shake included once. */
-  step(deltaSeconds: number): Map<string, number> {
+  step(deltaSeconds: number, values = new Map<string, number>()): Map<string, number> {
     this.time += deltaSeconds;
-    const values = new Map<string, number>();
-    const tilt = this.rawTilt();
-    if (tilt.x !== 0) values.set(MOTION_CODES.tiltX, tilt.x);
-    if (tilt.y !== 0) values.set(MOTION_CODES.tiltY, tilt.y);
+    if (this.reading) {
+      const tilt = this.rawTilt();
+      if (tilt.x !== 0) values.set(MOTION_CODES.tiltX, tilt.x);
+      if (tilt.y !== 0) values.set(MOTION_CODES.tiltY, tilt.y);
+    }
     if (this.shaken) values.set(MOTION_CODES.shake, 1);
     this.shaken = false;
     return values;

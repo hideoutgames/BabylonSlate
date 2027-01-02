@@ -65,12 +65,12 @@ describe("what a tick of a HUD makes in the game worker", () => {
   it("is few objects while nothing changes", async () => {
     const { count: made, makers, sent } = await count(false);
     expect(sent).toBe(0);
-    expect(made, makers).toBeLessThanOrEqual(1058);
+    expect(made, makers).toBeLessThanOrEqual(656);
   }, 60_000);
 
   it("is few objects while a script moves a bar", async () => {
     const { count: made, makers, sent } = await count(true);
     expect(sent).toBeGreaterThan(100);
-    expect(made, makers).toBeLessThanOrEqual(1116);
+    expect(made, makers).toBeLessThanOrEqual(714);
   }, 60_000);
 });
