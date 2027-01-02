@@ -4,7 +4,7 @@ import { createActor, createDefaultWaterDefinition, createMeshComponent, createS
 import { createWaterMaterialDocument } from "../packages/shader-graph/src/index";
 import { inEveryHost, onEvent, type TestGame } from "./four-hosts";
 import { component, put, shape, sun } from "./host-game-parts";
-import { expectSameShown, showStages, STAGES } from "./host-pictures";
+import { countFrames, expectSameShown, showStages, STAGES } from "./host-pictures";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -70,7 +70,9 @@ const game: TestGame = {
 
 test("water looks and carries alike in Play, a Preview Build and both packages: at each level, in another style, from below, in a Custom Material and where a volume removes it", async ({ page }, info) => {
   test.setTimeout(600_000);
-  const found = await inEveryHost(page, game, (host) => showStages(host, ["low", "medium", "high", "storm", "below"], { keys: ["time", "starts", "crate", "dry", "refused"], sizes: [[640, 360]] }));
+  await countFrames(page);
+  // At High the waves get a grid of their own, worked out over a dozen frames in which the sea lies flat.
+  const found = await inEveryHost(page, game, (host) => showStages(host, ["low", "medium", "high", "storm", "below"], { keys: ["time", "starts", "crate", "dry", "refused"], sizes: [[640, 360]], frames: { high: 24 } }));
   await expectSameShown(page, info, found);
   expect(new Set(Object.values(found.Play.pictures).map((picture) => picture.toString("base64"))).size).toBe(5);
   expect(found.Play.lines).toEqual(expect.arrayContaining(["crate: floats true, stays true", "dry: false in the hull, false beside the lake"]));
