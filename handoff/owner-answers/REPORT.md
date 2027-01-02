@@ -478,8 +478,8 @@ Not tried on a phone or tablet, nor with a room near the size limit of a save.
 | Branch | Head | State |
 | --- | --- | --- |
 | `agent/is-loading-game-s15ag` | `e543bccba2` | D1, one commit above `978f06f652` |
-| `agent/persistent-state-p2-s15al` | `b340582831` | F1 to F4, with main at `6602e03f88` and D1 |
-| `agent/persistent-state-p3-s15at` | `46113c8ca6` | P3 on top of that |
+| `agent/persistent-state-p2-s15al` | `e512708877` | F1 to F4, the owner's answer on Begin Play on Load, with main at `6602e03f88` and D1 |
+| `agent/persistent-state-p3-s15at` | `7d224da6e2` | P3 on top of that |
 | `agent/hosts-parity-clean-s15aj` | `00d54e927e` | Main at `6602e03f88`, the shared sound helper, the paragraph gone |
 | `agent/hosts-animation-ai-s15as` | `fb7af59a9e` | The Behaviour Tree's Move to fails when no way leads on |
 
@@ -499,6 +499,10 @@ Each has a test that failed first on the old code.
 - **F4:** falls away with that, as the rooms inside are noted in the same moment.
 
 **What else the 8 ms of real time decide, in one line:** the tick in which a streamed Scene is ready and its Begin Play runs, the tick in which an unloaded one is gone, and, with two Scenes loading at once, which of them begins play first; inside one Scene the order is fixed.
+
+## Begin Play on Load in a kept room: the owner's answer
+
+Built on P2. As a Scene loads for the first time, every actor begins play, whatever the setting. When a kept Scene comes back, an actor whose Class has Begin Play on Load off does not, nor do its components. Event On State Restored still runs on it. The same holds for actors that were spawned there. The test failed first. This settles the question of section 13.
 
 ## The figures, now from a test in the repository
 
@@ -523,6 +527,10 @@ So the longest single piece is now the 5 ms of noting. That is the price of F3.
 
 ## Checks
 
-The near tests of each branch passed: 173 for D1, 175 for P2, 189 for P3 with all save tests. Tooling passed 316 of 316 for D1. The full checks of P2 and P3 and five browser runs of each changed test are running; their results follow here.
+- **P2:** at `b340582831`, one commit before answer 2: 299 files of the runtime with 4,575 tests, 6,166 tests of the other packages, 2,613 of the editor, docs and player, tooling 316 of 316, 9 of 9 browser tests, types, eslint and hygiene clean. At `e512708877` the 186 near tests passed; the full checks run again.
+- **P3:** at `46113c8ca6`, before answer 2: 300 files with 4,593 tests, the same other numbers, 10 of 10 browser tests. At `7d224da6e2` the 180 near tests passed; the full checks and five browser runs run again.
+- **Is Loading with D1:** 173 near tests and tooling 316 of 316. Its full run is part of P2's.
+- **The hosts' tests:** at `00d54e927e`, 5 of 5 runs with all 9 tests.
+- **The audit branch:** 296 near tests after the fix; five browser runs at this head are going on.
 
 Skills used: writing-tests, wait-efficiently.
