@@ -2,8 +2,11 @@
  * Test-build-only proof that a text a game rewrites shows what it says in the very next frame, letter for letter where
  * a text made anew puts it: counting 2D Texts of every kind (wrapped, outlined, MSDF, of a pixel font, rich), a 2D
  * Numeric Input and a Progress Bar change in every frame of a Scene Layer, and texts change their font (one that loads
- * late), size, colour, wrap width and language. It is played twice at each of two output scales, the texts rewritten as
- * Play does and each made anew at every change. Every frame gives its picture's digest and that of each glyph's vertices.
+ * late), size, colour, wrap width and language. At each of two output scales it is played three times: as Play does it
+ * (`kept`), with the layer drawn from nothing it keeps (`full`), whose pictures must be the same, and with each text made
+ * anew at every change (`anew`), whose letters must stand in the same places. The pictures of that one may differ where
+ * letters overlap: glyphs that other texts let go of leave its letters other places in the Scene's atlas, and a text
+ * whose letters lie on two of its pages draws them in two parts.
  */
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -14,7 +17,7 @@ import { drawLayersFullPath, ResourceCache } from "@haptic/render";
 // The engine-wide registrations a shipped Engine loads before it exists (multiple render targets among them).
 import "@haptic/render/babylon-registrations";
 import {
-  createText2DMesh, createUIControl2DMesh, pendingDriverEffects, SceneLayerCompositor, setSceneDrawBatching, text2DRedraw, uiControl2DMesh,
+  createText2DMesh, createUIControl2DMesh, forgetRasterizedGlyphs, pendingDriverEffects, SceneLayerCompositor, setSceneDrawBatching, text2DRedraw, uiControl2DMesh,
 } from "@haptic/render/editor-proofs";
 
 const WIDTH = 720;
@@ -24,8 +27,8 @@ const ONEST_URL = "/engine-content/fonts/Onest/Onest-Latin-Variable.woff2";
 const ONEST_MSDF_JSON_URL = "/engine-content/fonts/Onest/Onest-msdf.json";
 const ONEST_MSDF_PNG_URL = "/engine-content/fonts/Onest/Onest-msdf.png";
 
-/** A frame after a change: its picture's digest and that of every letter's vertices, bit for bit. */
-export interface TextFrame { scale: number; frame: number; picture: string; letters: string; /** How wide "Font changes" is laid out. */ fontWidth: number; unsettled: boolean }
+/** A frame after a change: its picture's digest and, by text, how many letters it draws and a digest of where they stand. */
+export interface TextFrame { scale: number; frame: number; picture: string; letters: Record<string, string>; /** How wide "Font changes" is laid out. */ fontWidth: number; unsettled: boolean }
 
 type Properties = Record<string, unknown>;
 interface Text { name: string; at: [number, number]; rich?: boolean; of: (frame: number) => Properties }
@@ -68,8 +71,26 @@ const FONT_ARRIVES = 9;
 
 const hex = async (bytes: Uint8Array<ArrayBuffer>) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
-async function play(engine: AbstractEngine, scale: number, anew: boolean, font: { onest: ArrayBuffer; json: Uint8Array; png: Uint8Array }): Promise<TextFrame[]> {
-  drawLayersFullPath(anew);
+type Font = { onest: ArrayBuffer; json: Uint8Array; png: Uint8Array };
+
+type Way = "kept" | "full" | "anew";
+
+/** On an Engine of its own: glyphs lie on pages that all its Scenes share, and a play would find those of the one before it there. */
+async function play(scale: number, way: Way, font: Font): Promise<TextFrame[]> {
+  const canvas = document.createElement("canvas");
+  document.getElementById("root")!.append(canvas);
+  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
+  try {
+    return await playOn(engine, scale, way, font);
+  } finally {
+    engine.dispose();
+    canvas.remove();
+  }
+}
+
+async function playOn(engine: AbstractEngine, scale: number, way: Way, font: Font): Promise<TextFrame[]> {
+  const anew = way === "anew";
+  drawLayersFullPath(way === "full");
   engine.setHardwareScalingLevel(1 / scale);
   engine.setSize(WIDTH * scale, HEIGHT * scale);
   const compositor = new SceneLayerCompositor({ engine, layerGlyphRasterScale: () => scale }), resourceCache = new ResourceCache();
@@ -80,7 +101,7 @@ async function play(engine: AbstractEngine, scale: number, anew: boolean, font: 
     resourceCache, fontCssStackByGuid: new Map([["onest", `"${FAMILY}"`], ["late", `"${LATE_FAMILY}", monospace`], ["pixel", `"${FAMILY}"`]]), fontPixelSizeByGuid: new Map([["pixel", 12]]),
     fontMsdfJson: new Map([["onest", font.json]]), fontMsdfPng: new Map([["onest", font.png]]),
   } as unknown as Parameters<typeof createText2DMesh>[3];
-  if (anew) setSceneDrawBatching(scene, false);
+  if (way === "full") setSceneDrawBatching(scene, false);
   const texts = new Map<string, Mesh>(), controls = new Map<string, Mesh>();
   const build = (text: Text, properties: Properties) => {
     texts.get(text.name)?.dispose();
@@ -105,21 +126,24 @@ async function play(engine: AbstractEngine, scale: number, anew: boolean, font: 
       controls.set(name, mesh);
     }
   };
-  /** Every letter's vertices and its world matrix, by text. */
-  const letters = () => {
-    const numbers: number[] = [];
-    const walk = (mesh: AbstractMesh) => {
-      if (mesh.isEnabled()) {
-        const positions = mesh.getVerticesData("position"), world = mesh.computeWorldMatrix(true).asArray();
-        if (positions && mesh.metadata?.text2dGlyph) numbers.push(...world, ...positions);
-      }
-      // By name: a part made again comes after those that stayed.
-      for (const child of mesh.getChildMeshes(true).sort((a, b) => a.name.localeCompare(b.name))) walk(child);
+  /** Where every letter of each text stands, bit for bit: its four corners and the world matrix, in whichever mesh they are. */
+  const letters = async () => {
+    const found: Record<string, string> = {};
+    const read = async (name: string, root: Mesh) => {
+      const quads: string[] = [];
+      const walk = (mesh: AbstractMesh) => {
+        if (mesh.isEnabled()) {
+          const positions = mesh.getVerticesData("position"), world = mesh.computeWorldMatrix(true).asArray();
+          if (positions && mesh.metadata?.text2dGlyph) for (let at = 0; at < positions.length; at += 12) quads.push([...positions.slice(at, at + 12), ...world].join());
+        }
+        for (const child of mesh.getChildMeshes(true)) walk(child);
+      };
+      walk(root);
+      found[name] = `${quads.length} letters, ${(await hex(new TextEncoder().encode(quads.sort().join(";")))).slice(0, 12)}`;
     };
-    for (const { name } of TEXTS) walk(texts.get(name)!);
-    for (const { name } of CONTROLS) walk(controls.get(name)!);
-    const bytes = new Float64Array(numbers);
-    return new Uint8Array(bytes.buffer as ArrayBuffer);
+    for (const { name } of TEXTS) await read(name, texts.get(name)!);
+    for (const { name } of CONTROLS) await read(name, controls.get(name)!);
+    return found;
   };
   const draw = () => {
     engine.beginFrame();
@@ -145,19 +169,17 @@ async function play(engine: AbstractEngine, scale: number, anew: boolean, font: 
     const frames: TextFrame[] = [];
     for (let frame = 1; frame <= FRAMES; frame += 1) {
       if (frame === FONT_ARRIVES) {
-        await late.load();
-        document.fonts.add(late);
-        await document.fonts.ready;
-        // The document tells of a face that loaded in a task of its own.
-        await new Promise<void>((resolve) => setTimeout(resolve, 50));
+        // As the font registry brings a project's Font in, in Play and in the editor.
+        document.fonts.add(await late.load());
+        forgetRasterizedGlyphs();
       }
       show(frame);
       draw();
       // A text made anew may ask for a program of its own first: that frame is drawn again once it has it.
       const waits = pendingDriverEffects(engine).length > 0 || !compositor.isReady("hud");
       if (waits) await settle();
-      const pixels = await engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight());
-      frames.push({ scale, frame, picture: await hex(new Uint8Array(pixels.buffer as ArrayBuffer, pixels.byteOffset, pixels.byteLength)), letters: await hex(letters()),
+      const read = await engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight()), pixels = new Uint8Array(read.buffer as ArrayBuffer, read.byteOffset, read.byteLength);
+      frames.push({ scale, frame, picture: await hex(pixels), letters: await letters(),
         fontWidth: (texts.get("font")!.metadata as { text2dLayoutWidth: number }).text2dLayoutWidth, unsettled: waits });
     }
     return frames;
@@ -166,30 +188,20 @@ async function play(engine: AbstractEngine, scale: number, anew: boolean, font: 
     await compositor.dispose();
     resourceCache.dispose();
     document.fonts.delete(late);
+    forgetRasterizedGlyphs();
   }
 }
 
-export async function runTextChangesProof(): Promise<{ rewritten: TextFrame[]; anew: TextFrame[] }> {
+export async function runTextChangesProof(): Promise<Record<Way, TextFrame[]>> {
   const bytes = async (url: string) => (await fetch(url)).arrayBuffer();
   const onest = await bytes(ONEST_URL), font = { onest, json: new Uint8Array(await bytes(ONEST_MSDF_JSON_URL)), png: new Uint8Array(await bytes(ONEST_MSDF_PNG_URL)) };
   const face = new FontFace(FAMILY, onest.slice(0), { weight: "100 900" });
   document.fonts.add(await face.load());
-  const canvas = document.createElement("canvas");
-  document.getElementById("root")!.append(canvas);
-  const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   try {
-    // The first plays link every program.
-    await play(engine, 1, false, font);
-    await play(engine, 1, true, font);
-    const rewritten: TextFrame[] = [], anew: TextFrame[] = [];
-    for (const scale of [1, 2]) {
-      rewritten.push(...await play(engine, scale, false, font));
-      anew.push(...await play(engine, scale, true, font));
-    }
-    return { rewritten, anew };
+    const frames: Record<Way, TextFrame[]> = { kept: [], full: [], anew: [] };
+    for (const scale of [1, 2]) for (const way of ["kept", "full", "anew"] as const) frames[way].push(...await play(scale, way, font));
+    return frames;
   } finally {
-    engine.dispose();
-    canvas.remove();
     document.fonts.delete(face);
   }
 }

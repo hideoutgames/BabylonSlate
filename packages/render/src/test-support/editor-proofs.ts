@@ -82,6 +82,7 @@ export { applyWorldVisualGroup, RENDERING_GROUP } from "../sorting";
 export { type SpatialEffectsGraph } from "../spatial-effects-graph";
 export { warmSpawnables } from "../spawnable-warm";
 export { createSpriteQuad, setSpriteQuadSize, setSpriteQuadUvs } from "../sprite-quad";
+export { forgetRasterizedGlyphs } from "../text2d-bitmap";
 export { createText2DMesh, text2DRedraw } from "../text2d-mesh";
 export { createTilemapMeshes } from "../tilemap-mesh";
 export { createUIControl2DMesh, uiControl2DMesh } from "../ui-controls2d-mesh";
