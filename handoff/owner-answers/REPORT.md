@@ -531,6 +531,6 @@ So the longest single piece is now the 5 ms of noting. That is the price of F3.
 - **P3:** at `46113c8ca6`, before answer 2: 300 files with 4,593 tests, the same other numbers, 10 of 10 browser tests. At `7d224da6e2` the 180 near tests passed; the full checks and five browser runs run again.
 - **Is Loading with D1:** 173 near tests and tooling 316 of 316. Its full run is part of P2's.
 - **The hosts' tests:** at `00d54e927e`, 5 of 5 runs with all 9 tests.
-- **The audit branch:** 296 near tests after the fix; five browser runs at this head are going on.
+- **The audit branch:** 296 near tests after the fix, and at this head 5 of 5 browser runs with all three tests.
 
 Skills used: writing-tests, wait-efficiently.
