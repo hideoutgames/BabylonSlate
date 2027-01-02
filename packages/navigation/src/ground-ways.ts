@@ -124,6 +124,7 @@ export class GroundWays {
   /** Searches on over what was built, and names the tiles it needs (`NavTileDemand.wanted`) and those it has come over. */
   work(): void {
     const { demand } = this.mesh, { navMesh } = this.mesh.detour;
+    demand.searched.length = demand.wanted.length = 0;
     let working = 0;
     for (const flood of this.floods) if (!flood.stale && flood.working) working++;
     for (const flood of this.floods) {

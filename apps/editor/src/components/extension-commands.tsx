@@ -42,11 +42,11 @@ export function ExtensionCommandHost({ children }: { children: ReactNode }) {
   </ExtensionCommandContext.Provider>;
 }
 
-/** `useExtensionMenuItems` entries inside a JSX `DropdownMenuContent` (the chrome bar's menus). */
-export function ExtensionDropdownMenuItems({ items }: { items: readonly NestedMenuItem[] }) {
+/** `useExtensionMenuItems` entries inside a JSX `DropdownMenuContent` (the chrome bar's menus); `onChoose` comes before the entry runs. */
+export function ExtensionDropdownMenuItems({ items, onChoose }: { items: readonly NestedMenuItem[]; onChoose: () => void }) {
   return <>{items.map((item) => item.type === "separator"
     ? <DropdownMenuSeparator key={item.id} />
     : item.type === undefined || item.type === "item"
-      ? <DropdownMenuItem key={item.id} data-testid={item.testId} onClick={item.onSelect}>{item.icon}{item.label}</DropdownMenuItem>
+      ? <DropdownMenuItem key={item.id} data-testid={item.testId} onClick={() => { onChoose(); item.onSelect?.(); }}>{item.icon}{item.label}</DropdownMenuItem>
       : null)}</>;
 }
