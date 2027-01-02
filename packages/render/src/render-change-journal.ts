@@ -95,7 +95,8 @@ class Journal {
   readonly kinds: number[] = [];
   /** The absolute position of `nodes[0]`. */
   base = 0;
-  readonly readers = new Set<Reader>();
+  /** A list: settling walks it at every drain, by index, since an iterator is an object each time. */
+  readonly readers: Reader[] = [];
   /** The furthest reader cursor: an entry at or after it is unread by every reader. */
   frontier = 0;
   /** The kinds some reader reads; others are not recorded. */
@@ -120,7 +121,7 @@ class Journal {
       // Only the readers in the older half lose entries, not one that is merely between its drains: the log drops that
       // half for them, so it is dropped whole at most once per half a log of changes.
       const kept = this.base + MAX_ENTRIES / 2;
-      for (const reader of this.readers) if (reader.cursor < kept) reader.overflowed = true;
+      for (let index = 0; index < this.readers.length; index += 1) if (this.readers[index]!.cursor < kept) this.readers[index]!.overflowed = true;
       this.settle();
     }
     this.places.set(node, this.end);
@@ -138,7 +139,8 @@ class Journal {
   settle(): void {
     let lowest = Infinity, highest = this.base;
     this.wanted = 0;
-    for (const reader of this.readers) {
+    for (let index = 0; index < this.readers.length; index += 1) {
+      const reader = this.readers[index]!;
       this.wanted |= reader.kinds;
       // It starts over at its next drain, so it holds nothing back until then.
       if (reader.overflowed) continue;
@@ -218,9 +220,11 @@ class Reader implements RenderChangeReader {
 
   dispose(): void {
     const journal = this.journal;
-    if (!journal.readers.delete(this)) return;
+    const at = journal.readers.indexOf(this);
+    if (at < 0) return;
+    journal.readers.splice(at, 1);
     if (this.kinds & RenderChange.Bounds) boundsReaders -= 1;
-    if (journal.readers.size === 0) {
+    if (journal.readers.length === 0) {
       journal.clear();
       if (this.scene._hapticRenderChanges === journal) delete this.scene._hapticRenderChanges;
     } else journal.settle();
@@ -244,13 +248,13 @@ export function openRenderChangeReader(scene: Scene, kinds: number = DEFAULT_KIN
     const owned = journal;
     scene.onDisposeObservable.addOnce(() => {
       for (const reader of owned.readers) if (reader.kinds & RenderChange.Bounds) boundsReaders -= 1;
-      owned.readers.clear();
+      owned.readers.length = 0;
       owned.clear();
       if (target._hapticRenderChanges === owned) delete target._hapticRenderChanges;
     });
   }
   const reader = new Reader(target, journal, kinds);
-  journal.readers.add(reader);
+  journal.readers.push(reader);
   if (kinds & RenderChange.Bounds) boundsReaders += 1;
   journal.frontier = journal.end;
   journal.wanted |= kinds;
@@ -270,7 +274,7 @@ export function renderChangeJournalStats(scene: Scene): { entries: number; reade
     if (reader.overflowed) overflowed += 1;
     else maxLag = Math.max(maxLag, journal.end - reader.cursor);
   }
-  return { entries: journal.count, readers: journal.readers.size, maxLag, overflowed };
+  return { entries: journal.count, readers: journal.readers.length, maxLag, overflowed };
 }
 
 /** Records a change of Haptic-owned state that no Babylon write reaches (`RenderChange.Other` unless `kinds` says). */

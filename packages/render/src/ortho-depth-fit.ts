@@ -130,7 +130,10 @@ export class OrthographicDepthFit {
   private placeChildren(node: Node): void {
     const children = childrenOf(node);
     if (!children) return;
-    for (const child of children) if (child instanceof TransformNode && !child.isSynchronized()) child.computeWorldMatrix(true);
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index]!;
+      if (child instanceof TransformNode && !child.isSynchronized()) child.computeWorldMatrix(true);
+    }
   }
 }
 

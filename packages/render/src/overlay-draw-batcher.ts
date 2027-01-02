@@ -767,7 +767,7 @@ function stampDraw(entry: Entry): boolean {
       if (!entry.ordered) { stamp.put(binding.cutoff); stamp.put(binding.blend); stamp.put(binding.textureAlpha); stamp.put(unlitAlphaUse(mesh, binding)); }
     } else {
       stamp.put(mesh.receiveShadows);
-      for (const value of entry.shared) stamp.put(value);
+      for (let index = 0; index < entry.shared.length; index += 1) stamp.put(entry.shared[index]);
     }
   }
   return stamp.end();
@@ -1123,7 +1123,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
         this.retainedPath(record, eye);
         this.check(record, eye);
       }
-      for (const reason of CLASSIFIED_REASONS) stats.alone[reason] += record.tally[reason];
+      for (let index = 0; index < CLASSIFIED_REASONS.length; index += 1) stats.alone[CLASSIFIED_REASONS[index]!] += record.tally[CLASSIFIED_REASONS[index]!];
       this.drawBatches(record, transparent, drawOne, stats);
     } catch (error) {
       record.grouped = false;
@@ -1193,13 +1193,17 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     const frame = this.scene.getEngine().frameId;
     if (frame === this.pollFrame) return;
     this.pollFrame = frame;
-    for (const [object, poll] of this.polls)
-      if (pollValues(poll.stamp, object, poll.texture)) for (const entry of poll.users) markDirty(entry);
+    // Not by iterator, which would make a pair of each.
+    this.polls.forEach(this.pollOne);
   }
+
+  private readonly pollOne = (poll: Poll, object: object): void => {
+    if (pollValues(poll.stamp, object, poll.texture)) for (const entry of poll.users) markDirty(entry);
+  };
 
   private readonly visitChange = (node: Node, kinds: number): void => {
     const entries = this.entriesByNode.get(node as AbstractMesh);
-    if (entries) for (const entry of entries) markDirty(entry, kinds);
+    if (entries) for (let index = 0; index < entries.length; index += 1) markDirty(entries[index]!, kinds);
   };
 
   /**
@@ -1452,7 +1456,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     // A readiness answer, and the Effect it leaves on the submesh, is the render pass's own.
     if (sceneUnscopedReadinessRevision(this.scene) !== record.readinessRevision || this.scene.getEngine().currentRenderPassId !== record.renderPassId)
       for (const entry of entries) entry.readyKnown = false;
-    for (const entry of record.polled) markDirty(entry);
+    for (let index = 0; index < record.polled.length; index += 1) markDirty(record.polled[index]!);
     const reread = all ? entries : record.dirty;
     let regroup = moved || record.listChanged;
     record.listChanged = false;
@@ -1517,7 +1521,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       const batch = record.batches[index]!;
       if (index === entry.batch || !overlaps(entry, batch)) continue;
       this.orderSteps -= batch.entries.length;
-      for (const other of batch.entries) if ((other.index < entry.index) !== (index < entry.batch) && overlaps(entry, other)) return true;
+      // By index: this runs for each batch a moved draw reaches, and an iterator is an object each time.
+      for (let step = 0; step < batch.entries.length; step += 1) {
+        const other = batch.entries[step]!;
+        if ((other.index < entry.index) !== (index < entry.batch) && overlaps(entry, other)) return true;
+      }
     }
     return false;
   }
@@ -1841,7 +1849,7 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
     if (entry.mesh) {
       const key = drawKey(entry), known = kindsOfKey.get(key);
       if (known) {
-        for (const other of known) if (sameDraw(firsts[other]!, entry)) return other;
+        for (let index = 0; index < known.length; index += 1) if (sameDraw(firsts[known[index]!]!, entry)) return known[index]!;
         known.push(kind);
       } else kindsOfKey.set(key, [kind]);
     }
@@ -1921,7 +1929,8 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       }
     }
     // Nothing of these would show. Their programs are asked for all the same, for when something does.
-    for (const entry of record.uncovered) {
+    for (let index = 0; index < record.uncovered.length; index += 1) {
+      const entry = record.uncovered[index]!;
       stats.uncovered += 1;
       this.ready(entry);
       rendered(entry.mesh!);
@@ -2464,7 +2473,8 @@ function refillable(unfilled: readonly Entry[]): boolean {
 /** How many observers `observable` calls: Babylon lists one that was removed until a timer runs, and calls it no more. */
 function observerCount(observable: { readonly observers: ReadonlyArray<{ _willBeUnregistered: boolean }> }): number {
   let count = 0;
-  for (const observer of observable.observers) if (!observer._willBeUnregistered) count += 1;
+  const { observers } = observable;
+  for (let index = 0; index < observers.length; index += 1) if (!observers[index]!._willBeUnregistered) count += 1;
   return count;
 }
 

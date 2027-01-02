@@ -136,7 +136,8 @@ class DrawableMeshes {
   private check(): void {
     const full = this.scratch;
     full.length = 0;
-    for (const mesh of this.scene.meshes) if (listed(mesh)) full.push(mesh);
+    const { meshes } = this.scene;
+    for (let index = 0; index < meshes.length; index += 1) if (listed(meshes[index]!)) full.push(meshes[index]!);
     this.work.checks += 1;
     const list = this.list;
     let same = full.length === list.length;

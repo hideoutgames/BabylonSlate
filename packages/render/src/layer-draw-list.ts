@@ -236,6 +236,8 @@ export class LayerDrawList {
   /** The same entries, for the walk each frame makes. */
   private readonly walked: Entry[] = [];
   private readonly lists = new Map<number, List>();
+  /** The same lists in the order they were made, to walk. */
+  private readonly made: List[] = [];
   private readonly named = new FrameMap<AbstractMesh, number>(new NodeTable<number>());
   private readonly notReady = new Set<Entry>();
   private readonly polled = new Set<Entry>();
@@ -327,6 +329,7 @@ export class LayerDrawList {
     this.entries.clear();
     this.walked.length = 0;
     this.lists.clear();
+    this.made.length = 0;
     this.notReady.clear();
     this.polled.clear();
     this.outputMeshes.length = 0;
@@ -474,7 +477,7 @@ export class LayerDrawList {
     named.clear();
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
     if (this.notReady.size) for (const entry of [...this.notReady]) this.reread(renderer, entry, true);
-    for (const entry of this.polled) this.reread(renderer, entry, true);
+    if (this.polled.size) for (const entry of this.polled) this.reread(renderer, entry, true);
     for (let index = 0; index < this.walked.length; index += 1) this.poll(renderer, this.walked[index]!);
     // Paint keys are read by name when a blended list is keyed: a new key set re-sorts the lists.
     const paint = overlayPaintRevision(scene);
@@ -729,7 +732,10 @@ export class LayerDrawList {
 
   private mark(key: number): void {
     let list = this.lists.get(key);
-    if (!list) this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], subMeshes: [], dirty: true }));
+    if (!list) {
+      this.lists.set(key, (list = { group: key >> 2, kind: key & 3, parts: [], subMeshes: [], dirty: true }));
+      this.made.push(list);
+    }
     list.dirty = true;
   }
 
@@ -744,7 +750,8 @@ export class LayerDrawList {
    */
   private relist(renderer: ObjectRenderer, meshes: readonly AbstractMesh[]): void {
     const manager = (renderer as unknown as RendererInternals)._renderingManager;
-    for (const part of this.moved) {
+    for (let index = 0; index < this.moved.length; index += 1) {
+      const part = this.moved[index]!;
       const list = this.lists.get(part.key);
       if (!list || list.dirty) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
@@ -754,11 +761,11 @@ export class LayerDrawList {
     const kept = this.moved.length > 0;
     this.moved.length = 0;
     let dirty = false;
-    for (const list of this.lists.values()) {
-      if (list.dirty) {
-        dirty = true;
-        list.parts.length = 0;
-      }
+    for (let index = 0; index < this.made.length; index += 1) {
+      const list = this.made[index]!;
+      if (!list.dirty) continue;
+      dirty = true;
+      list.parts.length = 0;
     }
     if (!dirty) {
       if (kept) this.work.keptOrders += 1;
@@ -795,7 +802,10 @@ export class LayerDrawList {
         list.parts[index]!.at = index;
         list.subMeshes[index] = list.parts[index]!.subMesh;
       }
-      if (list.parts.length === 0) this.lists.delete(key);
+      if (list.parts.length === 0) {
+        this.lists.delete(key);
+        this.made.splice(this.made.indexOf(list), 1);
+      }
     }
   }
 
@@ -808,7 +818,8 @@ export class LayerDrawList {
     internals._activeBoundingBoxes.reset();
     // As Babylon's preparation starts its frame (no member shows a box: one that does falls back).
     (this.scene as unknown as { getBoundingBoxRenderer?: () => { reset(): void } | undefined }).getBoundingBoxRenderer?.()?.reset();
-    for (const list of this.lists.values()) {
+    for (let step = 0; step < this.made.length; step += 1) {
+      const list = this.made[step]!;
       if (list.subMeshes.length === 0) continue;
       const group = manager.getRenderingGroup(list.group) as unknown as GroupInternals;
       const array = list.kind === OPAQUE ? group._opaqueSubMeshes : list.kind === ALPHA_TEST ? group._alphaTestSubMeshes : group._transparentSubMeshes;
@@ -822,7 +833,7 @@ export class LayerDrawList {
   }
 
   private unmarkInstalled(): void {
-    for (const array of this.installed) setPresortedPass(array, false);
+    for (let index = 0; index < this.installed.length; index += 1) setPresortedPass(this.installed[index]!, false);
     this.installed.length = 0;
   }
 

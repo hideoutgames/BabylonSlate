@@ -1290,15 +1290,17 @@ export class ForwardSceneFrameGraph {
       this.hearDrawable();
       heard = !this.lostDrawable;
       this.lostDrawable = false;
-      if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
-      this.heardDrawable.clear();
+      if (this.heardDrawable.size > 0) {
+        if (heard) for (const mesh of this.heardDrawable) this.visitDrawableChange(mesh);
+        this.heardDrawable.clear();
+      }
     } else heard = this.drawableChanges.drain(this.visitDrawableChange);
     if (!heard) {
       // Fell too far behind: the changes it lost may have made any undrawn mesh drawable.
       for (const mesh of this.scene.meshes) this.followDrawable(mesh);
       this.markReadinessDirty("drawable");
     }
-    for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
+    if (this.polledUndrawn.size > 0) for (const mesh of this.polledUndrawn) this.followDrawable(mesh);
   }
 
   /** Moves what the journal names into `heardDrawable`. */
