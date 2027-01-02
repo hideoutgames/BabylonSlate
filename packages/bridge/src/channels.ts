@@ -278,7 +278,7 @@ export interface RuntimeSceneContent {
   materialCubeTextureAssetGuids?: string[];
   renderTargets?: Record<string, import("@haptic/core").RenderTargetPayload>;
   renderTargetTextures?: Record<string, import("@haptic/core").RenderTargetTexturePayload>;
-  animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string }>;
+  animClipCatalog?: Array<{ guid: string; type: string; name: string; clipName?: string; durationMs?: number; skeletonGuid?: string | null; modelGuid?: string; importScale?: number }>;
 }
 
 export type ControlMessage =
@@ -425,6 +425,7 @@ export type ControlMessage =
         durationMs?: number;
         skeletonGuid?: string | null;
         modelGuid?: string;
+        importScale?: number;
       }>;
     }
   | {

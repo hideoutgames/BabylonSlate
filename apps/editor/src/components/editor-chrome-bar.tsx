@@ -664,7 +664,7 @@ export function EditorChromeBar({
           setToolsOpen(false);
           void openTraceDocument(path);
         }}
-        extensionItems={<ExtensionDropdownMenuItems items={debugExtensionItems} />}
+        extensionItems={<ExtensionDropdownMenuItems items={debugExtensionItems} onChoose={() => setToolsOpen(false)} />}
       />
     </DropdownMenu>
   );
@@ -925,7 +925,7 @@ export function EditorChromeBar({
               Documentation
             </DropdownMenuItem>
           </DropdownMenuGroup>
-          <ExtensionDropdownMenuItems items={settingsExtensionItems} />
+          <ExtensionDropdownMenuItems items={settingsExtensionItems} onChoose={() => setToolsOpen(false)} />
         </DropdownMenuContent>
       </DropdownMenu>
       ))}

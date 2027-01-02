@@ -13,10 +13,11 @@ import { ReadOnlyEditor, tryEveryCommand } from "../testing/try-every-command";
 
 const playStub = vi.hoisted(() => ({
   ensureSharedEngine: vi.fn((): unknown => null),
+  appendLog: vi.fn<(line: string) => void>(),
 }));
 
 const documents = vi.hoisted(() => ({
-  open: [] as { id: string; ref: { path: string }; content: Record<string, unknown> }[],
+  open: [] as { id: string; ref: { path: string; label?: string }; content: Record<string, unknown> }[],
   readAssetChunk: vi.fn<(path: string, chunkId: string) => Promise<Uint8Array | null>>(async () => null),
   applyAssetDocumentChange: vi.fn<(id: string, next: Record<string, unknown>) => Promise<void>>(async () => {}),
 }));
@@ -25,6 +26,7 @@ vi.mock("../context/play-context", () => ({
   useOptionalPlay: () => ({
     ensureSharedEngine: () => playStub.ensureSharedEngine(),
   }),
+  usePlayDiagnosticsActions: () => ({ appendLog: playStub.appendLog }),
 }));
 
 vi.mock("../context/document-context", async () => (await import("../testing/document-context-mock")).documentContextMock(() => ({
@@ -61,6 +63,7 @@ if (typeof window.PointerEvent === "undefined")
 
 afterEach(() => {
   playStub.ensureSharedEngine.mockReset();
+  playStub.appendLog.mockReset();
   playStub.ensureSharedEngine.mockReturnValue(null);
   documents.open = [];
   documents.readAssetChunk.mockReset();
@@ -447,11 +450,34 @@ describe("ModelColliders", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
     expect(onChange.mock.lastCall![0]).toMatchObject({ fileCollision: true, simpleColliders: [{ name: "USP_Hero", radius: 10 }] });
 
+    // Neither had anything to say: each got what its import made.
+    expect(playStub.appendLog).not.toHaveBeenCalled();
+
     // A file that cannot be read leaves the colliders alone and says so.
     documents.readAssetChunk.mockRejectedValue(new Error("The file is gone."));
     fireEvent.click(button);
     expect((await screen.findByRole("alert")).textContent).toBe("The file is gone.");
     expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [null, 1, "made its collision from the mesh"],
+    ["rig", 0, "removed its colliders"],
+  ])("says in the Output Log when a Model has no copy of its file's collision meshes to regenerate (Skeleton: %s)", async (skeletonGuid, count, did) => {
+    const own = createDefaultSimpleCollider("box", { id: "own", name: "UBX_Hero" });
+    documents.open = [{ id: "model", ref: { path: "assets/hero.hasset", label: "Hero" }, content: { materialSlots: [], skeletonGuid, fileCollision: true, simpleColliders: [own] } }];
+    documents.readAssetChunk.mockImplementation(async (_path, chunk) => chunk === "source" ? encodeTriangleGlb() : null);
+    render(
+      <DocumentWorkspaceProvider documentId="model"><ModelColliderSessionProvider>
+        <ModelCollidersPanel {...({} as IDockviewPanelProps)} />
+      </ModelColliderSessionProvider></DocumentWorkspaceProvider>,
+    );
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Regenerate" });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(playStub.appendLog).toHaveBeenCalled());
+    expect(playStub.appendLog.mock.calls).toEqual([[`Hero: The Model was imported without a copy of its file's collision meshes, so Regenerate ${did}. Import the file again to have them.`]]);
+    expect(documents.applyAssetDocumentChange.mock.lastCall![1]).toMatchObject({ simpleColliders: { length: count } });
   });
 
   it("does not add Generated Collision until the Model source chunk is loaded", () => {
