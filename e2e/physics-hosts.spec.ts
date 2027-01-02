@@ -12,6 +12,9 @@ for (const kind of ["3d", "2d"] as const) {
         return JSON.parse((await host.said("log").innerText()).replace(/^log: /, "")) as Log;
       };
       runs.push([host.name, await read()]);
+      // Again, as a run may differ from the next one where the hosts do not.
+      await host.restart();
+      runs.push([`${host.name} again`, await read()]);
     });
     const [, play] = runs[0]!;
     for (const [name, log] of runs) {
