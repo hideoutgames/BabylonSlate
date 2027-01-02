@@ -75,6 +75,20 @@ export interface MaterialPreviewSettings {
   customMeshGuid: string | null;
 }
 
+/** The light a Surface Material's objects give off (the Inspector's Emit Light rows). */
+export interface MaterialEmitLight {
+  enabled: boolean;
+  /** `emissive`: the color its graph gives out (`emittedLightColor`); `custom`: `color`. */
+  source: "emissive" | "custom";
+  /** As picked (sRGB). */
+  color: [number, number, number];
+  intensity: number;
+  /** How far past the object the light reaches, in world units. */
+  range: number;
+}
+
+export const DEFAULT_MATERIAL_EMIT_LIGHT: Readonly<MaterialEmitLight> = { enabled: false, source: "emissive", color: [1, 1, 1], intensity: 1, range: 500 };
+
 export interface MaterialDocument {
   name: string;
   domain: MaterialDomain;
@@ -84,6 +98,8 @@ export interface MaterialDocument {
   defaultNormals: "model" | "flat";
   alphaCutoff: number;
   boundsPadding?: number;
+  /** Absent while every row holds its default (off). */
+  emitLight?: MaterialEmitLight;
   preview: MaterialPreviewSettings;
   nodes: MaterialGraphNode[];
   edges: MaterialGraphEdge[];
@@ -550,6 +566,23 @@ function withParticleColorWired(doc: MaterialDocument): MaterialDocument {
   };
 }
 
+/** Undefined for the defaults, and for a domain whose Materials emit no light. */
+function normalizeEmitLight(value: unknown, domain: MaterialDomain): MaterialEmitLight | undefined {
+  if (domain !== "surface" || !value || typeof value !== "object") return undefined;
+  const record = asRecord(value), defaults = DEFAULT_MATERIAL_EMIT_LIGHT;
+  const color = Array.isArray(record.color) ? record.color : defaults.color;
+  const light: MaterialEmitLight = {
+    enabled: record.enabled === true,
+    source: record.source === "custom" ? "custom" : "emissive",
+    color: [0, 1, 2].map((index) => Math.min(1, Math.max(0, asNumber(color[index], 1)))) as MaterialEmitLight["color"],
+    intensity: Math.max(0, asNumber(record.intensity, defaults.intensity)),
+    range: Math.max(0, asNumber(record.range, defaults.range)),
+  };
+  const untouched = !light.enabled && light.source === defaults.source && light.intensity === defaults.intensity && light.range === defaults.range &&
+    light.color.every((component, index) => component === defaults.color[index]);
+  return untouched ? undefined : light;
+}
+
 export function normalizeMaterialDocument(
   value: unknown,
   fallbackName = "Material",
@@ -557,6 +590,7 @@ export function normalizeMaterialDocument(
   const record = asRecord(value);
   const domain = parseMaterialDomain(record.domain);
   const nodes = withTerminal(normalizeNodes(record.nodes), domain);
+  const emitLight = normalizeEmitLight(record.emitLight, domain);
   return {
     name: asString(record.name, fallbackName),
     domain,
@@ -575,6 +609,7 @@ export function normalizeMaterialDocument(
     defaultNormals: record.defaultNormals === "flat" ? "flat" : "model",
     alphaCutoff: asNumber(record.alphaCutoff, 0.5),
     ...(asNumber(record.boundsPadding, 0) > 0 ? { boundsPadding: asNumber(record.boundsPadding, 0) } : {}),
+    ...(emitLight ? { emitLight } : {}),
     preview: normalizeMaterialPreviewSettings(record.preview),
     nodes,
     edges: normalizeGraphPinEdges(record.edges),

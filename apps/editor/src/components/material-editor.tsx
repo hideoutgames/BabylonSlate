@@ -1,3 +1,4 @@
+import { emitsUnknownColor } from "../lib/material-diagnostics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { materialDomainLabel } from "@haptic/core";
 import { ViewportZoomControls } from "./viewport-zoom-controls";
@@ -120,7 +121,9 @@ import {
   parseMaterialDomain,
   materialBlendModesFor,
   type MaterialBlendMode,
+  DEFAULT_MATERIAL_EMIT_LIGHT,
   type MaterialDocument,
+  type MaterialEmitLight,
   type MaterialFunctionDocument,
   type MaterialDomain,
   type MaterialFunctionPin,
@@ -937,6 +940,36 @@ const MATERIAL_BLEND_MODE_LABELS: Record<MaterialBlendMode, string> = {
   additive: "Additive",
   multiply: "Multiply",
 };
+/** The light a Surface Material's objects give off. `unknown`: its graph's Emissive gives no color to light with. */
+function emitLightRows(document: MaterialDocument, commit: (next: MaterialDocument, coalesceKey?: string) => void, unknown: boolean): PropertyRow[] {
+  const light = document.emitLight ?? DEFAULT_MATERIAL_EMIT_LIGHT, defaults = DEFAULT_MATERIAL_EMIT_LIGHT;
+  const set = (change: Partial<MaterialEmitLight>, coalesceKey?: string) => commit(normalizeMaterialDocument({ ...document, emitLight: { ...light, ...change } }), coalesceKey);
+  const rows: PropertyRow[] = [{
+    id: "emitLight", kind: "boolean", label: "Emit Light", value: light.enabled, defaultValue: false,
+    description: "Objects with this Material light what is near them, without shadows and through walls.",
+    onChange: (enabled) => set({ enabled }),
+  }];
+  if (!light.enabled) return rows;
+  rows.push({
+    id: "emitLightSource", kind: "enum", label: "Light Color", value: light.source, defaultValue: defaults.source,
+    options: [{ value: "emissive", label: "From Emissive" }, { value: "custom", label: "Custom" }],
+    ...(unknown ? { status: "Emit Light cannot read this Emissive: choose Custom." } : {}),
+    onChange: (source) => set({ source: source === "custom" ? "custom" : "emissive" }),
+  });
+  if (light.source === "custom") rows.push({
+    id: "emitLightColor", kind: "color", label: "Custom Light Color", value: light.color, onChange: ([r, g, b]) => set({ color: [r, g, b] }, "material:emitLightColor"),
+  });
+  rows.push({
+    id: "emitLightIntensity", kind: "number", label: "Light Intensity", value: light.intensity, defaultValue: defaults.intensity, min: 0,
+    description: "Multiplies the light that the object's size and color give.",
+    onChange: (intensity) => set({ intensity }, "material:emitLightIntensity"),
+  }, {
+    id: "emitLightRange", kind: "number", label: "Light Range", value: light.range, defaultValue: defaults.range, min: 0,
+    onChange: (range) => set({ range }, "material:emitLightRange"),
+  });
+  return rows;
+}
+
 /** Domain, shading and blend settings plus the selected node's properties. */
 export function MaterialDetailsPanel(_props: IDockviewPanelProps) {
   void _props;
@@ -1047,6 +1080,8 @@ function MaterialDocumentDetails() {
       onChange: (value) => commit({ ...document, alphaCutoff: value }, "material:alphaCutoff"),
     });
   }
+
+  if (document.domain === "surface") rows.push(...emitLightRows(document, commit, editing.lowering?.ok === true && emitsUnknownColor(editing.lowering.plan)));
 
   const selected = selectedMaterialNodes(document, editing.selectedNodeIds);
 

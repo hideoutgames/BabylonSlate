@@ -1,4 +1,5 @@
 import {
+  INPUT_GAMEPAD_TRIGGER_AXES,
   inputControlFromKey,
   inputKeyFromControl,
   type InputKey,
@@ -127,6 +128,8 @@ function modifierMask(modifiers: BindingModifiers | ModifierState | undefined): 
     | (modifiers.meta === true ? MODIFIER_BITS.meta : 0);
 }
 
+const isTriggerAxis = (axis: number): boolean => INPUT_GAMEPAD_TRIGGER_AXES.some(([trigger]) => trigger === axis);
+
 function controlKey(binding: ActionBinding | AxisBinding): string {
   return `${binding.device}:${binding.code}`;
 }
@@ -164,6 +167,8 @@ function stickPairs(mapping: AxisMapping): Map<number, number> {
     if (binding.device !== "gamepadAxis" || !binding.code) return;
     const [pad, axis] = binding.code.split(":").map(Number);
     if (!Number.isInteger(pad) || !Number.isInteger(axis)) return;
+    // The triggers are no stick: each has a dead zone of its own.
+    if (isTriggerAxis(axis!)) return;
     const stick = `${pad}:${Math.floor(axis! / 2)}`;
     const entry = byStick.get(stick) ?? { x: [], y: [] };
     (binding.component === "y" ? entry.y : entry.x).push(index);
@@ -688,12 +693,21 @@ export class InputResolver {
             }
           }
           for (let i = 0; i < event.axes.length; i++) {
+            // Whatever a pad reports there, these two are its triggers.
+            if (isTriggerAxis(i)) continue;
             const key = this.padKey(pad, i);
             const value = event.axes[i] ?? 0;
             const previous = this.state.gamepadAxes.get(key);
             if (Math.abs(value) > 0.5 && Math.abs(previous ?? 0) <= 0.5)
               pressed("gamepadAxis", key);
             if (!Object.is(previous, value)) dirty = true;
+            this.state.gamepadAxes.set(key, value);
+          }
+          // A pulled trigger is one pressed key, its button's: no `pressed` here.
+          for (const [axis, button] of INPUT_GAMEPAD_TRIGGER_AXES) {
+            const key = this.padKey(pad, axis);
+            const value = event.buttons[button] ?? 0;
+            if (!Object.is(this.state.gamepadAxes.get(key) ?? 0, value)) dirty = true;
             this.state.gamepadAxes.set(key, value);
           }
           // A sample is the pad's whole state: controls it omits are at rest.
@@ -703,7 +717,7 @@ export class InputResolver {
             if (this.state.heldGamepadButtons.delete(keys[i]!)) dirty = true;
           }
           for (let i = event.axes.length; i < keys.length; i++) {
-            if (this.state.gamepadAxes.delete(keys[i]!)) dirty = true;
+            if (!isTriggerAxis(i) && this.state.gamepadAxes.delete(keys[i]!)) dirty = true;
           }
           break;
         }
@@ -973,14 +987,22 @@ export class InputResolver {
       pointers.push({ pointerId, buttons: [...buttons], pointerType: touch ? POINTER_KIND[touch.Type] : "mouse", x: at.x, y: at.y });
     }
     const padAxes: Array<readonly [string, number]> = [];
-    for (const [key, value] of state.gamepadAxes) if (Math.abs(value) > PAD_REST) padAxes.push([key, value]);
+    // A trigger is held as its button, from its rest on rather than from where that counts as pressed.
+    const padButtons = new Set(state.heldGamepadButtons);
+    for (const [key, value] of state.gamepadAxes) {
+      if (Math.abs(value) <= PAD_REST) continue;
+      const [pad, index] = key.split(":").map(Number);
+      const trigger = INPUT_GAMEPAD_TRIGGER_AXES.find(([axis]) => axis === index);
+      if (trigger) padButtons.add(`${pad}:${trigger[1]}`);
+      else padAxes.push([key, value]);
+    }
     const touchAxes: string[] = [];
     for (const [controlId, value] of state.touchAxes) if (value !== 0) touchAxes.push(controlId);
     return {
       keys: [...state.heldKeys],
       pointers,
       pads: [...state.connectedPads],
-      padButtons: [...state.heldGamepadButtons],
+      padButtons: [...padButtons],
       padAxes,
       touchAxes,
       motion: this.motion.hasReading,

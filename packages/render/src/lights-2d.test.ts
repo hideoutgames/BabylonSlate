@@ -2,6 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Scene } from "@babylonjs/core/scene";
 import type { Effect } from "@babylonjs/core/Materials/effect";
+import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { FromHalfFloat } from "@babylonjs/core/Misc/textureTools";
 import { createDefaultSpritePayload } from "@haptic/assets";
@@ -20,6 +21,7 @@ import { Occluder2DGroup } from "./light-2d-group";
 import { createPlayVisualBindings } from "./play-visual-bindings";
 import { applySnapshotToScene, createSnapshotSceneBinding } from "./snapshot-apply";
 import { createSpriteQuad } from "./sprite-quad";
+import { expectNoAnisotropyAtAnyLevel } from "./test-support/table-anisotropy";
 import { Light2DBlock } from "./unlit-lighting-blocks";
 
 const record = (properties: Partial<Light2DProperties>, x = 0, y = 0, direction: [number, number] = [0, 1]): Light2DRecord => ({
@@ -107,6 +109,16 @@ describe("pack2DLights", () => {
     expect(pack2DLights([lone], { ...lit, lightsEnabled: false }, words())).toEqual({ count: 0, ambient: [1, 1, 1], limited: [], shadowed: [] });
     expect(pack2DLights([lone], lit, words()).ambient).toEqual([0, 0, 0]);
   });
+});
+
+it("reads how far a 2D light reaches without anisotropy at every quality level, which would mix in other directions where the ring closes", () => {
+  const engine = new NullEngine({ renderWidth: 64, renderHeight: 64, textureSize: 4, deterministicLockstep: false, lockstepMaxSteps: 1 });
+  const scene = new Scene(engine);
+  let table: BaseTexture | undefined;
+  bind2DShadows(scene, { setTexture: (_name: string, texture: BaseTexture) => { table = texture; } } as unknown as Effect);
+  expectNoAnisotropyAtAnyLevel(scene, () => table!);
+  scene.dispose();
+  engine.dispose();
 });
 
 describe("2D shadow casters", () => {

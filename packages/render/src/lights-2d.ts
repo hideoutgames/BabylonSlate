@@ -9,6 +9,7 @@ import { ToHalfFloat } from "@babylonjs/core/Misc/textureTools";
 import type { Light2DProperties } from "@haptic/core";
 import { beginManagedRenderAllocation, releaseManagedRenderLeaseAfterDisposal, type ManagedRenderLease } from "./managed-render-resources";
 import { polarShadow2D, SHADOW_2D_BINS, type WorldOccluder2D } from "./shadows-2d";
+import { markTableTexture } from "./table-textures";
 
 /**
  * 2D lighting plan: Sprites and Tilemaps with Shading Mode 2D in a Scene that holds 2D Lights (`setScene2DLighting`)
@@ -392,6 +393,7 @@ function shadowMap(scene: Scene, state: SceneLights2D): ShadowMap {
   const texture = RawTexture.CreateRTexture(data, SHADOW_2D_BINS, SHADOWED_2D_MAXIMUM, scene, false, false,
     Constants.TEXTURE_BILINEAR_SAMPLINGMODE, Constants.TEXTURETYPE_HALF_FLOAT);
   texture.name = "haptic:2DShadows";
+  markTableTexture(texture);
   // Directions wrap around the ring; rows never blend.
   texture.wrapU = Constants.TEXTURE_WRAP_ADDRESSMODE;
   texture.wrapV = Constants.TEXTURE_CLAMP_ADDRESSMODE;

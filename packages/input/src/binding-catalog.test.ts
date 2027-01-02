@@ -71,6 +71,8 @@ describe("bindingCodesForDevice", () => {
       label: "Left Stick X",
       group: "Gamepad 1",
     });
+    expect(bindingCodesForDevice("gamepadAxis").filter((entry) => entry.group === "Gamepad 2").map((entry) => entry.label))
+      .toEqual(["Left Stick X", "Left Stick Y", "Right Stick X", "Right Stick Y", "Left Trigger Axis", "Right Trigger Axis"]);
   });
 
   it("offers only touch controls something emits: the 2D Joystick's axes, the gestures and motion", () => {
@@ -96,6 +98,8 @@ describe("bindingCodeLabel", () => {
     expect(bindingCodeLabel("gamepadButton", "0:10")).toBe("Gamepad 1 Left Stick Click");
     expect(bindingCodeLabel("gamepadAxis", "0:0")).toBe("Gamepad 1 Left Stick X");
     expect(bindingCodeLabel("gamepadAxis", "0:3")).toBe("Gamepad 1 Right Stick Y");
+    expect(bindingCodeLabel("gamepadAxis", "0:5")).toBe("Gamepad 1 Right Trigger Axis");
+    expect(bindingCodeLabel("gamepadButton", "0:7")).toBe("Gamepad 1 Right Trigger");
     expect(bindingCodeLabel("touch", "joystick-x")).toBe("Joystick X");
     expect(bindingCodeLabel("touch", "dpad-y")).toBe("D-Pad Y");
   });
