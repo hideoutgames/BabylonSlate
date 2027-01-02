@@ -70,7 +70,8 @@ test("two gamepads, their rumble, the wheel and the tilt of the device reach a g
       pad.axes[0] = axis;
       pad.buttons[0] = { pressed, value: pressed ? 1 : 0 };
     }, [index, axis, pressed] as [number, number, boolean]);
-    await expect(said("list"), name).toHaveText("list: 0", { timeout: 60_000 });
+    // The list is on a Scene Layer, which runs before the Scene has loaded: a button pressed by then is pressed for nobody.
+    for (const line of ["list: 0", "one: has a gamepad, moves 0, shots 0", "two: has a gamepad, moves 0, shots 0"]) await expect(said(line.split(":")[0]!), name).toHaveText(line, { timeout: 60_000 });
 
     // Each player hears their own gamepad alone.
     await pad(0, -1, false);
