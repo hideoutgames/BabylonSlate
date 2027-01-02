@@ -4,7 +4,7 @@ import { selectedAudioMixerVolumes } from "@haptic/render";
 import { buildMaterialParameterCatalog } from "@haptic/shader-graph";
 import type { CommandMessage } from "@haptic/bridge";
 import type { RawInputEvent } from "@haptic/input";
-import { createSessionSaveStorage, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
+import { createSessionSaveStorage, type CollisionTriangleMesh, type ExtensionGameLibrary, type ProjectDocument, type SaveGameStorage } from "@haptic/core";
 import { applyRuntimeSourceControl, createPlayBootCoordinator, createRuntimeFromLoad, type RuntimeDriver } from "@haptic/runtime";
 import { playAnimClipCatalog } from "../lib/anim-clip-catalog";
 import { playRegistryViews } from "../lib/play-registry-views";
@@ -185,6 +185,14 @@ export async function runProjectScene(options: {
         case "sceneLayerLoading": session.notifySceneLayerLoadingPainted(command.layerId, command.layerLoadId); break;
         case "sceneLayerRealized": session.notifySceneLayerReady(command.layerId, command.layerLoadId); break;
         case "sceneStreamRealized": session.notifySceneStreamReady(command.actorGuid, command.streamLoadId); break;
+        case "requestModelTriangles":
+          // The newest load first: an earlier one may have let go of its Models.
+          void (async () => {
+            let mesh: CollisionTriangleMesh | null = null;
+            for (const set of [...sets].reverse()) if ((mesh = await set.cookComplexCollision(command.assetGuid).catch(() => null))) break;
+            session.receiveModelTriangles(command.assetGuid, mesh && { positions: mesh.positions.slice(), indices: mesh.indices.slice() });
+          })();
+          break;
         case "captureRagdollPose": session.applyRagdollPoseCaptured(standInPose(session, command)); break;
         case "assetPreload":
           void acquire(command.assetGuids, command.ownerId, lifetime.signal).then(

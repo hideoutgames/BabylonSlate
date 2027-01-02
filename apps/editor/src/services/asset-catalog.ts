@@ -1,5 +1,5 @@
 import type { AssetRegistry } from "@haptic/assets";
-import { isEditorOnlyAsset, type ProjectSettings, type RuntimeAssetCatalogEntry } from "@haptic/core";
+import { isEditorOnlyAsset, renderEffectsAssetGuids, type ProjectSettings, type RuntimeAssetCatalogEntry } from "@haptic/core";
 import { collectHeaderReachability, runtimeAssetCatalogFromIndexed } from "@haptic/exporter";
 import { RuntimeAssetCatalog } from "@haptic/runtime";
 import { classParentLookup } from "../lib/content-browser-helpers";
@@ -12,6 +12,11 @@ type CatalogRegistry = Pick<AssetRegistry, "list" | "listRoots">;
 /** Registry entries that are real assets, not the placeholder kept for a missing guid. */
 function authoredAssets(registry: CatalogRegistry) {
   return registry.list().filter((asset) => !asset.placeholder);
+}
+
+/** `roots` with the project's LUT while its Color Grading is on: headers do not tell which Scenes show it. */
+function withProjectLut<T extends { renderAssetGuids?: readonly string[] }>(settings: ProjectSettings, roots: T): T {
+  return { ...roots, renderAssetGuids: [...(roots.renderAssetGuids ?? []), ...renderEffectsAssetGuids(settings.render.effects)] };
 }
 
 /** What Editor Play gives the Asset Registry nodes. */
@@ -51,7 +56,7 @@ export function playAssetCatalog(options: {
   const packaged = collectHeaderReachability({
     startupSceneGuid: settings.startupSceneGuid,
     extraSceneGuids: [options.sceneGuid],
-    ...exportRootSettings({
+    ...withProjectLut(settings, exportRootSettings({
       saveGameDefinitionGuid: settings.saveGame.definitionGuid,
       defaultFontGuid: settings.fonts.defaultFontGuid,
       gameInstanceClass: settings.gameInstanceClass,
@@ -59,7 +64,7 @@ export function playAssetCatalog(options: {
       renderSettings: settings.render,
       sceneLayerPostProcessStack: settings.sceneLayerPostProcessStack,
       alwaysPackageFolders: settings.alwaysPackageFolders,
-    }),
+    })),
     assets: indexed,
     // The registry mounts exactly the enabled plugins.
     pluginEnabledGuids: new Set(

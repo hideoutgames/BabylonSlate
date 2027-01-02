@@ -18,6 +18,7 @@ import { nextCopyName } from "../unique-names";
 import { withoutColorProfile } from "./image-color-profile";
 import type { ImportOptions, ImportResult } from "./types";
 import { baseName, extensionOf } from "./util";
+import { importedCollisionChunk } from "../imported-collision";
 import { takeGltfCollision } from "./gltf-collision";
 import { repeatInstancedNodes } from "./gltf-instancing";
 import { importedGltfMaterial } from "./gltf-material";
@@ -402,7 +403,10 @@ function importFromBrowse(
       }),
     } as Record<string, unknown>,
     ...(notices.length > 0 ? { notices } : {}),
-    chunks: [{ id: "source", kind: "geometry", mime: "model/gltf-binary", data: bytes }],
+    chunks: [
+      { id: "source", kind: "geometry", mime: "model/gltf-binary", data: bytes },
+      ...(fileColliders.length > 0 || tooManyCopies ? [importedCollisionChunk({ simpleColliders, ...(fileColliders.length > 0 ? { fileCollision: true } : {}) }, importScale)] : []),
+    ],
   });
 
   return results;

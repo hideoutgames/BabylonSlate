@@ -95,11 +95,22 @@ function nodeExtent(root: TransformNode): { min: Vector3; max: Vector3 } {
   return { min, max };
 }
 
+export interface ModelPreviewSource {
+  dispose(): void;
+  /** Shows the model at another Import Scale, without loading it again; the camera keeps its view of it. */
+  setImportScale(importScale: number): void;
+  /** Width, height and depth of what it draws at rest, in centimetres; null where it draws nothing. */
+  size(): Vector3 | null;
+  animationGroups: AnimationGroup[];
+  meshes: AbstractMesh[];
+  hasMesh: boolean;
+}
+
 export async function loadModelPreviewSource(
   host: MaterialPreviewScene,
   bytes: Uint8Array,
   importScale = DEFAULT_MODEL_IMPORT_SCALE,
-): Promise<{ dispose: () => void; animationGroups: AnimationGroup[]; meshes: AbstractMesh[]; hasMesh: boolean } | null> {
+): Promise<ModelPreviewSource | null> {
   if (!isGltfModelBytes(bytes)) return null;
   const request = {};
   previewRequests.set(host, request);
@@ -152,8 +163,21 @@ export async function loadModelPreviewSource(
     const observer = host.mesh.onDisposeObservable.addOnce(() => bundle.dispose());
     bundle.cancelWith(() => host.mesh.onDisposeObservable.remove(observer));
     previous?.dispose();
+    /** Where the last scale left the camera and how far off it belongs, which its limits may not allow. */
+    let held: { at: number; distance: number } | null = null;
     return {
       dispose: () => bundle.dispose(),
+      setImportScale: (next) => {
+        const { camera } = host, from = wrapper.scaling.x, to = normalizeModelImportScale(next);
+        if (wrapper.isDisposed() || from === to) return;
+        wrapper.scaling.setAll(to);
+        noteModelFile(wrapper);
+        retargetPreviewCamera(camera, camera.target.scale(to / from));
+        const distance = (held?.at === camera.radius ? held.distance : camera.radius) * to / from;
+        camera.radius = Math.min(camera.upperRadiusLimit ?? MODEL_PREVIEW_MAX_RADIUS, Math.max(camera.lowerRadiusLimit ?? MODEL_PREVIEW_MIN_RADIUS, distance));
+        held = { at: camera.radius, distance };
+      },
+      size: () => hasMesh ? extent.max.subtract(extent.min).scaleInPlace(wrapper.scaling.x / scale) : null,
       animationGroups: container.animationGroups,
       meshes: container.meshes,
       hasMesh,

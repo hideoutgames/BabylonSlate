@@ -119,6 +119,14 @@ export const navigationNodes: NodeDefinition[] = [
     },
   },
   {
+    id: "navigation.isNavigationBeingBuilt",
+    title: "Is Navigation Being Built",
+    category: "navigation",
+    pure: true,
+    pins: () => [pin("building", "Being Built", "out", BOOL)],
+    codegen: () => ({ building: "ctx.isNavigationBeingBuilt()" }),
+  },
+  {
     id: "navigation.getClosestNavigablePoint",
     title: "Get Closest Navigable Point",
     category: "navigation",

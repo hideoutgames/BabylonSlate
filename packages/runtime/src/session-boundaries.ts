@@ -56,7 +56,7 @@ interface SessionBoundariesHost {
   /** An actor a loaded save places starts at rest. */
   movement(): Pick<MovementWorldSync, "rest">;
   /** A loaded save places its actors as a script does, a Nav Agent's crowd agent included. */
-  navigation(): Pick<RuntimeNavigation, "placeAgent">;
+  navigation(): Pick<RuntimeNavigation, "placeAgent" | "gameLoaded">;
   /** Layer Components re-host what a loaded save changed (their writes bypass the runtime's property writes). */
   layerComponents(): Pick<LayerComponents, "attach">;
   /** Lets go of the bone the renderer holds an actor on (Attach to Bone), as another parent does. */
@@ -320,6 +320,7 @@ export class SessionBoundaries {
       resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {
+          this.host.navigation().gameLoaded();
           // Only the Game Instance and GameSubsystems handle On Game Loaded.
           const owners: Array<EngineObject | null> = [world.gameInstance, ...world.getGameSubsystems()];
           for (const owner of owners) {
