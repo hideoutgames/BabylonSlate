@@ -1,13 +1,16 @@
 import type { Page } from "@playwright/test";
 import type { SerializedGraph } from "../packages/core/src/index";
 
-/** A sine at half the full scale, or one of each frequency together, `length` samples long (a second): 16 bit, mono, 48 kHz. */
+/**
+ * A sine at half the full scale, or one of each frequency together, `length` samples long (a second): 16 bit, mono, 48 kHz.
+ * More than two together are each as loud as fits: five reach 0.4 of what one does.
+ */
 export function sine(hz: number | readonly number[], length = 48_000): Uint8Array {
-  const rate = 48_000, bytes = new Uint8Array(44 + length * 2), view = new DataView(bytes.buffer);
+  const rate = 48_000, bytes = new Uint8Array(44 + length * 2), view = new DataView(bytes.buffer), tones = [hz].flat(), scale = 32_767 / Math.max(2, tones.length);
   const text = (at: number, value: string) => [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
   text(0, "RIFF"); view.setUint32(4, 36 + length * 2, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
   view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, length * 2, true);
-  for (let i = 0; i < length; i++) view.setInt16(44 + i * 2, Math.round(16_383 * [hz].flat().reduce((sum, each) => sum + Math.sin((2 * Math.PI * each * i) / rate), 0)), true);
+  for (let i = 0; i < length; i++) view.setInt16(44 + i * 2, Math.round(scale * tones.reduce((sum, each) => sum + Math.sin((2 * Math.PI * each * i) / rate), 0)), true);
   return bytes;
 }
 
