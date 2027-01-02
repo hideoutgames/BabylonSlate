@@ -110,6 +110,11 @@ export function createSceneRealizer(rt: RuntimeComposition): SceneRealizer {
       rt.playSceneGuid = guid;
       rt.camera.resetPossession();
     },
+    startPhysicsClock: () => {
+      const owed = rt.ticks.resetAccumulator() * rt.timeDilation;
+      // The water that physics steps through stays with the water that is drawn.
+      if (owed > 0) rt.physicsWaterClock.advance(owed);
+    },
     sceneLibrary: () => rt.sceneLibrary,
     sceneGuid: (key) => rt.sceneGuidByKey.get(key) ?? key,
     knowsScene: (key) => rt.sceneGuidByKey.has(key),

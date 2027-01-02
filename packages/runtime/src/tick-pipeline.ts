@@ -239,8 +239,12 @@ export class TickPipeline {
     return steps;
   }
 
-  /** Drop accumulated physics time (pause changes, a settled blocking stream load). */
-  resetAccumulator(): void { this.physicsAccumulator = 0; }
+  /** Drop accumulated physics time (pause changes, a settled blocking stream load, a Scene that begins); how many seconds that was. */
+  resetAccumulator(): number {
+    const owed = this.physicsAccumulator;
+    this.physicsAccumulator = 0;
+    return owed;
+  }
 
   /** The next `frame()` ignores its delta (time spent paused). */
   discardNextElapsed(): void { this.elapsedReset = true; }
