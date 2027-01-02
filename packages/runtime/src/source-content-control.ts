@@ -33,6 +33,7 @@ export function applyRuntimeContentControl(runtime: RuntimeDriver, control: Cont
       runtime.registerModelContent({ models: new Map(control.models.map(entry => [entry.guid, normalizeModelPayload(entry.document)])), complexMeshes: cookedCollisionMeshMap(control.complexMeshes) });
       return true;
     case "loadComplexCollision": runtime.registerComplexCollisionMeshes(cookedCollisionMeshMap(control.meshes), control.unavailable); return true;
+    case "loadModelTriangles": runtime.receiveModelTriangles(control.assetGuid, control.mesh); return true;
     default: return false;
   }
 }

@@ -8,6 +8,7 @@ import {
   createDefaultTransitionRuleGraph,
   evaluateAnimGraph,
   resolveAnimGraphClips,
+  type AnimClipCatalogEntry,
   type AnimGraphDocument,
 } from "@haptic/anim-graph";
 import { ANIM_STATE_MACHINE_DEBUG_GRAPH_ID, type CommandMessage } from "@haptic/bridge";
@@ -86,6 +87,28 @@ describe("AnimGraphRuntime", () => {
     // Render holds the bone in place.
     const state = [...emitted].reverse().find((command: CommandMessage) => command.type === "animState");
     expect(state?.type === "animState" ? state.layers?.[0]?.rootMotionBone : undefined).toBe("hips");
+  });
+
+  it("moves an actor as far as the Model it shows is large, whichever Model's file the clip is from", () => {
+    const document: AnimGraphDocument = { ...createDefaultAnimGraph(), skeletonGuid: "rig" };
+    const player = document.stateMachine.states[0]!.stateGraph.nodes.find((node) => node.id === "player")!;
+    player.data = { ...player.data, assetGuid: "walk" };
+    const model = (guid: string, importScale: number, skeletonGuid = "rig") => ({ guid, type: "Model", name: guid, skeletonGuid, importScale });
+    // The clip is of a file that holds animations alone, and nobody set the scale of its Model.
+    const catalog: AnimClipCatalogEntry[] = [
+      { guid: "walk", type: "Animation", name: "Walk", clipName: "walk", durationMs: 1000, skeletonGuid: "rig", modelGuid: "clips", rootMotion: { bone: "hips", track: { durationMs: 1000, stepMs: 1000, x: [0, 0.5], z: [0, 1], yaw: [0, 90] } } },
+      model("clips", 100), model("hero", 100), model("child", 50), model("hat", 7, "hatRig"),
+    ];
+    const { actors, applyRootMotion, runtime } = setup(resolveAnimGraphClips(document, catalog), 3);
+    runtime.replaceAnimClipCatalog(catalog);
+    const show = (actor: number, ...guids: string[]) => { for (const assetGuid of guids) actors[actor]!.attachComponent(new ActorComponent({ classId: "MeshComponent", variables: { assetGuid } })); };
+    show(0, "hero");
+    show(1, "child");
+    // What it wears is on a Skeleton of its own.
+    show(2, "hat", "child");
+    runtime.tick(0.5);
+    expect(applyRootMotion.mock.calls.map(([actor, motion]) => [actors.indexOf(actor as Actor), ...[motion.x, motion.z, motion.yaw].map((value: number) => Math.round(value * 100) / 100)]))
+      .toEqual([[0, 25, 50, 45], [1, 12.5, 25, 45], [2, 12.5, 25, 45]]);
   });
 
   it("gives the Spring Bones of every actor the game's time, by which their wind gusts, whenever the graph began", () => {

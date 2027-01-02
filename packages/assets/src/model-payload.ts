@@ -4,6 +4,7 @@ import { normalizeSkeletonSockets, type SkeletonSocket } from "./skeleton-payloa
 import { concatBytes } from "./bytes";
 import {
   normalizeModelSimpleColliders,
+  scaledSimpleCollider,
   type ModelSimpleCollider,
 } from "./simple-collision";
 
@@ -21,8 +22,8 @@ export interface ModelPayload {
   materialSlots: ModelMaterialSlot[];
   skeletonGuid: string | null;
   /**
-   * Uniform multiplier applied under the actor root at load.
-   * Missing / invalid values normalize to 1 so legacy assets keep authored size.
+   * World units (centimetres) for one unit of the source file, applied under the actor root at load;
+   * {@link withModelImportScale} changes it. Missing / invalid values normalize to `DEFAULT_MODEL_IMPORT_SCALE`.
    */
   importScale: number;
   /** Authored / generated simple collision volumes in model local space. */
@@ -111,6 +112,23 @@ export function normalizeModelPayload(value: unknown): ModelPayload {
     autoLod: record.autoLod !== false,
     occluder: normalizeModelOccluder(record.occluder),
     ...(Array.isArray(record.sockets) && record.sockets.length > 0 ? { sockets: normalizeSkeletonSockets(record.sockets) } : {}),
+  };
+}
+
+/**
+ * The Model at another Import Scale. Its simple colliders, those somebody added too, and its baked occluder are in the
+ * Model's size, so they come along. What is measured apart from it stays: a Skeleton's sockets, in centimetres of their
+ * own, and an Animation's root motion, in the file's units, which every game scales by this number as it loads.
+ */
+export function withModelImportScale(model: ModelPayload, importScale: number): ModelPayload {
+  const factor = importScale / model.importScale;
+  const place = (point: readonly [number, number, number]): [number, number, number] => [point[0] * factor, point[1] * factor, point[2] * factor];
+  const { occluder } = model;
+  return {
+    ...model,
+    importScale,
+    simpleColliders: model.simpleColliders.map((collider) => scaledSimpleCollider(collider, factor)),
+    ...(occluder ? { occluder: { min: place(occluder.min), max: place(occluder.max), boundsMin: place(occluder.boundsMin), boundsMax: place(occluder.boundsMax) } } : {}),
   };
 }
 

@@ -52,14 +52,24 @@ it.each([
 it.each([
   ["Brick_roughnessMetallic", "Brick"], ["brick_roughness_metallic_2k", "brick_2k"], ["brick_RoughnessMetalness", "brick"], ["brick_roughnessmetallic", "brick"],
   ["Brick_metallicRoughness", "Brick"], ["brick_metallicroughness_2k", "brick_2k"],
+  // One word of its own, as in glTF's Damaged Helmet.
+  ["Default_metalRoughness", "Default"], ["T_Helmet_metalRoughness_2k", "T_Helmet_2k"],
 ] as const)("reads %s as roughness and metalness in one image, which imports as Mask whatever the project's filtering", async (name, stem) => {
   expect(textureMapName(name)).toEqual({ name: stem, map: "rm" });
   expect(await usageOf(name)).toBe("orm");
   expect(await usageOf(name, true)).toBe("orm");
 });
 
+it.each([
+  ["brick_MetallicRoughnessOcclusion", "brick"], ["brick_metallic_roughness_ao_2k", "brick_2k"], ["brick_RoughnessMetallicAO", "brick"], ["Brick_OcclusionMetallicRoughness", "Brick"], ["brick_RoughnessMetalnessAmbientOcclusion", "brick"],
+] as const)("reads %s as the three in an order that tools do not agree on, which imports as Mask whatever the project's filtering", async (name, stem) => {
+  expect(textureMapName(name)).toEqual({ name: stem, map: "mixed" });
+  expect(await usageOf(name)).toBe("orm");
+  expect(await usageOf(name, true)).toBe("orm");
+});
+
 // Metal and rough before a map's word are what the surface is, and so is Metallic where it stands apart.
-it.each([["Paint_Metallic_Roughness", "Paint_Metallic", "roughness"], ["brushed_metal_roughness", "brushed_metal", "roughness"], ["BrushedMetalRoughness", "BrushedMetal", "roughness"], ["steel_rough_metallic", "steel_rough", "metallic"], ["Paint_Metallic_AO", "Paint_Metallic", "ao"]] as const)("reads %s as the one map its last word says", (name, stem, map) => {
+it.each([["Paint_Metallic_Roughness", "Paint_Metallic", "roughness"], ["brushed_metal_roughness", "brushed_metal", "roughness"], ["BrushedMetalRoughness", "BrushedMetal", "roughness"], ["RustyMetalRoughness", "RustyMetal", "roughness"], ["T_MetalRoughness", "T_Metal", "roughness"], ["metalRoughness", "metal", "roughness"], ["rough_metal_ao", "rough_metal", "ao"], ["steel_rough_metallic", "steel_rough", "metallic"], ["Paint_Metallic_AO", "Paint_Metallic", "ao"]] as const)("reads %s as the one map its last word says", (name, stem, map) => {
   expect(textureMapName(name)).toEqual({ name: stem, map });
 });
 

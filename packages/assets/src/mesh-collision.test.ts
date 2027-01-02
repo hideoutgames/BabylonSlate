@@ -4,6 +4,7 @@ import { encodeGlbJsonBin } from "./importers/glb-parse";
 import {
   complexCollisionMeshForMeshKind,
   complexCollisionModelGuids,
+  dynamicNavMeshModelGuids,
   cookComplexCollision,
   cookComplexCollisionMeshes,
   meshCollisionFingerprint,
@@ -12,6 +13,7 @@ import {
   resolveMeshSimpleColliders,
   simpleCollidersForMeshKind,
 } from "./mesh-collision";
+import { normalizeModelPayload } from "./model-payload";
 
 describe("parseMeshCollisionMode", () => {
   it("treats a missing field as Use Simple Collision", () => {
@@ -124,6 +126,17 @@ describe("complexCollisionMeshForMeshKind", () => {
   });
 });
 
+describe("meshCollisionFingerprint", () => {
+  it("names a Model's Import Scale, which its collision is baked at, whichever collision the Mesh uses", () => {
+    const model = (importScale: number) => normalizeModelPayload({ importScale, simpleColliders: [{ id: "ball", kind: "sphere", radius: importScale }] });
+    for (const collisionMode of ["simple", "complex"]) {
+      const of = (importScale: number) => meshCollisionFingerprint({ collisionMode, assetGuid: "rock" }, model(importScale));
+      expect(of(100)).toBe(of(100));
+      expect(of(100)).not.toBe(of(50));
+    }
+  });
+});
+
 describe("complexCollisionModelGuids", () => {
   const mesh = (assetGuid: string, collisionMode?: string) => ({
     id: assetGuid, classId: "MeshComponent",
@@ -138,6 +151,17 @@ describe("complexCollisionModelGuids", () => {
     const primitive = { components: [{ id: "p", classId: "MeshComponent", properties: { meshKind: "box", collisionMode: "complex" } }] };
     expect(complexCollisionModelGuids([scene, layer, enemyClass, legacy, primitive, null, "text"]))
       .toEqual(new Set(["rock-model", "enemy-model"]));
+  });
+});
+
+describe("dynamicNavMeshModelGuids", () => {
+  const mesh = (assetGuid: string, affectsNavigation?: string) => ({ id: assetGuid, classId: "MeshComponent", properties: { assetGuid, affectsNavigation } });
+  const navMesh = (type: string) => ({ actors: [{ id: "nav", components: [{ id: "n", classId: "NavMeshComponent", properties: { type } }, mesh("floor-model")] }] });
+
+  it("names the Models every Scene and Class can bring, once one Scene's NavMesh is Dynamic", () => {
+    const room = { actors: [{ id: "a", components: [mesh("table-model"), mesh("rug-model", "never")] }] }, enemy = { components: [mesh("gate-model", "always")] };
+    expect(dynamicNavMeshModelGuids([navMesh("dynamic"), room, enemy, null])).toEqual(new Set(["floor-model", "table-model", "gate-model"]));
+    expect(dynamicNavMeshModelGuids([navMesh("static"), navMesh("dynamicObstacles"), room, enemy])).toEqual(new Set());
   });
 });
 

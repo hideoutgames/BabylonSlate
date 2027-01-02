@@ -24,7 +24,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 const PIXEL_ART_WORDS = new Set(["pixel", "pixels", "pixelart", "sprite", "sprites", "spritesheet", "tileset", "tilesets"]);
 const UI_WORDS = new Set(["ui", "gui", "hud", "button", "buttons"]);
 /** The Usage of each map of a surface; one of colors names none of its own. */
-const MAP_USAGE: Partial<Record<TextureMap, TextureUsage>> = { normal: "normal", roughness: "orm", metallic: "orm", ao: "orm", orm: "orm", rm: "orm" };
+const MAP_USAGE: Partial<Record<TextureMap, TextureUsage>> = { normal: "normal", roughness: "orm", metallic: "orm", ao: "orm", orm: "orm", rm: "orm", mixed: "orm" };
 
 /**
  * Usage from whole words of the name, so `abnormal` or `buttonhole` stay Albedo: those of Pixel Art, Color Grading and

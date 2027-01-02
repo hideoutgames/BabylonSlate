@@ -31,6 +31,7 @@ Select an actor, then choose **Add Component > Rendering > Reflection Probe**. Y
 - World scenes only.
 - Actor and component scale change the size. The box stays aligned with the world axes: rotating the probe grows it to enclose the turned box.
 - Foliage and Sprites are drawn in groups, and each group reflects the probe around its middle.
+- The picture holds for one frame when an object goes between a probe's box and a place without any [environment lighting](../graphics/lighting.md#environment-lighting), if its Material uses [Environment Sample](../scripting/material/environment-sample.md) or [Water Reflection](../scripting/material/water-reflection.md). With **Skybox** or **Texture** as the scene's **Environment Source**, every frame shows. Objects with other Materials never hold it.
 - Hiding the probe's actor turns the probe off until it shows again.
 - Static actors of streamed scenes are not captured.
 

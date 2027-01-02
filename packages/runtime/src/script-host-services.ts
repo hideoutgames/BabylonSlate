@@ -679,6 +679,7 @@ export interface ScriptHostServices {
   waitMoveTo?(handle: number, owner?: EngineObject | null): PromiseLike<MoveToResult> | MoveToResult;
   stopMovement?(actor: Actor | null | undefined): void;
   isPathValid?(from: Vec3, to: Vec3): boolean;
+  isNavigationBeingBuilt?(): boolean;
   getClosestNavigablePoint?(point: Vec3): Vec3 | null;
   getRandomPointInRadius?(center: Vec3, radius: number): Vec3 | null;
   addObstacle?(kind: string, pose: Vec3, size: Vec3): string;

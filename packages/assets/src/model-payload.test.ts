@@ -3,8 +3,10 @@ import {
   decodePackedModelAsset,
   encodePackedModelAsset,
   normalizeModelPayload,
+  withModelImportScale,
   withSkeletonSockets,
 } from "./model-payload";
+import type { ModelSimpleCollider } from "./simple-collision";
 
 describe("normalizeModelPayload", () => {
   it("drops importer count fields and clip names and keeps named filled slots", () => {
@@ -111,6 +113,33 @@ describe("normalizeModelPayload", () => {
       kind: "box",
       halfExtents: { x: 1, y: 2, z: 3 },
     });
+  });
+});
+
+describe("withModelImportScale", () => {
+  const base = { rotation: [0, 0, 1, 0] as [number, number, number, number], scale: [1, 2, 1] as [number, number, number] };
+  const shapes = (size: number): ModelSimpleCollider[] => [
+    { ...base, id: "box", name: "Box", kind: "box", position: [10 * size, 0, -4 * size], halfExtents: { x: 5 * size, y: 20 * size, z: 1 * size } },
+    { ...base, id: "ball", name: "Ball", kind: "sphere", position: [0, 0, 0], radius: 30 * size },
+    { ...base, id: "capsule", name: "Capsule", kind: "capsule", position: [0, 90 * size, 0], radius: 30 * size, halfHeight: 60 * size },
+    { ...base, id: "cone", name: "Cone", kind: "cone", position: [0, 0, 0], radius: 8 * size, height: 12 * size },
+    { ...base, id: "hull", name: "Hull", kind: "generated", position: [0, 0, 0], points: [{ x: size, y: 2 * size, z: 3 * size }] },
+    { ...base, id: "mesh", name: "Mesh", kind: "mesh", position: [0, 0, 0], positions: [size, 0, 0, 0, size, 0, 0, 0, size], indices: [0, 1, 2] },
+  ];
+  const model = (importScale: number, size: number) => normalizeModelPayload({
+    importScale, materialSlots: [{ index: 0, name: "Hero", materialGuid: "mat" }], skeletonGuid: "bones", autoLod: false, simpleColliders: shapes(size),
+    occluder: { min: [-2 * size, 0, -2 * size], max: [2 * size, 8 * size, 2 * size], boundsMin: [-4 * size, 0, -4 * size], boundsMax: [4 * size, 10 * size, 4 * size] },
+  });
+
+  it("takes the Model's collision and occluder, which are in its imported size, along, and nothing else", () => {
+    expect(withModelImportScale(model(100, 1), 25)).toEqual(model(25, 0.25));
+  });
+
+  it("gives the same shapes back after any other scale, also one at which they are thinner than physics takes", () => {
+    let there = model(100, 1);
+    for (const scale of [0.0001, 3.7, 0.02, 100]) there = normalizeModelPayload(withModelImportScale(there, scale));
+    const close = JSON.parse(JSON.stringify(there), (_key, value: unknown) => typeof value === "number" ? Number(value.toPrecision(9)) : value) as unknown;
+    expect(close).toEqual(model(100, 1));
   });
 });
 
