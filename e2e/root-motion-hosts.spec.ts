@@ -46,7 +46,7 @@ const hero = (name: string, x: number, model: string, graph: string, classId = "
 const game: TestGame = {
   // The Asker has no script of its own to trust.
   trusts: ["Teller"],
-  classes: { Asker: { guid: ASKER, graph: ASK }, Teller: { guid: TELLER, graph: onEvent("flow.event.beginPlay", TELL) } },
+  classes: { Asker: { guid: ASKER, graph: ASK, dependencies: [LATER] }, Teller: { guid: TELLER, graph: onEvent("flow.event.beginPlay", TELL) } },
   actors: [createActor("teller", "Teller", { classId: "Teller" }), hero("adult", -150, ADULT, FALLS), hero("child", 0, CHILD, FALLS), hero("asked", 150, CHILD, WAITS, "Asker")],
   scene: (scene) => {
     const camera = scene.actors.find(({ id }) => id === scene.settings.defaultCameraActorId)!;
@@ -91,6 +91,6 @@ test("a clip moves a character as far as its own Model is large, in Play, a Prev
     return { asked: await host.said("asked").innerText(), fell: await host.said("fell").innerText(), look };
   });
   // The hips of Death_A fall back by 0.45 m in the file: by 45 cm for the Model at 100, by half of it for the one at 50.
-  expect(found.Play).toMatchObject({ asked: "asked: unloaded", fell: "fell: -44.96 -22.48 -22.48" });
+  expect(found.Play).toMatchObject({ asked: "asked: Unloaded", fell: "fell: -44.96 -22.48 -22.48" });
   expectAlike(found);
 });
