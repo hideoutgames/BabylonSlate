@@ -106,6 +106,7 @@ export function createStreamStates(rt: RuntimeComposition): SceneStreamStates {
     world: () => rt.world,
     classAssetGuid: (classId) => rt.scriptHost.scriptsFor(classId)[0]?.assetGuid ?? rt.scriptRuntime.classAssetGuids.get(classId),
     classComponents: (classId) => rt.scriptHost.scriptsFor(classId).find((script) => script.components !== undefined)?.components ?? [],
+    classFlags: (classId) => rt.actors.classDefaultsOf(classId),
     isEngineSpawned: (actor) => rt.actors.isEngineSpawned(actor),
     createSpawned: (classId, guid) => {
       const actor = rt.actors.prepareScripted({ classId, restores: { guid } });

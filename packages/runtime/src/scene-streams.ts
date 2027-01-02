@@ -4,6 +4,7 @@ import {
   type SceneStreamingState,
   type SerializedActor,
   type SerializedScene,
+  type Transform,
 } from "@haptic/core";
 import {
   Actor,
@@ -50,6 +51,8 @@ interface SceneStream {
   /** What its actors came from, once it is realized, and the document's id of each placed one. */
   document?: SerializedScene;
   documentIds: ReadonlyMap<Actor, string>;
+  /** Where its component stood as it loaded. */
+  origin?: Transform;
   /** The kept state it is being built from, until `settle`. */
   restore: SceneRestore | null;
   /** Its actors have begun play, and the kept state is back: what it is now can be kept. */
@@ -166,21 +169,40 @@ export class SceneStreams implements RuntimeSubsystem {
     return this.streamingComponent(actor)?.getVariable("persistentState") === true;
   }
 
-  /** The Scene of this stream as it is, with those it streams, before anything of it is removed. */
-  private keep(stream: SceneStream, outer: string | null = null): void {
+  /**
+   * The Scenes to write down as this one unloads: itself and those it streams, as far as their Persistent State is on.
+   * One that is not built yet, or has not begun play, leaves what is kept of it as it is.
+   */
+  private toKeep(stream: SceneStream, outer: string | null = null): Array<{ stream: SceneStream; outer: string | null }> {
     const states = this.host.states();
-    if (!this.persistent(stream.actor)) { states.drop(stream.actor.guid); return; }
+    if (!this.persistent(stream.actor)) { states.drop(stream.actor.guid); return []; }
+    const nested: Array<{ stream: SceneStream; outer: string | null }> = [];
     for (const actor of stream.actors) {
       this.leaving.add(actor);
-      const nested = this.streams.get(actor.guid);
-      if (nested) this.keep(nested, stream.actor.guid);
+      const inner = this.streams.get(actor.guid);
+      if (inner) nested.push(...this.toKeep(inner, stream.actor.guid));
     }
-    // One that is not built yet, or has not begun play, leaves what is kept of it as it is.
-    if (stream.settled && stream.state === "Loaded") states.capture(this.live(stream), outer);
+    if (!stream.settled || stream.state !== "Loaded") return nested;
+    states.settlePoses(stream.actors);
+    return [...nested, { stream, outer }];
+  }
+
+  /** All of it is written down before the first of it is removed. Ends early once the Scene is gone for another reason. */
+  private *keepThenRemove(stream: SceneStream, kept: ReadonlyArray<{ stream: SceneStream; outer: string | null }>): Generator<void, void, unknown> {
+    const gone = (each: SceneStream) => this.streams.get(each.actor.guid) !== each;
+    for (const { stream: each, outer } of kept) {
+      const steps = this.host.states().capture(this.live(each), outer);
+      // The last step keeps what was written, so it never runs for a Scene that went meanwhile.
+      while (!gone(each) && !steps.next().done) {
+        yield;
+        if (gone(stream)) return;
+      }
+    }
+    yield* this.removeActors(stream);
   }
 
   private live(stream: SceneStream): StreamedSceneActors {
-    return { actor: stream.actor, scene: stream.scene, sceneGuid: stream.assetGuid, document: stream.document!, idMap: stream.idMap, documentIds: stream.documentIds, actors: stream.actors };
+    return { actor: stream.actor, scene: stream.scene, sceneGuid: stream.assetGuid, document: stream.document!, origin: stream.origin!, idMap: stream.idMap, documentIds: stream.documentIds, actors: stream.actors };
   }
 
   /** An actor that left the World on its own leaves its stream, which would otherwise hold everything its Scene ever spawned. */
@@ -404,6 +426,7 @@ export class SceneStreams implements RuntimeSubsystem {
       stream.progress = 1;
       this.beginning.set(stream, false);
       for (const pending of [...this.streams.values()]) this.publishRealized(pending);
+      stream.restore?.enter();
       this.admission.flush();
       // After the streamed actors' Begin Play, as Scene Loaded follows the main
       // scene's: the stream's Scene is admitted with its actors (not while paused).
@@ -479,7 +502,7 @@ export class SceneStreams implements RuntimeSubsystem {
     const stream = this.streams.get(actor.guid);
     if (!stream) return Promise.resolve();
     if (stream.unloadPromise) return this.withBlock(stream.unloadPromise, blocking);
-    this.keep(stream);
+    const kept = this.toKeep(stream);
     stream.state = "Unloading";
     this._readinessRevision++;
     stream.progress = 0;
@@ -487,7 +510,7 @@ export class SceneStreams implements RuntimeSubsystem {
     const controller = new AbortController();
     const operation = Promise.resolve().then(async () => {
       try {
-        await runSceneRealizationWork(this.removeActors(stream), controller.signal, this.host.cooperativeLoading());
+        await runSceneRealizationWork(this.keepThenRemove(stream, kept), controller.signal, this.host.cooperativeLoading());
       } catch (error) {
         // A failed despawn still retires the stream, so its actor can load again.
         this.retire(stream, error);
@@ -559,13 +582,14 @@ export class SceneStreams implements RuntimeSubsystem {
     const { restore } = stream, loading = this.host.gameLoading();
     /** The Scene's own objects enter as those of a restore when they are built from kept state (`GameLoading`). */
     const enter = (create: () => void) => { if (restore) loading.restore(create); else create(); };
+    if (restore) yield* restore.read();
     const placed = restore ? restore.placed(document.actors) : document.actors, documentIds = new Map<Actor, string>();
     stream.document = document;
     stream.documentIds = documentIds;
     const cloned = yield* cloneSceneStreamingActorsSteps(placed, { instanceId: stream.scene.guid, parentActorId: stream.actor.guid });
     stream.idMap = cloned.idMap;
     // The load-time pose: a copy, since the component's live transform changes in place.
-    const origin = copyTransform(componentActorTransform(component));
+    const origin = stream.origin = copyTransform(componentActorTransform(component));
     for (const [index, serialized] of cloned.actors.entries()) {
       checkpoint();
       const actor = this.host.createActor(serialized);
@@ -579,12 +603,11 @@ export class SceneStreams implements RuntimeSubsystem {
     }
     hydrateScenePropertyReferences([...stream.actors]);
     if (restore) {
-      for (const actor of restore.createSpawned(document.name, failedClasses)) {
+      yield* restore.createSpawned(document.name, failedClasses, (actor) => {
         stream.actors.add(actor);
         this.actorStream.set(actor, stream);
-      }
-      restore.write(this.live(stream));
-      yield;
+      });
+      yield* restore.write(this.live(stream));
     }
     let realized = 0;
     for (const actor of stream.actors) {

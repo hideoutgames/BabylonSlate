@@ -348,16 +348,14 @@ export class ActorRealization {
     for (const component of actor.components) {
       scripts.bindInterfaceHandlers(component);
     }
-    const resolved = resolveActorDefaults(
-      this.host.world().classRegistry.ancestry(actor.classId)
-        .map((classId) => scripts.scriptsFor(classId)[0]?.actorDefaults),
-    );
-    actor.generateHitEvents = resolved.generateHitEvents;
-    actor.generateOverlapEvents = resolved.generateOverlapEvents;
-    actor.tickEnabled = resolved.eventTick;
-    actor.tickInterval = resolved.tickInterval;
-    actor.tickOnPause = resolved.tickOnPause;
-    actor.beginPlayOnLoad = resolved.beginPlayOnLoad;
+    Object.assign(actor, this.classDefaultsOf(actor.classId));
+  }
+
+  /** What the Class Defaults of a Class and its parents give a new actor of it. */
+  classDefaultsOf(classId: string): Pick<Actor, "generateHitEvents" | "generateOverlapEvents" | "tickEnabled" | "tickInterval" | "tickOnPause" | "beginPlayOnLoad"> {
+    const { eventTick, ...resolved } = resolveActorDefaults(
+      this.host.world().classRegistry.ancestry(classId).map((id) => this.host.scripts().scriptsFor(id)[0]?.actorDefaults));
+    return { ...resolved, tickEnabled: eventTick };
   }
 
   /**

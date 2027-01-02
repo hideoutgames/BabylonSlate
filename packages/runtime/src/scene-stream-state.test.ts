@@ -264,6 +264,72 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
     } finally { game.runtime.stop(); }
   });
 
+  it("keeps nothing of a Scene in which nothing happened, and only what did otherwise", async () => {
+    const quiet = script("Quiet", { onBeginPlay: "" }, { variables: [variable("m-n", "n"), variable("m-list", "list", "int", [1, 2], { container: "array" })] } as never);
+    const crates = Array.from({ length: 40 }, (_, index) => at(`crate-${index}`, index, { classId: "Quiet", variables: { "m-n": index } }));
+    const game = await play({ scenes: { room: room(...crates, at("lid", 1, { parentId: "crate-3" })) }, scripts: [quiet, PLAYER] });
+    try {
+      await game.load();
+      await game.unload();
+      const nothing = game.runtime.streamStates.bytes;
+      expect(nothing).toBeLessThan(100);
+      await game.load();
+      game.find("crate-7").transform.position.x = 70;
+      (game.find("crate-8").getVariable("$list") as number[]).push(3);
+      await game.unload();
+      expect(game.runtime.streamStates.bytes - nothing).toBeLessThan(800);
+      await game.load();
+      expect([x(game.find("crate-7")), game.find("crate-7").getVariable("$n"), game.find("crate-8").getVariable("$list"), game.find("crate-9").getVariable("$list"), x(game.find("crate-9"))]).toEqual([70, 7, [1, 2, 3], [1, 2], 9]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("writes a Scene down a few actors at a time, and keeps what the rest of the game does to it until the last is written", async () => {
+    const release: Array<() => void> = [], crates = Array.from({ length: 6 }, (_, index) => at(`crate-${index}`, index, { classId: "Quiet" }));
+    const quiet = script("Quiet", { onBeginPlay: "", onDestroyed: say(`"gone"`) }, { variables: [variable("m-list", "list", "int", [1], { container: "array" })] } as never);
+    let hold = false;
+    const game = await play({ scenes: { room: room(...crates) }, scripts: [quiet, PLAYER], options: { cooperativeSceneLoading: { stepsPerYield: 2, yieldControl: () => hold ? new Promise<void>((next) => { release.push(next); }) : Promise.resolve() } } });
+    try {
+      await game.load();
+      const [first, second, third, , fifth] = crates.map(({ id }) => game.find(id));
+      hold = true;
+      const unloading = game.runtime.unloadSceneStream(game.target());
+      // Two are written. Scripts of the main Scene go on: they write to one that is, to one that is not, and destroy one.
+      await vi.waitFor(() => expect(release).toHaveLength(1));
+      expect(game.runtime.getSceneState(game.target())).toBe("Unloading");
+      await game.tick();
+      expect(game.said()).toEqual([]);
+      first!.transform.position.x = 50;
+      (first!.getVariable("$list") as number[]).push(2);
+      fifth!.transform.position.x = 60;
+      game.world.destroyActor(second!.guid);
+      hold = false;
+      release.pop()!();
+      await unloading;
+      expect(third!.destroyed).toBe(true);
+      await game.load();
+      expect(game.inside().map((actor) => [actor.getVariable("name"), x(actor)])).toEqual([["crate-0", 50], ["crate-2", 2], ["crate-3", 3], ["crate-4", 60], ["crate-5", 5]]);
+      expect(game.find("crate-0").getVariable("$list")).toEqual([1, 2]);
+    } finally { game.runtime.stop(); }
+  });
+
+  it("puts back only what a Begin Play changed", async () => {
+    const quiet = script("Quiet", { onBeginPlay: "" }), busy = script("Busy", { onBeginPlay: `self.getVariable("$list").push(9); self.components[0].setVariable("visible", false); find("Quiet").setVariable("$mark", 1);` }, { variables: [variable("m-list", "list", "int", [1], { container: "array" })] } as never);
+    const marked = { ...quiet, variables: [variable("m-mark", "mark")] } as never as CompiledScript;
+    const game = await play({ scenes: { room: room(at("busy", 1, { classId: "Busy" }), at("quiet", 2, { classId: "Quiet" }), at("still", 3), at("there", 4)) }, scripts: [marked, busy, PLAYER] });
+    try {
+      await game.load();
+      game.find("quiet").setVariable("$mark", 0);
+      (game.find("busy").getVariable("$list") as number[]).length = 1;
+      game.find("busy").components[0]!.setVariable("visible", true);
+      game.find("still").transform.position.x = 30;
+      await game.unload();
+      const { boundaries } = game.runtime as unknown as { boundaries: { synchronizeRestored(...args: unknown[]): void } }, touched = vi.spyOn(boundaries, "synchronizeRestored");
+      await game.load();
+      expect(touched.mock.calls.map(([actors, changed, placed]) => [(actors as Actor[]).map((actor) => actor.getVariable("name")), (changed as Array<[unknown, string]>).map(([, name]) => name), (placed as Set<Actor>).size])).toEqual([[["busy", "quiet"], ["visible"], 0]]);
+      expect([game.find("busy").getVariable("$list"), game.find("busy").components[0]!.getVariable("visible"), game.find("quiet").getVariable("$mark"), x(game.find("still"))]).toEqual([[1], true, 0, 30]);
+    } finally { game.runtime.stop(); }
+  });
+
   it("leaves out a component added in play and an object made in play, with one warning for the Scene", async () => {
     const keeper = script("Keeper", { onBeginPlay: `self.setVariable("$bag", ctx.createObject("Bag"));` }, { variables: [variable("m-bag", "bag", "object", null, { typeClassId: "Bag" }), variable("m-n", "n")] } as never);
     const bag = script("Bag", {}, { parentClassId: "Object" });
@@ -276,7 +342,7 @@ expect(game.said()).toEqual(["Chest destroyed", "Rat destroyed", "Chest begins w
       await game.reload();
       await game.reload();
       expect([game.find("Keeper").getVariable("$n"), game.find("Keeper").components.length]).toEqual([7, 2]);
-      expect(game.warnings()).toEqual(["Persistent State of Room (Room) does not keep: MeshComponent of keeper (Keeper), which was added in play; keeper (Keeper)'s bag."]);
+      expect(game.warnings()).toEqual(["Persistent State of Room (Room) does not keep: keeper (Keeper)'s bag; MeshComponent of keeper (Keeper), which was added in play."]);
     } finally { game.runtime.stop(); }
   });
 
