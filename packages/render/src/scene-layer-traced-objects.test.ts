@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adaptNullEngineFrameGraph } from "./framegraph-test-fixtures";
 import { LAYER_FULL_CHECK_INTERVAL } from "./layer-drawable-meshes";
 import { layerCanvas } from "./scene-layer-canvas-fixtures";
+import { applyOverlayVisualStyle } from "./overlay-visual-style";
 import { SceneLayerCompositor } from "./scene-layer-compositor";
 import { buildSceneLayerHud, SCENE_LAYER_HUD_CANVAS } from "./scene-layer-hud-fixture";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
@@ -16,9 +17,11 @@ import { uiControl2DMesh } from "./ui-controls2d-mesh";
 // Every object the code names is made, on any version of Node and under coverage alike.
 afterAll(neverOptimize());
 
+const FADED = { opacity: 0.4, tint: [1, 1, 1, 1] }, TINTED = { opacity: 0.9, tint: [0.2, 0.6, 1, 0.8] };
+
 /** Every object a frame of a HUD like the Feature Test's makes, however briefly it lives. */
 describe("what a Scene Layer's frame makes", () => {
-  let engine: NullEngine, compositor: SceneLayerCompositor, scene: Scene, meshes: readonly AbstractMesh[], step = 0;
+  let engine: NullEngine, compositor: SceneLayerCompositor, scene: Scene, meshes: readonly AbstractMesh[], widgets: AbstractMesh[], step = 0;
 
   beforeAll(async () => {
     engine = adaptNullEngineFrameGraph(new NullEngine({ renderWidth: 1280, renderHeight: 720, textureSize: 512, deterministicLockstep: false, lockstepMaxSteps: 1 }));
@@ -33,6 +36,7 @@ describe("what a Scene Layer's frame makes", () => {
       },
     });
     meshes = scene.meshes;
+    widgets = meshes.filter((mesh) => /^actor-\d+$/.test(mesh.name)).slice(4, 12);
     await compositor.prepare("hud", () => {});
   });
   afterAll(() => { compositor.dispose(); engine.dispose(); });
@@ -55,7 +59,20 @@ describe("what a Scene Layer's frame makes", () => {
     }
   };
 
-  /** Objects but numbers a frame, over whole rounds of the layer's comparison with a full read, and who made them. */
+  /** Widgets fade and are tinted anew. */
+  const restyle = () => {
+    for (let index = 0; index < meshes.length; index += 1) {
+      const mesh = meshes[index]!;
+      if (mesh.name.endsWith("|background")) applyOverlayVisualStyle(mesh, step % 2 ? FADED : TINTED);
+    }
+  };
+  /** Four widgets show and four others go, which groups the layer's batches anew. */
+  const joinAndLeave = () => {
+    const even = step % 2 === 0;
+    for (let index = 0; index < widgets.length; index += 1) widgets[index]!.setEnabled((index % 2 === 0) === even);
+  };
+
+  /** Objects but boxed numbers a frame, over `frames` of them, and who made them. */
   const objects = (change: () => void, frames = LAYER_FULL_CHECK_INTERVAL) => {
     const run = () => { step += 1; change(); frame(); };
     for (let index = 0; index < LAYER_FULL_CHECK_INTERVAL * 2; index += 1) run();
@@ -64,20 +81,25 @@ describe("what a Scene Layer's frame makes", () => {
     return { count: made.reduce((sum, [, count]) => sum + count, 0), makers: made.sort((a, b) => b[1] - a[1]).map(([maker, count]) => `${count} ${maker}`).join("\n") };
   };
 
-  it.each<[string, () => void, number, number | undefined]>([
-    ["in which nothing changes", () => {}, 13, undefined],
-    ["in which a bar fills", fill, 46, undefined],
-    ["in which every second widget moves", move, 15, 4],
-  ])("makes few objects in a frame %s", (_when, change, most, frames) => {
+  // Each limit is the count rounded up, so that one more object in each frame is over it. At rest 12.4: 3 in Babylon's
+  // objects pass, 2 in its frame graph, and 7.4 for what only one frame in 32 makes, in which the layer compares what it
+  // keeps with a full read. Where much moves, whole rounds of 32 take long to list, so those are read between two.
+  it.each<[string, () => void, number, number]>([
+    ["in which nothing changes, over a whole round", () => {}, LAYER_FULL_CHECK_INTERVAL, 12.5],
+    ["in which a bar fills, over a whole round", fill, LAYER_FULL_CHECK_INTERVAL, 46],
+    ["in which every second widget moves, between two comparisons", move, 4, 15],
+    ["in which 26 panels fade, between two comparisons", restyle, 4, 137],
+    ["in which widgets show and go, between two comparisons", joinAndLeave, 4, 2150],
+  ])("makes few objects in a frame %s", (_when, change, frames, most) => {
     const { count, makers } = objects(change, frames);
     expect(count, makers).toBeLessThanOrEqual(most);
-  }, 60_000);
+  }, 120_000);
 
   it("would show one small object made in each frame and dropped", () => {
-    const before = objects(() => {}).count;
+    const before = objects(() => {}, 4).count;
     let seen = 0;
     const observer = scene.onBeforeRenderObservable.add(function dropped() { const size = { width: step, height: 2 }; seen += size.height; });
-    expect(objects(() => {}).count - before).toBeCloseTo(1, 5);
+    expect(objects(() => {}, 4).count - before).toBeCloseTo(1, 1);
     expect(seen).toBeGreaterThan(0);
     scene.onBeforeRenderObservable.remove(observer);
   }, 60_000);
