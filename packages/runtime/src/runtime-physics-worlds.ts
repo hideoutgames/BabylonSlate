@@ -321,6 +321,11 @@ export class RuntimePhysicsWorlds implements RuntimeSubsystem {
     return actor.sceneLayerId ? this.layer(actor.sceneLayerId) : this.mainSync;
   }
 
+  /** Some Scene Layer has a physics world of its own. */
+  get hasLayerWorlds(): boolean {
+    return this.layerWorlds.size > 0;
+  }
+
   /** A Scene Layer instance's world, created on first need; null without Enable Physics. */
   layer(layerGuid: string): PhysicsWorldSync | null {
     const entry = this.layerWorlds.get(layerGuid);
