@@ -8,7 +8,7 @@ import { inGame, listenIn, script, sine } from "./heard";
 const guid = (index: number) => `51000000-0000-4000-8000-00000000000${index}`;
 const WALLS = guid(1), HALL = guid(2), NEAR = guid(3), TALK = guid(4), BELL = guid(5), GAME = guid(6);
 /** What the sounds play, in Hz: a wall keeps the high part of the talk back. */
-const LOW = 250, HIGH = 6_000, BELL_HZ = 700;
+const LOW = 250, HIGH = 6_000, BELL_HZ = [500, 600, 700, 800, 1_000];
 
 /** A wall, floor or ceiling as large as `size`, in the middle of `position`. */
 const wall = (id: string, position: [number, number, number], size: [number, number, number]): SerializedActor =>
@@ -43,43 +43,43 @@ test("a wall between a sound and the player muffles it, and a hall echoes, as lo
       await put(HALL, "AudioChannel", "Hall", channel(true));
       await put(NEAR, "SoundAttenuation", "Near", createDefaultSoundAttenuationPayload());
       await put(TALK, "Audio", "Talk", { ...sound, audioChannelGuid: WALLS, soundAttenuationGuid: NEAR }, [WALLS, NEAR], [LOW, HIGH]);
-      await put(BELL, "Audio", "Bell", { ...sound, audioChannelGuid: HALL }, [HALL], [BELL_HZ]);
+      await put(BELL, "Audio", "Bell", { ...sound, audioChannelGuid: HALL }, [HALL], BELL_HZ);
       return files;
     },
   }, async ({ name, canvas, evaluate }) => {
-    /** How loud a frequency reaches the speakers once it no longer changes: 1 as the sound's file has it, both sides alike. */
-    const loud = async (hz: number) => {
-      const read = () => evaluate((hz: number) => (window as unknown as { __heard(hz: number): [number, number][] }).__heard(hz).flat(), hz);
+    /** How loud each frequency reaches the speakers once none changes any more: 1 as a `sine` file of one has it, both sides alike. */
+    const loud = async (...hz: number[]) => {
+      const read = () => evaluate((hz: number[]) => hz.map((each) => (window as unknown as { __heard(hz: number): [number, number][] }).__heard(each).flat()), hz);
       let last = await read();
       await expect.poll(async () => {
-        const now = await read(), steady = Math.max(...now, ...last) - Math.min(...now, ...last) < 0.005;
+        const now = await read(), steady = now.every((levels, at) => Math.max(...levels, ...last[at]!) - Math.min(...levels, ...last[at]!) < 0.005);
         last = now;
         return steady;
-      }, { message: `${hz} Hz in ${name} settles`, timeout: 20_000, intervals: [400] }).toBe(true);
-      return last[0]!;
+      }, { message: `${hz} Hz in ${name} settle`, timeout: 20_000, intervals: [400] }).toBe(true);
+      return last.map(([level]) => level!);
     };
     const play = (code: string) => inGame(page, `state.sound && ctx.stopSoundHandle(state.sound); const get = (name) => ctx.getVariableFrom(ctx.getGameInstance(), name); state.sound = ${code};`);
     // The first press lets a page play.
     await canvas.click();
     await expect.poll(() => inGame(page, "return 1"), { timeout: 60_000 }).toBe(1);
-    const heard: Record<string, number> = {};
     await play(`ctx.playSoundAtLocation(get("Talk"), { x: 0, y: 0, z: -800 }, 1)`);
-    await expect.poll(() => loud(LOW), { timeout: 60_000 }).toBeGreaterThan(0.1);
-    heard.lowInTheHall = await loud(LOW);
-    heard.highInTheHall = await loud(HIGH);
+    await expect.poll(async () => (await loud(LOW))[0], { timeout: 60_000 }).toBeGreaterThan(0.1);
+    const open = await loud(LOW, HIGH);
     await play(`ctx.playSoundAtLocation(get("Talk"), { x: 0, y: 0, z: 800 }, 1)`);
-    await expect.poll(() => loud(HIGH), { timeout: 60_000 }).toBeLessThan(heard.highInTheHall * 0.8);
-    heard.lowBehindTheWall = await loud(LOW);
-    heard.highBehindTheWall = await loud(HIGH);
+    await expect.poll(async () => (await loud(HIGH))[0], { timeout: 60_000 }).toBeLessThan(open[1]! * 0.8);
+    const behindTheWall = await loud(LOW, HIGH);
     await play(`ctx.playSound2D(get("Bell"), 1)`);
-    await expect.poll(() => loud(BELL_HZ), { timeout: 60_000 }).toBeGreaterThan(0.1);
-    heard.bellInTheHall = await loud(BELL_HZ);
-    // The echo adds to the bell or takes from it, by its frequency; without one it is as loud as its file.
-    expect(Math.abs(heard.bellInTheHall - 1), name).toBeGreaterThan(0.1);
+    await expect.poll(async () => Math.min(...await loud(...BELL_HZ)), { timeout: 60_000 }).toBeGreaterThan(0.05);
+    const inTheHall = await loud(...BELL_HZ);
+    // Far outside nothing echoes, and each tone is as loud as in its file.
     await inGame(page, `ctx.setActorLocation(ctx.getAllActorsOfClass("Actor").find((actor) => ctx.getActorName(actor).includes("Camera")), { x: 0, y: 0, z: 90000 });`);
-    await expect.poll(() => loud(BELL_HZ), { timeout: 60_000 }).toBeCloseTo(1, 1);
-    heard.bellFarOutside = await loud(BELL_HZ);
-    return heard;
+    await expect.poll(() => loud(...BELL_HZ), { timeout: 60_000 }).toEqual(BELL_HZ.map(() => expect.closeTo(0.4, 2)));
+    const outside = await loud(...BELL_HZ);
+    // The echo lifts some tones and lowers others. Which, and how far, depends on the sample rate of the machine's audio: of
+    // five, one at least changes by more than a third at 44.1, 48 and 96 kHz.
+    expect(Math.max(...inTheHall.map((level, at) => Math.abs(level / outside[at]! - 1))), name).toBeGreaterThan(0.2);
+    return { open, behindTheWall, inTheHall, outside };
   });
-  for (const name of HOSTS) expect(found[name], name).toEqual(Object.fromEntries(Object.entries(found.Play).map(([what, level]) => [what, expect.closeTo(level, 2)])));
+  // The hosts share one machine, and so one sample rate.
+  for (const name of HOSTS) expect(found[name], name).toEqual(Object.fromEntries(Object.entries(found.Play).map(([where, levels]) => [where, levels.map((level) => expect.closeTo(level, 2))])));
 });
