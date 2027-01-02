@@ -1273,6 +1273,11 @@ async function addLightsScene(ctx: FeatureTestContext): Promise<void> {
         metrePoint([x, 0.75, z - 1.5])), { scene });
     });
   });
+  // At the near edge of the floor, past most of the grid's light: a ball and a long tube whose Materials have Emit Light on.
+  ctx.addActor(primitive("ft-render-glow-ball", "Glowing Ball", "sphere", metrePoint([-4, 0.6, -4.5]), { materialGuid: ctx.assets.materials.lamp ?? null, scale: [0.6, 0.6, 0.6] }), { scene });
+  ctx.addActor(primitive("ft-render-glow-tube", "Glowing Tube", "cylinder", metrePoint([4, 0.5, -4.5]), {
+    materialGuid: ctx.assets.materials.lampInstance ?? null, scale: [0.12, 3, 0.12], rotationDeg: [0, 0, 90],
+  }), { scene });
   await ctx.addSceneDocument({
     kind: "scene",
     folder: SCENES_FOLDER,

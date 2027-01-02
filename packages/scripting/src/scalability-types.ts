@@ -59,7 +59,8 @@ export const SCALABILITY_STRUCTS: EngineStructDefinition[] = [
     number("fftSize", medium.water.fftSize), number("fftCascades", medium.water.fftCascades)]),
   define("PostProcessingQuality", [number("resolutionScale", medium.postprocessing.resolutionScale),
     choice("antiAliasingQuality", "AntiAliasingQuality", medium.postprocessing.antiAliasingQuality)]),
-  define("LightingQuality", [choice("localLightMode", "LightBudgetMode", medium.lighting.localLightMode), number("maxLocalLights", medium.lighting.maxLocalLights)]),
+  define("LightingQuality", [choice("localLightMode", "LightBudgetMode", medium.lighting.localLightMode), number("maxLocalLights", medium.lighting.maxLocalLights),
+    bool("emissiveLight", medium.lighting.emissiveLight)]),
   // A device's Shadows (Scalability); the project's shadow fields are Shadow Appearance.
   define("ShadowQuality", shadowQualityFields),
   define("ShadowAppearance", shadowAppearanceFields),

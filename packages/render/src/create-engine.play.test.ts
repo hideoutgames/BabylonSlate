@@ -82,7 +82,8 @@ import {
   type SerializedScene,
   setCustomEasingCurves,
 } from "@haptic/core";
-import { createDefaultMaterialDocument } from "@haptic/shader-graph";
+import { bindEmissiveLight } from "./emissive-light";
+import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { isRenderingContextLostError } from "./context-lost-error";
 import { COMPILE_HOLD_PAUSE_DELAY_MS, syncEditorPlayState } from "./create-engine";
 import { recordShortfalls } from "./render-target-shortfall";
@@ -1620,6 +1621,56 @@ describe("Play createEngine view", () => {
     };
     return { clock, engine, canvas, handle, pose, frame, load, createLayer, presentLayer, control, begin, worldShown };
   }
+
+  it("draws the light of glowing Materials from the Scene load that brings one, and warns once of one a script brings later", async () => {
+    const lamp: MaterialDocument = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "emissive", color: [1, 0.5, 0], intensity: 2, range: 500 } };
+    lamp.nodes.push({ id: "glow", type: "param.color", position: { x: 0, y: 0 }, properties: { name: "Glow", value: [1, 0.5, 0, 1] } });
+    lamp.edges.push({ id: "glow", sourceNodeId: "glow", sourcePinId: "rgb", targetNodeId: lamp.nodes.find(({ type }) => type === "output.surface")!.id, targetPinId: "emissive" });
+    const diagnostics: string[] = [];
+    const { clock, engine, handle, load, pose, frame, begin } = loadedPlayView({ onMaterialDiagnostic: ({ code }) => diagnostics.push(code) });
+    engine.createRawTexture3D = (data, width, height, _depth, ...rest) => engine.createRawTexture(data, width, height, rest[0], rest[1], rest[2], rest[3]);
+    const light = () => handle.renderDiagnostics().rendererWork?.emissiveLight;
+    const wear = () => handle.applyCommand({ type: "assignMaterial", slotId: 1, materialAssetGuid: "lamp" });
+    await load(1);
+    pose(0, 1);
+    await frame();
+    expect(light()).toBeUndefined();
+    const release = await handle.acquireSceneSources({ materialDocuments: new Map([["lamp", lamp]]) }, {});
+    wear();
+    wear();
+    await frame();
+    expect(diagnostics).toEqual(["material.emitLight.late"]);
+    expect(light()).toBeUndefined();
+    await load(2, wear);
+    pose(100, 2);
+    await frame();
+    // Begin Play puts the player far from the Scene's own camera, under the picture that still covers the world.
+    (handle.scene.activeCamera as import("@babylonjs/core/Cameras/freeCamera").FreeCamera).position.set(0, 0, -500);
+    begin(2);
+    pose(100, 3);
+    await frame();
+    let shown = -1;
+    bindEmissiveLight(handle.scene, { setTexture: () => {}, setFloat3: () => {}, setFloat4: (...values: unknown[]) => { shown = values[4] as number; } } as never);
+    expect(shown).toBe(1);
+    await frame();
+    expect(light()).toMatchObject({ lights: 1, waiting: 0 });
+    expect(diagnostics).toEqual(["material.emitLight.late"]);
+    // A parameter a script sets gives the object a Material of its own, and changes its light; a second write does in place.
+    for (const value of [[1, 0, 0, 1], [0, 0, 1, 1]]) {
+      const { work } = light()!;
+      handle.applyCommand({ type: "setMaterialParameter", slotId: 1, materialAssetGuid: "lamp", parameterName: "Glow", parameter: { kind: "color", value } } as CommandMessage);
+      // The object keeps its picture until the Material of its own has its program.
+      for (let drawn = 0, turns = 0; drawn < 2; turns++) {
+        expect(turns).toBeLessThan(50);
+        await new Promise((resolve) => setImmediate(resolve));
+        clock.advance(20);
+        if ((await frame()).drew) drawn++;
+      }
+      expect(light()!.lights).toBe(1);
+      expect(light()!.work).toBeGreaterThan(work);
+    }
+    release();
+  });
 
   it("shows a loaded world only from the frame that applies the pose sent before its game began, and keeps its picture until then", async () => {
     const { handle, pose, frame, load, begin, worldShown } = loadedPlayView();

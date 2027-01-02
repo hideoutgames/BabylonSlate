@@ -1,7 +1,7 @@
 import { QUALITY_LEVELS } from "@haptic/core";
 import { materialFailureMessage, materialProgramFailure } from "@haptic/render/material-failures";
 import {
-  lowerMaterialDocumentCached, materializeMaterialInstance, normalizeMaterialDocument, normalizeMaterialFunctionDocument, normalizeMaterialInstanceDocument,
+  EMIT_LIGHT_MATERIAL_TEXTURES, lowerMaterialDocumentCached, materialTextureUnits, materializeMaterialInstance, normalizeMaterialDocument, normalizeMaterialFunctionDocument, normalizeMaterialInstanceDocument,
   resolveMaterialInstance, type MaterialDocument, type MaterialFunctionDocument, type MaterialSource,
 } from "@haptic/shader-graph";
 
@@ -10,10 +10,12 @@ import {
  * their program fail (the viewport, a preview or Play). Packaging compiles nothing itself, so a Material nothing has drawn
  * yet is not known to fail. A Material Instance is named only for a program of its own, which it has where it turns a
  * Static Switch: it shares every other with its Material.
+ * `contactHardening`: the project or a packaged Scene uses Contact Hardening shadows, which leave a Material one texture fewer.
  */
 export function materialPackageWarnings(
   assets: readonly { guid: string; type: string; name: string }[],
   payloadOf: (guid: string) => unknown,
+  contactHardening = false,
 ): string[] {
   const functions: Record<string, MaterialFunctionDocument> = {};
   for (const asset of assets) if (asset.type === "MaterialFunction") functions[asset.guid] = normalizeMaterialFunctionDocument(payloadOf(asset.guid), asset.name);
@@ -45,7 +47,19 @@ export function materialPackageWarnings(
     }
     return undefined;
   };
-  return assets.flatMap((asset) => {
+  /** The Materials a game with Emit Light draws without that light, for the textures they read. */
+  const crowded = (): string[] => {
+    const documents = assets.flatMap((asset) => { const source = asset.type === "Material" ? sourceOf(asset.guid) : null; return source?.kind === "material" ? [{ asset, document: source.document }] : []; });
+    if (!documents.some(({ document }) => document.emitLight?.enabled)) return [];
+    const room = EMIT_LIGHT_MATERIAL_TEXTURES - Number(contactHardening);
+    return documents.flatMap(({ asset, document }) => {
+      if ((document.domain !== "surface" && document.domain !== "landscape" && document.domain !== "decal") || document.shadingModel === "unlit") return [];
+      const lowered = lowerMaterialDocumentCached(document, functions), textures = lowered.ok ? materialTextureUnits(lowered.plan) : 0;
+      return textures > room
+        ? [`Material "${asset.name}" reads ${textures} textures, so it takes no light from Materials with Emit Light on: that needs ${room} or fewer.`] : [];
+    });
+  };
+  return [...crowded(), ...assets.flatMap((asset) => {
     const resolved = asset.type === "Material" || asset.type === "MaterialInstance" ? resolveMaterialInstance(asset.guid, sourceOf) : null;
     if (!resolved?.ok) return [];
     const known = new Set<string>(), instance = resolved.chain.length > 1;
@@ -55,5 +69,5 @@ export function materialPackageWarnings(
     const failure = instance ? ofMaterial ? undefined : failureOf(document, known) : ofMaterial;
     return failure?.length
       ? [`${materialFailureMessage(`${instance ? "Material Instance" : "Material"} "${asset.name}"`, failure, document, functions)}. Objects that use it draw a pink and black checkerboard in the game.`] : [];
-  });
+  })];
 }

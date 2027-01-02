@@ -97,14 +97,18 @@ async function packageGame(page: Page): Promise<Map<string, Uint8Array>> {
   return new Map(decodeProjectZip(new Uint8Array(await readFile((await (await download).path())!))).map(({ path, data }) => [path, data]));
 }
 
-/** Plays `game` in every host, one after the other, and returns what `drive` found in each. */
-export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: GameHost) => Promise<T>): Promise<Record<HostName, T>> {
-  const found = {} as Record<HostName, T>;
-  const host = (name: HostName, root: Page | FrameLocator, canvas: string, restart: () => Promise<void>, files: GameHost["files"] = null): GameHost => ({
+function gameHost(page: Page, name: HostName, root: Page | FrameLocator, canvas: string, restart: () => Promise<void>, files: GameHost["files"] = null): GameHost {
+  return {
     name, page, root, canvas: root.getByTestId(canvas), restart, files,
     said: (key) => root.getByTestId("print-overlay").getByText(new RegExp(`^${key}: `)),
     evaluate: (read, argument) => root.locator("body").evaluate((_body, [source, value]) => (new Function(`return (${source})`)() as (argument: unknown) => never)(value), [read.toString(), argument] as const) as never,
-  });
+  };
+}
+
+/** Plays `game` in every host, one after the other, and returns what `drive` found in each. */
+export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: GameHost) => Promise<T>): Promise<Record<HostName, T>> {
+  const found = {} as Record<HostName, T>;
+  const host = (name: HostName, root: Page | FrameLocator, canvas: string, restart: () => Promise<void>, files: GameHost["files"] = null) => gameHost(page, name, root, canvas, restart, files);
 
   await openProject(page, game, false);
   await expectPlayRefusedUntilTrusted(page, asked(game));
@@ -148,6 +152,19 @@ export async function inEveryHost<T>(page: Page, game: TestGame, drive: (host: G
     } finally { await server.close(); }
   }
   return found;
+}
+
+/** Plays `game` in the editor alone and returns what `drive` found there. */
+export async function inPlay<T>(page: Page, game: TestGame, drive: (host: GameHost) => Promise<T>): Promise<T> {
+  await openProject(page, game, false);
+  await expectPlayRefusedUntilTrusted(page, asked(game));
+  await trustProject(page);
+  await clickPlayAndWaitForOverlay(page);
+  return drive(gameHost(page, "Play", page, "play-canvas", async () => {
+    await page.getByTestId("play-overlay-close").click();
+    await expect(page.getByTestId("play-overlay")).toHaveCount(0);
+    await clickPlayAndWaitForOverlay(page);
+  }));
 }
 
 /** A Preview Build and both packages answer as Play does. */
