@@ -108,6 +108,11 @@ export function remapSceneStreamingReferences(
   if (!value || typeof value !== "object") return value;
   const source = value as Record<string, unknown>;
   if (source.$sceneValue === "reference" && typeof source.actorId === "string" && idMap.get(source.actorId) === null) return null;
+  // The rest of it names nothing of this Scene.
+  if (source.$sceneValue === "streamedReference") {
+    const streamingActorId = typeof source.streamingActorId === "string" ? idMap.get(source.streamingActorId) : undefined;
+    return streamingActorId === null ? null : streamingActorId === undefined ? source : { ...source, streamingActorId };
+  }
   const typedReference = typeof source.classId === "string"
     || source.kind === "objectRef";
   const referenceId = (id: string, component: boolean): string | null => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, createMeshComponent, createTimelineClip, normalizeScene, type SerializedScene } from "@haptic/core";
-import { ClassRegistry, createActorFromSerialized, EngineObject, hydrateScenePropertyReferences, MaterialObject, World, type Actor } from "@haptic/object-model";
+import { createActor, createDefaultSceneSettings, createMeshComponent, createTimelineClip, normalizeScene, parsePortalProperties, portalLinkValue, type SerializedScene } from "@haptic/core";
+import { ClassRegistry, createActorFromSerialized, EngineObject, forgetStreamedPortalLink, hydrateScenePropertyReferences, MaterialObject, World, type Actor } from "@haptic/object-model";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
 import { captureSimulationScene, type SimulationSceneCaptureInput, type SimulationSceneCaptureResult } from "./simulation-scene-capture";
 
@@ -63,6 +63,20 @@ describe("complete simulation scene capture", () => {
   it("keeps the normalized starting scene unchanged when authorable runtime state did not change", () => {
     const { input } = fixture();
     expect(complete(captureSimulationScene(input)).scene).toEqual(input.baseline);
+  });
+
+  it("keeps a Portal's link into a streamed Scene while that is away, and none once a script unlinked it", () => {
+    const linkTo = portalLinkValue({ streamingActorId: "cave", actorId: "door", componentId: "door-surface" });
+    const baseline = normalizeScene({ name: "Hall", viewportMode: "3d", settings: createDefaultSceneSettings(), folders: [], actors: [
+      createActor("cave", "Cave", { classId: "SceneStreamingActor", components: [{ id: "stream", classId: "SceneStreamingComponent", properties: { sceneGuid: "cave-scene" } }] }),
+      createActor("portal", "Portal", { components: [{ id: "surface", classId: "PortalComponent", properties: { ...parsePortalProperties({ linkTo }) } }] }),
+    ] });
+    const { world, actors } = load(baseline), surface = actors[1]!.components[0]!;
+    const kept = () => complete(captureSimulationScene({ ...fixture().input, world, baseline, sceneSettings: baseline.settings, assetExists: () => true })).scene.actors[1]!.components[0]!.properties.linkTo;
+    expect(surface.getVariable("linkTo")).toBeNull();
+    expect(kept()).toEqual(linkTo);
+    forgetStreamedPortalLink(surface);
+    expect(kept()).toBeNull();
   });
 
   it("keeps the authored SceneScript", () => {

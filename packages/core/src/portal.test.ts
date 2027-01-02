@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import { eulerDegreesToQuaternion } from "./euler";
 import type { Quat, Vec3 } from "./math-rng";
 import {
-  composePortalMaps, mapPortalPoint, mapPortalRotation, mapPortalVector, parsePortalProperties, portalDistance, portalEntry, portalFrame, portalLinkOf,
+  composePortalMaps, mapPortalPoint, mapPortalRotation, mapPortalVector, parsePortalProperties, portalDistance, portalEntry, portalFrame, portalLinkOf, portalLinkValue,
   portalLocalPoint, portalMap, portalPath, type PortalFrame, type PortalOpening,
 } from "./portal";
 import { normalizeScene } from "./scene";
+import { clearScenePropertyReferences, remapScenePropertyReferences } from "./scene-property-references";
+import { remapSceneStreamingReferences } from "./scene-streaming";
 
 const vec = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const yaw = (degrees: number): Quat => {
@@ -34,7 +36,7 @@ describe("portal authoring", () => {
   it("replaces invalid sizes and clamps the rest", () => {
     expect(parsePortalProperties({ width: 0, height: "tall", maxRecursion: 40, maxViewDistance: -5, resolutionScale: 0, materialGuid: "  " }))
       .toEqual({
-        enabled: true, linkTo: null, width: 200, height: 250, materialGuid: null, teleportEnabled: true, maxRecursion: 6, maxViewDistance: 0, resolutionScale: 0.1,
+        enabled: true, linkTo: null, linkBack: true, width: 200, height: 250, materialGuid: null, teleportEnabled: true, maxRecursion: 6, maxViewDistance: 0, resolutionScale: 0.1,
       });
     expect(parsePortalProperties({ maxRecursion: 1.6, teleportEnabled: false })).toMatchObject({ maxRecursion: 2, teleportEnabled: false });
   });
@@ -170,4 +172,21 @@ describe("a camera beside a portal", () => {
     const facing: PortalOpening[] = [{ frame: opening(vec(0, 0, 100)), link: 1 }, { frame: opening(vec(0, 0, 0), 180), link: 0 }];
     expect(portalPath(vec(0, 0, 50), vec(0, 0, 1050), looking, facing)!.passages.length).toBeLessThanOrEqual(4);
   });
+});
+
+it("stores a link into a streamed Scene by ids that no copy, paste or deletion of this Scene's actors takes for its own", () => {
+  const link = { streamingActorId: "cave", actorId: "door", componentId: "door-surface" }, stored = portalLinkValue(link);
+  expect(portalLinkOf(stored)).toEqual(link);
+  expect(parsePortalProperties({ linkTo: stored })).toMatchObject({ linkTo: stored, linkBack: true });
+  expect(portalLinkOf({ ...stored, streamedActor: "" })).toBeNull();
+  const own = { linkTo: portalLinkValue({ actorId: "door", componentId: "door-surface" }) }, into = { linkTo: stored };
+  const actors = new Map([["cave", "cave-2"], ["door", "door-2"]]), components = new Map([["door", new Map([["door-surface", "surface-2"]])]]);
+  expect(remapScenePropertyReferences(own, actors, components)).toEqual({ linkTo: portalLinkValue({ actorId: "door-2", componentId: "surface-2" }) });
+  const moved = { linkTo: portalLinkValue({ ...link, streamingActorId: "cave-2" }) };
+  expect(remapScenePropertyReferences(into, actors, components)).toEqual(moved);
+  expect(remapSceneStreamingReferences(into, actors, new Map([["door-surface", "surface-2"]]))).toEqual(moved);
+  // The Scene Streaming actor stays behind, or is deleted; an actor of this Scene with the same id as the other Portal's is neither.
+  expect(remapSceneStreamingReferences(into, new Map([["cave", null]]))).toEqual({ linkTo: null });
+  expect(clearScenePropertyReferences(into, new Set(["cave"]))).toEqual({ linkTo: null });
+  expect(clearScenePropertyReferences(into, new Set(["door"]))).toBe(into);
 });

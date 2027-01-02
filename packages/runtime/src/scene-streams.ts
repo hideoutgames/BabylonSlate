@@ -159,9 +159,9 @@ export class SceneStreams implements RuntimeSubsystem {
     return this.streams.get(streaming.guid);
   }
 
-  /** The Scene asset this streaming actor would load now. */
-  targetGuid(streaming: Actor): string {
-    return this.host.sceneGuid(String(this.streamingComponent(streaming)?.getVariable("sceneGuid") ?? ""));
+  /** The Scene asset this streaming actor would load now, or the one its Target Scene `named`. */
+  targetGuid(streaming: Actor, named?: string): string {
+    return this.host.sceneGuid(named ?? String(this.streamingComponent(streaming)?.getVariable("sceneGuid") ?? ""));
   }
 
   /** The actor is not streamed, or every stream containing it is Loaded. */

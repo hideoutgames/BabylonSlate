@@ -16,8 +16,15 @@ export const PORTAL_RANGES = {
   resolutionScale: { min: 0.1, max: 1 },
 } as const satisfies Record<string, ValueRange>;
 
-/** The portal a Link to names: a component of a Scene actor. */
-export type PortalLink = { actorId: string; componentId: string };
+/**
+ * The portal a Link to names: a component of a Scene actor. With `streamingActorId`, of the Scene that this Scene
+ * Streaming actor streams, by the ids it has there.
+ */
+export type PortalLink = { actorId: string; componentId: string; streamingActorId?: string };
+
+/** A Link to as it is stored. The ids inside a streamed Scene have names of their own: they are no actors of this Scene. */
+export type StoredPortalLink = { $sceneValue: "reference"; actorId: string; componentId: string } |
+  { $sceneValue: "streamedReference"; streamingActorId: string; streamedActor: string; streamedComponent: string };
 
 /** Authored data only. View targets, cameras and the surface belong to the view, travelers to the game worker. */
 export type PortalProperties = {
@@ -27,7 +34,9 @@ export type PortalProperties = {
    * keep it right; null leads nowhere. One way: the other portal's own Link to says where that one leads. A portal that
    * names itself turns back: what goes in comes out of the same opening.
    */
-  linkTo: ({ $sceneValue: "reference" } & PortalLink) | null;
+  linkTo: StoredPortalLink | null;
+  /** Linked with a portal of a streamed Scene, that one leads back here while its own Link to is none: it cannot name this Scene. */
+  linkBack: boolean;
   /** Opening size along the component's local X and Y; actor and component scale also apply. */
   width: number;
   height: number;
@@ -46,13 +55,18 @@ export type PortalProperties = {
 /** The portal a stored Link to names; null for none or anything malformed. */
 export function portalLinkOf(value: unknown): PortalLink | null {
   if (!value || typeof value !== "object") return null;
-  const { actorId, componentId } = value as Record<string, unknown>;
-  return typeof actorId === "string" && actorId && typeof componentId === "string" && componentId ? { actorId, componentId } : null;
+  const row = value as Record<string, unknown>, text = (entry: unknown): entry is string => typeof entry === "string" && entry !== "";
+  if (row.$sceneValue !== "streamedReference") return text(row.actorId) && text(row.componentId) ? { actorId: row.actorId, componentId: row.componentId } : null;
+  return text(row.streamingActorId) && text(row.streamedActor) && text(row.streamedComponent)
+    ? { streamingActorId: row.streamingActorId, actorId: row.streamedActor, componentId: row.streamedComponent } : null;
 }
 
 /** A Link to as a component stores it. */
 export function portalLinkValue(link: PortalLink | null): PortalProperties["linkTo"] {
-  return link ? { $sceneValue: "reference", actorId: link.actorId, componentId: link.componentId } : null;
+  if (!link) return null;
+  return link.streamingActorId
+    ? { $sceneValue: "streamedReference", streamingActorId: link.streamingActorId, streamedActor: link.actorId, streamedComponent: link.componentId }
+    : { $sceneValue: "reference", actorId: link.actorId, componentId: link.componentId };
 }
 
 export function parsePortalProperties(value: unknown): PortalProperties {
@@ -62,6 +76,7 @@ export function parsePortalProperties(value: unknown): PortalProperties {
   return {
     enabled: source.enabled !== false,
     linkTo: portalLinkValue(portalLinkOf(source.linkTo)),
+    linkBack: source.linkBack !== false,
     width: positive(source.width, 2 * UNITS_PER_METRE),
     height: positive(source.height, 2.5 * UNITS_PER_METRE),
     materialGuid: typeof source.materialGuid === "string" && source.materialGuid.trim() ? source.materialGuid.trim() : null,

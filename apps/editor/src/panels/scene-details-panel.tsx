@@ -53,6 +53,7 @@ import {
   isClassAssetType,
   variableOverrideKey,
   PORTAL_CLASS_ID,
+  portalLinkOf,
   portalLinkValue,
   holdsSearchWords,
   searchWords,
@@ -140,6 +141,7 @@ import {
 import { physicsConstraintTargets } from "../lib/physics-constraint-targets";
 import { classLabel as classMenuLabel } from "../lib/code-members";
 import { createActorDisplayNamesSelector } from "../lib/scene-actor-names";
+import { streamedSceneGuids, useStreamedPortals } from "../lib/use-streamed-portals";
 import { useRetainedValue } from "../lib/use-retained-value";
 import type { ComponentPropertyUpdate } from "../lib/component-property-row-helpers";
 import { particleParameterOverrideRows } from "../lib/particle-parameter-override-rows";
@@ -493,6 +495,11 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
   const actorDisplayNames = selectActorDisplayNames(scene);
   const pickingClass = actor?.components.find((component) => component.id === constraintTargetPick?.componentId)?.classId;
   const pickingCableTarget = pickingClass === "CableComponent", pickingPortalLink = pickingClass === PORTAL_CLASS_ID;
+  // Read while a Portal is chosen, or to name the one a selected Portal is linked with.
+  const streamedPortalActors = useMemo(() => new Set(pickingPortalLink ? streamedSceneGuids(scene).keys()
+    : selectedComponentOwners.flatMap((owner) => owner.components.flatMap((component) =>
+      component.classId === PORTAL_CLASS_ID ? portalLinkOf(component.properties.linkTo)?.streamingActorId ?? [] : []))), [pickingPortalLink, scene, selectedComponentOwners]);
+  const streamedPortals = useStreamedPortals(scene, actorDisplayNames, streamedPortalActors);
   const selectedParticleGuids = useMemo(
     () => particleSystemGuidsOf({ components: selectedComponentOwners.flatMap((entry) => entry.components) }),
     [selectedComponentOwners],
@@ -724,6 +731,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
       materialDomain: (guid) => materialDomains[guid],
       areaEmissionStatus,
       actorLabel: (targetId) => actorDisplayNames.get(targetId),
+      streamedPortals: streamedPortals.lookup,
       componentLayoutAxes: layoutActorsById
         ? (targetId, component) => {
             const target = layoutActorsById.get(targetId);
@@ -936,6 +944,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     materialDomains,
     areaEmissionStatus,
     actorDisplayNames,
+    streamedPortals,
     cableTargetComponents,
     classSaveGraphs,
     parentOf,
@@ -963,7 +972,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
     actor !== null && constraintTargetPick?.actorId === actor.id;
   const openConstraintTargets = useMemo((): SearchDialogItem[] | null => {
     if (!constraintPickerOpen || !scene || !actor) return null;
-    if (pickingPortalLink) return portalLinkItems(scene.actors, actorDisplayNames, constraintTargetPick!);
+    if (pickingPortalLink) return portalLinkItems(scene.actors, actorDisplayNames, constraintTargetPick!, streamedPortals.sources);
     const selected = new Set(selectedActors.map((entry) => entry.id));
     return [
       {
@@ -984,7 +993,7 @@ function AuthoringSceneDetailsPanel(_props: IDockviewPanelProps) {
             }))
         : physicsConstraintTargets(scene, actor.id, classLabel).filter((candidate) => !selected.has(candidate.id))),
     ];
-  }, [actor, actorDisplayNames, classLabel, constraintPickerOpen, constraintTargetPick, pickingCableTarget, pickingPortalLink, scene, selectedActors]);
+  }, [actor, actorDisplayNames, classLabel, constraintPickerOpen, constraintTargetPick, pickingCableTarget, pickingPortalLink, scene, selectedActors, streamedPortals]);
   const constraintTargetItems = useRetainedValue(openConstraintTargets, NO_SEARCH_ITEMS);
 
   if (!scene) {

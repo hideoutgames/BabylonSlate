@@ -175,7 +175,7 @@ export {
   type DebugInspectNode,
   type DebugInspectSnapshot,
 } from "./inspect-snapshot";
-export { hydrateScenePropertyReferences } from "./scene-property-values";
+export { forgetStreamedPortalLink, hydrateScenePropertyReferences, streamedPortalLinkOf, type StreamedPortalLink } from "./scene-property-values";
 export { sceneActorProvenance, sceneComponentProvenance } from "./scene-provenance";
 export {
   TICKABLE_OBJECT_INTERFACE_GUID,
