@@ -23,7 +23,7 @@ export function registryTextureExists(registry: Pick<AssetRegistry, "getByGuid">
   };
 }
 
-/** Whether Emit Light takes its color from an Emissive that only the GPU works out, so the Material gives off none. */
+/** Whether Emit Light takes its color from an Emissive it cannot read (`emittedLightColor`), so the Material gives off none. */
 export function emitsUnknownColor(plan: MaterialBuildPlan): boolean {
   return plan.emitLight?.source === "emissive" && emittedLightColor(plan) === null;
 }
@@ -34,11 +34,11 @@ function emitLightDiagnostics(plan: MaterialBuildPlan): MaterialDiagnostic[] {
   const rows: MaterialDiagnostic[] = [], textures = materialTextureUnits(plan);
   if (emitsUnknownColor(plan)) rows.push({
     severity: "warning", code: "material.emitLight.color",
-    message: "Emit Light finds no color: a texture, Time or another value of each pixel decides Emissive. Set Light Color to Custom and pick one.",
+    message: "Emit Light cannot read a color from this Emissive, so the Material gives off no light. Set Light Color to Custom and pick one.",
   });
   if (plan.shadingModel !== "unlit" && textures > EMIT_LIGHT_MATERIAL_TEXTURES) rows.push({
     severity: "warning", code: "material.emitLight.textures",
-    message: `This Material reads ${textures} textures, so it gives off light and takes none from other Materials: that needs ${EMIT_LIGHT_MATERIAL_TEXTURES} or fewer.`,
+    message: `This Material reads ${textures} textures, so it gives off light and takes none from other Materials: that needs ${EMIT_LIGHT_MATERIAL_TEXTURES} or fewer (${EMIT_LIGHT_MATERIAL_TEXTURES - 1} with Contact Hardening shadows).`,
   });
   return rows;
 }

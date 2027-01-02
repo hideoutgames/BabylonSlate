@@ -149,17 +149,34 @@ function resolveTextureReads(operations: readonly MaterialOperation[]): void {
   }
 }
 
-/** The most textures a lit Material's graph can read and still take the light of Materials with Emit Light: WebGL2 promises sixteen, and the lighting takes seven with that light. */
+/** The most textures a lit Material's graph can read and still take the light of Materials with Emit Light: WebGL2 promises sixteen, and the lighting takes seven with that light. One fewer under Contact Hardening, which reads the shadows once more. */
 export const EMIT_LIGHT_MATERIAL_TEXTURES = 9;
 
-/** How many textures a surface program of `plan` reads for its graph: each source once for each way it is read, and each scene buffer. */
-export function materialTextureUnits({ operations, bufferRequirements: { sceneColor, sceneDepth, sceneNormal } }: Pick<MaterialBuildPlan, "operations" | "bufferRequirements">): number {
-  let units = Number(sceneColor) + Number(sceneDepth) + Number(sceneNormal);
+/** The textures the water nodes read beyond the water's own displacement: each once, however many nodes share it. */
+const WATER_NODE_TEXTURES: Readonly<Record<string, readonly string[]>> = {
+  "input.waterWaves": ["host", "surface"],
+  "input.waterFoam": ["field", "contact", "pattern"],
+  "input.waterDepthFade": ["field", "contact", "scene"],
+  "input.waterSceneColor": ["field", "contact", "scene", "pattern"],
+  "input.waterReflection": ["field", "contact", "scene", "pattern", "environment", "planar"],
+};
+
+/**
+ * How many textures the fragment program of `plan` can read beside the lighting's: each source once for each way it is
+ * read, each scene buffer, what its nodes bring, and a decal's own scene depth. `material-texture-units.test.ts` holds it
+ * to what every node's program declares.
+ */
+export function materialTextureUnits({ domain, operations, bufferRequirements: { sceneColor, sceneDepth, sceneNormal } }: Pick<MaterialBuildPlan, "domain" | "operations" | "bufferRequirements">): number {
+  let units = Number(sceneColor) + Number(sceneDepth) + Number(sceneNormal) + Number(domain === "decal");
+  const water = new Set<string>();
   for (const operation of operations) {
-    if (operation.nodeType === "input.mirrorReflection") units++;
+    for (const texture of WATER_NODE_TEXTURES[operation.nodeType] ?? []) water.add(texture);
+    // The reflection, and the environment where it holds no sky.
+    if (operation.nodeType === "input.mirrorReflection") units += 2;
+    else if (operation.nodeType === "input.environmentSample") units++;
     else if (materialNodeTakesTextureAsset(operation.nodeType) && !operation.inputs.texture) units += materialTextureReads(operation).length;
   }
-  return units;
+  return units + water.size;
 }
 
 export interface MaterialCostFeatures {

@@ -953,7 +953,7 @@ function emitLightRows(document: MaterialDocument, commit: (next: MaterialDocume
   rows.push({
     id: "emitLightSource", kind: "enum", label: "Light Color", value: light.source, defaultValue: defaults.source,
     options: [{ value: "emissive", label: "From Emissive" }, { value: "custom", label: "Custom" }],
-    ...(unknown ? { status: "Emissive differs from pixel to pixel: choose Custom." } : {}),
+    ...(unknown ? { status: "Emit Light cannot read this Emissive: choose Custom." } : {}),
     onChange: (source) => set({ source: source === "custom" ? "custom" : "emissive" }),
   });
   if (light.source === "custom") rows.push({

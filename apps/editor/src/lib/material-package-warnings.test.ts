@@ -63,5 +63,10 @@ describe("materialPackageWarnings", () => {
     const lamp = { ...createDefaultMaterialDocument("Lamp"), emitLight: { enabled: true, source: "custom", color: [1, 1, 1], intensity: 1, range: 500 } } satisfies MaterialDocument;
     expect(named({ rock, lamp: { ...lamp, emitLight: { ...lamp.emitLight, enabled: false } } })).toEqual([]);
     expect(named({ rock, lamp })).toEqual(['Material "rock"']);
+    // Contact Hardening shadows leave room for one fewer.
+    const nine = { ...rock, nodes: rock.nodes.filter(({ id }) => id !== "s0"), edges: rock.edges.filter(({ sourceNodeId }) => sourceNodeId !== "s0") };
+    const documents: Record<string, MaterialDocument> = { nine, lamp }, assets = Object.keys(documents).map((guid) => ({ guid, name: guid, type: "Material" }));
+    expect(materialPackageWarnings(assets, (guid) => documents[guid])).toEqual([]);
+    expect(materialPackageWarnings(assets, (guid) => documents[guid], true)).toEqual([expect.stringMatching(/^Material "nine" reads 9 textures.* 8 or fewer\.$/)]);
   });
 });
