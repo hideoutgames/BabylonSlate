@@ -135,9 +135,11 @@ class DrawableMeshes {
   /** Compares the list with a full filter of the Scene's meshes; heals and counts a difference. */
   private check(): void {
     const full = this.scratch;
-    full.length = 0;
     const { meshes } = this.scene;
-    for (let index = 0; index < meshes.length; index += 1) if (listed(meshes[index]!)) full.push(meshes[index]!);
+    // Written over and then cut, here and in `rebuild`: emptied first, a list would give up its room.
+    let count = 0;
+    for (let index = 0; index < meshes.length; index += 1) if (listed(meshes[index]!)) full[count++] = meshes[index]!;
+    full.length = count;
     this.work.checks += 1;
     const list = this.list;
     let same = full.length === list.length;
@@ -157,7 +159,8 @@ class DrawableMeshes {
       this.work.misordered += misordered;
       this.rebuild();
     }
-    full.length = 0;
+    // It keeps no mesh that has gone.
+    full.fill(undefined as unknown as AbstractMesh);
   }
 }
 

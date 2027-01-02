@@ -87,11 +87,12 @@ function markBlendChange(scene: Scene, meshes: readonly AbstractMesh[]): void {
 /** Draws `binding` with its current own style and inherited multiplier, telling the journal and readiness of the change. */
 function restyle(binding: VisualStyleBinding, root: AbstractMesh, before: number): void {
   composeStyle(binding);
-  if (binding.tinted) for (const tint of binding.tinted) composeLetterTint(tint);
+  const { tinted, meshes } = binding;
+  if (tinted) for (let index = 0; index < tinted.length; index += 1) composeLetterTint(tinted[index]!);
   // Each of its meshes draws the new style: the render change journal hears of each, as a style change.
-  for (const mesh of binding.meshes) noteRenderChange(mesh, RenderChange.Style);
+  for (let index = 0; index < meshes.length; index += 1) noteRenderChange(meshes[index]!, RenderChange.Style);
   // Only this component's own meshes can blend differently now.
-  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markBlendChange(root.getScene(), binding.meshes);
+  if ((before < 1) !== (binding.style.opacity * binding.style.tint[3] < 1)) markBlendChange(root.getScene(), meshes);
 }
 
 /**

@@ -463,7 +463,7 @@ export class LayerDrawList {
     }
     if (cameraMoved) {
       // The frustum and every distance to the camera: no readiness answer moves.
-      for (const entry of this.entries.values()) this.reread(renderer, entry, false);
+      for (let index = 0; index < this.walked.length; index += 1) this.reread(renderer, this.walked[index]!, false);
       this.markAll();
     } else {
       named.forEach((kinds, mesh) => {
@@ -547,7 +547,7 @@ export class LayerDrawList {
     this.notReady.clear();
     this.polled.clear();
     this.blocked = 0;
-    for (const mesh of meshes) this.entries.set(mesh, this.create(renderer, mesh));
+    for (let index = 0; index < meshes.length; index += 1) this.entries.set(meshes[index]!, this.create(renderer, meshes[index]!));
     this.walkEntries();
     this.markAll();
     this.work.fullReads += 1;
@@ -556,24 +556,31 @@ export class LayerDrawList {
   /** The drawable list changed: new meshes are read, gone ones dropped, and every list follows its new order. */
   private syncEntries(renderer: ObjectRenderer, meshes: readonly AbstractMesh[]): void {
     const stamp = this.stamp;
-    for (const mesh of meshes) {
-      const entry = this.entries.get(mesh);
+    for (let index = 0; index < meshes.length; index += 1) {
+      const mesh = meshes[index]!, entry = this.entries.get(mesh);
       if (entry) entry.seen = stamp;
       else this.entries.set(mesh, this.create(renderer, mesh));
     }
-    for (const [mesh, entry] of this.entries) {
-      if (entry.seen === stamp) continue;
-      this.forget(entry);
-      this.entries.delete(mesh);
-    }
+    this.entries.forEach(this.dropUnseen);
     this.walkEntries();
     this.markAll();
   }
 
+  private readonly dropUnseen = (entry: Entry, mesh: AbstractMesh): void => {
+    if (entry.seen === this.stamp) return;
+    this.forget(entry);
+    this.entries.delete(mesh);
+  };
+
+  /** Written over and then cut: emptied first, the list would give up its room. */
   private walkEntries(): void {
-    this.walked.length = 0;
-    for (const entry of this.entries.values()) this.walked.push(entry);
+    this.walkedCount = 0;
+    this.entries.forEach(this.walkEntry);
+    this.walked.length = this.walkedCount;
   }
+
+  private walkedCount = 0;
+  private readonly walkEntry = (entry: Entry): void => { this.walked[this.walkedCount++] = entry; };
 
   private create(renderer: ObjectRenderer, mesh: AbstractMesh): Entry {
     const entry: Entry = {
@@ -747,8 +754,11 @@ export class LayerDrawList {
   }
 
   private markAll(): void {
-    for (const list of this.lists.values()) list.dirty = true;
-    for (const entry of this.entries.values()) for (const part of entry.parts) this.mark(part.key);
+    for (let index = 0; index < this.made.length; index += 1) this.made[index]!.dirty = true;
+    for (let index = 0; index < this.walked.length; index += 1) {
+      const { parts } = this.walked[index]!;
+      for (let step = 0; step < parts.length; step += 1) this.mark(parts[step]!.key);
+    }
   }
 
   /**

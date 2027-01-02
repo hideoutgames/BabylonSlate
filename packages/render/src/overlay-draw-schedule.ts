@@ -206,7 +206,8 @@ export class DrawSchedule {
     const { members, followers, open, waiting, seats } = this;
     this.steps -= 2 * (members.starts[kind + 1]! - members.starts[kind]!);
     let frees = 0;
-    for (const count of [1, -1]) {
+    // Counted as if they went, and then put back.
+    for (let count = 1; count >= -1; count -= 2) {
       for (let at = members.starts[kind]!; at < members.starts[kind + 1]!; at += 1) {
         const draw = members.items[at]!;
         if (seats[draw]! >= 0 || !open[draw]) continue;

@@ -112,7 +112,7 @@ export function uiControl2DFraction(value: number, properties: Pick<UIControl2DP
 
 /** A Slider's or Range Slider's thumb: its length along the track, and how far its center travels, inside the track at both ends. */
 export function uiControl2DThumb({ orientation, width, height }: Pick<UIControl2DProperties, "orientation" | "width" | "height">): { size: number; travel: number } {
-  const [length, cross] = orientation === "vertical" ? [height, width] : [width, height];
+  const vertical = orientation === "vertical", length = vertical ? height : width, cross = vertical ? width : height;
   const size = Math.min(cross * 0.8, length * 0.1);
   return { size, travel: length - size };
 }
@@ -193,7 +193,7 @@ export function parseUIControl2DProperties(classId: string, source: Partial<UICo
   const range = { min, max, step };
   const lower = clampUIControl2DValue(finite(source.lowerValue, min), range);
   const upper = clampUIControl2DValue(finite(source.upperValue, max), range);
-  const options = Array.isArray(source.options) ? source.options.filter((option): option is string => typeof option === "string") : [];
+  const options = Array.isArray(source.options) && source.options.length > 0 ? source.options.filter((option): option is string => typeof option === "string") : [];
   const maxLength = numberInRange(source.maxLength, 0, UI_CONTROL_2D_RANGES.maxLength);
   const inputType = parseUITextInputType(source.inputType);
   const compact = classId === "2DCheckboxComponent" || classId === "2DRadioButtonComponent";

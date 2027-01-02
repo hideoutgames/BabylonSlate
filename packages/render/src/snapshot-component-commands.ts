@@ -2,7 +2,7 @@ import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import type { CommandMessage } from "@haptic/bridge";
-import { parseOverlayVisualStyle, type Transform } from "@haptic/core";
+import { parseOverlayVisualStyle, type OverlayVisualStyle, type Transform } from "@haptic/core";
 import { shouldFreezeStaticWorldMatrix } from "./scene-loader";
 import { updateText2DAppear, updateText2DLetterPoses } from "./text2d-mesh";
 import { uiControl2DMesh } from "./ui-controls2d-mesh";
@@ -260,10 +260,13 @@ export function applyOverlayVisualStyleCommand(binding: SnapshotSceneBinding, co
   if (part) part.overlayStyle = style;
   const live = binding.meshes.get(command.slotId);
   const prepared = pendingVisualReplacements.get(binding)?.get(command.slotId);
-  for (const root of prepared && prepared !== live ? [live, prepared] : [live]) {
-    const mesh = root && playVisualComponents.get(root)?.get(command.componentId);
-    if (mesh && !mesh.isDisposed()) applyOverlayVisualStyle(mesh, style);
-  }
+  styleVisual(live, command.componentId, style);
+  if (prepared && prepared !== live) styleVisual(prepared, command.componentId, style);
+}
+
+function styleVisual(root: Mesh | undefined, componentId: string, style: OverlayVisualStyle): void {
+  const mesh = root && playVisualComponents.get(root)?.get(componentId);
+  if (mesh && !mesh.isDisposed()) applyOverlayVisualStyle(mesh, style);
 }
 
 /** A Sprite's new Tint or flips (`setSpriteLook`): its live and prepared visuals draw with them, unrebuilt. */

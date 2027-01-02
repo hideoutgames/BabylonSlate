@@ -63,7 +63,7 @@ import { createDepthTextureTarget } from "./depth-texture-target";
 import { isPostProcessPanelResult, POST_PROCESS_PANEL_ENTRY_ID, postProcessPanelResultName, ScenePostProcessPanels, type PostProcessPanelView } from "./post-process-panels";
 import type { TargetCamera } from "@babylonjs/core/Cameras/targetCamera";
 import { normalizeUpdateRate, updateRateInterval, type LayerComponentHost } from "@haptic/core";
-import { captureDrawnCameraView } from "./drawn-camera-view";
+import { emptyDrawnCameraView, readDrawnCameraView } from "./drawn-camera-view";
 import {
   createLayerHostTarget, cursorRayOf, generateLayerHostMips, LayerComponentQuad, LayerComponentScreenBackground, layerHostScreenView, layerQuadHit, nodeWorldPose,
   releaseLayerHostTarget, type LayerHostTarget,
@@ -2115,10 +2115,13 @@ function commandCanvas(command: SceneLayerCreateCommand): SceneLayerRect {
   };
 }
 
-/** The view the world draws through `camera`, as Layer Components are placed in it. */
+/** The view the world draws through `camera`, as Layer Components are placed in it: one kept object, written anew each time it is asked. */
 function worldView(camera: Camera): CameraView {
-  return { ...captureDrawnCameraView(camera, -1), twoD: fitsOrthographicDepth(camera) };
+  readDrawnCameraView(camera, -1, scratchWorldView);
+  scratchWorldView.twoD = fitsOrthographicDepth(camera);
+  return scratchWorldView;
 }
+const scratchWorldView = { ...emptyDrawnCameraView(), twoD: false };
 
 /** A World Layer Component's hosted layer: drawn into its own target, never on the output. */
 function isWorldHost(layer: LayerRecord): boolean {
