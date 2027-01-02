@@ -48,6 +48,6 @@ The engine has none: no sight, hearing or other perception. There was nothing to
 
 ## Checks
 
-All near tests of navigation, Behaviour Trees and Move To passed after the fix: 296. Tooling passed 316 of 316, and types, eslint and public hygiene are clean. Before the fix, five runs in a row passed with all three browser tests, apart from two starts that my own time limit had stopped before any test began. Five runs at the new head are going on.
+All near tests of navigation, Behaviour Trees and Move To passed after the fix: 296. Tooling passed 316 of 316, and types, eslint and public hygiene are clean. All three browser tests passed in five runs in a row at the head above.
 
 Skills used: writing-tests, wait-efficiently.
