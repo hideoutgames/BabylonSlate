@@ -7,12 +7,16 @@ import { parseNavMeshActorSettings, type NavMeshActorSettings } from "./settings
 import { NavTileBuilder, tileBorderCells, type BuiltTile } from "./tile-builder";
 import { NavTileDemand, NavTileGrid, tileKey, tileX, tileZ, type NavTile, type NavTileLimits } from "./tile-grid";
 import { NavTileInput, type NavTileSource } from "./tile-input";
+import { warmUpTile } from "./warm-up";
 import { NAV_UNITS_PER_METRE, type NavDetour, type NavigationBackend, type NavPoint, type NavTileData } from "./types";
 
 /** How far from the ground a walk may start or end, as the backend looks for both (`QUERY_EXTENTS`). */
 const QUERY_REACH = 4 * NAV_UNITS_PER_METRE;
 /** Detour counts areas to 63, which Recast has for ground without a price, and 0 is none. */
 const MAX_COST_AREAS = 62;
+
+/** The Recast module whose first use is over (`warmUp`): one that is loaded anew starts from nothing. */
+let warmed: unknown = null;
 
 /**
  * Why a part of a Dynamic NavMesh has no ground, told once each: the level has more tiles than the mesh has places for,
@@ -158,6 +162,16 @@ export class DynamicNavMesh {
   private withinHeights(source: NavTileSource): boolean {
     const { plane, bakeBoundsEnabled, bakeBoundsMin: a, bakeBoundsMax: b } = this.settings;
     return plane === "xy" || !bakeBoundsEnabled || (source.minY <= Math.max(a.y, b.y) && source.maxY >= Math.min(a.y, b.y));
+  }
+
+  /**
+   * Builds `DYNAMIC_NAVMESH.warmTiles` made-up tiles among dense Models and throws them away, once in a session, so that
+   * the first real ones cost no more than later ones. To be done before the game is shown.
+   */
+  *warmUp(): Generator<void, void, unknown> {
+    if (warmed === Raw.Module) return;
+    warmed = Raw.Module;
+    for (let tile = 0; tile < DYNAMIC_NAVMESH.warmTiles; tile++) yield* warmUpTile(this.builder, this.input, this.grid.start, this.grid.side, this.config.cs);
   }
 
   /** Builds up to `count` waiting tiles in the order `demand` gives, and returns how many. */

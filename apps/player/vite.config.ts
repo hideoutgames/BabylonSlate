@@ -25,6 +25,8 @@ const bundledPackages = bundledPackagesReport({
 });
 /** Platform modules of this build's page and worker, each in its own file that packaging can leave out. */
 const platformModuleState = createPlatformModules();
+/** Whether the check of the Dynamic NavMesh's file has seen the game's worker. */
+const dynamicNavMeshFileState = { runtime: false };
 /** npm packages only the iOS and Android games load (through the `vfs` platform modules): web and desktop games leave them out. */
 const PLATFORM_PACKAGES = {
   "@capacitor/core": "WITH_MOBILE",
@@ -122,6 +124,7 @@ export default defineConfig({
     inertCameraInputs(),
     nothingImportsPlayerBack(),
     nothingOfTheEditor(),
+    dynamicNavMeshFile(dynamicNavMeshFileState, { whole: true }),
     platformModules(platformModuleState, { writeList: true, packages: PLATFORM_PACKAGES }),
   ],
   build: {
@@ -159,7 +162,7 @@ export default defineConfig({
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
       nothingOfTheEditor(),
-      dynamicNavMeshFile(),
+      dynamicNavMeshFile(dynamicNavMeshFileState, { whole: false }),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

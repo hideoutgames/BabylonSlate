@@ -69,6 +69,25 @@ describe("a tile", () => {
     return result.success && result.data ? result.data.toTypedArray() as Uint8Array : null;
   }
 
+  it("builds made-up tiles once before the game is shown, keeps nothing of them, and builds the same after", async () => {
+    await initNavigation();
+    const backend = createNavigationBackend(), warm = new DynamicNavMesh(backend, { type: "dynamic" }, () => { throw new Error("A made-up tile is no fault of the level."); });
+    const { builder } = warm as unknown as { builder: { build(input: { triangleCount: number }, ...rest: unknown[]): unknown } }, made: [number, unknown][] = [], build = builder.build.bind(builder);
+    builder.build = (input, ...rest) => { const count = input.triangleCount, tile = build(input, ...rest); made.push([count, tile]); return tile; };
+    const freed = vi.spyOn(Raw, "destroy");
+    let turns = 0;
+    for (const work = warm.warmUp(); !work.next().done;) turns++;
+    // Each as dense as a room of dense Models, with room between them for the loading screen.
+    expect([made.length, made.every(([count, tile]) => count > 2000 && tile !== null && tile !== "polygons"), turns > made.length]).toEqual([DYNAMIC_NAVMESH.warmTiles, true, true]);
+    expect(made.every(([, tile]) => freed.mock.calls.some(([object]) => object === tile))).toBe(true);
+    freed.mockRestore();
+    expect([warm.built, warm.cost, warm.changes, warm.waiting, warm.building]).toEqual([0, 0, 0, 0, false]);
+    // Another Scene of the same session.
+    expect(warm.warmUp().next().done).toBe(true);
+    warm.dispose();
+    backend.dispose();
+  });
+
   it("is byte for byte the one Recast's own generator makes, one after the other from the same buffers", () => {
     const builder = new NavTileBuilder(config, 0, 32, 512), input = new NavTileInput(), border = tileBorderCells(config) * 20;
     const sources = parts.map(({ positions, indices }) => new NavTriangleSource(positions, indices));

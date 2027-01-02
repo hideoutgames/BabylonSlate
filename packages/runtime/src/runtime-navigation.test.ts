@@ -253,6 +253,52 @@ describe("RuntimeNavigation", () => {
       } finally { f.runtime.stop(); }
     });
 
+    it("asks as often, and for as few agents at once, at 30 and at 120 frames a second as at 60", async () => {
+      const asked = async (frames: number) => {
+        const f = await follow(Array.from({ length: 10 }, (_, index) => [-8 * M, 0, (index - 5) * M]), await generateNavMesh(ground));
+        try {
+          f.to(7);
+          f.runtime.frame(1 / frames);
+          let all = 0, most = 0;
+          for (let frame = 1; frame <= 2 * frames; frame++) {
+            const before = f.findPath.mock.calls.length;
+            f.to(5 + 2 * Math.cos(frame / frames), 2 * Math.sin(frame / frames));
+            f.runtime.frame(1 / frames);
+            all += f.findPath.mock.calls.length - before;
+            most = Math.max(most, f.findPath.mock.calls.length - before);
+          }
+          return { all, most };
+        } finally { f.runtime.stop(); }
+      };
+      // Each of the ten asks four times in two seconds. A frame of 30 holds the turns of two agents.
+      expect([await asked(30), await asked(60), await asked(120)]).toEqual([{ all: 40, most: 2 }, { all: 40, most: 1 }, { all: 40, most: 1 }]);
+    });
+
+    it("gives a walk without a way up after the same game time at 30, 60 and 120 frames a second", async () => {
+      const ended = async (frames: number) => {
+        const f = await follow([[-0.7 * M, 0, 0]], cracked), step = async () => { f.runtime.frame(1 / frames); await Promise.resolve(); await Promise.resolve(); };
+        try {
+          await step();
+          f.to(5);
+          for (let frame = 0; !f.lastResult() && frame < 10 * frames; frame++) await step();
+          // It stands at the crack now, so this time it never sets out.
+          f.to(5);
+          let frame = 0;
+          while (!f.lastResult() && frame < 10 * frames) { await step(); frame++; }
+          return { result: f.lastResult(), seconds: frame / frames };
+        } finally { f.runtime.stop(); }
+      };
+      const sixty = await ended(60);
+      expect(sixty.result).toBe("Failed");
+      expect(Math.abs(sixty.seconds - 0.5)).toBeLessThan(0.07);
+      for (const frames of [30, 120]) {
+        const other = await ended(frames);
+        expect(other.result).toBe("Failed");
+        // An outcome is told in the frame after.
+        expect(Math.abs(other.seconds - sixty.seconds), `${frames}: ${other.seconds}, 60: ${sixty.seconds}`).toBeLessThan(0.07);
+      }
+    });
+
     it("warns within half a second of the target leaving for ground no route reaches, and ends Failed at the end of the way", async () => {
       const f = await follow([[-6 * M, 0, 0]], cracked);
       try {

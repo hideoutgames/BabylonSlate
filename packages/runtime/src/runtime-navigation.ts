@@ -112,7 +112,7 @@ interface AgentWalk extends NavPoint {
   revision: number;
   /** The agent has moved toward it, so a later stop is the end of its path. */
   moved: boolean;
-  /** Ticks it has stood still in a row. */
+  /** Seconds of game time it has stood still in a row. */
   still: number;
   /** Seconds of game time it has, while its way is not known. */
   stood: number;
@@ -222,9 +222,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   private readonly warned = new Set<string>();
   /** Each actor's last route check (`checkRoute`): the destination, over which backend and navmesh revision, and when. */
   private readonly routeChecks = new Map<string, {
-    nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean | null; tick: number; turn: number;
+    nav: NavigationBackend; revision: number; x: number; y: number; z: number; reachable: boolean | null; time: number; turn: number;
   }>();
-  /** Deals out the ticks at which agents following a target ask for their routes (`followedRoute`). */
+  /** Deals out the moments at which agents following a target ask for their routes (`followedRoute`). */
   private nextRouteTurn = 0;
   /** Graph Move to requests by handle, until their On Finished has its result. */
   private readonly moveRequests = new Map<number, MoveRequest>();
@@ -265,7 +265,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** The length of the last crowd step. */
   private crowdSeconds = 0;
   /** The Dynamic NavMesh the view last got: the tiles built by then, and when (`emitGround`). */
-  private shownGround = { built: 0, tick: 0 };
+  private shownGround = { built: 0, time: 0 };
   /** The Dynamic blockers the view last got, and when (`emitNavBlockers`). */
   private shownNavBlockers = "";
   private lastNavBlockersMs = -Infinity;
@@ -608,7 +608,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /**
    * `checkRoute` for a new destination. A target followed with a Move to each tick moves it in small steps, for which
-   * the route is asked every `ROUTE_CHECK_TICKS` and is null in between; each agent has its own turn, so a crowd sent
+   * the route is asked every `ROUTE_CHECK_SECONDS` and is null in between; each agent has its own turn, so a crowd sent
    * together does not ask in one tick.
    */
   private followedRoute(nav: NavigationBackend, actor: Actor, agentId: string, destination: NavPoint): boolean | null {
@@ -619,8 +619,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (last && from && last.nav === nav && (building || last.revision === nav.navMeshRevision()) &&
       (building || last.x !== destination.x || last.y !== destination.y || last.z !== destination.z) &&
       Math.hypot(destination.x - from.x, destination.y - from.y, destination.z - from.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) {
-      const round = (tick: number) => Math.floor((tick + last.turn) / ROUTE_CHECK_TICKS);
-      if (round(this.host.tickIndex()) === round(last.tick)) return null;
+      const round = (time: number) => wholeTimes(time + last.turn, ROUTE_CHECK_SECONDS);
+      if (round(this.host.gameTimeSeconds()) === round(last.time)) return null;
     }
     return this.checkRoute(nav, actor, agentId, destination);
   }
@@ -646,7 +646,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (reachable) this.groundWalks?.walked(actor.guid, route);
     this.routeChecks.set(actor.guid, {
       nav, revision, x: destination.x, y: destination.y, z: destination.z, reachable,
-      tick: this.host.tickIndex(), turn: last?.turn ?? this.nextRouteTurn++ % ROUTE_CHECK_TICKS,
+      time: this.host.gameTimeSeconds(), turn: last?.turn ?? (this.nextRouteTurn++ % ROUTE_TURNS) / ROUTE_TURNS * ROUTE_CHECK_SECONDS,
     });
     if (reachable === false) this.warnMove(actor, "nav.unreachable");
     return reachable;
@@ -750,9 +750,9 @@ export class RuntimeNavigation implements RuntimeSubsystem {
     if (Math.hypot(position.x - walk.x, position.z - walk.z) <= DEFAULT_MOVE_TO_ACCEPT_RADIUS) return "Success";
     if (!nav.agentOnNavMesh(agentId)) {
       // A blocker covers its ground. It goes on once that is free again (`returnToGround`).
-      walk.still += 1;
+      walk.still += this.crowdSeconds;
       if (walk.reachable === null) walk.stood += this.crowdSeconds;
-      if (walk.still === MOVE_STILL_TICKS) this.warnMove(actor, "nav.agent_off_navmesh");
+      if (wholeTimes(walk.still, MOVE_STILL_SECONDS) === 1) this.warnMove(actor, "nav.agent_off_navmesh");
       return null;
     }
     // Detour lets the agent of a target it dropped walk on the way it was heading.
@@ -764,15 +764,17 @@ export class RuntimeNavigation implements RuntimeSubsystem {
       walk.still = walk.stood = 0;
       return null;
     }
-    walk.still += 1;
+    const stood = wholeTimes(walk.still, MOVE_STILL_SECONDS);
+    walk.still += this.crowdSeconds;
+    const asks = wholeTimes(walk.still, MOVE_STILL_SECONDS) > stood;
     if (walk.reachable === null) walk.stood += this.crowdSeconds;
     // Without a route it has stopped at the end of its partial path, or was never able to leave. With one it waits its
     // turn in the crowd; that, and being stranded, only a change of the navmesh can end, so it is asked now and then.
     const revision = nav.navMeshRevision();
-    if (walk.reachable || walk.stranded ? walk.still % MOVE_STILL_TICKS !== 0 || walk.revision === revision
-      : !walk.moved && walk.still <= MOVE_STILL_TICKS) return null;
+    if (walk.reachable || walk.stranded ? !asks || walk.revision === revision
+      : !walk.moved && walk.still <= MOVE_STILL_SECONDS + TIME_ROUNDING) return null;
     // Each tile built is a new navmesh to ask about, so a walk that may yet get a route asks now and then, not every tick.
-    if (walk.reachable === null && this.groundWalks && walk.still % MOVE_STILL_TICKS !== 0) return null;
+    if (walk.reachable === null && this.groundWalks && !asks) return null;
     const kept = walk.reachable === null && walk.revision === revision;
     walk.revision = revision;
     walk.reachable = this.checkRoute(nav, actor, agentId, walk);
@@ -1594,15 +1596,15 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private groundBytes(ground: NavigationGround): Uint8Array {
-    this.shownGround = { built: ground.mesh.built, tick: this.host.tickIndex() };
+    this.shownGround = { built: ground.mesh.built, time: this.host.gameTimeSeconds() };
     return ground.mesh.bytes();
   }
 
-  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once in 60 ticks at most. */
+  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once a second of game time at most. */
   private emitGround(): void {
     const { ground, navSceneGuid, shownGround } = this;
     if (!this.showNav || !ground || navSceneGuid === null) return;
-    if (ground.mesh.built === shownGround.built || this.host.tickIndex() - shownGround.tick < 60) return;
+    if (ground.mesh.built === shownGround.built || wholeTimes(this.host.gameTimeSeconds() - shownGround.time, SHOWN_GROUND_SECONDS) < 1) return;
     this.host.emit({ type: "setShowNav", enabled: true, navmesh: this.groundBytes(ground) });
   }
 
@@ -1677,10 +1679,18 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 const DEFAULT_MOVE_TO_ACCEPT_RADIUS = 0.75 * UNITS_PER_METRE;
 /** Below this horizontal speed (world units per second) an agent on a partial path has stopped at its end. */
 const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
-/** An agent with no route that has not started moving after this many ticks never will, and one that stands this long asks for its route again. */
-const MOVE_STILL_TICKS = 30;
-/** How often a Move to that follows a moving target asks whether a route still leads there. */
-const ROUTE_CHECK_TICKS = 30;
+/** An agent with no route that has not started moving after this long never will, and one that stands this long asks for its route again. Game time, as the crowd walks in. */
+const MOVE_STILL_SECONDS = 0.5;
+/** How often a Move to that follows a moving target asks whether a route still leads there, in game time. */
+const ROUTE_CHECK_SECONDS = 0.5;
+/** How often `shownav` gets a Dynamic NavMesh that is being built, in game time. */
+const SHOWN_GROUND_SECONDS = 1;
+/** Agents that are sent together ask one after the other, in this many turns over that time. */
+const ROUTE_TURNS = 30;
+/** Frame lengths add up to a whole time only nearly. */
+const TIME_ROUNDING = 1e-6;
+/** How many times `span` a length of time holds. */
+const wholeTimes = (time: number, span: number): number => Math.floor((time + TIME_ROUNDING) / span);
 
 const NO_TRANSFORMS: ReadonlyMap<string, Transform> = new Map();
 const NO_ACTORS: ReadonlyMap<string, Actor> = new Map();
