@@ -223,6 +223,52 @@ describe("the light volume of glowing Materials", () => {
     expect(moved.texture).toEqual(fresh.texture);
   });
 
+  it.each(["go on pulsing", "rest"])("keeps no more, and follows pulsing lights no later, in the tenth room than in the first, where those left behind %s", (left) => {
+    const { made, at } = volume(), place = (room: number, index: number): [number, number, number] => [room * 70 + (index % 4) * 5 - 7.5, 2.5, (index >> 2) * 5 - 7.5];
+    const pulse = (frame: number, here: number) => { for (let room = 0; room < 10; room++) if (room === here || frame === 0 || left !== "rest") for (let index = 0; index < 16; index++) { const now = 1 + 0.5 * Math.sin(frame / 5 + index); made.set(room * 16 + index, source(place(room, index), { range: 10 * M, color: [now, now, now] })); } };
+    let frame = 0;
+    const rooms = Array.from({ length: 10 }, (_, room) => {
+      let changes = 0, last = 0;
+      for (let step = 0; step < 200; step++) {
+        pulse(frame++, room);
+        made.update({ x: room * 70 * M, y: 1.5 * M, z: 0 }, ahead);
+        const [light] = at(...place(room, 5)).light;
+        if (step >= 100 && light !== last) changes++;
+        last = light;
+      }
+      return { changes, kept: made.keptBytes };
+    });
+    expect(rooms[0]!.changes).toBeGreaterThan(15);
+    for (const { changes, kept } of rooms) {
+      expect(changes).toBeGreaterThan(rooms[0]!.changes * 0.8);
+      expect(kept).toBeGreaterThan(0);
+      expect(kept).toBeLessThan(rooms[0]!.kept * 1.1);
+    }
+    for (let light = 0; light < 160; light++) made.set(light, null);
+    settle(made, { x: 630 * M, y: 1.5 * M, z: 0 });
+    expect(made.keptBytes).toBe(0);
+  });
+
+  it("lets the falloff go that was not used for the longest when there is no room for more, and draws the same light", () => {
+    const moved = volume(), eye = { x: 0, y: 0, z: 0 }, half = (side: number) => Array.from({ length: 16 }, (_, index) => side * 16 + index);
+    // Two groups of sixteen whose falloffs do not fit together, in turns.
+    const lamp = (index: number, step: number) => source([(index < 16 ? -17 : 17) + index % 4, index % 3, (index % 16 >> 2) * 3 - 5], { range: 15 * M, color: [1 + (step + index) % 3, 1, 1] });
+    for (const index of [...half(0), ...half(1)]) moved.made.set(index, lamp(index, 0));
+    let most = 0;
+    for (let step = 1; step <= 6; step++) for (let pass = 0; pass < 3; pass++) {
+      for (const index of half(step % 2)) moved.made.set(index, lamp(index, step * 3 + pass));
+      for (let frames = 0; frames < 200 && (frames === 0 || moved.made.waiting > 0); frames++) { moved.made.update(eye, ahead); most = Math.max(most, moved.made.keptBytes); }
+    }
+    settle(moved.made, eye);
+    expect(most).toBeGreaterThan(8_000_000);
+    expect(most).toBeLessThanOrEqual(12_000_000);
+    const fresh = volume();
+    for (const index of half(0)) fresh.made.set(index, lamp(index, 6 * 3 + 2));
+    for (const index of half(1)) fresh.made.set(index, lamp(index, 5 * 3 + 2));
+    fresh.made.update(eye, ahead);
+    expect(moved.texture).toEqual(fresh.texture);
+  });
+
   it("gives a far light its turn while a near one never rests", () => {
     const { made, at } = volume();
     const near = (step: number) => source([2 + step % 2, 1, 2], { range: 15 * M });

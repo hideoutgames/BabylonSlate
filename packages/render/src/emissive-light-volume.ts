@@ -45,7 +45,7 @@ const WORKED_OUT = 1, KEPT = 0.3;
 const SPANNED = 1;
 /** How many frames' shares one pass over the cells of several changed lights may take, before a further light waits for the next pass. */
 const PASS_SHARES = 8;
-/** Numbers of kept falloffs (`Falloff`), 4 bytes each. */
+/** The most numbers of falloffs (`Falloff`) that are kept, 4 bytes each: 12 MB, about 70 lights of a range of 10 m. Past it the one no pass used for the longest goes, and is worked out again when it is needed. */
 const KEPT_NUMBERS = 3_000_000;
 /** What reading one object that moved or changed counts, what finding out its Material's light again, and the share of a frame's work that goes to both. */
 const READ = 70, GIVEN = 150, READ_SHARE = 0.5;
@@ -78,6 +78,8 @@ type Held = EmissiveSource & {
   passes: number;
   /** The pass that is about it now (`Job.changed`), and whether it is only what the light was before. */
   pass: Held[] | null;
+  /** The last pass that added it up. */
+  used: Held[] | null;
   gone: boolean;
   falloff: Falloff | null;
 };
@@ -110,7 +112,7 @@ function hold(source: EmissiveSource): Held {
   }
   const [r, g, b] = source.color;
   return { ...source, low, high, radius: Math.sqrt((hx * hy + hy * hz + hx * hz) * 2 / Math.PI), luminance: r * 0.2126 + g * 0.7152 + b * 0.0722,
-    reach: range + Math.hypot(hx, hy, hz), passes: 0, pass: null, gone: false, falloff: null };
+    reach: range + Math.hypot(hx, hy, hz), passes: 0, pass: null, used: null, gone: false, falloff: null };
 }
 
 function differs(a: Held | null, b: Held | null): boolean {
@@ -150,6 +152,8 @@ export class EmissiveLightVolume {
   /** One light's falloff along a row, where it is not kept. */
   private readonly row = new Float32Array(GX * 4);
   private kept = 0;
+  /** The lights with a kept falloff, the one a pass used last at the end. */
+  private readonly keepers = new Set<Held>();
   /** The lights of the layer being worked out: what those of a pass were, then every light there is. */
   private readonly near: Held[] = [];
   /** For each of them the first cell of the row it reaches, and the one after the last (`span`). */
@@ -186,6 +190,8 @@ export class EmissiveLightVolume {
   get hidden(): boolean { return this.covered || !this.built; }
   /** Lights the volume holds or is about to. */
   get lights(): number { return this.emitters.size; }
+  /** Bytes of the falloffs it keeps. */
+  get keptBytes(): number { return this.kept * 4; }
   /** Lights whose change is not drawn yet. */
   get waiting(): number { return this.pending.size; }
 
@@ -200,7 +206,7 @@ export class EmissiveLightVolume {
     if (!this.reaches(emitter.now) && !this.reaches(lit)) {
       this.pending.delete(emitter);
       this.leaving.delete(emitter);
-      if (emitter.now) this.release(emitter.now, lit);
+      if (emitter.now) this.release(emitter.now, null);
       emitter.now = emitter.next = lit;
       if (!lit) this.emitters.delete(key);
       return;
@@ -263,13 +269,16 @@ export class EmissiveLightVolume {
       this.risen = 0;
       this.revision++;
       this.startWhole();
+      this.leave();
       return;
     }
+    let moved = false;
     while (this.work < until) {
       let axis = 0;
       for (let other = 1; other < 3; other++) if (Math.abs(this.behind(other)) > Math.abs(this.behind(axis))) axis = other;
       const behind = this.behind(axis);
       if (behind === 0) break;
+      moved = true;
       origin[axis]! += behind > 0 ? 1 : -1;
       const at: Box["at"] = [...origin], size: Box["size"] = [...GRID];
       if (behind > 0) at[axis] = origin[axis]! + GRID[axis]! - 1;
@@ -277,6 +286,7 @@ export class EmissiveLightVolume {
       this.fill({ at, size, changed: null }, 0, size[2]);
       this.send({ at, size });
     }
+    if (moved) this.leave();
     // The light that shows ends inside the window, also while the window is still on its way.
     for (let axis = 0; axis < 3; axis++) seen[axis]! -= this.behind(axis);
   }
@@ -313,10 +323,13 @@ export class EmissiveLightVolume {
 
   /** Hands what is kept for `held` to `next` where that stands in the same place, and lets go of it otherwise. */
   private release(held: Held, next: Held | null): void {
-    if (next && sameFalloff(held, next)) { next.falloff = held.falloff; next.passes = held.passes; return; }
-    if (!held.falloff) return;
-    this.kept -= held.falloff.numbers.length;
-    held.falloff = null;
+    const { falloff } = held;
+    if (falloff) { this.keepers.delete(held); held.falloff = null; }
+    if (next && sameFalloff(held, next)) {
+      next.passes = held.passes;
+      next.falloff = falloff;
+      if (falloff) this.keepers.add(next);
+    } else if (falloff) this.kept -= falloff.numbers.length;
   }
 
   /**
@@ -371,7 +384,7 @@ export class EmissiveLightVolume {
     this.work++;
     if (x0 >= x1 || y0 >= y1) return;
     if (changed && from === 0) this.work += this.emitters.size * LOOKED;
-    if (changed && from === 0) for (const { now } of this.emitters.values()) if (now && changed.some((other) => touches(now, other))) this.keep(now);
+    if (changed && from === 0) for (const { now } of this.emitters.values()) if (now && changed.some((other) => touches(now, other))) this.keep(now, changed);
     const meets = (held: Held, z: number) => held.low[2]! <= z && held.high[2]! > z && held.low[0]! < x1 && held.high[0]! > x0 && held.low[1]! < y1 && held.high[1]! > y0;
     for (let z = Math.max(at[2] + from, origin[2]); z < Math.min(at[2] + to, origin[2] + GZ); z++) {
       near.length = 0;
@@ -406,13 +419,27 @@ export class EmissiveLightVolume {
     }
   }
 
-  /** Keeps the falloff of a light that a second pass finds where it was, as far as there is room. */
-  private keep(held: Held): void {
+  /** Lets go of what is kept for lights the window has left. */
+  private leave(): void {
+    for (const held of this.keepers) if (!this.reaches(held)) this.release(held, null);
+  }
+
+  /** Keeps the falloff of a light that a second pass finds where it was, in place of those not used for the longest where room is short; never of one that `pass` uses too. */
+  private keep(held: Held, pass: Held[]): void {
     held.passes++;
-    if (held.falloff || held.passes < 2) return;
+    held.used = pass;
+    if (held.falloff) { this.keepers.delete(held); this.keepers.add(held); return; }
+    if (held.passes < 2) return;
     const [w, h, d] = [0, 1, 2].map((axis) => held.high[axis]! - held.low[axis]!) as [number, number, number], count = w * h * d * 4;
+    if (count > KEPT_NUMBERS) return;
+    for (const oldest of this.keepers) {
+      if (this.kept + count <= KEPT_NUMBERS) break;
+      if (oldest.used === pass) return;
+      this.release(oldest, null);
+    }
     if (this.kept + count > KEPT_NUMBERS) return;
     this.kept += count;
+    this.keepers.add(held);
     held.falloff = { numbers: new Float32Array(count), rows: new Uint8Array(h * d) };
   }
 
