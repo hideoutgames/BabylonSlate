@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
+import { createActor, createDefaultSceneSettings, createTimelineClip, UNITS_PER_METRE, type SerializedActor, type SerializedComponent } from "@haptic/core";
 import { actorChainWorldTransform } from "./actor-world-transform";
 import { createInProcessRuntime } from "./driver";
 import type { CompiledScript } from "./script-host";
@@ -7,6 +7,9 @@ import type { CompiledScript } from "./script-host";
 /** Worlds measure in centimetres; lengths and speeds below are written in metres. */
 const M = UNITS_PER_METRE;
 type Kind = "3d" | "2d";
+/** Frames a second, or how long the frames are in turn, in milliseconds. */
+type Rate = number | readonly number[];
+const RATES: Rate[] = [30, 60, 75, 90, 120, 144, [15.5, 17.8], [4, 30, 9]];
 type Place = { x: number; y: number; z: number };
 
 let stop: (() => void) | null = null;
@@ -35,8 +38,8 @@ const each = (classId: string, body: string): CompiledScript => ({
 const platform = (x: string, y = "0", z = "0", turn = "0", kind: Kind = "3d") => each("Platform", `const at = t + dt;
   ((t) => { ctx.setActorLocation(ctx.self, { x: (${x}) * ${M}, y: (${y}) * ${M}, z: (${z}) * ${M} }); ${turn === "0" ? "" : `ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ${kind === "3d" ? turn : "0"}, roll: ${kind === "3d" ? "0" : turn} });`} })(at);`);
 
-async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScript[] = [], fps = 60) {
-  const runtime = createInProcessRuntime({ seed: 1, dt: 1 / 60, playScene: { name: "Level", viewportMode: kind, settings: { ...createDefaultSceneSettings(), physicsWorld: kind }, folders: [], actors } as never });
+async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScript[] = [], rate: Rate = 60, scene: object = {}) {
+  const runtime = createInProcessRuntime({ seed: 1, dt: 1 / 60, playScene: { name: "Level", viewportMode: kind, settings: { ...createDefaultSceneSettings(), physicsWorld: kind }, folders: [], actors, ...scene } as never });
   stop = () => runtime.stop();
   await runtime.loadPhysics();
   await runtime.loadScripts([...scripts, ...(scripts.some((script) => script.classId === "Hero") ? [] : [each("Hero", "")])]);
@@ -51,10 +54,13 @@ async function play(kind: Kind, actors: SerializedActor[], scripts: CompiledScri
   const read = (name: string) => motor.getVariable(name);
   const call = (name: string, args: object = {}) => (runtime as unknown as { movement: { invoke(...call: unknown[]): unknown } }).movement.invoke(motor, name, args);
   /** Runs `seconds`, and calls `seen` after each frame. */
+  let frames = 0;
+  const next = () => typeof rate === "number" ? 1 / rate : rate[frames++ % rate.length]! / 1000;
   const run = (seconds: number, seen: () => void = () => {}) => {
-    for (let frame = Math.round(seconds * fps); frame > 0; frame--) { runtime.frame(1 / fps); seen(); }
+    for (let left = seconds; left > 1e-6;) { const length = next(); left -= length; runtime.frame(length); seen(); }
   };
-  return { runtime, world, motor, place, read, call, run };
+  const frame = () => { runtime.frame(next()); };
+  return { runtime, world, motor, place, read, call, run, frame };
 }
 
 /** How far the hero's feet are from a place on the platform. */
@@ -269,6 +275,207 @@ describe.each(["3d", "2d"] as const)("a Movement character on moving ground in %
     expect(asked.filter((id) => id === "body:floor")).toEqual([]);
     expect(moves.length).toBe(60);
     expect(new Set(moves)).toEqual(new Set([null]));
+  });
+});
+
+/** With a Dynamic Rigid Body physics moves the character, else its own capsule does. */
+const BODY = { capsule: () => [], "Dynamic Rigid Body": (kind: Kind) => [
+  { id: "body", classId: "RigidBodyComponent", properties: { motionType: "dynamic", mass: 70 } },
+  { id: "hull", classId: "ColliderComponent", properties: { friction: 0, shape: { kind: kind === "3d" ? "capsule" : "capsule2d", radius: 40, halfHeight: 50 } } }] } as Record<string, (kind: Kind) => unknown[]>;
+const LONG = { "3d": [30, 0.25, 3], "2d": [30, 0.25] } as Record<Kind, [number, number, number?]>;
+const MODES = (["3d", "2d"] as const).flatMap((kind) => Object.keys(BODY).map((mode) => [kind, mode] as const));
+
+describe.each(MODES)("what a Movement character keeps of its base's speed, in %s with its %s", (kind, mode) => {
+  const long = (at = [0, 0]) => block("deck", kind, at, LONG[kind], "kinematic", { classId: "Platform" });
+  const speed = (game: Awaited<ReturnType<typeof play>>) => (game.read("velocity") as Place).x / M;
+
+  it.each(RATES)("is the base's, and it lands where it jumped, in whichever frame that is, at a rate of %j", async (rate) => {
+    for (let later = 0; later < 5; later++) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [platform("3 * t")], rate);
+      game.run(0.5);
+      for (let frame = 0; frame < later; frame++) game.frame();
+      const on = game.place("hero").x - game.place("deck").x;
+      game.call("jumpMovement");
+      game.run(0.2);
+      expect(game.read("isGrounded")).toBe(false);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.run(1.5);
+      expect(game.read("isGrounded")).toBe(true);
+      expect(Math.abs(game.place("hero").x - game.place("deck").x - on)).toBeLessThan(0.1);
+      game.runtime.stop();
+    }
+  });
+
+  it.each(RATES)("is added to its own as it walks off, at a rate of %j", async (rate) => {
+    const game = await play(kind, [block("deck", kind, [0, 2], WIDTH[kind], "kinematic", { classId: "Platform" }), hero(kind, [0, 2.25], {}, BODY[mode]!(kind))], [platform("3 * t", "2")], rate);
+    game.run(0.4);
+    game.call("setMovementInput", { direction: { x: 1, y: 0, z: 0 } });
+    for (let frame = 0; frame < 400 && game.read("isGrounded") === true; frame++) game.frame();
+    expect(game.read("isGrounded")).toBe(false);
+    game.run(0.05);
+    expect(speed(game)).toBeGreaterThan(7.9);
+    expect(speed(game)).toBeLessThan(8.1);
+  });
+
+  it("is that of one step for a base that Event Physics Tick moves", async () => {
+    const stepped: CompiledScript = { assetGuid: "Platform", classId: "Platform", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "step", event: "onPhysicsTick", isAsync: false }],
+      source: `export function step(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x + 300 * ctx.deltaSeconds, y: p.y, z: p.z }); }` };
+    for (const rate of [60, 90, 25]) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [stepped], rate);
+      game.run(0.5);
+      expect(game.place("deck").x).toBeGreaterThan(1);
+      const on = game.place("hero").x - game.place("deck").x;
+      game.call("jumpMovement");
+      game.run(0.2);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.run(1.5);
+      expect(Math.abs(game.place("hero").x - game.place("deck").x - on)).toBeLessThan(0.1);
+      game.runtime.stop();
+    }
+  });
+
+  it("is none of a base that moves every third frame too much or too little", async () => {
+    const seldom = each("Platform", `const n = (ctx.$getVariable("n") ?? 0) + 1; ctx.$setVariable("n", n);
+      if (n % 3 === 0) ctx.setActorLocation(ctx.self, { x: 300 * (t + dt), y: p.y, z: p.z });`);
+    for (let later = 0; later < 3; later++) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [seldom], 90);
+      game.run(0.5);
+      for (let frame = 0; frame < later; frame++) game.frame();
+      game.call("jumpMovement");
+      game.run(0.2);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.runtime.stop();
+    }
+  });
+
+  it("is gone once a script stops it in the air or gives it another velocity", async () => {
+    for (const [name, args] of [["stopMovementImmediately", {}], ["setMovementVelocity", { velocity: { x: 0, y: 0, z: 0 } }]] as const) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [platform("3 * t")]);
+      game.run(0.5);
+      game.call("jumpMovement");
+      game.run(0.1);
+      game.call(name, args);
+      for (let frame = 0; frame < 30; frame++) { game.frame(); expect(Math.abs(speed(game))).toBeLessThan(0.05); }
+      game.runtime.stop();
+    }
+  });
+
+  it("is stopped by a wall, and does not come back once that is gone", async () => {
+    const game = await play(kind, [long(), hero(kind, [0, 0.25], { jumpSpeed: 1200 }, BODY[mode]!(kind)), block("wall", kind, [3, 6], [0.2, 5.5, 3], "static")], [platform("3 * t")]);
+    game.run(0.3);
+    game.call("jumpMovement");
+    game.run(1);
+    expect(Math.abs(speed(game))).toBeLessThan(0.05);
+    game.world.destroyActor("wall");
+    for (let frame = 0; frame < 30; frame++) { game.frame(); expect(Math.abs(speed(game))).toBeLessThan(0.05); }
+  });
+
+  it.each(RATES)("rises as high from a lift in whichever frame it jumps, at a rate of %j", async (rate) => {
+    const heights: number[] = [];
+    for (let later = 0; later < 5; later++) {
+      const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [platform("0", "3 * t")], rate);
+      game.run(0.5);
+      for (let frame = 0; frame < later; frame++) game.frame();
+      game.call("jumpMovement");
+      game.run(0.1);
+      let top = -Infinity;
+      const deck = game.place("deck").y, began = game.place("hero").y - deck;
+      expect(began).toBeGreaterThan(0);
+      game.run(0.9, () => { top = Math.max(top, game.place("hero").y - game.place("deck").y); });
+      heights.push(top);
+      game.runtime.stop();
+    }
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThan(0.06);
+  });
+});
+
+describe.each(MODES)("whatever moves its base carries a Movement character, in %s with its %s", (kind, mode) => {
+  /** Drawn between its steps as any dynamic body, a steered one is up to a step behind and as much before the start. */
+  const near = mode === "capsule" ? 0.01 : 0.13;
+  const long = (extra = {}) => block("deck", kind, [0, 0], LONG[kind], "kinematic", { classId: "Platform", ...extra });
+
+  it.each([60, 90, 144])("a Timeline, at %i frames a second", async (rate) => {
+    const key = (Time: number, x: number) => ({ id: `k${Time}`, Time, Value: { x, y: 0, z: 0 }, Interpolation: "linear" as const, ArriveTangent: 0, LeaveTangent: 0 });
+    const clip = { ...createTimelineClip("sail", "Sail"), length: 3, autoPlay: true, objects: [{ id: "o", actorId: "deck", tracks: [
+      { id: "t", target: { kind: "transform", property: "location" }, valueType: "vec3", keys: [key(0, 0), key(0.5, 0), key(3, 750)] }] }] };
+    const game = await play(kind, [long(), hero(kind, [1, 0.25], {}, BODY[mode]!(kind))], [], rate, { timelineClips: [clip] });
+    game.run(0.45);
+    const strayed = rides(game, 1.5);
+    expect(game.place("deck").x).toBeGreaterThan(3);
+    expect(strayed.across).toBeLessThan(near);
+    expect(strayed.airborne).toBe(0);
+    game.call("jumpMovement");
+    game.run(0.2);
+    expect((game.read("velocity") as Place).x / M).toBeCloseTo(3, 1);
+  });
+
+  it.each([60, 90, 144])("an animation's root motion, at %i frames a second", async (rate) => {
+    const game = await play(kind, [long(), hero(kind, [1, 0.25], {}, BODY[mode]!(kind))], [], rate);
+    // As the animation graph does it, once a frame after the physics.
+    const { animGraphs } = game.runtime as unknown as { animGraphs: { host: { applyRootMotion(actor: unknown, motion: object, dt: number): void } } }, actor = game.world.findActor("deck");
+    const stride = () => animGraphs.host.applyRootMotion(actor, { x: 300 / rate, z: 0, yaw: 0 }, 1 / rate);
+    game.run(0.5, stride);
+    // Its root motion moves the deck after the frame was looked at: compare as the next frame finds it.
+    const off = () => game.place("hero").x - game.place("deck").x, from = off();
+    let strayed = 0;
+    for (let frame = 0; frame < rate; frame++) { game.frame(); strayed = Math.max(strayed, Math.abs(off() - from - 0.03 * 100 / rate)); stride(); }
+    expect(game.place("deck").x).toBeGreaterThan(4);
+    expect(strayed).toBeLessThan(near);
+    game.call("jumpMovement");
+    game.run(0.2, stride);
+    expect((game.read("velocity") as Place).x / M).toBeCloseTo(3, 1);
+  });
+
+  it("until its collision is switched off: then it falls with the speed it had", async () => {
+    const game = await play(kind, [long(), hero(kind, [0, 0.25], {}, BODY[mode]!(kind))], [each("Platform", `ctx.setActorLocation(ctx.self, { x: 300 * (t + dt), y: 0, z: 0 }); if (t > 0.5) ctx.setActorCollisionEnabled(ctx.self, false);`)], 90);
+    game.run(0.45);
+    expect(game.read("isGrounded")).toBe(true);
+    // The probe under a Dynamic Rigid Body sees the ground until that is above its feet.
+    game.run(mode === "capsule" ? 0.3 : 0.7);
+    expect(game.read("isGrounded")).toBe(false);
+    expect((game.read("velocity") as Place).x / M).toBeCloseTo(3, 1);
+  });
+});
+
+it.each([60, 90, 144].flatMap((rate) => Object.keys(BODY).map((mode) => [rate, mode] as const)))("goes around with a turntable at %i frames a second with its %s, and leaves it along its way", async (rate, mode) => {
+  const game = await play("3d", [deck("3d"), hero("3d", [2, 0.25], {}, BODY[mode]!("3d"))], [platform("0", "0", "0", "90 * t")], rate);
+  const yaw = (id: string) => { const q = game.world.findActor(id)!.transform.rotation; return 2 * Math.atan2(q.y, q.w) * 180 / Math.PI; };
+  const apart = () => { const turn = yaw("hero") - yaw("deck"); return turn - 360 * Math.round(turn / 360); };
+  game.run(0.5);
+  const from = apart();
+  for (let frame = 0; frame < rate; frame++) { game.frame(); const at = game.place("hero"); expect(Math.abs(Math.hypot(at.x, at.z) - 2)).toBeLessThan(0.06); }
+  expect(Math.abs(apart() - from)).toBeLessThan(mode === "capsule" ? 0.5 : 3);
+  const { x, z } = game.place("hero");
+  game.call("jumpMovement");
+  game.run(0.1);
+  const v = game.read("velocity") as Place;
+  // A quarter turn a second, 2 m from the middle, at right angles to the arm.
+  expect(Math.hypot(v.x, v.z) / M).toBeCloseTo(Math.PI, 0);
+  expect(Math.abs(v.x * x + v.z * z) / M / Math.hypot(x, z)).toBeLessThan(0.35);
+});
+
+describe.each(["3d", "2d"] as const)("who stands on whom and how they are drawn in %s", (kind) => {
+  it.each([60, 90, 144])("stays on its platform while a script turns it each tick, at %i frames a second", async (rate) => {
+    const turning = each("Hero", `ctx.setActorRotation(ctx.self, { pitch: 0, yaw: ${kind === "3d" ? "90 * t" : "0"}, roll: ${kind === "3d" ? "0" : "90 * t"} });`);
+    const game = await play(kind, [block("deck", kind, [0, 0], LONG[kind], "kinematic", { classId: "Platform" }), hero(kind, [0, 0.25])], [platform("3 * t"), turning], rate);
+    game.run(0.5);
+    expect(rides(game, 1).across).toBeLessThan(0.01);
+  });
+
+  it.each([60, 144].flatMap((rate) => [[rate, "first"], [rate, "last"]] as const))("is carried by a character that walks, at %i frames a second, made %s", async (rate, made) => {
+    const mule = createActor("mule", "mule", { classId: "Mule", transform: { position: [0, 92, 0], rotation: NO_TURN, scale: [1, 1, 1] },
+      components: [{ id: "mule-walk", classId: "MovementComponent", properties: { radius: 90, height: 180, maxSpeed: 300 } }] as SerializedComponent[] });
+    const rider = hero(kind, [0, 1.82]);
+    const walks: CompiledScript = { assetGuid: "Mule", classId: "Mule", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "begin", event: "onBeginPlay", isAsync: false }],
+      source: `export function begin(ctx) { ctx.callComponentFunction(ctx.self.components[0], "setMovementInput", { direction: { x: 1, y: 0, z: 0 } }); }` };
+    const floor = block("floor", kind, [0, -0.25], [40, 0.25, 40], "static");
+    const game = await play(kind, made === "first" ? [floor, rider, mule] : [floor, mule, rider], [walks], rate);
+    game.run(0.5);
+    const from = game.place("hero").x - game.place("mule").x;
+    let strayed = 0;
+    game.run(1, () => { strayed = Math.max(strayed, Math.abs(game.place("hero").x - game.place("mule").x - from)); });
+    expect(game.place("mule").x).toBeGreaterThan(3);
+    expect(strayed).toBeLessThan(0.01);
   });
 });
 

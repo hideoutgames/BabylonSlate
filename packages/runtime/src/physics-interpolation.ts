@@ -1,8 +1,9 @@
-import type { PhysicsTransform, Vec3 } from "@haptic/physics";
+import type { PhysicsTransform } from "@haptic/physics";
 import { KeptRotation, KeptVector, type PortalMap, type Transform } from "@haptic/core";
 import type { Actor, World, WorldChangeObserver } from "@haptic/object-model";
-import { baseMotion, turnedAbout } from "./movement-base";
-import { actorChainWorldTransform } from "./actor-world-transform";
+import { addWay, turnAbout, type Rider } from "./movement-base";
+import { KeptPose } from "./kept-poses";
+import { actorChainWorldTransform, actorParentGuid } from "./actor-world-transform";
 import { carriedLocalPose } from "./physics-readback";
 import type { RuntimeSubsystem } from "./runtime-subsystems";
 
@@ -13,24 +14,14 @@ import type { RuntimeSubsystem } from "./runtime-subsystems";
 const STRIDE = 21;
 const CURR = 7;
 const SHOWN = 14;
+/** More parents than this above an actor are a cycle. */
+const MAX_CHAIN = 256;
 const INITIAL_CAPACITY = 16;
 
 /** A local position and rotation; `copyTruePose` fills one in place. */
 export interface PhysicsPose {
   position: { x: number; y: number; z: number };
   rotation: { x: number; y: number; z: number; w: number };
-}
-
-/** A Movement character on ground that is drawn where its actor is, not between two steps: that ground as the last two steps had it. */
-export interface Rider {
-  base: Actor;
-  from: PhysicsTransform;
-  to: PhysicsTransform;
-  /** Its feet, from the character's origin. */
-  feet: Vec3;
-  /** The ground turns it. */
-  turns: boolean;
-  flat: boolean;
 }
 
 /**
@@ -73,6 +64,11 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   private readonly riders = new Map<Actor, Rider>();
   /** The ground under a rider as the last two steps had it. */
   private readonly groundPoses = new Float64Array(2 * CURR);
+  private readonly groundThen = new KeptPose();
+  private readonly feetThen = new KeptVector();
+  private readonly way = new KeptVector();
+  private readonly turned = new KeptRotation();
+  private readonly findActor = (guid: string): Actor | undefined => this.world?.findActor(guid);
   private readonly position = new KeptVector();
   private readonly rotation = new KeptRotation();
   private readonly observer: WorldChangeObserver = {
@@ -159,45 +155,60 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
   present(alpha: number): void {
     this.presented = true;
     const actors = this.actors;
-    const poses = this.poses;
     const t = alpha > 0 ? (alpha < 1 ? alpha : 1) : 0;
-    for (let slot = 0; slot < actors.length; slot++) {
-      const base = slot * STRIDE;
-      const stale = this.stale[slot] === 1;
-      this.stale[slot] = 0;
-      const rider = this.riders.size > 0 ? this.riders.get(actors[slot]!) : undefined;
-      if (rider) { this.presentRider(actors[slot]!, base, rider, t); continue; }
-      if (samePose(poses, base)) {
-        if (stale) this.writeSlot(actors[slot]!, base + CURR);
-        continue;
-      }
-      if (t === 1) { this.writeSlot(actors[slot]!, base + CURR); continue; }
-      if (t === 0) { this.writeSlot(actors[slot]!, base); continue; }
-      blendPhysicsPose(poses, base, poses, base + CURR, t, poses, base + SHOWN);
-      this.writeShown(actors[slot]!, base);
-    }
+    this.touched.fill(0, 0, actors.length);
+    for (let slot = 0; slot < actors.length; slot++) this.presentSlot(slot, t);
+    this.touched.fill(0, 0, actors.length);
   }
 
-  /** The blend of `actor`'s last two steps, and from there the way from where its ground was then to where that is drawn. */
-  private presentRider(actor: Actor, base: number, { base: ground, from, to, feet, turns, flat }: Rider, t: number): void {
-    const { poses, groundPoses: g } = this, at = base + SHOWN;
-    blendPhysicsPose(poses, base, poses, base + CURR, t, poses, at);
-    const drawn = ground.destroyed ? null : actorChainWorldTransform(ground, (guid) => this.world?.findActor(guid));
-    if (drawn) {
-      storePose(from, g, 0);
-      storePose(to, g, CURR);
-      blendPhysicsPose(g, 0, g, CURR, t, g, 0);
-      const then = { position: { x: g[0]!, y: g[1]!, z: g[2]! }, rotation: { x: g[3]!, y: g[4]!, z: g[5]!, w: g[6]! } };
-      const motion = baseMotion(then, drawn, { x: poses[at]! + feet.x, y: poses[at + 1]! + feet.y, z: poses[at + 2]! + feet.z }, flat);
-      if (motion) {
-        poses[at] += motion.way.x; poses[at + 1] += motion.way.y; poses[at + 2] += motion.way.z;
-        if (turns && motion.yaw !== 0) {
-          const r = turnedAbout({ x: poses[at + 3]!, y: poses[at + 4]!, z: poses[at + 5]!, w: poses[at + 6]! }, motion.yaw);
-          poses[at + 3] = r.x; poses[at + 4] = r.y; poses[at + 5] = r.z; poses[at + 6] = r.w;
-        }
-      }
+  /** `touched` says who of this frame is shown already. */
+  private presentSlot(slot: number, t: number): void {
+    if (this.touched[slot] === 1) return;
+    this.touched[slot] = 1;
+    const { poses } = this, actor = this.actors[slot]!, base = slot * STRIDE;
+    const stale = this.stale[slot] === 1;
+    this.stale[slot] = 0;
+    const rider = this.riders.size > 0 ? this.riders.get(actor) : undefined;
+    if (rider && this.presentRider(actor, base, rider, t)) return;
+    if (samePose(poses, base)) {
+      if (stale) this.writeSlot(actor, base + CURR);
+      return;
+    }
+    if (t === 1) { this.writeSlot(actor, base + CURR); return; }
+    if (t === 0) { this.writeSlot(actor, base); return; }
+    blendPhysicsPose(poses, base, poses, base + CURR, t, poses, base + SHOWN);
+    this.writeShown(actor, base);
+  }
+
+  /** The blend of `actor`'s last two steps, and from there the way from where its ground was then to where that is drawn. False for ground that is gone. */
+  private presentRider(actor: Actor, base: number, { base: ground, from, to, feet, turns, flat }: Rider, t: number): boolean {
+    if (!ground || ground.destroyed) return false;
+    // First what the ground is, or hangs from, if that is blended too: whoever was made first.
+    for (let under: Actor | undefined = ground, depth = 0; under && depth < MAX_CHAIN; depth++) {
+      const slot = this.slots.get(under), parent = actorParentGuid(under);
+      if (slot !== undefined) this.presentSlot(slot, t);
+      under = parent === null ? undefined : this.findActor(parent);
+    }
+    const drawn: PhysicsTransform | null = actorParentGuid(ground) === null ? ground.transform : actorChainWorldTransform(ground, this.findActor);
+    if (!drawn) return false;
+    const { poses, groundPoses: g, groundThen: then, feetThen: at, way, turned } = this, shown = base + SHOWN;
+    blendPhysicsPose(poses, base, poses, base + CURR, t, poses, shown);
+    storePose(from, g, 0);
+    storePose(to, g, CURR);
+    blendPhysicsPose(g, 0, g, CURR, t, g, 0);
+    then.position.x = g[0]!; then.position.y = g[1]!; then.position.z = g[2]!;
+    then.rotation.x = g[3]!; then.rotation.y = g[4]!; then.rotation.z = g[5]!; then.rotation.w = g[6]!;
+    at.x = poses[shown]! + feet.x; at.y = poses[shown + 1]! + feet.y; at.z = poses[shown + 2]! + feet.z;
+    way.x = way.y = way.z = 0;
+    const yaw = addWay(then, drawn, at, flat, way);
+    poses[shown] += way.x; poses[shown + 1] += way.y; poses[shown + 2] += way.z;
+    if (turns && yaw !== 0) {
+      turned.x = poses[shown + 3]!; turned.y = poses[shown + 4]!; turned.z = poses[shown + 5]!; turned.w = poses[shown + 6]!;
+      turnAbout(turned, yaw);
+      poses[shown + 3] = turned.x; poses[shown + 4] = turned.y; poses[shown + 5] = turned.z; poses[shown + 6] = turned.w;
     }
     this.writeShown(actor, base);
+    return true;
   }
 
   /**
@@ -304,7 +315,10 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
     // Inside the steps the actor holds a true pose that a physics writer may have replaced since the last read.
     if (!this.presented || (moved && turned)) { this.removeSlot(slot); return; }
     if (!moved && !turned) return;
-    this.riders.delete(actor);
+    // Turned alone it still stands there, and faces where the script has it until the next step.
+    const rider = moved ? undefined : this.riders.get(actor);
+    if (rider) rider.turns = false;
+    else this.riders.delete(actor);
     for (let part = 0; part < STRIDE; part += CURR) {
       if (moved) { poses[base + part] = position.x; poses[base + part + 1] = position.y; poses[base + part + 2] = position.z; }
       if (turned) {
@@ -313,7 +327,7 @@ export class PhysicsInterpolation implements RuntimeSubsystem {
       }
     }
     // Nothing left to blend, and it shows its true pose (after `settle` it may not yet).
-    if (samePose(poses, base) && samePose(poses, base + CURR)) this.removeSlot(slot);
+    if (!rider && samePose(poses, base) && samePose(poses, base + CURR)) this.removeSlot(slot);
   }
 
   private removeSlot(slot: number): void {
