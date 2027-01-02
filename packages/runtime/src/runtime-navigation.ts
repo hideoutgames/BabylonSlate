@@ -265,7 +265,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** The length of the last crowd step. */
   private crowdSeconds = 0;
   /** The Dynamic NavMesh the view last got: the tiles built by then, and when (`emitGround`). */
-  private shownGround = { built: 0, tick: 0 };
+  private shownGround = { built: 0, time: 0 };
   /** The Dynamic blockers the view last got, and when (`emitNavBlockers`). */
   private shownNavBlockers = "";
   private lastNavBlockersMs = -Infinity;
@@ -1596,15 +1596,15 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   }
 
   private groundBytes(ground: NavigationGround): Uint8Array {
-    this.shownGround = { built: ground.mesh.built, tick: this.host.tickIndex() };
+    this.shownGround = { built: ground.mesh.built, time: this.host.gameTimeSeconds() };
     return ground.mesh.bytes();
   }
 
-  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once in 60 ticks at most. */
+  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once a second of game time at most. */
   private emitGround(): void {
     const { ground, navSceneGuid, shownGround } = this;
     if (!this.showNav || !ground || navSceneGuid === null) return;
-    if (ground.mesh.built === shownGround.built || this.host.tickIndex() - shownGround.tick < 60) return;
+    if (ground.mesh.built === shownGround.built || wholeTimes(this.host.gameTimeSeconds() - shownGround.time, SHOWN_GROUND_SECONDS) < 1) return;
     this.host.emit({ type: "setShowNav", enabled: true, navmesh: this.groundBytes(ground) });
   }
 
@@ -1683,6 +1683,8 @@ const MOVE_STOPPED_SPEED = 0.05 * UNITS_PER_METRE;
 const MOVE_STILL_SECONDS = 0.5;
 /** How often a Move to that follows a moving target asks whether a route still leads there, in game time. */
 const ROUTE_CHECK_SECONDS = 0.5;
+/** How often `shownav` gets a Dynamic NavMesh that is being built, in game time. */
+const SHOWN_GROUND_SECONDS = 1;
 /** Agents that are sent together ask one after the other, in this many turns over that time. */
 const ROUTE_TURNS = 30;
 /** Frame lengths add up to a whole time only nearly. */

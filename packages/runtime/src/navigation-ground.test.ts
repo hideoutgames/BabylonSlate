@@ -331,6 +331,22 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     game.runtime.stop();
   }, 30_000);
 
+  it("sends Play's Show Navmesh the same ground at the same game time at 30, 60 and 120 frames a second", async () => {
+    const shown = async (frames: number) => {
+      const sent: number[] = [];
+      let time = 0;
+      const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => { if (command.type === "setShowNav" && command.navmesh) sent.push(Math.round(time * 10) / 10); }, playSceneGuid: "level",
+        playScene: { name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [], actors: [navMesh(), floor("floor", 0, 0, 200 * M, 200 * M)] } });
+      runtime.start();
+      await runtime.realizePlayWorld();
+      runtime.executeConsoleCommand("shownav");
+      for (let frame = 1; frame <= 3.5 * frames; frame++) { time = frame / frames; runtime.frame(1 / frames); }
+      runtime.stop();
+      return sent;
+    };
+    for (const frames of [30, 60, 120]) expect(await shown(frames), `${frames}`).toEqual([0, 1, 2, 3]);
+  }, 30_000);
+
   it("draws the ground there is in Play's Show Navmesh, not a stored bake, and again when more was built", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => { commands.push(command); }, playSceneGuid: "level", sceneNavmeshBytes: { level: new Uint8Array(9) },
