@@ -7,9 +7,12 @@ import {
   ANIMATION_TICK_MODES,
   PARTICLE_RETRIGGER_LABELS,
   PARTICLE_RETRIGGER_MODES,
+  holdToRange,
+  normalizeSceneStreamingProperties,
   parseAnimationTickMode,
   parseParticleRetrigger,
   parseSpriteLook,
+  SCENE_STREAMING_RANGES,
   SPRITE_LOOK_KEYS,
   variableOverrideKey,
   type SerializedComponent,
@@ -346,5 +349,30 @@ export function sceneStreamingPropertyRows(
   update: ComponentPropertyUpdate,
   context: ComponentPropertyContext,
 ): PropertyRow[] {
-  return [assetRow(actorId, component, "sceneGuid", "Target Scene", ["Scene"], update, context, "Pick Target Scene")];
+  const properties = normalizeSceneStreamingProperties(component.properties), defaults = normalizeSceneStreamingProperties({});
+  const missing = !properties.autoLoad ? undefined : !properties.sceneGuid ? "Needs a Target Scene."
+    : context.sceneHasCamera === false ? "Waits for a camera actor to look through. This scene has none." : undefined;
+  const row = (key: keyof typeof properties) => ({ id: rowId(actorId, component.id, key) });
+  const distance = (key: "loadDistance" | "unloadDistance", label: string, description: string): PropertyRow => ({
+    kind: "number", ...row(key), label, value: properties[key], defaultValue: defaults[key], min: SCENE_STREAMING_RANGES[key].min, sensitivity: 5, description,
+    onChange: (next) => update(key, holdToRange(next, SCENE_STREAMING_RANGES[key])) });
+  return [
+    assetRow(actorId, component, "sceneGuid", "Target Scene", ["Scene"], update, context, "Pick Target Scene"),
+    { kind: "boolean", ...row("autoLoad"), label: "Auto Load", value: properties.autoLoad, defaultValue: defaults.autoLoad,
+      description: "Loads the Scene while the player is near its bounds, and unloads it after.",
+      ...(missing ? { status: missing } : {}),
+      onChange: (next) => update("autoLoad", next) },
+    ...(properties.autoLoad ? [
+      { kind: "vector3", ...row("boundsCenter"), label: "Bounds Center", value: properties.boundsCenter, defaultValue: defaults.boundsCenter, sensitivity: 5,
+        onChange: (next) => update("boundsCenter", next.slice(0, 3), { boundsEdited: true }) },
+      { kind: "vector3", ...row("boundsSize"), label: "Bounds Size", value: properties.boundsSize, defaultValue: defaults.boundsSize, sensitivity: 5,
+        description: "The space the streamed Scene takes up.",
+        onChange: (next) => update("boundsSize", next.slice(0, 3).map((value) => holdToRange(value, SCENE_STREAMING_RANGES.boundsSize)), { boundsEdited: true }) },
+      distance("loadDistance", "Load Distance", "How near the bounds the player is when the Scene loads."),
+      distance("unloadDistance", "Unload Distance", "How far from the bounds a loaded Scene is kept. Less than Load Distance counts as that."),
+      { kind: "number", ...row("unloadDelay"), label: "Unload Delay", value: properties.unloadDelay, defaultValue: defaults.unloadDelay, min: SCENE_STREAMING_RANGES.unloadDelay.min, sensitivity: 0.1,
+        description: "Seconds the Scene stays once the player is farther than Unload Distance.",
+        onChange: (next) => update("unloadDelay", holdToRange(next, SCENE_STREAMING_RANGES.unloadDelay)) },
+    ] satisfies PropertyRow[] : []),
+  ];
 }

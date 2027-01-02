@@ -1,3 +1,4 @@
+import { isEndedWait } from "@haptic/core";
 import { getApplicationVersion } from "./changelog";
 
 /** Device facts that help reproduce a report; never includes project content or identifiers. */
@@ -99,7 +100,7 @@ export function installDiagnosticLog(): () => void {
     console.error = (...args: unknown[]) => { record("error", args); error.apply(console, args); };
     console.warn = (...args: unknown[]) => { record("warn", args); warn.apply(console, args); };
     const onError = (event: ErrorEvent) => record("error", [event.error ?? event.message]);
-    const onRejection = (event: PromiseRejectionEvent) => record("error", ["Unhandled rejection:", event.reason]);
+    const onRejection = (event: PromiseRejectionEvent) => { if (!isEndedWait(event.reason)) record("error", ["Unhandled rejection:", event.reason]); };
     window.addEventListener("error", onError);
     window.addEventListener("unhandledrejection", onRejection);
     restore = () => {

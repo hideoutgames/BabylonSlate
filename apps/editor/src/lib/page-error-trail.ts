@@ -1,4 +1,4 @@
-import { recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
+import { isEndedWait, recordSessionTrailEvent, SessionTrailEventKind } from "@haptic/core";
 
 /** Stack lines an event keeps after the error's own line. */
 const STACK_LINES = 4;
@@ -71,6 +71,8 @@ export function installPageErrorTrail(target: Pick<Window, "addEventListener" | 
     }
   };
   const onRejection = (event: PromiseRejectionEvent) => {
+    // Play in the page: nothing went wrong.
+    if (isEndedWait(event.reason)) return;
     try {
       recordSessionTrailEvent(SessionTrailEventKind.rejection, describeError(event.reason));
     } catch {

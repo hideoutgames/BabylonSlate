@@ -255,7 +255,8 @@ export class PortalTravel implements RuntimeSubsystem {
     return point;
   }
 
-  private rootOf(actor: Actor): Actor {
+  /** What carries the actor, or the actor itself: the topmost one below the Scene Streaming actor that holds its copy. */
+  rootOf(actor: Actor): Actor {
     let root = actor;
     while (!this.isStreamRoot(root)) {
       const parent = this.parentOf(root);

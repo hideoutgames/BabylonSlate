@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createActor, createDefaultScene } from "@haptic/core";
+import { createActor, createDefaultScene, resetSessionTrail, sessionTrailEvents } from "@haptic/core";
 import { createDefaultAnimGraph } from "@haptic/anim-graph";
 import { createDefaultBehaviourTree } from "@haptic/behaviour-tree";
 import type { CommandMessage, ControlMessage, GameFrameSource, ScriptBundleEntry } from "@haptic/bridge";
@@ -17,6 +17,8 @@ import { TEXTURE_COVERAGE } from "../testing/play-source-coverage";
 import { createGameWorkerHost } from "./game-worker-host";
 import { startPlaySession, type PlaySceneSourceLoader, type PlaySession } from "./play-session";
 import { replacedWait } from "@haptic/runtime/test-support/ended-waits";
+import { installDiagnosticLog, recentDiagnosticLog } from "../lib/diagnostic-info";
+import { installPageErrorTrail } from "../lib/page-error-trail";
 
 vi.mock("@haptic/render", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@haptic/render")>()),
@@ -841,6 +843,34 @@ describe.each(["worker", "in-process"] as const)(
       const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
       expect([reject(replacedWait()), reject("broken")]).toEqual([true, false]);
       expect(printed).toEqual(["broken"]);
+    });
+
+    it("leaves nothing in the console, the error trail or a copied report when Stop ends a wait that Code started without await", async () => {
+      const waiter: ScriptBundleEntry = {
+        assetGuid: "waiter", classId: "waiter", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "onBeginPlay", event: "onBeginPlay", isAsync: false }],
+        source: "export function onBeginPlay(ctx) { const wait = async () => { await ctx.delay(60); }; wait(); ctx.$setVariable('began', true); }",
+      };
+      const lost: unknown[] = [], keep = (reason: unknown) => { lost.push(reason); }, printed: string[] = [];
+      process.on("unhandledRejection", keep);
+      const runtime = await play({ actors: [createActor("waiter", "Waiter", { classId: "waiter" })], scripts: [waiter], onLog: (message) => { printed.push(String(message)); } });
+      resetSessionTrail();
+      const stopRecords = [installPageErrorTrail(window), installDiagnosticLog()];
+      try {
+        await vi.waitFor(() => expect(runtime.getWorld().getActors()[0]!.getVariable("began")).toBe(true));
+        printed.length = 0;
+        session!.stop();
+        // Node tells of a rejection that nobody handles once the microtasks are done; the page hears of it as from the browser.
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(lost).toHaveLength(1);
+        const reject = (reason: unknown) => { const event = Object.assign(new Event("unhandledrejection", { cancelable: true }), { reason }); window.dispatchEvent(event); return event.defaultPrevented; };
+        const before = [sessionTrailEvents().length, recentDiagnosticLog().length];
+        expect([lost.map(reject), sessionTrailEvents().length, recentDiagnosticLog().length, printed]).toEqual([[true], ...before, []]);
+        // Any other rejection is kept as before.
+        expect([reject(new Error("broken")), sessionTrailEvents().length, recentDiagnosticLog().length]).toEqual([false, before[0]! + 1, before[1]! + 1]);
+      } finally {
+        for (const stop of stopRecords) stop();
+        process.off("unhandledRejection", keep);
+      }
     });
 
     it("keeps a placed main actor at its authored position and runs Begin Play", async () => {

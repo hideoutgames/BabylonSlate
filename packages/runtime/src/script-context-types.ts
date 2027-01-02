@@ -759,7 +759,7 @@ export interface ScriptContext {
   ): number;
   stopSlotAnimation(target: unknown, slotName: unknown, blendOutTime: unknown): void;
   isSlotActive(target: unknown, slotName: unknown): boolean;
-  /** Waits for a slot play to blend out, or to end (`completed`: true only when it played through). */
+  /** Waits for a slot play to blend out, or to end (`completed`: true once it played through, false as soon as it will not). */
   waitSlotAnimation(handle: number, phase: "blendOut" | "completed"): PromiseLike<boolean> | boolean;
   /** Get Animation Tick Mode: the member name (Always, When Visible, Never); Always for no graph component. */
   getAnimGraphTickMode(target: unknown): string;

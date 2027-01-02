@@ -59,18 +59,30 @@ function nodeIsLatentSource(
   registry: NodeRegistry,
   isLatentCall: (classId: string, functionName: string) => boolean,
   latent: ReadonlySet<string>,
-  /** The parent of the Class whose function holds the node: Call <Function> Parent's, before the compile stamps it. */
   ownerParentClassId?: string | null,
-  /** The name a member of a Class or of its parents has now, which a saved header's call can precede. */
   currentName?: (classId: string, memberId: string) => string | undefined,
 ): boolean {
   // A disabled node is never compiled, so it cannot make its function wait. A Development Only one
   // still counts: Play runs it, and a release export that strips it only leaves its callers
   // waiting on a function that returns at once, which `yield` handles.
-  if (isUserDisabledNode(node)) return false;
+  return !isUserDisabledNode(node) && waitsWhenRun(node, registry, isLatentCall,
+    (properties) => isLatentInterfaceMethod(calledInterfaceMethod(properties), latent), ownerParentClassId, currentName);
+}
+
+/** Whether `node` waits where it runs: by itself, or as a Call of what waits. */
+export function waitsWhenRun(
+  node: { typeId: string; properties: Record<string, unknown> },
+  registry: NodeRegistry,
+  isLatentCall: (classId: string, functionName: string) => boolean,
+  isLatentInterfaceCall: (properties: Record<string, unknown>) => boolean,
+  /** The parent of the Class whose function holds the node: Call <Function> Parent's, before the compile stamps it. */
+  ownerParentClassId?: string | null,
+  /** The name a member of a Class or of its parents has now, which a saved header's call can precede. */
+  currentName?: (classId: string, memberId: string) => string | undefined,
+): boolean {
   if (registry.get(node.typeId)?.latent) return true;
   if (node.typeId === EXECUTE_SCRIPT && node.properties.async === true) return true;
-  if (node.typeId === CALL_INTERFACE) return isLatentInterfaceMethod(calledInterfaceMethod(node.properties), latent);
+  if (node.typeId === CALL_INTERFACE) return isLatentInterfaceCall(node.properties);
   // Call <Function> Parent waits on the parent's implementation, named by the parent Class it stamps.
   const classKey = node.typeId === CALL_FUNCTION ? "classId" : node.typeId === CALL_PARENT_FUNCTION ? "parentClassId" : null;
   if (!classKey) return false;
