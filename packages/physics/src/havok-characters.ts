@@ -367,6 +367,11 @@ export class HavokCharacters implements CharacterQueries {
     };
   }
 
+  leaveGround(id: string): void {
+    const character = this.characters.get(id);
+    if (character) character.footing.grounded = false;
+  }
+
   characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
     const character = this.characters.get(id), { supportBody: bodyId = null, supportShape = null } = character ?? {};
     const body = bodyId === null ? undefined : this.host.bodies.get(bodyId);

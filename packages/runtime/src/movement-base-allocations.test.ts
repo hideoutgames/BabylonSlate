@@ -15,7 +15,7 @@ interface Motor {
   states: Map<unknown, State>;
   noteFrameEnd(dt: number): void;
   noteBaseSpeed(state: State, moves: boolean, onGround: boolean, physics: unknown, dt: number): void;
-  impart(state: State, props: MovementProperties, vertical: boolean): void;
+  impart(state: State, props: MovementProperties): void;
 }
 
 /**
@@ -58,7 +58,7 @@ async function bytes(kind: "3d" | "2d", carried: boolean, more: () => void = () 
       if (carried) sync.movementBase(hero, standing.bodyId, standing, true, moves, true, false, DT);
       drawing.afterStep();
       drawing.present(0.5);
-      if (carried) movement.impart(state, props, true);
+      if (carried) movement.impart(state, props);
       state.velocity.x = state.velocity.y = state.velocity.z = state.drift.x = state.drift.z = 0;
       more();
     };

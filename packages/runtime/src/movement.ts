@@ -131,8 +131,8 @@ const MOVING_SPEED = 0.01 * UNITS_PER_METRE;
  * Ground that rises adds its speed, but no more than Jump Speed: faster ground outruns the jump, so it is a piston
  * and not a lift, and what is left of its push would hurl the actor away. The actor's own climb up a slope adds to a
  * jump as energy, not as speed, so a ramp helps a jump a little without being a launch ramp. A velocity that a script
- * added upwards adds to the climb as it is, and a jump never takes from it: the faster of the two counts. Ground that
- * goes down never takes anything away.
+ * added upwards adds to the climb as it is, and a jump never takes from it: the faster of the two counts. A slope that goes
+ * down takes nothing away. A lift that sinks does, as the actor keeps its speed (`impart`).
  */
 function takeOff({ velocity, climb, lift }: MovementState, { jumpSpeed }: MovementProperties, jumped: boolean): number {
   const raised = Math.min(lift, jumpSpeed), launched = velocity.y > 0 ? velocity.y + climb + raised : 0;
@@ -516,12 +516,15 @@ export class MovementWorldSync {
       jumped = true;
     }
     // A jump leaves the base in this step, with its velocity. How its rise adds to the jump is `takeOff`'s.
-    if (jumped) this.impart(state, props, false);
+    if (jumped) this.impart(state, props);
     if (!free) {
       if (jumped || onGround) state.velocity.y = takeOff(state, props, jumped);
+      if (jumped && onGround && props.keepBaseVelocity) state.velocity.y += Math.min(0, state.baseVelocity.y);
       state.velocity.y = Math.max(-props.maxFallSpeed, state.velocity.y - Math.max(0, this.host.gravity(actor)) * props.gravityScale * dt);
     }
+    const launched = onGround && !jumped && state.velocity.y > 0;
     const translation = { x: state.velocity.x * dt, y: state.velocity.y * dt, z: state.velocity.z * dt };
+    if (jumped && translation.y <= 0) physics.leaveGround(actor);
     const moved = physics.moveMovement(actor, translation, dt, props, free, jumped || !riding || !base ? null : state.motion, base?.bodyId);
     if (!moved) { this.unavailable(component, state); return; }
     state.unavailable = false;
@@ -530,7 +533,12 @@ export class MovementWorldSync {
     state.velocity = { ...moved.velocity };
     const grounded = !free && moved.grounded && !jumped;
     // Off the edge of its base, or with that gone from under it, it goes on as fast as it was taken along.
-    if (!grounded && onGround && !jumped) this.impart(state, props, true);
+    if (!grounded && onGround && !jumped) {
+      this.impart(state, props);
+      // What a script threw up has the rise of its base from `takeOff`.
+      const { y } = state.baseVelocity;
+      if (props.keepBaseVelocity && y !== 0) state.velocity.y += launched ? Math.min(0, y) : Math.min(y, props.jumpSpeed);
+    }
     state.base = grounded && moved.supportBody !== null &&
       physics.movementBase(actor, moved.supportBody, state.standing, state.base !== null, riding, props.turnWithBase, moved.rideHeld, dt) ? state.standing : null;
     if (!grounded) clear(state.baseVelocity);
@@ -591,7 +599,7 @@ export class MovementWorldSync {
       // It went off its edge: it is as fast as its base was, and not as the last step took it along. A velocity that a
       // script wrote on the base is the actor's own, and the base's comes on top as it takes off.
       if (!written) { state.velocity.x -= lastX; state.velocity.z -= lastZ; }
-      if (written) state.velocity.y += Math.min(Math.max(0, keptY), props.jumpSpeed);
+      if (written) state.velocity.y += Math.min(props.keepBaseVelocity ? keptY : Math.max(0, keptY), props.jumpSpeed);
       else if (lastY !== keptY) state.velocity.y += keptY - lastY;
       if (props.keepBaseVelocity) { drift.x = keptX; drift.z = keptZ; state.velocity.x += keptX; state.velocity.z += keptZ; }
     }
@@ -609,8 +617,9 @@ export class MovementWorldSync {
     if (free) { state.jumpRequested = false; state.jumpRemaining = 0; }
     else if (state.jumpRequested && ((supported && state.grounded) || state.sinceGround <= props.coyoteTime) && props.jumpSpeed > 0) {
       // The lift adds its speed, and not the way of this one step.
-      if (along) target.y += speed.y - carried.y;
-      target.y = Math.max(target.y, 0) + props.jumpSpeed;
+      const sinks = state.base && props.keepBaseVelocity ? Math.min(0, speed.y) : 0;
+      if (along) target.y += Math.max(0, speed.y) - carried.y;
+      target.y = Math.max(target.y, 0) + props.jumpSpeed + sinks;
       state.jumpRequested = false; state.jumpRemaining = 0; state.sinceGround = Infinity;
       jumped = vertical = true; supported = false;
       state.velocity.y = target.y;
@@ -657,12 +666,11 @@ export class MovementWorldSync {
     drift.x = drift.z = 0;
   }
 
-  /** The actor leaves its base: with Keep Base Velocity it is as fast as that, which it then steers from. */
-  private impart(state: MovementState, props: MovementProperties, vertical: boolean): void {
+  /** The actor leaves its base: with Keep Base Velocity it is as fast across as that, which it then steers from. */
+  private impart(state: MovementState, props: MovementProperties): void {
     const { baseVelocity: v, drift } = state;
-    if (!props.keepBaseVelocity || (v.x === 0 && v.y === 0 && v.z === 0)) return;
+    if (!props.keepBaseVelocity || (v.x === 0 && v.z === 0)) return;
     state.velocity.x += v.x; state.velocity.z += v.z;
-    if (vertical) state.velocity.y += Math.min(v.y, props.jumpSpeed);
     drift.x = v.x; drift.z = v.z;
   }
 

@@ -61,7 +61,7 @@ Read the current state from **Velocity**, **Speed** (horizontal, or in every dir
 | Ground Snap Distance | 10 | Keeps the actor on the ground over small drops. Beside a dynamic Rigid Body, how far below the actor still counts as ground. |
 | Coyote Time | 0.1 s | A jump still works this long after walking off an edge, but not after a [Teleport](../scripting/class/teleport.md). |
 | Jump Buffer Time | 0.1 s | A jump pressed this long before landing still happens. |
-| Keep Base Velocity | On | The actor keeps the speed of the ground it jumps or walks off ([moving ground](#moving-ground)). |
+| Keep Base Velocity | On | The actor keeps the speed of the ground it jumps or walks off, up and down too ([moving ground](#moving-ground)). |
 | Turn With Base | On | 3D only. Ground that turns under the actor turns the actor too ([moving ground](#moving-ground)). |
 
 ## Slopes
@@ -86,11 +86,11 @@ Without a Rigid Body, or with a Kinematic one, a jump starts with more than **Ju
 - **Rising ground**, such as a lift, adds its own speed. The jump rises as high above the lift as it does above level ground. Ground faster than Jump Speed adds no more than Jump Speed, so a fast piston cannot hurl the actor away.
 - **A launch** by a script, such as **Add Velocity** or Add Impulse on a launch pad, is never slowed by a jump: when the launch is faster than the jump, the actor goes on at its speed.
 - **Running up a slope** helps a little: the jump starts at √(Jump Speed² + climbing speed²). At the default settings a jump off the top of a ramp rises about 195 units at 20° and 304 at 45°, and 179 on level ground. A jump in the middle of a 45° slope still clears the slope by about 38 units.
-- Ground that goes down, a slope or a lift, takes nothing away.
+- **A sinking lift** lowers the jump, as the actor keeps the lift's speed: from a lift that sinks at 300 units a second a jump of 600 starts at 300. From one that sinks faster than Jump Speed the actor falls, more slowly than the lift, and leaves it that way. Turn **Keep Base Velocity** off for a jump as from level ground. A slope that goes down takes nothing away.
 
 **Add Velocity** and **Add Impulse** upwards add to the lift's speed and to the whole climbing speed, because they add to the velocity the actor has.
 
-With a Dynamic Rigid Body, a jump adds **Jump Speed** to the body's own upward speed.
+With a Dynamic Rigid Body, a jump adds **Jump Speed** to the body's own upward speed, and a sinking lift lowers it in the same way.
 
 ## Moving ground
 
@@ -100,7 +100,7 @@ The actor goes along with whatever it stands on, its base: a platform that moves
 - Input works as on a floor that stands still: an actor that walks at 500 along a platform that moves at 200 covers 700 in a second.
 - **Velocity**, **Speed** and **Is Moving** read the actor's own movement, without the base's. An actor that only stands on a moving platform has a Speed of 0 and plays its idle animation.
 - In 3D a base that turns about the vertical also turns the actor. Turn **Turn With Base** off to keep its facing: it still goes round with the base.
-- An actor that jumps, or walks off the edge, keeps the base's speed. On a platform with a steady speed it lands on the spot it jumped from. Turn **Keep Base Velocity** off to leave with only its own speed. Upwards, [rising ground](#jumps-from-slopes-and-lifts) adds to a jump either way.
+- An actor that jumps, or walks off the edge, keeps the base's speed. On a platform with a steady speed it lands on the spot it jumped from. Turn **Keep Base Velocity** off to leave with only its own speed. Upwards, [rising ground](#jumps-from-slopes-and-lifts) adds to a jump either way, and a sinking lift lowers it only while the setting is on.
 - **Add Velocity** and **Set Velocity** on a base change the actor's own movement, and the base's comes on top, also when they throw the actor into the air. Turn **Keep Base Velocity** off to throw it with that velocity alone. In the air, **Set Velocity** and **Stop Immediately** replace all of it.
 - A base the actor only touches at its side pushes it but does not carry it. A wall in the way stops the actor while the base goes on under it.
 - A base that is destroyed or [streamed out](../scenes/streaming.md) leaves the actor in the air. One moved by a [Teleport](../scripting/class/teleport.md) leaves the actor behind, as does one that goes [too fast for physics](index.md#moving-a-kinematic-body).

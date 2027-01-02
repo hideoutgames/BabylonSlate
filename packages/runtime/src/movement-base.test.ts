@@ -357,6 +357,37 @@ describe.each(MODES)("what a Movement character keeps of its base's speed, in %s
     }
   });
 
+  /** The upward speed right after the first frame in the air, with what gravity took since the take-off given back. */
+  const takesOffAt = async (rate: Rate, lift: number, doing: (game: Awaited<ReturnType<typeof play>>) => void, movement: object = {}) => {
+    const game = await play(kind, [long(), hero(kind, [0, 0.25], movement, BODY[mode]!(kind))], [platform("0", `t < 0.3 ? 0 : ${lift} * (t - 0.3)`)], rate);
+    game.run(0.5);
+    expect(game.read("isGrounded")).toBe(true);
+    const from = game.place("hero").y;
+    doing(game);
+    // A step takes gravity first, so the way up in 0.3 s tells the speed to within a step of it.
+    game.run(0.3);
+    expect(game.read("isGrounded")).toBe(false);
+    const up = (game.place("hero").y - from) / 0.3 + 9.81 * 0.15;
+    game.runtime.stop();
+    return up;
+  };
+  const jump = (game: Awaited<ReturnType<typeof play>>) => { game.call("jumpMovement"); };
+
+  it.each([60, 75, 90, 144])("lowers a jump from a lift that sinks, unless Keep Base Velocity is off, at %i frames a second", async (rate) => {
+    const level = await takesOffAt(rate, 0, jump);
+    expect(Math.abs(await takesOffAt(rate, -3, jump) - (level - 3))).toBeLessThan(0.3);
+    // Faster down than the jump goes up: it still leaves the lift, which falls away under it.
+    expect(Math.abs(await takesOffAt(rate, -8, jump) - (level - 8))).toBeLessThan(0.6);
+    expect(Math.abs(await takesOffAt(rate, -3, jump, { keepBaseVelocity: false }) - level)).toBeLessThan(0.3);
+    expect(Math.abs(await takesOffAt(rate, 3, jump) - (level + 3))).toBeLessThan(0.3);
+  });
+
+  it.each(["addMovementVelocity", "setMovementVelocity"])("adds a lift's speed once, up or down, to the velocity upwards that %s gives", async (name) => {
+    const launch = (game: Awaited<ReturnType<typeof play>>) => { game.call(name, { velocity: { x: 0, y: 600, z: 0 } }); };
+    const level = await takesOffAt(60, 0, launch);
+    for (const lift of [3, -3]) expect(Math.abs(await takesOffAt(60, lift, launch) - (level + lift))).toBeLessThan(0.3);
+  });
+
   it.each([60, 90])("is kept by a jump in Coyote Time too, whatever Air Control, at %i frames a second", async (rate) => {
     for (const jump of [false, true]) {
       // The platform goes out from under it: it walks off the back with no input of its own.

@@ -1164,6 +1164,11 @@ export class SoftwarePhysicsBackend implements PhysicsBackend {
     };
   }
 
+  leaveGround(id: string): void {
+    const character = this.characters.get(id);
+    if (character) character.grounded = false;
+  }
+
   characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
     return this.characters.get(id)?.support ?? null;
   }

@@ -1281,6 +1281,11 @@ export class Rapier2DPhysicsBackend implements PhysicsBackend {
     };
   }
 
+  leaveGround(id: string): void {
+    const character = this.characters.get(id);
+    if (character) character.footing.grounded = false;
+  }
+
   characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
     const { supportBody: bodyId = null, supportHandle = null } = this.characters.get(id) ?? {};
     if (bodyId === null || !this.bodies.has(bodyId)) return null;

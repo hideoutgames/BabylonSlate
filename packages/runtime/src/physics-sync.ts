@@ -2631,6 +2631,9 @@ export class PhysicsWorldSync {
     return true;
   }
 
+  /** The actor jumps: its next move does not hold on to the ground, even where that sinks faster than the jump goes up. */
+  leaveGround(actor: Actor): void { this.backend.leaveGround(actor.guid); }
+
   /** The actor and the component whose shape `actor` stands on, of the body `bodyId`; that may hold the shapes of more than one actor. */
   baseOwner(actor: Actor, bodyId: string): { actor: Actor; component: ActorComponent | null } | null {
     const host = this.bodyOwnerByActor.get(bodyId.slice(BODY_ID.length));

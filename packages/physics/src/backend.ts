@@ -195,4 +195,6 @@ export interface PhysicsBackend {
   ): CharacterMovementResult | null;
   /** The body a character stood on as its last move ended, and the collider of it; null in the air. */
   characterSupport(id: string): { bodyId: string; colliderId: string | null } | null;
+  /** The character leaves its ground: its next move does not stay on it, though it goes down, as a jump from a fast sinking lift does. */
+  leaveGround(id: string): void;
 }

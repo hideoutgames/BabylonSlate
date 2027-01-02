@@ -1167,6 +1167,8 @@ export class HavokPhysicsBackend implements PhysicsBackend {
     return this.characterControllers.moveCharacter(id, translation, dt, startPose, ride);
   }
 
+  leaveGround(id: string): void { this.characterControllers.leaveGround(id); }
+
   characterSupport(id: string): { bodyId: string; colliderId: string | null } | null {
     return this.characterControllers.characterSupport(id);
   }
