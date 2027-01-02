@@ -120,6 +120,12 @@ describe("NavMesh Type", () => {
     expect(labels("dynamic")).toEqual(labels("static").filter((label) => label !== "Generate" && label !== "Auto Bake on Save").map((label) => label.replace("Bake Bounds", "Bounds")));
   });
 
+  it("says that a baked type takes effect at the next bake, and that Dynamic needs none", () => {
+    const description = (type: string) => navMesh({ type }).rows[0]!.description;
+    expect([description("static"), description("dynamicObstacles")].every((text) => text?.startsWith("Takes effect at the next bake"))).toBe(true);
+    expect(description("dynamic")).toBe("Built while the game runs, and follows changes to the level.");
+  });
+
   it("says that a baked mesh does not reach streamed Scenes, where the Scene has some", () => {
     const status = (type: string, sceneStreams: boolean) => {
       const row = rowsFor({ id: "nav", classId: "NavMeshComponent", properties: { type } }, { sceneStreams }).rows[0]!;

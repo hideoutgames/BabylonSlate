@@ -74,7 +74,8 @@ export function navMeshPropertyRows(
         { value: "dynamicObstacles", label: "Dynamic Obstacles" },
         { value: "dynamic", label: "Dynamic" },
       ],
-      description: "Static is baked in the editor. Dynamic is built while the game runs and follows changes to the level.",
+      description: dynamic ? "Built while the game runs, and follows changes to the level."
+        : "Takes effect at the next bake, except for Dynamic, which is built while the game runs.",
       ...(!dynamic && context.sceneStreams ? { status: "Agents do not walk in streamed Scenes. Dynamic covers them." } : {}),
       onChange: (next) => update("type", next),
     },
