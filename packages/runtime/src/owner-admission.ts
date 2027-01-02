@@ -15,6 +15,7 @@ import {
   type TickContext,
   type World,
 } from "@haptic/object-model";
+import { CODE_COMPONENT_CLASS_ID } from "@haptic/core";
 import type { SceneLayers } from "./scene-layers";
 import type { SceneStreams } from "./scene-streams";
 import type { SimulationBlocks } from "./simulation-blocks";
@@ -40,7 +41,7 @@ interface OwnerAdmissionHost {
   activateScriptState(owner: EngineObject): void;
   /** The owner's creation has run (or a checkpoint restored it): it may now join per-step script work (Event Physics Tick). */
   ownerCreated?(owner: EngineObject): void;
-  /** Right before an actor's Begin Play: its physics body is created if no physics pass has made it yet. */
+  /** Right before the Begin Play of an actor's components and its own: its physics body is created if no physics pass has made it yet. */
   prepareActorCreation?(actor: Actor): void;
   reportError(error: unknown): void;
 }
@@ -49,6 +50,8 @@ interface OwnerAdmissionHost {
 interface WaitingOwner {
   owner: EngineObject;
   actions: Array<() => void>;
+  /** An actor's work that comes before its components and itself begin play (`runBeforeCreation`). */
+  ahead: Array<() => void>;
   order: number;
   group: WaitingGroup;
 }
@@ -97,6 +100,10 @@ export class OwnerAdmission {
   /** Nonzero while `flush` runs queued owner work. */
   private flushing = 0;
   private readonly created = new WeakSet<EngineObject>();
+  /** Actors whose scripts are active, with those of the components they came with. */
+  private readonly activated = new WeakSet<Actor>();
+  /** Actors that entered play, and whether each was being destroyed by then. */
+  private readonly entered = new WeakMap<Actor, boolean>();
   private readonly host: OwnerAdmissionHost;
   /** `loadingActors`, bound once: queries run every tick. */
   private readonly isLoading = (actor: Actor): boolean =>
@@ -186,14 +193,29 @@ export class OwnerAdmission {
   run(owner: EngineObject, action: () => void): void {
     if (this.canRunActions(owner)) { action(); return; }
     if (this.host.stopped() || owner.destroyed) return;
+    this.waitingFor(owner).actions.push(action);
+  }
+
+  /**
+   * As `run`, for what comes before an actor and its components begin play: Event On Scene Actor Spawned, and its
+   * sounds and effects that play on start. Other work that waits for an actor (an event it hears) keeps its place.
+   */
+  runBeforeCreation(actor: Actor, action: () => void): void {
+    if (this.canRunActions(actor)) { action(); return; }
+    if (this.host.stopped() || actor.destroyed) return;
+    this.waitingFor(actor).ahead.push(action);
+  }
+
+  private waitingFor(owner: EngineObject): WaitingOwner {
     const waiting = this.pending.get(owner);
-    if (waiting) { waiting.actions.push(action); return; }
+    if (waiting) return waiting;
     const group = this.groupFor(owner);
-    const entry: WaitingOwner = { owner, actions: [action], order: this.nextOrder++, group };
+    const entry: WaitingOwner = { owner, actions: [], ahead: [], order: this.nextOrder++, group };
     this.pending.set(owner, entry);
     this.groups.set(group.key, group);
     group.waiting.set(owner, entry);
     group.newest = entry.order;
+    return entry;
   }
 
   /** As `run`, but behind work already queued for the owner even while that queue drains. */
@@ -224,7 +246,7 @@ export class OwnerAdmission {
     const calls = this.spawnCalls;
     if (calls.length === 0) return;
     this.spawnCalls = [];
-    for (const { actor } of calls) for (const owner of [actor, ...actor.components]) this.drain(owner);
+    for (const { actor } of calls) this.drainActor(actor);
     for (const { actor, object, call } of calls) this.run(actor, () => { if (!object.destroyed) this.guard(call); });
   }
 
@@ -232,29 +254,48 @@ export class OwnerAdmission {
    * An owner's authored creation (Begin Play, On Init), once it may run. The owner's scripts are active from this
    * call, which the world makes as the owner enters it: it receives Global Events at once, so every owner a load
    * realizes together (a Scene, a streamed Scene, a Scene Layer, an actor with its components) registers before the
-   * first Begin Play of that load, which waits for the load in `run`.
+   * first Begin Play of that load, which waits for the load in `run`. An actor's components are created before it, so
+   * the first of them brings the actor and the others along.
    */
   runCreation(owner: EngineObject, create: () => void): void {
-    if (!owner.destroyed) this.host.activateScriptState(owner);
+    const actor = owner instanceof Actor ? owner : owner instanceof ActorComponent ? owner.owner : null;
+    if (actor && !this.activated.has(actor)) {
+      this.activated.add(actor);
+      if (!actor.destroyed) this.host.activateScriptState(actor);
+      // A Code Component takes its class as it is created.
+      for (const component of actor.components) if (!component.destroyed && component.classId !== CODE_COMPONENT_CLASS_ID) this.host.activateScriptState(component);
+    }
+    if (!owner.destroyed && owner !== actor) this.host.activateScriptState(owner);
     // Restored actors already contain checkpoint values. Begin Play must not
     // overwrite them; the Game Instance's and GameSubsystems' On Game Loaded
     // runs after restoration.
     if (this.host.saveBoundaryActive()) {
       this.created.add(owner);
-      this.host.ownerCreated?.(owner);
+      this.join(owner, actor);
       return;
     }
     this.run(owner, () => {
-      // Spawned before a SceneSubsystem existed: it hears about it now.
-      if (owner instanceof Actor) {
-        this.host.world().notifyActorEnteringPlay(owner);
-        if (!owner.destroyed) this.host.prepareActorCreation?.(owner);
+      // The first of an actor and its components. Spawned before a SceneSubsystem existed: it hears about it now.
+      if (actor && !this.entered.has(actor)) {
+        this.entered.set(actor, actor.destroyQueued);
+        this.host.world().notifyActorEnteringPlay(actor);
+        if (!actor.destroyed) this.host.prepareActorCreation?.(actor);
+        this.drainAhead(actor);
       }
+      // One of its components has destroyed the actor: neither the others nor the actor begin play any more.
+      if (actor && actor.destroyQueued && !this.entered.get(actor)) return;
       this.created.add(owner);
       this.guard(create);
       // After Begin Play: the first Event Physics Tick never runs ahead of it.
-      this.host.ownerCreated?.(owner);
+      this.join(owner, actor);
     });
+  }
+
+  /** Per-step script work runs an actor before its components, as Event Tick does, though they begin play before it. */
+  private join(owner: EngineObject, actor: Actor | null): void {
+    if (owner !== actor && actor && !this.created.has(actor)) return;
+    this.host.ownerCreated?.(owner);
+    if (owner === actor) for (const component of actor.components) if (this.created.has(component)) this.host.ownerCreated?.(component);
   }
 
   /**
@@ -301,7 +342,7 @@ export class OwnerAdmission {
    */
   flushSpawned(actor: Actor): void {
     if (this.flushing > 0) {
-      for (const owner of [actor, ...actor.components]) this.drain(owner);
+      this.drainActor(actor);
     } else this.flush();
   }
 
@@ -403,10 +444,9 @@ export class OwnerAdmission {
       }
       if (!first) return;
       visited = first.order;
-      this.drain(first.owner);
       // An actor that waited from before it entered the world, as in a Scene loaded during a tick, is ahead of its
-      // components, which join as it enters: they still begin with it, not after every other actor.
-      if (first.owner instanceof Actor) for (const component of [...first.owner.components]) this.drain(component);
+      // components, which join as it enters: they still begin right before it.
+      if (first.owner instanceof Actor) this.drainActor(first.owner); else this.drain(first.owner);
     }
   }
 
@@ -418,11 +458,23 @@ export class OwnerAdmission {
     }
   }
 
+  /** An actor's components first, then the actor; the first Begin Play of them brings what comes ahead (`drainAhead`). */
+  private drainActor(actor: Actor): void {
+    for (const component of [...actor.components]) this.drain(component);
+    this.drain(actor);
+  }
+
+  private drainAhead(owner: EngineObject): void {
+    const ahead = this.pending.get(owner)?.ahead;
+    while (ahead?.length && this.canRunActions(owner)) ahead.shift()!();
+  }
+
   private drain(owner: EngineObject): void {
     const waiting = this.pending.get(owner);
     if (!waiting) return;
     if (owner.destroyed) { this.drop(owner); return; }
-    while (waiting.actions.length && this.canRunActions(owner)) waiting.actions.shift()!();
-    if (waiting.actions.length === 0 && this.pending.get(owner) === waiting) this.drop(owner);
+    this.drainAhead(owner);
+    while (waiting.actions.length && !waiting.ahead.length && this.canRunActions(owner)) waiting.actions.shift()!();
+    if (waiting.actions.length === 0 && waiting.ahead.length === 0 && this.pending.get(owner) === waiting) this.drop(owner);
   }
 }
