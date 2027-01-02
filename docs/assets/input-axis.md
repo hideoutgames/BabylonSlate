@@ -27,7 +27,7 @@ A **Mouse Axis** control reads pixels, not a deflection, so it is not part of th
 | Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard controls only. The control counts only while that modifier is held. A control on the same key without it stands aside while it is held ([How controls combine](../input/index.md#how-controls-combine)). |
 | Direction | 2D axes. Whether the control drives **X (Horizontal)** or **Y (Vertical)**. |
 | Value When Held | Keyboard, Mouse Button and Gamepad Button controls. The value while held, such as -1 for left and 1 for right. |
-| Scale | Gamepad Axis, Mouse Axis and Touch controls. Multiplies the stick value, or the pixels the mouse moved this tick. |
+| Scale | Gamepad Axis, Mouse Axis and Touch controls. Multiplies the value of the stick or trigger, or the pixels the mouse moved this tick. |
 | Dead Zone | Gamepad Axis and Touch controls. Movements below this are ignored, and past it the value rises from 0. On a 2D axis, a stick bound with both its axes uses it on how far the stick is pushed in any direction. |
 | Sensitivity | Gamepad Axis, Mouse Axis and Touch controls. An extra multiplier, useful for look controls. |
 | Invert | Flips the sign. |

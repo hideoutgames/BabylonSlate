@@ -26,7 +26,7 @@ For an Input Axis, set **Value** to **1D Number** or **2D X and Y**. **Add Prese
 | Shift Required, Control Required, Alt Required, Command / Windows Required | Keyboard only. The control counts only while that modifier is held, on either side of the keyboard. A control on the same key without it stands aside while it is held ([How controls combine](#how-controls-combine)). |
 | Direction | 2D axes. Whether the control drives **X (Horizontal)** or **Y (Vertical)**. |
 | Value When Held | Axes, for keys and buttons. The value while held, such as -1 for left and 1 for right. |
-| Scale | Axes, for sticks, triggers, Mouse Axis and Touch controls. Multiplies the stick value, or the pixels the mouse moved. |
+| Scale | Axes, for sticks, triggers, Mouse Axis and Touch controls. Multiplies the value of the stick or trigger, or the pixels the mouse moved. |
 | Dead Zone | Axes, for sticks, triggers and Touch controls. Small movements below this are ignored, and past it the value rises from 0. 0 for a control you add yourself, 0.15 in the stick presets. On a 2D axis, a stick bound with both its axes uses it on how far the stick is pushed in any direction ([How controls combine](#how-controls-combine)). |
 | Sensitivity | Axes, for sticks, triggers, Mouse Axis and Touch controls. An extra multiplier, useful for look controls. |
 | Invert | Axes. Flips the sign. |
@@ -63,7 +63,7 @@ When several controls are active at once, an action stays held until all are rel
 
 When [Set Game Paused](../scripting/class/set-game-paused.md) pauses the game, every held input runs **Released** in the objects that the pause stops, and one still held as the game resumes counts there only once it is pressed again.
 
-When the game's window loses focus or goes to the background, every held key, button, touch and stick runs **Released**. A gamepad button you are still holding when you come back counts again only after you let it go; a stick, once it returns to the centre or moves well away from where it was. When a published game resumes after a pause that kept its window in front, such as the console's `pause`, a stick you are holding moves the game again straight away, while a held button, like a held key, counts again only after you press it again. On a Mac, releasing Command also releases the other keys held with it, because macOS does not report their release while Command is down.
+When the game's window loses focus or goes to the background, every held key, button, touch, stick and trigger runs **Released**. A gamepad button you are still holding when you come back counts again only after you let it go; a stick or a trigger bound as an axis, once it returns to rest or moves well away from where it was. When a published game resumes after a pause that kept its window in front, such as the console's `pause`, a stick or trigger axis you are holding moves the game again straight away, while a held button, like a held key, counts again only after you press it again. On a Mac, releasing Command also releases the other keys held with it, because macOS does not report their release while Command is down.
 
 Input events work in the event graphs of classes that tick, such as Actors. They do not work in functions or Animation Graphs.
 
@@ -77,7 +77,7 @@ A [Code](../scripting/code.md) class binds an Input Action or Input Axis with `E
 
 | Node | Use |
 | --- | --- |
-| [Event On Any Key Pressed](../scripting/class/event-on-any-key-pressed.md) | Runs for every newly pressed key, button or stick. |
+| [Event On Any Key Pressed](../scripting/class/event-on-any-key-pressed.md) | Runs for every newly pressed key, button, trigger or stick. |
 | [Get Cursor Position](../scripting/class/get-cursor-position.md) | The pointer position on the game view. |
 | [Project Cursor to Scene](../scripting/class/project-cursor-to-scene.md) | What is under the pointer in the world. |
 | [Project World to Screen](../scripting/class/project-world-to-screen.md), [Deproject Screen to World](../scripting/class/deproject-screen-to-world.md) | Where a world point shows on the game view, and the ray from the camera through a point on it. |

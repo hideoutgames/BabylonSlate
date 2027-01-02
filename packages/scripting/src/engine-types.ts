@@ -67,7 +67,7 @@ export const ENGINE_DATE_STRUCT_ID = "engine:Date";
 export const ENGINE_SEED_STRUCT_ID = "engine:Seed";
 /** Set Timer by Event's handle: the timer's id, 0 for none (`ScriptTimers` in runtime). */
 export const ENGINE_TIMER_HANDLE_STRUCT_ID = "engine:TimerHandle";
-/** Play Sound's handle: the voice's number (`script:<Id>` in runtime), 0 for none. */
+/** The handle that Play Sound Attached, Play Sound 2D and Play Sound at Location return: the voice's number (`script:<Id>` in runtime), 0 for none. */
 export const ENGINE_SOUND_HANDLE_STRUCT_ID = "engine:SoundHandle";
 /** Play Camera Shake's handle: the shake's id (`CameraShakes` in runtime), 0 for none. */
 export const ENGINE_CAMERA_SHAKE_HANDLE_STRUCT_ID = "engine:CameraShakeHandle";

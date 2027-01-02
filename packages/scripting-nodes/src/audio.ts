@@ -54,7 +54,7 @@ export const audioNodes: NodeDefinition[] = [
     id: "audio.playAttached",
     title: "Play Sound Attached",
     category: "audio",
-    searchAliases: ["attach sound", "follow"],
+    searchAliases: ["attach sound", "spawn sound attached", "follow"],
     pins: () => [
       ...execPins(),
       { ...pin("asset", "Sound", "in", assetRef("Audio")), whenEmpty: "plays nothing" },
