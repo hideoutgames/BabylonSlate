@@ -35,6 +35,13 @@ interface SessionBoundariesHost {
   sceneLibrary(): ReadonlyMap<string, SerializedScene>;
   /** Class id → asset guid: names a Class that has no script of its own (nothing in its graph, functions or components). */
   classAssetGuids(): ReadonlyMap<string, string>;
+  /** Whether the game has the Class asset, as its catalog lists it: in Play too, that is what a package would hold. */
+  hasClassAsset(guid: string): boolean;
+  /** Loads Class assets for `ownerId` where the host loads them on demand; the error of each that could not, by guid. */
+  loadClasses(guids: readonly string[], ownerId: string): Promise<ReadonlyMap<string, string>>;
+  /** Keeps a restored actor's Class loaded while it lives, as Spawn Actor does. */
+  holdClass(actor: Actor): void;
+  releaseClasses(ownerId: string): void;
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
@@ -74,6 +81,9 @@ interface SessionBoundariesHost {
   /** A Session Report warning (not an error) under the current Scene. */
   reportWarning(code: string, message: string): void;
 }
+
+/** Who holds the Classes a load of a save waits for, until the actors made of them do. */
+const SAVED_CLASSES = "save-game";
 
 /**
  * Save Game and session boundaries: the Save Game service and world state
@@ -148,6 +158,9 @@ export class SessionBoundaries {
   configureSaveGame(options: RuntimeSaveGameOptions): SaveGameService {
     if (this.service) throw new SaveGameError("invalid", "Save Game is already configured for this session.");
     const world = this.host.world();
+    let classErrors: ReadonlyMap<string, string> = new Map();
+    const placed = (id: string) => (this.host.playScene() ?? this.host.sceneLibrary().get(world.currentScene?.assetGuid ?? this.host.playSceneGuid()))
+      ?.actors.find((actor) => actor.id === id);
     const state = new SaveGameWorld({
       world,
       sceneId: () => world.currentScene?.assetGuid ?? this.host.playSceneGuid(),
@@ -156,18 +169,23 @@ export class SessionBoundaries {
       classAssetGuid: (classId) => this.host.scripts().scriptsFor(classId)[0]?.assetGuid ?? this.host.classAssetGuids().get(classId),
       resolveClass: (classId, assetGuid) => {
         const scripts = this.host.scripts();
+        if (assetGuid && !this.host.hasClassAsset(assetGuid)) return null;
         // Neither had the Class a script nor did the host name its asset: its id is all there is, and what holds it must still be of it.
         if (!assetGuid) return scripts.scriptsFor(classId).length === 0 ? classId : null;
         const scripted = scripts.classIds().filter((id) => scripts.scriptsFor(id).some((script) => script.assetGuid === assetGuid));
         const candidates = scripted.length > 0 ? scripted : [...this.host.classAssetGuids()].flatMap(([id, guid]) => guid === assetGuid ? [id] : []);
         return candidates.length === 1 ? candidates[0]! : null;
       },
+      classProblem: (_classId, assetGuid) => {
+        const error = assetGuid && classErrors.get(assetGuid);
+        return error ? `could not load: ${error}` : "can no longer be spawned in a Scene.";
+      },
+      placed,
       prepare: (id, classId, spawned) => {
         const scripts = this.host.scripts();
         if (!spawned) {
-          const scene = this.host.playScene() ?? this.host.sceneLibrary().get(world.currentScene?.assetGuid ?? this.host.playSceneGuid());
-          const row = scene?.actors.find((actor) => actor.id === id && actor.classId === classId);
-          const actor = row ? createActorFromSerialized(world, row, this.host.actorHooks()) : null;
+          const row = placed(id);
+          const actor = row?.classId === classId ? createActorFromSerialized(world, row, this.host.actorHooks()) : null;
           if (actor) scripts.bindInterfaceHandlers(actor);
           return actor;
         }
@@ -179,7 +197,10 @@ export class SessionBoundaries {
         this.savedActors.add(actor);
         return actor;
       },
-      realize: (actor) => this.host.realizeActor(actor),
+      realize: (actor) => {
+        this.host.realizeActor(actor);
+        if (this.savedActors.has(actor)) this.host.holdClass(actor);
+      },
       remove: (actor) => this.host.removeActor(actor),
       synchronize: (actors, changed, placed, reparented) => {
         reparented?.forEach((actor) => { if (!actor.destroyed) this.host.releaseBone(actor); });
@@ -271,14 +292,24 @@ export class SessionBoundaries {
         state.clearGoneReferences(data, options.definition);
         return state.capture();
       },
-      stageState: (saved, data) => {
+      // The game goes on while the Classes load: Load Game waits, as it does for the save itself.
+      stageState: async (saved, data) => {
+        this.host.releaseClasses(SAVED_CLASSES);
+        settleMembership();
+        const needed = state.classesToMake(saved);
+        classErrors = needed.length ? await this.host.loadClasses(needed, SAVED_CLASSES) : new Map();
+        assertRunning();
         settleMembership();
         const staged = state.stage(saved);
         if (staged.restores) state.resolveDataReferences(data, options.definition, staged);
         else state.clearDataReferences(data, options.definition);
         return staged;
       },
-      applyState: (staged) => { assertRunning(); return state.apply(staged); },
+      applyState: (staged) => {
+        assertRunning();
+        // Each actor it made holds its own Class from here on.
+        try { return state.apply(staged); } finally { this.host.releaseClasses(SAVED_CLASSES); }
+      },
       resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
         this.pendingGameLoaded = () => {
