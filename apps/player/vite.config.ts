@@ -12,6 +12,7 @@ import {
 } from "@haptic/build-config";
 import { bundledPackagesReport } from "./vite-bundled-packages";
 import { inertCameraInputs } from "./vite-inert-camera-inputs";
+import { dynamicNavMeshFile } from "./vite-dynamic-navmesh-file";
 import { nothingOfTheEditor } from "./vite-left-out-modules";
 import { createPlatformModules, platformModuleGroup, platformModules } from "./vite-platform-modules";
 import { isolatedEntry } from "./vite-isolated-entry";
@@ -154,6 +155,7 @@ export default defineConfig({
       havokHostedWasmVitePlugin(), rapierHostedWasmVitePlugin(), recastHostedWasmVitePlugin(), bundledPackages.worker(),
       leaveOutUnusedBabylonModules({ game: true }),
       nothingOfTheEditor(),
+      dynamicNavMeshFile(),
       platformModules(platformModuleState, { writeList: false, packages: PLATFORM_PACKAGES }),
     ],
     rolldownOptions: {

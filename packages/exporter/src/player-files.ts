@@ -1,4 +1,4 @@
-import { evaluatePlatformCondition, platformSymbols, type BuildPlatform, type PhysicsWorldKind } from "@haptic/core";
+import { evaluatePlatformCondition, isDynamicNavMeshFile, platformSymbols, type BuildPlatform, type PhysicsWorldKind } from "@haptic/core";
 
 /** The player build's list of platform module files and their conditions (`apps/player/vite-platform-modules.ts`). */
 export const PLATFORM_MODULES_FILE = "platform-modules.json";
@@ -34,7 +34,7 @@ export function selectPlayerRuntimeFiles(
     if (relative === "player-preview-diagnostics.js" && !options.includePreviewDiagnostics) continue;
     if (relative === "player-debug-memory.js" && !options.bundleDebugger) continue;
     if (relative.endsWith("README.md") || relative.endsWith(".keep")) continue;
-    if (!options.dynamicNavMesh && /(?:^|\/)navigation-(?:ground|dynamic)-[^/]*\.js$/.test(relative)) continue;
+    if (!options.dynamicNavMesh && isDynamicNavMeshFile(relative)) continue;
     if (!options.physicsWorlds.has("2d") && /rapier/i.test(relative)) continue;
     if (!options.physicsWorlds.has("3d") && /havok/i.test(relative)) continue;
     selected.set(relative, bytes);
