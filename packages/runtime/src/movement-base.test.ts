@@ -317,6 +317,24 @@ describe.each(MODES)("what a Movement character keeps of its base's speed, in %s
     expect(speed(game)).toBeLessThan(8.1);
   });
 
+  it.each([60, 90])("is kept by a jump in Coyote Time too, whatever Air Control, at %i frames a second", async (rate) => {
+    for (const jump of [false, true]) {
+      // The platform goes out from under it: it walks off the back with no input of its own.
+      const game = await play(kind, [block("deck", kind, [0, 4], WIDTH[kind], "kinematic", { classId: "Platform" }), hero(kind, [0, 4.25], { airControl: 1, coyoteTime: 0.2 }, BODY[mode]!(kind))],
+        [each("Platform", `ctx.setActorLocation(ctx.self, { x: 300 * (t + dt), y: 400, z: 0 }); if (t > 0.6) ctx.destroyActor(ctx.self);`)], rate);
+      game.run(0.5);
+      for (let frame = 0; frame < 200 && game.read("isGrounded") === true; frame++) game.frame();
+      expect(game.read("isGrounded")).toBe(false);
+      if (jump) game.call("jumpMovement");
+      game.run(0.1);
+      if (jump) expect((game.read("velocity") as Place).y / M).toBeGreaterThan(3);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.run(0.3);
+      expect(speed(game)).toBeCloseTo(3, 1);
+      game.runtime.stop();
+    }
+  });
+
   it("is that of one step for a base that Event Physics Tick moves", async () => {
     const stepped: CompiledScript = { assetGuid: "Platform", classId: "Platform", parentClassId: "Actor", anchors: [], entryPoints: [{ name: "step", event: "onPhysicsTick", isAsync: false }],
       source: `export function step(ctx) { const p = ctx.self.transform.position; ctx.setActorLocation(ctx.self, { x: p.x + 300 * ctx.deltaSeconds, y: p.y, z: p.z }); }` };

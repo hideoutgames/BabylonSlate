@@ -600,7 +600,8 @@ export class MovementWorldSync {
       jumped = vertical = true; supported = false;
       state.velocity.y = target.y;
       target.x -= carried.x; target.z -= carried.z;
-      if (props.keepBaseVelocity) {
+      // In Coyote Time it has left its base already, with that one's speed.
+      if (state.base && props.keepBaseVelocity) {
         drift.x = speed.x; drift.z = speed.z;
         target.x += speed.x; target.z += speed.z;
         state.velocity.x += speed.x; state.velocity.z += speed.z;
