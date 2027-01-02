@@ -221,23 +221,40 @@ export function updateSpringArmRig(
 /**
  * World-space lines that show the smoothing: the target arm (yellow), the
  * lagged arm (green), the lag offsets between their pivots and sockets (red),
- * and recent socket trails for both.
+ * and recent socket trails for both. Every line and point is kept and written again at each frame.
  */
 class SpringArmDebugLines {
   readonly mesh: LinesMesh;
-  private readonly targetTrail: Vector3[] = [];
-  private readonly laggedTrail: Vector3[] = [];
+  private readonly targetPivot = new Vector3();
+  private readonly targetSocket = new Vector3();
+  private readonly laggedPivot = new Vector3();
+  private readonly laggedSocket = new Vector3();
+  private readonly targetCross = crossLines(this.targetSocket);
+  private readonly laggedCross = crossLines(this.laggedSocket);
+  private readonly targetTrail = trailPoints();
+  private readonly laggedTrail = trailPoints();
+  private readonly lines: Vector3[][] = [
+    [this.targetPivot, this.targetSocket],
+    [this.laggedPivot, this.laggedSocket],
+    [this.targetPivot, this.laggedPivot],
+    [this.targetSocket, this.laggedSocket],
+    ...this.targetCross,
+    ...this.laggedCross,
+    this.targetTrail,
+    this.laggedTrail,
+  ];
+  private readonly redraw: { lines: Vector3[][]; instance: LinesMesh };
   private primed = false;
 
   constructor(arm: Mesh, key: string) {
     const scene = arm.getScene();
-    const lines = this.lines(Vector3.Zero(), Vector3.Zero(), Vector3.Zero(), Vector3.Zero());
-    const colors = lines.map((line, index) => line.map(() => {
+    const colors = this.lines.map((line, index) => line.map(() => {
       if (index === 0 || index === 4 || index === 5 || index === 6 || index === 10) return TARGET_COLOR;
       if (index === 2 || index === 3) return OFFSET_COLOR;
       return LAGGED_COLOR;
     }));
-    this.mesh = CreateLineSystem(`${SPRING_ARM_DEBUG_PREFIX}${key}`, { lines, colors, updatable: true }, scene);
+    this.mesh = CreateLineSystem(`${SPRING_ARM_DEBUG_PREFIX}${key}`, { lines: this.lines, colors, updatable: true }, scene);
+    this.redraw = { lines: this.lines, instance: this.mesh };
     this.mesh.isPickable = false;
     this.mesh.receiveShadows = false;
     this.mesh.applyFog = false;
@@ -247,47 +264,43 @@ class SpringArmDebugLines {
   }
 
   update(target: Matrix, lagged: Matrix, armLength: number): void {
-    const socketLocal = Vector3.FromArray(springArmSocketPosition(armLength));
-    const targetPivot = target.getTranslation();
-    const laggedPivot = lagged.getTranslation();
-    const targetSocket = Vector3.TransformCoordinates(socketLocal, target);
-    const laggedSocket = Vector3.TransformCoordinates(socketLocal, lagged);
-    this.push(this.targetTrail, targetSocket);
-    this.push(this.laggedTrail, laggedSocket);
+    const socketLocal = scratchSocket.fromArray(springArmSocketPosition(armLength));
+    target.getTranslationToRef(this.targetPivot);
+    lagged.getTranslationToRef(this.laggedPivot);
+    Vector3.TransformCoordinatesToRef(socketLocal, target, this.targetSocket);
+    Vector3.TransformCoordinatesToRef(socketLocal, lagged, this.laggedSocket);
+    writeCross(this.targetCross, this.targetSocket);
+    writeCross(this.laggedCross, this.laggedSocket);
+    this.push(this.targetTrail, this.targetSocket);
+    this.push(this.laggedTrail, this.laggedSocket);
     this.primed = true;
-    CreateLineSystem(this.mesh.name, {
-      lines: this.lines(targetPivot, targetSocket, laggedPivot, laggedSocket),
-      instance: this.mesh,
-    });
+    CreateLineSystem(this.mesh.name, this.redraw);
   }
 
   dispose(): void {
     this.mesh.dispose();
   }
 
+  /** The newest point goes last, into the vector of the oldest; the first one stands for all before it. */
   private push(trail: Vector3[], point: Vector3): void {
     if (!this.primed) {
-      trail.length = 0;
-      for (let i = 0; i < SPRING_ARM_DEBUG_TRAIL_POINTS; i++) trail.push(point.clone());
+      for (let index = 0; index < trail.length; index++) trail[index]!.copyFrom(point);
       return;
     }
-    trail.shift();
-    trail.push(point.clone());
+    const oldest = trail[0]!;
+    for (let index = 1; index < trail.length; index++) trail[index - 1] = trail[index]!;
+    trail[trail.length - 1] = oldest.copyFrom(point);
   }
+}
 
-  private lines(targetPivot: Vector3, targetSocket: Vector3, laggedPivot: Vector3, laggedSocket: Vector3): Vector3[][] {
-    const trail = (points: Vector3[]) => points.length === SPRING_ARM_DEBUG_TRAIL_POINTS
-      ? points
-      : Array.from({ length: SPRING_ARM_DEBUG_TRAIL_POINTS }, () => Vector3.Zero());
-    return [
-      [targetPivot, targetSocket],
-      [laggedPivot, laggedSocket],
-      [targetPivot, laggedPivot],
-      [targetSocket, laggedSocket],
-      ...crossLines(targetSocket),
-      ...crossLines(laggedSocket),
-      trail(this.targetTrail),
-      trail(this.laggedTrail),
-    ];
+const scratchSocket = new Vector3();
+
+const trailPoints = (): Vector3[] => Array.from({ length: SPRING_ARM_DEBUG_TRAIL_POINTS }, () => Vector3.Zero());
+
+/** Moves `crossLines` to another centre. */
+function writeCross(lines: readonly Vector3[][], center: Vector3): void {
+  for (let axis = 0; axis < 3; axis++) for (let end = 0; end < 2; end++) {
+    const size = end === 0 ? -MARKER_SIZE : MARKER_SIZE;
+    lines[axis]![end]!.set(center.x + (axis === 0 ? size : 0), center.y + (axis === 1 ? size : 0), center.z + (axis === 2 ? size : 0));
   }
 }

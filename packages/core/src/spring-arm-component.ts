@@ -139,7 +139,7 @@ export function stepSpringArmProbeLength(
   return target - next < 1e-4 ? target : next;
 }
 
-const quatOf = ([x, y, z, w]: SpringArmPose["rotation"]) => ({ x, y, z, w });
+const quatOf = (rotation: SpringArmPose["rotation"]) => ({ x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3] });
 
 /**
  * Advance the lagged arm pivot toward its target world pose. The first step
