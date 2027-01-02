@@ -10,19 +10,13 @@ export type BorrowedDrawPolicy = {
   message: string;
 };
 
-/** Run one restoration step, collecting its failure without masking others. */
-function attempt(errors: unknown[], action: () => void): void {
-  try {
-    action();
-  } catch (error) {
-    errors.push(error);
-  }
-}
-
 /**
  * Draws an RTT the graph borrows but does not own. Babylon 9.40's
  * renderUnmanaged lacks finally, so restore the caller's target, scene and
  * depth state even when `draw` throws; never mask the original failure.
+ *
+ * Each step of the restoration stands in its own `try`, so one that fails keeps none of the others from running. They
+ * are written out: as functions they would be made for every map of every frame.
  */
 export function drawBorrowedTarget(
   scene: Scene,
@@ -42,7 +36,7 @@ export function drawBorrowedTarget(
   const equation = policy.restoreAlpha ? engine.getAlphaEquation() : -1;
   let failed = false;
   let failure: unknown;
-  const errors: unknown[] = [];
+  let errors: unknown[] | null = null;
   try {
     // Same pinned RTT stage switch as the official shadow task, borrowed
     // only for this draw so the map retains its original state.
@@ -52,28 +46,24 @@ export function drawBorrowedTarget(
     failed = true;
     failure = error;
   } finally {
-    attempt(errors, () => {
-      map._disableEngineStages = stages;
-    });
-    attempt(errors, () => {
-      scene._intermediateRendering = intermediate;
-    });
+    try { map._disableEngineStages = stages; } catch (error) { (errors ??= []).push(error); }
+    try { scene._intermediateRendering = intermediate; } catch (error) { (errors ??= []).push(error); }
     if (policy.restoreAlpha) {
-      attempt(errors, () => engine.setAlphaMode(alpha, true));
-      if (equation >= 0) attempt(errors, () => engine.setAlphaEquation(equation));
+      try { engine.setAlphaMode(alpha, true); } catch (error) { (errors ??= []).push(error); }
+      if (equation >= 0) try { engine.setAlphaEquation(equation); } catch (error) { (errors ??= []).push(error); }
     }
-    attempt(errors, () => engine.setDepthBuffer(depthTest));
-    attempt(errors, () => engine.setDepthWrite(depthWrite));
-    attempt(errors, () => {
+    try { engine.setDepthBuffer(depthTest); } catch (error) { (errors ??= []).push(error); }
+    try { engine.setDepthWrite(depthWrite); } catch (error) { (errors ??= []).push(error); }
+    try {
       if (engine._currentRenderTarget !== target) {
         if (target) engine.bindFramebuffer(target);
         else engine.restoreDefaultFramebuffer(true);
       }
-    });
+    } catch (error) { (errors ??= []).push(error); }
   }
-  if (errors.length || (failed && policy.wrapDrawFailure))
+  if (errors || (failed && policy.wrapDrawFailure))
     throw new AggregateError(
-      failed ? [failure, ...errors] : errors,
+      failed ? [failure, ...(errors ?? [])] : errors!,
       policy.message,
     );
   if (failed) throw failure;

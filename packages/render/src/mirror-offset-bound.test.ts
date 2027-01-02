@@ -16,7 +16,8 @@ import { VectorMergerBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorM
 import { VectorSplitterBlock } from "@babylonjs/core/Materials/Node/Blocks/vectorSplitterBlock";
 import { NodeMaterialBlockConnectionPointTypes as Types } from "@babylonjs/core/Materials/Node/Enums/nodeMaterialBlockConnectionPointTypes";
 import type { NodeMaterialConnectionPoint } from "@babylonjs/core/Materials/Node/nodeMaterialBlockConnectionPoint";
-import { Vector2, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Vector2, Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { describe, expect, it } from "vitest";
 import { GameTimeInputBlock } from "./game-time-input-block";
 import {
@@ -249,6 +250,57 @@ describe("Mirror Reflection Offset reach", () => {
     expect(out.x).toBeCloseTo(0.5 * 1.001 + 1e-4, 9);
     offset.value = new Vector2(Number.NaN, 0);
     expect(offsetReach(block.offset, out)).toBe(false);
+  });
+
+  it("finds the bound it kept wrong as soon as any value behind it changes, also one written in place", () => {
+    // The break: a kept bound that misses a value, a component, a kind of value or a colour's conversion.
+    const next = random(11), number = () => (next() - 0.5) * 4;
+    const inputs = [Types.Float, Types.Vector2, Types.Vector3, Types.Vector4, Types.Color3, Types.Color4].map((type, index) => {
+      const input = new InputBlock(`input ${index}`, undefined, type);
+      const made = [() => number(), () => new Vector2(number(), number()), () => new Vector3(number(), number(), number()),
+        () => new Vector4(number(), number(), number(), number()), () => new Color3(next(), next(), next()), () => new Color4(next(), next(), next(), next())][index]!;
+      input.value = made();
+      return { input, made };
+    });
+    const merge = new VectorMergerBlock("merge"), parts = [merge.x, merge.y, merge.z, merge.w];
+    const sums = [new AddBlock("x"), new AddBlock("y")];
+    inputs.forEach(({ input }, index) => {
+      if (index === 0) { input.output.connectTo(sums[0]!.left); input.output.connectTo(sums[1]!.left); return; }
+      const split = new VectorSplitterBlock(`split ${index}`), add = new AddBlock(`add ${index}`), into = sums[index % 2]!;
+      input.output.connectTo(index === 1 ? split.xyIn : index === 2 || index === 4 ? split.xyzIn : split.xyzw);
+      split.x.connectTo(add.left);
+      (index === 1 ? split.y : index === 2 || index === 4 ? split.z : split.w).connectTo(add.right);
+      const sum = new AddBlock(`sum ${index}`);
+      add.output.connectTo(sum.left);
+      (into.right.connectedPoint ?? value("zero", 0).output).connectTo(sum.right);
+      if (into.right.connectedPoint) into.right.connectedPoint.disconnectFrom(into.right);
+      sum.output.connectTo(into.right);
+    });
+    sums.forEach((sum, index) => sum.output.connectTo(parts[index]!));
+    const kept = new MirrorReflectionBlock("kept");
+    merge.xyOut.connectTo(kept.offset);
+    const seen = new Set<string>();
+    let broken: typeof inputs[number] | null = null;
+    for (let change = 0; change < 600; change += 1) {
+      // A value that is no number leaves the Offset unbounded until it is one again.
+      if (broken) broken.input.value = broken.made();
+      for (const { input } of inputs) if (!(input.value instanceof Color3 || input.value instanceof Color4) && next() < 0.5) input.convertToLinearSpace = false;
+      const changed: typeof inputs[number] = inputs[Math.floor(next() * inputs.length)]!, { input, made } = changed, held = input.value as Vector3 & Color4, what = next();
+      broken = what >= 0.5 && what < 0.6 ? changed : null;
+      if (what < 0.4) input.value = made();
+      // Only a colour can be converted: any other value that asks for it is refused, until it no longer does.
+      else if (what < 0.5) input.convertToLinearSpace = !input.convertToLinearSpace && (held instanceof Color3 || held instanceof Color4 || next() < 0.1);
+      else if (what < 0.6 && typeof held === "number") input.value = Number.NaN;
+      else if (typeof held !== "number") {
+        const key = (["x", "y", "z", "w", "r", "g", "b", "a"] as const).filter((name) => name in held && typeof held[name as "x"] === "number");
+        (held as unknown as Record<string, number>)[key[Math.floor(next() * key.length)]!] = what < 0.6 ? Number.NaN : next();
+      }
+      const out = { x: -1, y: -1 }, bounded = offsetReach(kept.offset, out), fresh = reachOf(merge.xyOut);
+      expect(bounded ? out : null).toEqual(fresh);
+      seen.add(JSON.stringify(fresh));
+      expect(offsetReach(kept.offset, out)).toBe(bounded);
+    }
+    expect(seen.size).toBeGreaterThan(200);
   });
 
   it("each operation block takes its rule", () => {

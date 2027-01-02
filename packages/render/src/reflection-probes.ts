@@ -1,4 +1,4 @@
-import { DEFAULT_CAMERA_FAR_CLIP, UNITS_PER_METRE } from "@haptic/core";
+import { DEFAULT_CAMERA_FAR_CLIP, FrameSet, UNITS_PER_METRE } from "@haptic/core";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import { RenderTargetTexture } from "@babylonjs/core/Materials/Textures/renderTargetTexture";
@@ -44,6 +44,7 @@ import { shareTargetSceneColor } from "./target-scene-color";
 import { withoutSkyHaze } from "./sky-fog";
 import { existingSceneInstancePool, groupReflectionProbe } from "./instance-pool";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
+import { NodeTable } from "./node-table";
 import { drawingMesh, isInstanceSource } from "./instance-source";
 
 /** Edits and mesh changes settle this long before probes recapture, so a drag recaptures once. */
@@ -144,7 +145,7 @@ export class ReflectionProbes {
   private readonly assignments = new WeakMap<AbstractMesh, Assignment>();
   /** Hears of moved meshes while a probe lights any (`groupMembers`), and those heard of since the last frame. */
   private moves: RenderChangeReader | null = null;
-  private readonly moved = new Set<InstancedMesh>();
+  private readonly moved = new FrameSet<InstancedMesh>(new NodeTable<number>());
   /** The generation every pool member's group was last chosen under. */
   private groupedAt = -1;
   /** Bumped whenever the published set changes, invalidating every assignment. */
@@ -379,7 +380,7 @@ export class ReflectionProbes {
     pool.onJoined ??= this.noteMoved;
     const behind = !this.moves.drain(this.noteMoved);
     if (behind || this.groupedAt !== this.generation) pool.forEachMember(this.groupMember);
-    else for (const member of this.moved) this.groupMember(member);
+    else this.moved.forEach(this.groupMember);
     this.moved.clear();
     this.groupedAt = this.generation;
   }
@@ -447,10 +448,14 @@ export class ReflectionProbes {
    */
   group(): void {
     if (this.disposed || this.capturing) return;
-    for (const probes of this.probes.values()) for (const probe of probes) this.place(probe);
+    this.probes.forEach(this.placeAll);
     this.groupMembers();
     this.grouped = true;
   }
+
+  private readonly placeAll = (probes: readonly Probe[]): void => {
+    for (let index = 0; index < probes.length; index++) this.place(probes[index]!);
+  };
 
   private update(): void {
     if (this.disposed || this.capturing) return;

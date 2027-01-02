@@ -149,11 +149,16 @@ function input(point: NodeMaterialConnectionPoint, memo: Map<NodeMaterialConnect
 }
 
 function inputValue(block: InputBlock): Interval | null {
-  if (block.isAttribute || block.isSystemValue || block.animationType !== AnimatedInputBlockTypes.None) {
+  reading?.push(block);
+  if (holdsNoValue(block)) {
     const width = widthOf(block.output);
     return width ? unbounded(width) : UNKNOWN;
   }
   return heldValue(block);
+}
+
+function holdsNoValue(block: InputBlock): boolean {
+  return block.isAttribute || block.isSystemValue || block.animationType !== AnimatedInputBlockTypes.None;
 }
 
 /**
@@ -220,8 +225,10 @@ function evaluate(point: NodeMaterialConnectionPoint, memo: Map<NodeMaterialConn
   const block = point.ownerBlock;
   const read = (target: NodeMaterialConnectionPoint) => input(target, memo, depth);
   if (block instanceof InputBlock) return inputValue(block);
-  if (block instanceof MaterialRecordReadBlock)
+  if (block instanceof MaterialRecordReadBlock) {
+    reading?.push(block);
     return heldValue({ value: drawing ? block.valueIn(drawing) : block.value, convertToLinearSpace: block.convertToLinearSpace });
+  }
   if (block instanceof MorphTargetsBlock) {
     // A mesh's attributes plus its morph targets' weighted deltas (the surface plumbing's UV and position): finite, unbounded.
     const width = widthOf(point);
@@ -318,6 +325,54 @@ export function boundOutput(point: NodeMaterialConnectionPoint): Interval | null
 /** The Material `offsetReach` asks for: Materials drawing one graph hold their own values of its record slots. */
 let drawing: Material | null = null;
 
+/** What holds the values a bound was worked out from: everything else behind an Offset is fixed once it is compiled. */
+type Leaf = InputBlock | MaterialRecordReadBlock;
+
+/** The leaves that the bound under way reads. */
+let reading: Leaf[] | null = null;
+
+/** A bound as it was worked out, with the values its leaves held then (`readLeaf`). */
+interface KnownReach {
+  readonly source: NodeMaterialConnectionPoint;
+  readonly leaves: readonly Leaf[];
+  readonly values: Float64Array;
+  readonly bounded: boolean;
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Per Offset input and Material, the last bound: the same values give the same one, and a mirror asks at every render. */
+const known = new WeakMap<NodeMaterialConnectionPoint, WeakMap<object, KnownReach>>();
+const NO_MATERIAL = {};
+
+/** Places of a leaf's value in `KnownReach.values`: what it is, whether a colour is converted, its components. */
+const LEAF_WIDTH = 6;
+const leafValue = new Float64Array(LEAF_WIDTH);
+
+/** Writes what `heldValue` and `inputValue` read of `leaf` into `leafValue`. */
+function readLeaf(leaf: Leaf, material: Material | null): void {
+  leafValue.fill(0);
+  if (leaf instanceof InputBlock && holdsNoValue(leaf)) return;
+  const value: unknown = leaf instanceof MaterialRecordReadBlock && material ? leaf.valueIn(material) : leaf.value;
+  leafValue[1] = leaf.convertToLinearSpace ? 1 : 0;
+  if (typeof value === "number") { leafValue[0] = 1; leafValue[2] = value; }
+  else if (value instanceof Vector2) { leafValue[0] = 2; leafValue[2] = value.x; leafValue[3] = value.y; }
+  else if (value instanceof Vector3) { leafValue[0] = 3; leafValue[2] = value.x; leafValue[3] = value.y; leafValue[4] = value.z; }
+  else if (value instanceof Vector4) { leafValue[0] = 4; leafValue[2] = value.x; leafValue[3] = value.y; leafValue[4] = value.z; leafValue[5] = value.w; }
+  else if (value instanceof Color3) { leafValue[0] = 5; leafValue[2] = value.r; leafValue[3] = value.g; leafValue[4] = value.b; }
+  else if (value instanceof Color4) { leafValue[0] = 6; leafValue[2] = value.r; leafValue[3] = value.g; leafValue[4] = value.b; leafValue[5] = value.a; }
+  else leafValue[0] = 7;
+}
+
+/** Whether every leaf of `reach` holds the value it held. */
+function holdsStill(reach: KnownReach, material: Material | null): boolean {
+  for (let index = 0; index < reach.leaves.length; index++) {
+    readLeaf(reach.leaves[index]!, material);
+    for (let at = 0; at < LEAF_WIDTH; at++) if (!Object.is(leafValue[at], reach.values[index * LEAF_WIDTH + at])) return false;
+  }
+  return true;
+}
+
 /**
  * How far, in texture units per axis, an Offset input reaches from zero as `material` draws it, widened by the margins:
  * written into `out`. False (leaving `out` unwritten) when it cannot be bounded. An unconnected Offset reaches nowhere.
@@ -325,14 +380,32 @@ let drawing: Material | null = null;
 export function offsetReach(offset: NodeMaterialConnectionPoint, out: { x: number; y: number }, material: Material | null = null): boolean {
   const source = offset.connectedPoint;
   if (!source) { out.x = out.y = 0; return true; }
-  drawing = material;
-  let bound: Interval | null;
-  try { bound = boundOutput(source); } finally { drawing = null; }
-  if (!bound || (bound.lo.length !== 2 && bound.lo.length !== 1)) return false;
-  const x = Math.max(Math.abs(bound.lo[0]!), Math.abs(bound.hi[0]!));
-  const y = Math.max(Math.abs(bound.lo.at(-1)!), Math.abs(bound.hi.at(-1)!));
-  if (!(Number.isFinite(x) && Number.isFinite(y))) return false;
-  out.x = x * (1 + RELATIVE_MARGIN) + ABSOLUTE_MARGIN;
-  out.y = y * (1 + RELATIVE_MARGIN) + ABSOLUTE_MARGIN;
+  let reach = known.get(offset)?.get(material ?? NO_MATERIAL);
+  if (!reach || reach.source !== source || !holdsStill(reach, material)) {
+    reach = workOutReach(source, material);
+    let perMaterial = known.get(offset);
+    if (!perMaterial) known.set(offset, (perMaterial = new WeakMap()));
+    perMaterial.set(material ?? NO_MATERIAL, reach);
+  }
+  if (!reach.bounded) return false;
+  out.x = reach.x;
+  out.y = reach.y;
   return true;
+}
+
+function workOutReach(source: NodeMaterialConnectionPoint, material: Material | null): KnownReach {
+  const leaves: Leaf[] = [];
+  let bound: Interval | null;
+  drawing = material;
+  reading = leaves;
+  try { bound = boundOutput(source); } finally { drawing = null; reading = null; }
+  const values = new Float64Array(leaves.length * LEAF_WIDTH);
+  leaves.forEach((leaf, index) => { readLeaf(leaf, material); values.set(leafValue, index * LEAF_WIDTH); });
+  const fits = bound !== null && (bound.lo.length === 2 || bound.lo.length === 1);
+  const x = fits ? Math.max(Math.abs(bound!.lo[0]!), Math.abs(bound!.hi[0]!)) : NaN;
+  const y = fits ? Math.max(Math.abs(bound!.lo.at(-1)!), Math.abs(bound!.hi.at(-1)!)) : NaN;
+  return {
+    source, leaves, values, bounded: Number.isFinite(x) && Number.isFinite(y),
+    x: x * (1 + RELATIVE_MARGIN) + ABSOLUTE_MARGIN, y: y * (1 + RELATIVE_MARGIN) + ABSOLUTE_MARGIN,
+  };
 }

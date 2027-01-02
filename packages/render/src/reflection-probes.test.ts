@@ -15,6 +15,7 @@ import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import type { RenderTargetWrapper } from "@babylonjs/core/Engines/renderTargetWrapper";
 import { REFLECTION_PROBE_CLASS_ID, createActor, createDefaultScene, reflectionProbeBindings } from "@haptic/core";
 import { allocatedBytesPerCall } from "@haptic/test-kit/allocated-bytes";
+import { countMade } from "@haptic/test-kit/made-objects";
 import { availableManagedRenderBytes, beginManagedRenderAllocation, managedRenderReservations } from "./managed-render-resources";
 import { environmentPolynomial } from "./environment-irradiance";
 import { createFilteredEnvironmentTarget, filterEnvironment } from "./environment-prefilter";
@@ -210,6 +211,35 @@ it("finds a batch's cube, and keeps a moving shape in its group, without allocat
   expect(allocatedBytesPerCall(() => { resolve.call(probes, still.sourceMesh); })).toBeLessThan(8);
   expect(allocatedBytesPerCall(() => { groupMember.call(probes, moving); })).toBeLessThan(8);
   expect(moving.sourceMesh).toBe(still.sourceMesh);
+});
+
+it("makes no list, iterator or table to move a frame's moving shapes to their groups", async () => {
+  const { scene, material, root, probes, publish } = fixture();
+  const pool = sceneInstancePool(scene);
+  const members = Array.from({ length: 40 }, (_, index) => {
+    const member = pool.join({ geometry: { key: "primitive:box", build: (host, source) => MeshBuilder.CreateBox(source, { size: 100 }, host) },
+      material, receiveShadows: true, renderingGroupId: 0 }, `shape ${index}`);
+    member.position.x = 5_000;
+    return member;
+  });
+  root.position.x = 5_000;
+  await publish([800, 400, 800]);
+  let at = 0;
+  const move = () => {
+    at += 1;
+    for (let index = 0; index < members.length; index += 1) { members[index]!.position.x = 5_000 + at; members[index]!.computeWorldMatrix(true); }
+  };
+  // Every list has its size.
+  for (let frame = 0; frame < 3; frame += 1) { move(); probes.group(); }
+  const batch = members[0]!.sourceMesh;
+  move();
+  const { sites } = countMade(() => probes.group());
+  expect([...sites].filter(([site]) => site.includes("reflection-probes.ts"))).toEqual([]);
+  expect(members.every(({ sourceMesh }) => sourceMesh === batch)).toBe(true);
+  // Each that leaves the room is found.
+  for (const member of members) { member.position.x = 0; member.computeWorldMatrix(true); }
+  probes.group();
+  expect(members.some(({ sourceMesh }) => sourceMesh === batch)).toBe(false);
 });
 
 it("lights nothing by a probe while its actor is hidden, and by the same cube once it shows", async () => {

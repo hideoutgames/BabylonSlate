@@ -25,7 +25,7 @@ import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
 import { FloatingOriginCurrentScene } from "@babylonjs/core/Materials/floatingOriginMatrixOverrides";
 import {
-  FrameMap,
+  FrameMap, FrameSet, namePlaces,
   normalizeRenderTargetCaptureProperties, normalizeRenderTargetPayload, RENDER_TARGET_CAPTURE_QUALITY_LABELS,
   type RenderTargetCaptureProperties, type RenderTargetCaptureQuality, type RenderTargetPayload,
   type RenderTargetTexturePayload, type SerializedScene, type SerializedTransform, updateRateInterval,
@@ -252,9 +252,9 @@ type Target = CaptureBuffer & {
   normalMaterials: Map<Material, CaptureMaterial>;
   normalSlots: Map<AbstractMesh, MultiMaterial>;
   materialRetirement: Promise<void>;
-  usedNormalSources: Set<Material>;
-  overrides: Set<AbstractMesh>;
-  pendingOverrides: Set<AbstractMesh>;
+  usedNormalSources: FrameSet<Material>;
+  overrides: FrameSet<AbstractMesh>;
+  pendingOverrides: FrameSet<AbstractMesh>;
   meshes: AbstractMesh[];
   /** Lists made from the actors' meshes since the last full walk (`renderList`). */
   actorLists: number;
@@ -284,7 +284,7 @@ export class RenderTargetCaptures {
   private readonly removedMesh: Observer<AbstractMesh>;
   private readonly targets = new Map<string, Target>();
   private readonly textures = new Map<string, CaptureTexture>();
-  private readonly frameOwners = new Set<string>();
+  private readonly frameOwners = new FrameSet<string>(namePlaces());
   private readonly consumerScenes = new Map<Scene, Observer<Scene>>();
   private fallback: RawTexture | undefined;
   private fallbackLease: ManagedRenderLease | undefined;
@@ -295,7 +295,7 @@ export class RenderTargetCaptures {
   /** Render Targets already warned about as too large for a capture view. */
   private readonly warnedLargeTargets = new Set<string>();
   /** Emitter meshes of the particle systems the capture being collected draws. */
-  private readonly emitters = new Set<AbstractMesh>();
+  private readonly emitters = new FrameSet<AbstractMesh>(new NodeTable<number>());
   /** Fast captures that see a Portal, drawn after the High and Full Quality ones. */
   private readonly pendingPortalDraws: (() => void)[] = [];
   /** This frame's High and Full Quality captures, queued in `render()`. */
@@ -508,106 +508,112 @@ export class RenderTargetCaptures {
     const rates = sceneHonoursUpdateRates(this.scene);
     for (const [actorId, capture] of this.captures) capture.skipping = rates && this.skipsByRate(actorId, capture, tick);
     this.findShown();
-    for (const [actorId, capture] of this.captures) {
-      const settings = capture.settings;
-      const guid = settings.renderTargetGuid;
-      if (!settings.enabled || !guid || this.frameOwners.has(guid)) continue;
-      if (this.everyFrameSuspended && settings.captureEveryFrame) continue;
-      const definition = this.definitions.get(guid);
-      if (!definition) continue;
-      const root = capture.root();
-      if (!root && !capture.fallback) continue;
-      // A staged producer cannot claim a loaded sibling's shared asset output.
-      // Eligible producers retain stable actor insertion order.
-      this.frameOwners.add(guid);
-      // Off its Update Rate's renders the capture keeps its last image: no placement, listing, readiness ask or draw.
-      if (capture.skipping) {
-        this.targets.get(guid)!.rateSkips++;
-        continue;
-      }
-      // Play's starting-state draw rehearses a manual capture not yet requested: it draws once, unpublished, so its
-      // variants (a data capture's override Materials) compile and first draw behind the loading screen.
-      const rehearsal = !settings.captureEveryFrame && !capture.requested;
-      if (rehearsal && (!this.rehearsing() || this.rehearsed.has(guid))) continue;
-      const actorWorld = root?.computeWorldMatrix(true) ?? capture.fallback!;
-      capture.local.multiplyToRef(actorWorld, this.world);
-      if (!this.world.decompose(this.scale, this.rotation, this.position)) continue;
-      capture.camera.position.copyFrom(this.position);
-      capture.camera.rotationQuaternion!.copyFrom(this.rotation);
-      // High and Full Quality render the lit scene; data passes always record with the fast pass.
-      const quality = normalizeRenderTargetPayload(definition).mode === "SceneColor" ? settings.quality : "fast";
-      const target = this.ensureTarget(guid, definition, actorId, capture.camera, quality);
-      if (!target) continue;
-      // An every-frame capture nothing shows keeps its last image: no view, reflection or shown capture draws a mesh
-      // that samples it. Its first image is always drawn.
-      const shownBy = this.shownBy(guid);
-      this.lastShownBy.set(guid, shownBy);
-      if (settings.captureEveryFrame && target.published && shownBy === null) continue;
-      // A published output keeps what its last capture showed; capture views prepare in the starting state.
-      if (rehearsal && (target.published || target.view)) continue;
-      if (rehearsal) this.pendingRehearsals.add(guid);
-      // A manual colour capture keeps its request through the frame a shadow atlas resize frees the old atlas: no map
-      // exists to draw it with until a later frame builds the new one, and it would keep that image without shadows.
-      if (!rehearsal && !settings.captureEveryFrame && !target.depth && !target.normals &&
-        findSceneShadowController(this.scene)?.atlasResizing()) continue;
-      if (target.view) {
-        // Here, before the scene view's graph runs: a new map dirties lighting
-        // state the graph's own frame must not see change.
-        target.view.shadows ??= findSceneShadowController(this.scene)?.attachView(capture.camera, captureSunCascades(target.definition)) ?? null;
-        // A capture of chosen actors outlines only them; actor roots can change with any mesh.
-        if (settings.captureOnlyActors && this.refreshRoots()) this.refreshOutlineFilters();
-        this.pendingViews.push({ actorId, guid, capture, target });
-        continue;
-      }
-      const meshes = this.collectCandidates(capture, target);
-      const destination = target.texture;
-      // A colour capture's pass draws its scene colour target, which one pass then stores in the destination.
-      const pass = target.scene?.texture ?? destination;
-      // The scene's clear colour is display colour; a linear pass is encoded for display once, with everything in it.
-      if (!target.depth && !target.normals) {
-        const clear = this.scene.clearColor;
-        pass.clearColor = target.scene && target.linear ? clear.toLinearSpace(this.scene.getEngine().useExactSrgbConversions) : clear;
-      }
-      pass.renderList = meshes;
-      pass.particleSystemList = target.particles;
-      if (target.normals || target.depth) {
-        target.pendingOverrides.clear();
-        for (const mesh of meshes) target.pendingOverrides.add(mesh);
-        target.usedNormalSources.clear();
-        for (const mesh of target.overrides) if (!target.pendingOverrides.has(mesh) && !mesh.isDisposed()) target.texture.setMaterialForRendering(mesh, undefined);
-        for (const mesh of meshes) this.overrideMaterial(target, mesh);
-        const previousOverrides = target.overrides;
-        target.overrides = target.pendingOverrides;
-        target.pendingOverrides = previousOverrides;
-        target.pendingOverrides.clear();
-        for (const [mesh, material] of target.normalSlots) if (!target.overrides.has(mesh) || !(mesh.material instanceof MultiMaterial)) {
-          target.normalSlots.delete(mesh);
-          material.dispose(false, false);
-        }
-        for (const [source, material] of target.normalMaterials) if (!target.usedNormalSources.has(source)) {
-          target.normalMaterials.delete(source);
-          this.retireCaptureMaterial(target, material);
-        }
-      }
-      const drawFast = () => {
-        const drawn = this.stageDraw(target, guid, actorId, () => this.draw(() => withPortalViewer(this.scene, target, () => this.drawReady(pass,
-          target.scene ? { texture: destination, linear: target.linear } : null))));
-        if (!drawn) return;
-        if (rehearsal) {
-          this.pendingRehearsals.delete(guid);
-          this.rehearsed.add(guid);
-          return;
-        }
-        this.published(capture, target);
-      };
-      // What lies through a Portal it sees is a lit view, drawn once this frame's maps are: so is the capture, after it.
-      if (!target.depth && !target.normals && meshes.some(isPortalSurfaceMesh)) this.pendingPortalDraws.push(() => {
-        if (this.targets.get(guid) !== target || this.captures.get(actorId) !== capture) return;
-        this.drawPortalViews(target, capture.camera, target);
-        drawFast();
-      });
-      else drawFast();
+    this.captures.forEach(this.renderCapture);
+  }
+  /** One capture's part of `render`; kept, as the draw below is a function of its own: what its closures hold is made at every call. */
+  private readonly renderCapture = (capture: Capture, actorId: string): void => {
+    const settings = capture.settings;
+    const guid = settings.renderTargetGuid;
+    if (!settings.enabled || !guid || this.frameOwners.has(guid)) return;
+    if (this.everyFrameSuspended && settings.captureEveryFrame) return;
+    const definition = this.definitions.get(guid);
+    if (!definition) return;
+    const root = capture.root();
+    if (!root && !capture.fallback) return;
+    // A staged producer cannot claim a loaded sibling's shared asset output.
+    // Eligible producers retain stable actor insertion order.
+    this.frameOwners.add(guid);
+    // Off its Update Rate's renders the capture keeps its last image: no placement, listing, readiness ask or draw.
+    if (capture.skipping) {
+      this.targets.get(guid)!.rateSkips++;
+      return;
     }
+    // Play's starting-state draw rehearses a manual capture not yet requested: it draws once, unpublished, so its
+    // variants (a data capture's override Materials) compile and first draw behind the loading screen.
+    const rehearsal = !settings.captureEveryFrame && !capture.requested;
+    if (rehearsal && (!this.rehearsing() || this.rehearsed.has(guid))) return;
+    const actorWorld = root?.computeWorldMatrix(true) ?? capture.fallback!;
+    capture.local.multiplyToRef(actorWorld, this.world);
+    if (!this.world.decompose(this.scale, this.rotation, this.position)) return;
+    capture.camera.position.copyFrom(this.position);
+    capture.camera.rotationQuaternion!.copyFrom(this.rotation);
+    // High and Full Quality render the lit scene; data passes always record with the fast pass.
+    const quality = normalizeRenderTargetPayload(definition).mode === "SceneColor" ? settings.quality : "fast";
+    const target = this.ensureTarget(guid, definition, actorId, capture.camera, quality);
+    if (!target) return;
+    // An every-frame capture nothing shows keeps its last image: no view, reflection or shown capture draws a mesh
+    // that samples it. Its first image is always drawn.
+    const shownBy = this.shownBy(guid);
+    this.lastShownBy.set(guid, shownBy);
+    if (settings.captureEveryFrame && target.published && shownBy === null) return;
+    // A published output keeps what its last capture showed; capture views prepare in the starting state.
+    if (rehearsal && (target.published || target.view)) return;
+    if (rehearsal) this.pendingRehearsals.add(guid);
+    // A manual colour capture keeps its request through the frame a shadow atlas resize frees the old atlas: no map
+    // exists to draw it with until a later frame builds the new one, and it would keep that image without shadows.
+    if (!rehearsal && !settings.captureEveryFrame && !target.depth && !target.normals &&
+      findSceneShadowController(this.scene)?.atlasResizing()) return;
+    if (target.view) {
+      // Here, before the scene view's graph runs: a new map dirties lighting
+      // state the graph's own frame must not see change.
+      target.view.shadows ??= findSceneShadowController(this.scene)?.attachView(capture.camera, captureSunCascades(target.definition)) ?? null;
+      // A capture of chosen actors outlines only them; actor roots can change with any mesh.
+      if (settings.captureOnlyActors && this.refreshRoots()) this.refreshOutlineFilters();
+      this.pendingViews.push({ actorId, guid, capture, target });
+      return;
+    }
+    this.renderFast(capture, target, guid, actorId, rehearsal);
+  };
+  /** Draws a Fast capture now, or after the High and Full Quality ones when it sees a Portal. */
+  private renderFast(capture: Capture, target: Target, guid: string, actorId: string, rehearsal: boolean): void {
+    const meshes = this.collectCandidates(capture, target);
+    const destination = target.texture;
+    // A colour capture's pass draws its scene colour target, which one pass then stores in the destination.
+    const pass = target.scene?.texture ?? destination;
+    // The scene's clear colour is display colour; a linear pass is encoded for display once, with everything in it.
+    if (!target.depth && !target.normals) {
+      const clear = this.scene.clearColor;
+      pass.clearColor = target.scene && target.linear ? clear.toLinearSpace(this.scene.getEngine().useExactSrgbConversions) : clear;
+    }
+    pass.renderList = meshes;
+    pass.particleSystemList = target.particles;
+    if (target.normals || target.depth) {
+      target.pendingOverrides.clear();
+      for (let index = 0; index < meshes.length; index++) target.pendingOverrides.add(meshes[index]!);
+      target.usedNormalSources.clear();
+      for (const mesh of target.overrides) if (!target.pendingOverrides.has(mesh) && !mesh.isDisposed()) target.texture.setMaterialForRendering(mesh, undefined);
+      for (let index = 0; index < meshes.length; index++) this.overrideMaterial(target, meshes[index]!);
+      const previousOverrides = target.overrides;
+      target.overrides = target.pendingOverrides;
+      target.pendingOverrides = previousOverrides;
+      target.pendingOverrides.clear();
+      if (target.normalSlots.size) for (const [mesh, material] of target.normalSlots) if (!target.overrides.has(mesh) || !(mesh.material instanceof MultiMaterial)) {
+        target.normalSlots.delete(mesh);
+        material.dispose(false, false);
+      }
+      for (const [source, material] of target.normalMaterials) if (!target.usedNormalSources.has(source)) {
+        target.normalMaterials.delete(source);
+        this.retireCaptureMaterial(target, material);
+      }
+    }
+    const drawFast = () => {
+      const drawn = this.stageDraw(target, guid, actorId, () => this.draw(() => withPortalViewer(this.scene, target, () => this.drawReady(pass,
+        target.scene ? { texture: destination, linear: target.linear } : null))));
+      if (!drawn) return;
+      if (rehearsal) {
+        this.pendingRehearsals.delete(guid);
+        this.rehearsed.add(guid);
+        return;
+      }
+      this.published(capture, target);
+    };
+    // What lies through a Portal it sees is a lit view, drawn once this frame's maps are: so is the capture, after it.
+    if (!target.depth && !target.normals && meshes.some(isPortalSurfaceMesh)) this.pendingPortalDraws.push(() => {
+      if (this.targets.get(guid) !== target || this.captures.get(actorId) !== capture) return;
+      this.drawPortalViews(target, capture.camera, target);
+      drawFast();
+    });
+    else drawFast();
   }
   /** Draws what lies through the Portals `camera` sees, for the capture `viewer` that draws into `target` next. */
   private drawPortalViews(viewer: object, camera: Camera, target: Target): void {
@@ -752,8 +758,9 @@ export class RenderTargetCaptures {
     }
     // A pooled primitive's instances come in runs of one Material: its answer is looked up once for a run.
     let last: Material | null = null, answer: readonly string[] | null = null;
-    for (const mesh of this.scene.meshes) {
-      const material = mesh.material;
+    const { meshes, materials } = this.scene;
+    for (let index = 0; index < meshes.length; index++) {
+      const mesh = meshes[index]!, material = mesh.material;
       if (!material) continue;
       if (material !== last) {
         // An unlit Material's image is its mesh's own: each mesh is asked.
@@ -763,19 +770,20 @@ export class RenderTargetCaptures {
       const sampled = answer;
       if (!sampled) continue;
       this.consumers.set(mesh, sampled);
-      for (const guid of sampled) if (!this.placed.includes(guid)) this.placed.push(guid);
+      for (let at = 0; at < sampled.length; at++) if (!this.placed.includes(sampled[at]!)) this.placed.push(sampled[at]!);
       // A mesh that draws nothing itself shows nothing: one without geometry, or a source that only draws its
       // instances, each of which is asked for itself.
       if (mesh.getTotalVertices() === 0 || (mesh instanceof Mesh && isInstanceSource(mesh))) continue;
       if (camera && !(mesh.isEnabled() && mesh.isVisible && mesh.visibility > 0 && (mesh.layerMask & camera.layerMask) !== 0 &&
         drawsInsidePlanes(mesh, this.viewPlanes))) continue;
-      for (const guid of sampled) this.markShown(guid, frame, 0, "view");
+      for (let at = 0; at < sampled.length; at++) this.markShown(sampled[at]!, frame, 0, "view");
     }
-    for (const material of this.scene.materials) {
+    for (let index = 0; index < materials.length; index++) {
+      const material = materials[index]!;
       // A mesh's Material was asked above, an unlit Material's image is its mesh's.
       if (this.materialTargets.has(material) || isUnlitMaterial(material)) continue;
       const sampled = this.materialSamples(material);
-      if (sampled) for (const guid of sampled) if (!this.unplaced.includes(guid)) this.unplaced.push(guid);
+      if (sampled) for (let at = 0; at < sampled.length; at++) if (!this.unplaced.includes(sampled[at]!)) this.unplaced.push(sampled[at]!);
     }
   }
   /** Records that `guid`'s output is shown in `frame`, rewriting its entry in place. */
@@ -875,10 +883,11 @@ export class RenderTargetCaptures {
     const frame = updateRateTick(this.scene) + 1;
     const depth = capture === undefined ? 0 : (this.shown.get(capture)?.depth ?? 0) + 1;
     if (depth > SHOWN_THROUGH_CAPTURES) return;
-    for (const mesh of meshes) {
-      const sampled = this.consumers.get(mesh);
+    for (let index = 0; index < meshes.length; index++) {
+      const sampled = this.consumers.get(meshes[index]!);
       if (!sampled) continue;
-      for (const guid of sampled) {
+      for (let at = 0; at < sampled.length; at++) {
+        const guid = sampled[at]!;
         if (guid === capture) continue;
         const entry = this.shown.get(guid);
         if (!entry || entry.frame < frame || entry.depth > depth) this.markShown(guid, frame, depth, capture === undefined ? "reflection" : "another capture");
@@ -889,7 +898,7 @@ export class RenderTargetCaptures {
   private shownBy(guid: string): RenderTargetCaptureDiagnostics["shownBy"] {
     if (!this.placed.includes(guid)) return "unknown consumer";
     if (this.unplaced.includes(guid)) return "unplaced Material";
-    for (const [texture, definition] of this.textureDefinitions) if (definition.renderTargetGuid === guid && this.heldElsewhere.has(texture)) return "another Scene";
+    if (this.heldElsewhere.size) for (const texture of this.heldElsewhere) if (this.textureDefinitions.get(texture)?.renderTargetGuid === guid) return "another Scene";
     const entry = this.shown.get(guid);
     if (!entry || entry.frame < updateRateTick(this.scene)) return null;
     return entry.by;
@@ -989,8 +998,8 @@ export class RenderTargetCaptures {
       if (definition.mode === "WorldNormal") normals = createRenderTargetNormalMaterial(this.scene);
       const target: Target = {
         key, definition, quality, ...buffer, scene, linear: this.scene.imageProcessingConfiguration.applyByPostProcess, owner, depth, normals,
-        normalMaterials: new Map(), normalSlots: new Map(), usedNormalSources: new Set(), materialRetirement: Promise.resolve(),
-        overrides: new Set(), pendingOverrides: new Set(), meshes: [], actorLists: 0, particles: [], published: false,
+        normalMaterials: new Map(), normalSlots: new Map(), usedNormalSources: new FrameSet(), materialRetirement: Promise.resolve(),
+        overrides: new FrameSet(), pendingOverrides: new FrameSet(), meshes: [], actorLists: 0, particles: [], published: false,
         draws: 0, rateSkips: 0,
       };
       this.targets.set(guid, target);
@@ -1048,8 +1057,8 @@ export class RenderTargetCaptures {
       const target: Target = {
         key, definition, quality, texture, lease, owner, linear: false,
         view: { renderer, camera, postProcess: null, postProcessRevision: -1, outlines: null, outlineRevision: -1, shadows },
-        normalMaterials: new Map(), normalSlots: new Map(), usedNormalSources: new Set(), materialRetirement: Promise.resolve(),
-        overrides: new Set(), pendingOverrides: new Set(), meshes, actorLists: 0, particles, published: false,
+        normalMaterials: new Map(), normalSlots: new Map(), usedNormalSources: new FrameSet(), materialRetirement: Promise.resolve(),
+        overrides: new FrameSet(), pendingOverrides: new FrameSet(), meshes, actorLists: 0, particles, published: false,
         draws: 0, rateSkips: 0,
       };
       this.targets.set(guid, target);
@@ -1147,7 +1156,8 @@ export class RenderTargetCaptures {
   private listMeshes(capture: Capture, target: Target, meshes: readonly AbstractMesh[],
     included: ReadonlySet<AbstractMesh> | null, out: AbstractMesh[]): AbstractMesh[] {
     let count = 0;
-    for (const mesh of meshes) {
+    for (let index = 0; index < meshes.length; index++) {
+      const mesh = meshes[index]!;
       if (included && !included.has(mesh)) continue;
       if (this.isEligible(capture, target, mesh) && (this.emitters.has(mesh) || drawsInsidePlanes(mesh, this.planes))) out[count++] = mesh;
     }
@@ -1217,8 +1227,9 @@ export class RenderTargetCaptures {
       forgetWholePass(target.texture);
       return;
     }
-    for (const subMesh of source.subMeshes ?? []) {
-      const wrapper = subMesh._getDrawWrapper(pass);
+    const { subMeshes } = source;
+    if (subMeshes) for (let index = 0; index < subMeshes.length; index++) {
+      const wrapper = subMeshes[index]!._getDrawWrapper(pass);
       if (wrapper) wrapper._wasPreviouslyReady = false;
     }
   }
@@ -1339,9 +1350,7 @@ export class RenderTargetCaptures {
       engine.bindFramebuffer(stored);
       conversion.draw(pass);
       engine.unBindFramebuffer(stored);
-    }, {
-      restoreAlpha: true, wrapDrawFailure: false, message: "Render target capture failed.",
-    });
+    }, CAPTURE_DRAW);
     return ready;
   }
   private publishTextures(): void {
@@ -1448,6 +1457,8 @@ export class RenderTargetCaptures {
   }
 }
 
+const CAPTURE_DRAW = { restoreAlpha: true, wrapDrawFailure: false, message: "Render target capture failed." } as const;
+
 /**
  * Runs a capture draw outside the scene view's own pass, then restores that
  * view's camera, matrices, UBO, pass, viewport and floating-origin context.
@@ -1478,7 +1489,8 @@ export function drawOutsideSceneView(scene: Scene, run: () => boolean): boolean 
   } finally {
     try {
       scene.activeCamera = camera;
-      scene.activeCameras = cameras;
+      // Babylon watches the list anew at every set, with five functions.
+      if (scene.activeCameras !== cameras) scene.activeCameras = cameras;
       FloatingOriginCurrentScene.eyeAtCamera = true;
       scene.setSceneUniformBuffer(ubo);
       if (view && projection) scene.setTransformMatrix(view, projection);
