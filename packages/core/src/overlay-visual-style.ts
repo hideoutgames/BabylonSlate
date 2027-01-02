@@ -28,18 +28,23 @@ export function overlayOpacityValue(value: unknown): number {
 }
 
 export function parseOverlayVisualStyle(value: unknown): OverlayVisualStyle {
-  const source = (value && typeof value === "object" ? value : NO_STYLE) as Record<string, unknown>;
-  const raw = (source.tint || NO_STYLE) as Record<string, unknown> | unknown[];
-  const list = Array.isArray(raw);
-  return {
-    opacity: overlayOpacityValue(source.opacity),
-    tint: [
-      Math.max(0, finite(list ? raw[0] : raw.x ?? raw.r)), Math.max(0, finite(list ? raw[1] : raw.y ?? raw.g)), Math.max(0, finite(list ? raw[2] : raw.z ?? raw.b)),
-      Math.max(0, Math.min(1, finite(list ? raw[3] : raw.w ?? raw.a))),
-    ],
-  };
+  return readOverlayVisualStyle(value, { opacity: 1, tint: [1, 1, 1, 1] });
 }
 
-/** What no style holds: read in every frame a style animates, which makes only the style it returns. */
+/** `parseOverlayVisualStyle` written over `into`, for one who asks in every frame and keeps only a style that changed. */
+export function readOverlayVisualStyle(value: unknown, into: OverlayVisualStyle): OverlayVisualStyle {
+  const source = (value && typeof value === "object" ? value : NO_STYLE) as Record<string, unknown>;
+  const raw = (source.tint || NO_STYLE) as Record<string, unknown> | unknown[];
+  const list = Array.isArray(raw), { tint } = into;
+  into.opacity = overlayOpacityValue(source.opacity);
+  const r = finite(list ? raw[0] : raw.x ?? raw.r), g = finite(list ? raw[1] : raw.y ?? raw.g), b = finite(list ? raw[2] : raw.z ?? raw.b), a = finite(list ? raw[3] : raw.w ?? raw.a);
+  tint[0] = Math.max(0, r);
+  tint[1] = Math.max(0, g);
+  tint[2] = Math.max(0, b);
+  tint[3] = Math.max(0, Math.min(1, a));
+  return into;
+}
+
+/** What no style holds: read in every frame a style animates. */
 const NO_STYLE = {};
 const finite = (value: unknown): number => typeof value === "number" && Number.isFinite(value) ? value : 1;

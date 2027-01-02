@@ -52,6 +52,9 @@ export interface UIControl2DMesh {
   textOffsetAt(x: number, y: number): number;
 }
 
+/** The options a list that is not open shows. */
+const NO_LIST: Readonly<UIControl2DList> = { first: 0, count: 0, up: false };
+
 /** A text of a control, and what it was last drawn with. */
 type LabelFit = "wrap" | "shrink" | "ellipsis";
 interface Label { mesh: Mesh; text: string; width: number; height: number; fontSize: number; textColor: string; fit: LabelFit }
@@ -236,6 +239,11 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
       setVector(part.scaling, Math.max(width, 0.0001), Math.max(height, 0.0001), 1);
       setVector(part.position, x, y, z);
     };
+    /** Places a part `size` long and `thickness` wide, `offset` from the control's middle, along the way it runs. */
+    const placeAlong = (part: Mesh, vertical: boolean, size: number, thickness: number, offset = 0) => {
+      if (vertical) place(part, thickness, size, 0, offset);
+      else place(part, size, thickness, offset, 0);
+    };
     const parts = [track, fill, thumb, upperThumb, indicator, caret, selection, selectedOption, listBar];
     const showPart = (part: Mesh) => { if (part.isEnabled(false) !== shown.has(part)) part.setEnabled(shown.has(part)); };
     const showLabel = ({ mesh: text }: { mesh: Mesh }) => { showPart(text); };
@@ -253,15 +261,16 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
     const stampPick = () => {
       const interactive = visual.hitTestable && visual.classId !== "2DProgressBarComponent";
       mesh.isPickable = interactive;
-      mesh.metadata = { ...mesh.metadata, overlayControlMeshName: name, overlayControlComponentId: componentId,
-        overlayHitTest: interactive ? button ?? "block" : "ignore", overlayHasButton: button !== undefined };
+      const overlayHitTest = interactive ? button ?? "block" : "ignore", overlayHasButton = button !== undefined, stamped = mesh.metadata;
+      if (stamped?.overlayControlMeshName !== name || stamped.overlayControlComponentId !== componentId || stamped.overlayHitTest !== overlayHitTest || stamped.overlayHasButton !== overlayHasButton)
+        mesh.metadata = { ...stamped, overlayControlMeshName: name, overlayControlComponentId: componentId, overlayHitTest, overlayHasButton };
       return interactive;
     };
     const render = () => {
       const p = visual.properties;
       const kind = visual.classId;
       const radio = kind === "2DRadioButtonComponent";
-      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled);
+      const { materialGuid: backgroundMaterial, textureGuid: backgroundTexture } = uiControl2DPartAssets(p, "background", visual.enabled, partAssets);
       const discBackground = radio && !backgroundMaterial && !backgroundTexture;
       const discIndicator = radio && !p.indicatorMaterialGuid && !p.indicatorTextureGuid;
       const shapeKey = `${p.width}:${p.height}:${discBackground}:${discIndicator}`;
@@ -288,16 +297,13 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
         const cross = vertical ? p.width : p.height;
         const lower = kind === "2DRangeSliderComponent" ? uiControl2DFraction(p.lowerValue, p) : 0;
         const upper = uiControl2DFraction(kind === "2DRangeSliderComponent" ? p.upperValue : p.value, p);
-        const along = (part: Mesh, size: number, thickness: number, offset = 0) => place(part, vertical ? thickness : size, vertical ? size : thickness, vertical ? 0 : offset, vertical ? offset : 0);
-        along(track, length, cross * 0.24);
-        const slider = kind !== "2DProgressBarComponent", range = kind === "2DRangeSliderComponent";
-        const { size: thumbSize, travel } = uiControl2DThumb(p);
+        placeAlong(track, vertical, length, cross * 0.24);
+        const range = kind === "2DRangeSliderComponent", slid = kind === "2DProgressBarComponent" ? null : uiControl2DThumb(p);
         // A slider's fill ends under its thumb, whose center stops short of the track's ends.
-        const at = (fraction: number) => (fraction - 0.5) * (slider ? travel : length);
-        const from = range ? at(lower) : -length / 2, to = at(upper);
-        along(fill, to - from, cross * 0.24, (from + to) / 2);
-        if (slider) along(thumb, thumbSize, cross * 0.8, range ? from : to);
-        if (range) along(upperThumb, thumbSize, cross * 0.8, to);
+        const reach = slid ? slid.travel : length, to = (upper - 0.5) * reach, from = range ? (lower - 0.5) * reach : -length / 2;
+        placeAlong(fill, vertical, to - from, cross * 0.24, (from + to) / 2);
+        if (slid) placeAlong(thumb, vertical, slid.size, cross * 0.8, range ? from : to);
+        if (slid && range) placeAlong(upperThumb, vertical, slid.size, cross * 0.8, to);
       } else if (kind === "2DCheckboxComponent" || kind === "2DRadioButtonComponent") {
         if (p.checked) place(indicator, p.width * 0.6, p.height * 0.6);
       } else if (kind === "2DToggleComponent") {
@@ -342,7 +348,7 @@ export function createUIControl2DMesh(scene: Scene, name: string, source: UICont
           caret.alphaIndex = 24; selection.alphaIndex = 21; // Over the label's glyphs.
         }
       }
-      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = shownList();
+      const open = visual.expanded && kind === "2DDropdownComponent", { first, count } = open ? shownList() : NO_LIST;
       const nextMenuKey = open ? JSON.stringify([p.options, p.width, p.height, p.fontSize, p.textColor, first, count, list.up]) : "";
       if (nextMenuKey !== menuKey) {
         for (const part of menu) part.dispose();

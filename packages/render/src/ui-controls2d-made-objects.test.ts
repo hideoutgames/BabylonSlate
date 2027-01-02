@@ -25,12 +25,12 @@ describe("what a changing 2D control makes", () => {
   it("rewrites a number with the meshes it has, and with few objects", () => {
     const { joined, count, makers } = change("2DNumericInputComponent", (step) => 12 + (step % 2) * 31);
     expect(joined).toBe(0);
-    expect(count, makers).toBeLessThanOrEqual(241);
+    expect(count, makers).toBeLessThanOrEqual(216);
   });
 
   it("moves a bar with few objects", () => {
     const { joined, count, makers } = change("2DProgressBarComponent", (step) => 0.4 + (step % 2) * 0.25);
     expect(joined).toBe(0);
-    expect(count, makers).toBeLessThanOrEqual(30);
+    expect(count, makers).toBeLessThanOrEqual(16);
   });
 });

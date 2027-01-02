@@ -95,9 +95,9 @@ describe("what a Scene Layer's frame makes", () => {
   it.each<[string, () => void, number]>([
     // In Babylon's objects pass 3 and in its frame graph 2.
     ["nothing changes", () => {}, 5],
-    ["a bar fills", fill, 37],
+    ["a bar fills", fill, 23],
     ["every second widget moves", move, 13],
-    ["26 panels fade", restyle, 137],
+    ["26 panels fade", restyle, 85],
     ["widgets show and go", joinAndLeave, 2140],
   ])("makes few objects in a frame in which %s", (_when, change, most) => {
     const { count, makers } = objects(change);
