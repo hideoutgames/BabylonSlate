@@ -37,6 +37,7 @@ export function scalabilityGraphDefinitions(): { name: string; graph: LogicGraph
       ["scalability.setShadowAppearance", { "default:settings": { fadeFraction: 0.2, filter: "pcf", softness: 0.08, autoBias: false, depthBias: 0.002, normalBias: 1 } }],
       ["scalability.setLightingQuality", { "default:settings": { localLightMode: "manual", maxLocalLights: 3 } }],
       ["scalability.setTextureQuality", { "default:settings": { lodBias: 1, anisotropy: 2, byteBudget: 128 * 1024 ** 2 } }],
+      ["scalability.setMaterialQuality", { "default:settings": { qualitySwitch: "high" } }],
       ["scalability.setGeometryQuality", { "default:settings": { autoLod: false, lodDistanceScale: 2 } }],
       ["scalability.setPostProcessingQuality", { "default:settings": { resolutionScale: 0.5, antiAliasingQuality: "low" } }],
       ["scalability.setAntiAliasingMethod", { "default:method": "off" }],

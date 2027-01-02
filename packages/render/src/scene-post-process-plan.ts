@@ -1,3 +1,4 @@
+import type { Scene } from "@babylonjs/core/scene";
 import type { MaterialBuildPlan, MaterialDocument } from "@haptic/shader-graph";
 import type { MaterialLibrary } from "./material-library";
 import {
@@ -26,6 +27,7 @@ export interface ScenePostProcessPlan {
  * Rejected passes are isolated; they cannot request resources for a valid sibling.
  */
 export function prepareScenePostProcessPlan(
+  scene: Scene,
   library: MaterialLibrary,
   stack: readonly PostProcessStackEntry[],
   documentFor: (guid: string) => MaterialDocument | null,
@@ -43,7 +45,7 @@ export function prepareScenePostProcessPlan(
       continue;
     }
     const document = structuredClone(source);
-    const lowered = library.planFor(document);
+    const lowered = library.planFor(scene, document);
     if (lowered.ok === false) {
       result.diagnostics.push(...lowered.diagnostics.map((diagnostic) => ({
         ...diagnostic, materialGuid: entry.materialGuid,

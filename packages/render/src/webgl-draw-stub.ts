@@ -6,7 +6,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
  * frame's CPU time that remains is the engine's own JavaScript and the state it sets. A Check reads it beside the
  * normal frame to say how a frame's CPU time divides between the two (`feature-test-check.ts`).
  *
- * Stubbed: every draw, clear and framebuffer blit, and every uniform upload but the two that also assign a sampler
+ * Stubbed: every draw, clear, framebuffer blit and copy, and every uniform upload but the two that also assign a sampler
  * its unit (`uniform1i`, `uniform1iv`), which a program linked meanwhile needs. Everything that binds, allocates or
  * uploads to a resource stays real, so the context's state stays what the Engine believes it is and nothing
  * allocated or uploaded meanwhile is lost. The canvas shows no new frame meanwhile (what it shows is the browser's to
@@ -16,6 +16,7 @@ import type { Effect } from "@babylonjs/core/Materials/effect";
 const STUBBED = [
   "drawArrays", "drawElements", "drawArraysInstanced", "drawElementsInstanced", "drawRangeElements",
   "clear", "clearBufferfv", "clearBufferiv", "clearBufferuiv", "clearBufferfi", "blitFramebuffer",
+  "copyTexSubImage2D",
 ] as const;
 const KEPT_UNIFORMS = new Set(["uniform1i", "uniform1iv", "uniformBlockBinding"]);
 

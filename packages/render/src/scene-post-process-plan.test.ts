@@ -1,8 +1,14 @@
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import type { Scene } from "@babylonjs/core/scene";
 import { createDefaultMaterialDocument, createDefaultMaterialFunctionDocument } from "@haptic/shader-graph";
 import { MaterialLibrary } from "./material-library";
 import { prepareScenePostProcessPlan } from "./scene-post-process-plan";
 import { postProcessDiagnosticMessage } from "./post-process-material";
+import { createTestEngine } from "./test-support/test-engine";
+
+let scene: Scene;
+beforeAll(() => { scene = createTestEngine().scene; });
+afterAll(() => scene.getEngine().dispose());
 
 function depthFunction() {
   const fn = createDefaultMaterialFunctionDocument("Depth");
@@ -38,7 +44,7 @@ it("resolves transitive enabled requirements while retaining ordered independent
   const library = new MaterialLibrary({ functions: () => ({ depth: depthFunction() }) });
   const doc = depthDocument();
   const parameters = { Gain: { kind: "color" as const, value: [0.2, 0.3, 0.4, 1] as [number, number, number, number] } };
-  const plan = prepareScenePostProcessPlan(library, [
+  const plan = prepareScenePostProcessPlan(scene, library, [
     { id: "second", materialGuid: "shared", enabled: true, order: 2, parameters },
     { id: "disabled", materialGuid: "never-load", enabled: false, order: 0 },
     { id: "first", materialGuid: "shared", enabled: true, order: 1 },
@@ -58,7 +64,7 @@ it("resolves transitive enabled requirements while retaining ordered independent
 
 it("isolates missing functions and wrong domains before they can request geometry buffers", () => {
   const library = new MaterialLibrary();
-  const plan = prepareScenePostProcessPlan(library, [
+  const plan = prepareScenePostProcessPlan(scene, library, [
     { id: "bad-function", materialGuid: "depth", enabled: true, order: 0 },
     { id: "surface", materialGuid: "surface", enabled: true, order: 1 },
     { id: "good", materialGuid: "good", enabled: true, order: 2 },
@@ -71,7 +77,7 @@ it("isolates missing functions and wrong domains before they can request geometr
 
 it("names a missing Material and hints that it was not loaded, by name when the host knows it", () => {
   const library = new MaterialLibrary();
-  const plan = prepareScenePostProcessPlan(library, [{ id: "grade", materialGuid: "grade-guid", enabled: true, order: 0 }], () => null);
+  const plan = prepareScenePostProcessPlan(scene, library, [{ id: "grade", materialGuid: "grade-guid", enabled: true, order: 0 }], () => null);
   expect(plan.entries).toEqual([]);
   const [diagnostic] = plan.diagnostics;
   expect(diagnostic).toMatchObject({ materialGuid: "grade-guid", code: "material.framegraph.missing" });

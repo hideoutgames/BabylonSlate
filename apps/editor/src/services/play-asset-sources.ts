@@ -1,6 +1,6 @@
 import {
   CODE_ASSET_TYPE, SourceRevisionChangedError, isClassAssetType, areaEmissionTextureGuids, collisionTriangleMeshBytes, isFoliageChunkId, isLandscapeChunkId, nearestTextureFiltering, normalizeScene, normalizeSceneLayer,
-  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneUsesProjectLut, text2DLayoutTexts, timelineClipSummaries,
+  componentTextFont, prefabTemplateComponents, text2DEffectiveFontGuid, readTimelineClipSummaries, renderEffectsAssetGuids, sceneLut, text2DLayoutTexts, timelineClipSummaries,
   type CollisionTriangleMesh, type ProjectDocument, type SerializedActor, type SerializedComponent, type SerializedGraph, type SerializedScene, type TextFontMode,
 } from "@haptic/core";
 import { classGraphFromHeaderPayload } from "../lib/logic-graph-document";
@@ -621,7 +621,8 @@ async function acquirePlayAssetSourcesAttempt(
   const game: EditorPlayGameSource = {
     manifest: {
       assetCatalogVersion: 1, startupSceneGuid: roots.find((id) => host.registry.getByGuid(id)?.header.type === "Scene") ?? "",
-      bundleDebugger: true, render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
+      bundleDebugger: true, infiniteLoopDetection: project.settings.infiniteLoopDetection, loopCount: project.settings.loopCount,
+      render: deviceRenderSettings(project.settings.render), playFrameCap: project.settings.playFrameCap,
       garbageCollectionIntervalSeconds: project.settings.garbageCollectionIntervalSeconds,
       physicsRate: project.settings.physics.physicsRate, maxPhysicsStepsPerFrame: project.settings.physics.maxPhysicsStepsPerFrame,
       pixelsPerUnit: project.settings.twoD.pixelsPerUnit, sortingLayers: project.settings.twoD.sortingLayers,
@@ -735,7 +736,6 @@ async function acquirePlayAssetSourcesAttempt(
       const payload = { ...value.document.payload, source: source?.source ?? "", ...(source ? {} : { sourceMissing: true }) };
       return { ...value, document: { ...value.document, payload } };
     });
-    const projectLut = project.settings.render.effects?.colorGrading.lutTextureGuid;
     let read = 0;
     for (;;) {
       for (; read < order.length; read++) {
@@ -746,9 +746,10 @@ async function acquirePlayAssetSourcesAttempt(
         // Each asset counts twice: its document here, its source chunks below.
         options.onProgress?.({ completed: read + 1, total: order.length * 2 });
         await requireDocumentFonts(value.document.guid, value.document.payload);
-        if (projectLut && value.document.type === "Scene" && sceneUsesProjectLut(value.document.payload)) {
-          if (!referrers.has(projectLut) && !catalogRevisions.has(projectLut)) referrers.set(projectLut, guid);
-          await requireAssets([projectLut], "render dependencies");
+        const lut = value.document.type === "Scene" ? sceneLut(value.document.payload, project.settings.render.effects?.colorGrading) : null;
+        if (lut?.shown) {
+          if (!referrers.has(lut.guid) && !catalogRevisions.has(lut.guid)) referrers.set(lut.guid, guid);
+          await requireAssets([lut.guid], "render dependencies");
         }
       }
       // Every Class an instance names is in the closure (an actor's Class is a required dependency), so the

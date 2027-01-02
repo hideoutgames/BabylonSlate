@@ -1,4 +1,4 @@
-import { DEFORMER_RANGES, parseDeformerProperties, type SerializedComponent } from "@haptic/core";
+import { DEFORMER_RANGES, parseDeformerProperties, withUsableCage, type SerializedComponent } from "@haptic/core";
 import type { PropertyRow } from "@haptic/editor-kit";
 import type { ComponentPropertyContext } from "./component-property-rows";
 import { componentScriptNames } from "./component-graph-members";
@@ -8,6 +8,8 @@ import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 export function deformerPropertyRows(actorId: string, component: SerializedComponent,
   update: (property: string, value: unknown) => void, context: ComponentPropertyContext): PropertyRow[] {
   const properties = parseDeformerProperties(component.properties), defaults = parseDeformerProperties({});
+  // A bound that is not used, as its Max is not above its Min there.
+  const used = withUsableCage(properties), unused = properties.boundsMax.some((value, axis) => value !== used.boundsMax[axis]) || properties.boundsMin.some((value, axis) => value !== used.boundsMin[axis]);
   const id = (key: string) => `${actorId}-${component.id}-${key}`;
   const components = context.actorComponents?.(actorId) ?? [];
   const names = componentScriptNames(components, context.assetLabel);
@@ -31,7 +33,9 @@ export function deformerPropertyRows(actorId: string, component: SerializedCompo
     ...(!properties.fitToMesh ? (["boundsMin", "boundsMax"] as const).map((key): PropertyRow => ({
       kind: "vector3", id: id(key), label: key === "boundsMin" ? "Bounds Min" : "Bounds Max", ...WORLD_LENGTH_ROW, value: properties[key],
       defaultValue: defaults[key],
-      description: "Target-local cage bounds. Max must be greater than Min on every axis.", onChange: (value) => update(key, value.slice(0, 3)),
+      description: "Target-local cage bounds. Max must be greater than Min on every axis.",
+      ...(unused && key === "boundsMax" ? { error: "Not above Bounds Min on every axis: the default bounds count there." } : {}),
+      onChange: (value) => update(key, value.slice(0, 3)),
     })) : []),
     ...Array.from({ length: properties.offsets.length / 3 }, (_, index): PropertyRow => {
       const x = index % properties.resolution[0];

@@ -40,6 +40,7 @@ import { isWaterSurfaceMesh } from "./water-mesh-surface";
 import { markSceneReadinessDirty } from "./scene-readiness-signal";
 import { admittedSceneMeshes } from "./scene-stream-admission";
 import { isSkyboxMesh } from "./skybox";
+import { shareTargetSceneColor } from "./target-scene-color";
 import { withoutSkyHaze } from "./sky-fog";
 import { existingSceneInstancePool, groupReflectionProbe } from "./instance-pool";
 import { openRenderChangeReader, RenderChange, type RenderChangeReader } from "./render-change-journal";
@@ -250,6 +251,15 @@ export class ReflectionProbes {
     borrowSunMaps(this.scene, this, this.probes.size > 0);
     for (const probe of probes) this.retire(probe);
     this.republish();
+  }
+
+  /**
+   * `mesh` draws something else from here on, as the copy of another Sprite batch does: the cube it took is not its own
+   * any more, so the next one is no change. A change has every mesh asked anew whether it is ready, and inside a draw it
+   * leaves that frame unshown. Only for a mesh with a Node Material, which works out at each draw what it compiles for.
+   */
+  forget(mesh: AbstractMesh): void {
+    this.assignments.delete(mesh);
   }
 
   /**
@@ -543,6 +553,7 @@ export class ReflectionProbes {
         generateMipMaps: false, doNotChangeAspectRatio: true, type, samplingMode: Constants.TEXTURE_NEAREST_SAMPLINGMODE,
       });
       face.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+      shareTargetSceneColor(face);
       lease.commit([
         { handle: texture.getInternalTexture()!, bytes: cubeBytes(size), category: "environment" },
         { handle: face.getInternalTexture()!, bytes: faceBytes(size), category: "environment" },

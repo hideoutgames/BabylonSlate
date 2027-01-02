@@ -23,6 +23,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import {
+  classListLabels,
   resolveActorTypeVisual,
   resolveComponentTypeVisual,
   resolveTypeVisual,
@@ -37,6 +38,7 @@ import {
   instantiatePrefabComponents,
 } from "./prefab-preview";
 import { classIdFromClassAsset, classParentLookup } from "./content-browser-helpers";
+import { folderPathLabel } from "./content-browser-tree";
 import { mergedPrefabComponentsForClass, type PrefabTemplateGraph } from "./prefab-instance-sync";
 import { duplicateBaseName, sceneActorNames, uniqueActorName, uniqueSceneActorName } from "./scene-actor-names";
 import { SCENE_LAYER_SWITCHER_KEY, UI_ELEMENTS, uiElement, uiGroupLabel, type UIElement } from "./ui-palette";
@@ -89,6 +91,8 @@ export type PlaceActorKind =
 export type PlaceActorItem = {
   id: string;
   title: string;
+  /** What it is shown by, for a Class whose name another listed one has: its name and folder (`classListLabels`). */
+  label?: string;
   /** The group it is listed under, such as `Lights`; `Models` or `Project` for an asset. */
   category: string;
   kind: PlaceActorKind;
@@ -345,23 +349,28 @@ export function projectPlaceActors(
     })),
   );
   const overlay = options?.overlay === true;
-  return assets
+  const classIdOf = (asset: (typeof assets)[number]) => classIdFromClassAsset({
+    path: asset.path,
+    header: { type: asset.header.type ?? "Class", name: asset.header.name },
+  });
+  const placeable = assets
     .filter((asset) => PLACEABLE_PROJECT_TYPES.has(asset.header.type ?? "") && !(overlay && asset.header.type === "Water"))
     .filter((asset) => {
       if (!isClassAssetType(asset.header.type)) return true;
-      const classId = classIdFromClassAsset({
-        path: asset.path,
-        header: { type: asset.header.type ?? "Class", name: asset.header.name },
-      });
-      const ancestry = walkAncestry(classId, parentOf);
+      const ancestry = walkAncestry(classIdOf(asset), parentOf);
       // A Code asset is placed only when it is an Actor (a component one is added to actors instead).
       if (asset.header.type === "Code" && !ancestry.includes("Actor")) return false;
       const overlayClass = ancestry.includes("SceneLayerActor");
       return overlay ? overlayClass : !overlayClass;
-    })
+    });
+  const classes = placeable.filter((asset) => isClassAssetType(asset.header.type));
+  const labels = new Map(classListLabels(classes.map((asset) => ({ name: asset.header.name, path: folderPathLabel(asset.path ?? "") })))
+    .map((label, index) => [classes[index]!, label]));
+  return placeable
     .map((asset) => ({
       id: `asset-${asset.header.guid}`,
       title: asset.header.name,
+      ...((labels.get(asset) ?? asset.header.name) === asset.header.name ? {} : { label: labels.get(asset)! }),
       category: asset.header.type === "Model" ? "Models" : "Project",
       kind: {
         type: "asset" as const,
@@ -371,10 +380,7 @@ export function projectPlaceActors(
         assetType: asset.header.type,
         classId:
           isClassAssetType(asset.header.type)
-            ? classIdFromClassAsset({
-                path: asset.path,
-                header: { type: asset.header.type ?? "Class", name: asset.header.name },
-              })
+            ? classIdOf(asset)
             : undefined,
         ...(asset.header.type === "Class"
           ? { ancestry: walkAncestry(asset.header.parentClass ?? "Object", parentOf) }

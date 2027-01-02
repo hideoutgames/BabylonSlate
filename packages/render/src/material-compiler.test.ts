@@ -7,7 +7,7 @@ import { Matrix } from "@babylonjs/core/Maths/math.vector";
 import { Skeleton } from "@babylonjs/core/Bones/skeleton";
 import { Material } from "@babylonjs/core/Materials/material";
 import { MeshBuilder } from "@babylonjs/core/Meshes/meshBuilder";
-import { NodeMaterial } from "@babylonjs/core/Materials/Node/nodeMaterial";
+import { NodeMaterial, type NodeMaterialDefines } from "@babylonjs/core/Materials/Node/nodeMaterial";
 import { NullEngine } from "@babylonjs/core/Engines/nullEngine";
 import { Observable } from "@babylonjs/core/Misc/observable";
 import { ParticleBlendMultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/Particle/particleBlendMultiplyBlock";
@@ -38,7 +38,7 @@ import {
   setMaterialDomain,
   type MaterialDocument,
 } from "@haptic/shader-graph";
-import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial } from "./draw-batch-world-block";
+import { isBoundedMaterial, isDrawBatchMaterial, isDrawBatchTextMaterial, mixesBatchTextures } from "./draw-batch-world-block";
 import { unlitMaterial } from "./unlit-material";
 import { acquireAuthoredMaterialVariant, compileMaterialPlan, isGpuTextureSampleReady, MATERIAL_BLOCK_PREFIX, NAMED_PROGRAM_CACHE_SIZE, prewarmMaterial } from "./material-compiler";
 import { fnv1a } from "@haptic/core";
@@ -64,7 +64,8 @@ import { MultiplyBlock } from "@babylonjs/core/Materials/Node/Blocks/multiplyBlo
 import { OverlayStyleBlock } from "./overlay-style-block";
 import { SceneFogBlock } from "./scene-fog-block";
 import { ColorEncodingBlock } from "./color-encoding-block";
-import { fragmentCanDiscard } from "./test-support/preprocessed-glsl";
+import { updateSceneRenderingSettings } from "./render-settings";
+import { fragmentCanDiscard, preprocessedFragment } from "./test-support/preprocessed-glsl";
 
 vi.mock("@haptic/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@haptic/core")>();
@@ -482,6 +483,66 @@ it("scales only indirect surface lighting with a live Environment Influence para
   expect(result.setParameter("Environment Weight", { kind: "float", value: 0.6 })).toBe(true);
   expect(result.material.getBlockByName(nodeBlockName(doc, "environmentWeight"))).toHaveProperty("value", 0.6);
   result.dispose();
+});
+
+it.each([["flat", true], ["model", false]] as const)("blends a surface that sets no Normal with the %s normal that Default Normals chooses", async (defaultNormals, flat) => {
+  const scene = host(), position = { x: 0, y: 0 };
+  const doc = { ...createDefaultMaterialDocument(), defaultNormals };
+  doc.edges = [];
+  doc.nodes.find((node) => node.type === "output.surface")!.properties.useMaterialAttributes = true;
+  doc.nodes.push({ id: "rock", type: "attributes.make", position, properties: {} }, { id: "moss", type: "attributes.make", position, properties: { [materialPinDefaultPropertyKey("normal")]: [0, 1, 0] } }, { id: "blend", type: "attributes.blend", position, properties: {} });
+  for (const [from, to, pin] of [["rock", "blend", "a"], ["moss", "blend", "b"], ["blend", "output", "attributes"]]) doc.edges.push({ id: `${from}-${pin}`, sourceNodeId: from!, sourcePinId: "out", targetNodeId: to!, targetPinId: pin! });
+  const result = compileMaterialPlan(planFor(doc), { scene, name: "mossy" });
+  if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+  expect(await result.ready).toEqual([]);
+  expect(result.material.attachedBlocks.some((block) => block.getClassName() === "FlatNormalBlock")).toBe(flat);
+  result.dispose();
+});
+
+it.each(["surface", "decal"] as const)("compiles Ambient Occlusion into a lit %s that sets it, and nothing of it into one that leaves it at 1", async (domain) => {
+  const scene = host();
+  for (const [value, reads] of [[1, false], [0.4, true]] as const) {
+    const doc = createDefaultMaterialDocument("crease", domain);
+    doc.nodes.find((node) => node.type === `output.${domain}`)!.properties[materialPinDefaultPropertyKey("ambientOcclusion")] = [value];
+    const result = compileMaterialPlan(planFor(doc), { scene, name: "crease" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    expect(await result.ready).toEqual([]);
+    const lighting = result.material.getBlockByName(`${MATERIAL_BLOCK_PREFIX}_lighting`) as HapticLightingBlock;
+    expect(lighting.ambientOcclusion.isConnected).toBe(reads);
+    if (reads) expect((lighting.ambientOcclusion.connectedPoint!.ownerBlock as InputBlock).value).toBeCloseTo(0.4, 6);
+    const defines: Record<string, unknown> = {};
+    lighting.prepareDefines({ setValue: (name: string, to: unknown) => { defines[name] = to; } } as unknown as NodeMaterialDefines, result.material, MeshBuilder.CreateBox("box", {}, scene));
+    expect(defines.HAPTIC_MATERIAL_OCCLUSION).toBe(reads);
+    result.dispose();
+  }
+});
+
+it.each([["surface", "pbr"], ["surface", "cel"], ["decal", "pbr"]] as const)("compiles a %s in %s without Ambient Occlusion to the very program it has where there is no such input", async (domain, mode) => {
+  const scene = host();
+  updateSceneRenderingSettings(scene, { mode });
+  const program = async (value: number | null) => {
+    const doc = createDefaultMaterialDocument("plain", domain), plan = (doc.nodes.find((node) => node.type === `output.${domain}`)!.properties[materialPinDefaultPropertyKey("ambientOcclusion")] = [value ?? 1], planFor(doc));
+    if (value === null) {
+      // As the plans were before the input.
+      delete plan.outputs.ambientOcclusion;
+      delete (plan.outputFlags as Partial<typeof plan.outputFlags>).ambientOcclusionOne;
+    }
+    const result = compileMaterialPlan(plan, { scene, name: "plain" });
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+    expect(await result.ready).toEqual([]);
+    const mesh = MeshBuilder.CreateBox("box", {}, scene);
+    mesh.material = result.material;
+    await result.material.forceCompilationAsync(mesh);
+    expect(result.material.isReadyForSubMesh(mesh, mesh.subMeshes[0]!)).toBe(true);
+    const text = preprocessedFragment(mesh.subMeshes[0]!.effect!);
+    mesh.dispose();
+    result.dispose();
+    return text;
+  };
+  const plain = await program(1), before = await program(null);
+  expect(plain).toBe(before);
+  expect(plain).not.toMatch(/ambientOcclusion|hapticOpenness|hapticOccluded/);
+  expect(await program(0.4)).toMatch(/hapticOpenness = clamp\(/);
 });
 
 it("gives the light block a Specular other than the default, constant or not", async () => {
@@ -1005,10 +1066,16 @@ describe("material compiler", () => {
     expect(vertex).toMatch(/#ifdef HAPTIC_BATCH mat4 \w+ = mat4\(vec4\(batchWorld0\.x, batchWorld1\.x, batchWorld2\.x, 0\.0\)/);
     expect(fragment).toMatch(/#ifdef HAPTIC_BATCH vec4 (\w+) = v_batchTint; #else vec4 \1 = overlayVisualTint\w*; #endif/);
     expect(vertex).toContain("#ifdef HAPTIC_BATCH flat varying vec4 v_batchTint; #endif");
+    // Last, the pixels a batch member's clip cuts away go, in every Material that may batch and in no other.
+    const clip = "#ifdef HAPTIC_BATCH if (any(lessThan(gl_FragCoord.xy, v_batchClip.xy)) || any(greaterThanEqual(gl_FragCoord.xy, v_batchClip.zw))) { discard; } #endif }";
+    const cuts = (material: NodeMaterial) => material.compiledShaders.replace(/\s+/g, " ").trimEnd().endsWith(clip);
+    expect(cuts(overlay)).toBe(true);
     // The surface's colour is linear until the output encodes it, so the tint, a display colour, is decoded first.
     expect(fragment).toMatch(/vec4 (\w+) = overlayVisualTint\w*; #endif .*vec3 \w+ = toLinearSpace\(\1\.rgb\);/);
     // A world surface binds its own fog and takes no overlay style: it is not a batch's to draw.
-    expect(isDrawBatchMaterial(await compiled("world", () => {}, false))).toBe(false);
+    const world = await compiled("world", () => {}, false);
+    expect(isDrawBatchMaterial(world)).toBe(false);
+    expect(world.compiledShaders).not.toContain("batchClip");
     // A World Position Offset moves vertices off the mesh's own bounds, which order a batch's draws.
     const lifted = await compiled("lifted", (doc) => {
       doc.nodes.find((node) => node.type === "output.surface")!.properties = { "default:worldPositionOffset": [0, 1, 0] };
@@ -1020,6 +1087,12 @@ describe("material compiler", () => {
       doc.edges = [{ id: "reflection-output", sourceNodeId: "reflection", sourcePinId: "color", targetNodeId: "output", targetPinId: "baseColor" }];
     }, true);
     expect(isDrawBatchMaterial(mirrored)).toBe(false);
+    // What a Material reads of the object it draws, the members of a batch may share.
+    const placed = await compiled("placed", (doc) => {
+      doc.nodes.push({ id: "place", type: "input.objectPosition", position: { x: 0, y: 0 }, properties: {} });
+      doc.edges = [{ id: "place-output", sourceNodeId: "place", sourcePinId: "position", targetNodeId: "output", targetPinId: "baseColor" }];
+    }, true);
+    expect(isDrawBatchMaterial(placed)).toBe(true);
     // Whether a mesh stays inside its bounds is the vertex stage's alone: the mirror's and a world surface's do, an
     // offset one's does not.
     expect([overlay, mirrored, lifted].map(isBoundedMaterial)).toEqual([true, true, false]);
@@ -1030,6 +1103,7 @@ describe("material compiler", () => {
       const text = await compiled(`text ${overlay}`, () => {}, overlay, "text");
       expect({ bounded: isBoundedMaterial(text), batches: isDrawBatchMaterial(text), text: isDrawBatchTextMaterial(text) })
         .toEqual({ bounded: true, batches: true, text: true });
+      expect(cuts(text)).toBe(true);
     }
     expect(isDrawBatchTextMaterial(overlay)).toBe(false);
     const glyphs = (await compiled("glyphs", () => {}, true, "text")).compiledShaders.split("// Fragment shader").map((stage) => stage.replace(/\s+/g, " "));
@@ -1038,6 +1112,28 @@ describe("material compiler", () => {
       expect(glyphs[0]).toContain(`#ifdef HAPTIC_BATCH attribute vec4 ${kind}; #endif`);
       expect(glyphs[1]).toMatch(new RegExp(`#ifdef HAPTIC_BATCH vec4 (\\w+) = v_${kind}; #else vec4 \\1 = ${bound.source}; #endif`));
     }
+  });
+
+  it("lets a batch of glyphs sample several atlas pages, unless the Text Material's own textures need the samplers", async () => {
+    const scene = host();
+    const compiled = async (textureSamples: number) => {
+      const plan = planFor(createDefaultMaterialDocument("text", "text"));
+      const result = compileMaterialPlan({ ...plan, cost: { ...plan.cost, textureSamples } }, { scene, name: "text", overlay: true });
+      if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+      disposers.push(() => result.dispose());
+      expect(await result.ready).toEqual([]);
+      return { batches: isDrawBatchTextMaterial(result.material), mixes: mixesBatchTextures(result.material), fragment: result.material.compiledShaders.replace(/\s+/g, " ") };
+    };
+    const plain = await compiled(0), textured = await compiled(9);
+    expect({ batches: plain.batches, mixes: plain.mixes }).toEqual({ batches: true, mixes: true });
+    // Each page is read at the glyph's own UV as its own draw reads it, and the vertices' number picks one.
+    const [, own, uv] = plain.fragment.match(/vec4 (\w+) = texture2D\(textGlyphAtlas, (\w+)\); #ifdef HAPTIC_BATCH/)!;
+    for (const page of [1, 2, 3]) {
+      const other = plain.fragment.match(new RegExp(`vec4 (\\w+) = texture2D\\(textGlyphAtlasBatch${page}, ${uv}\\);`))?.[1];
+      expect(plain.fragment).toContain(`if (v_batchAlpha.w > ${page - 1}.5) { ${own} = ${other}; }`);
+    }
+    expect({ batches: textured.batches, mixes: textured.mixes }).toEqual({ batches: true, mixes: false });
+    expect(textured.fragment).not.toContain("textGlyphAtlasBatch");
   });
 
   it("reports deferred Babylon build failures through readiness", async () => {

@@ -234,12 +234,13 @@ it("groups platforms into Available and Unavailable and explains an unavailable 
 });
 
 it.each([
-  [null, "Not Set"],
-  ["scene-deleted", "Missing"],
-])("keeps Package unavailable while the Startup Scene is %s and links to Game settings", async (guid, shown) => {
+  [null, "Not Set", "Set a Startup Scene"],
+  ["scene-deleted", "Missing", "The Startup Scene is missing or in a disabled plugin."],
+])("keeps Package unavailable while the Startup Scene is %s and links to Game settings", async (guid, shown, advice) => {
   project.startupSceneGuid = guid;
   const { onOpenProjectSettings } = await renderDialog();
   expect(within(summary().getByText("Startup Scene").parentElement!).getByText(shown)).toBeTruthy();
+  expect(screen.getByTestId("packaging-startup-scene").textContent).toContain(advice);
   expect(screen.getByTestId("packaging-package").hasAttribute("disabled")).toBe(true);
   fireEvent.click(within(screen.getByTestId("packaging-startup-scene")).getByRole("button", { name: "Game Settings" }));
   expect(onOpenProjectSettings).toHaveBeenCalledWith("game");
@@ -539,7 +540,7 @@ it("says which part of the packaged Scalability is this device's and which the p
   // Only its Resolution: against the project's level, not this device's Medium.
   project.exportScalability = { quality: { resolution: ultra.quality.resolution } };
   await renderDialog();
-  expect(rows()).toEqual(["Project Override", "Shadows, Textures, Geometry, Water, Post-Processing, Lighting", "Custom"]);
+  expect(rows()).toEqual(["Project Override", "Shadows, Textures, Materials, Geometry, Water, Post-Processing, Lighting", "Custom"]);
   expect(warning()).toContain("Resolution Scale Is 60%");
   expect(warning()).toContain("Ultra Resolution Quality sets 100%");
   expect(warning()).toContain("Project Settings > Export > Packaged Scalability");

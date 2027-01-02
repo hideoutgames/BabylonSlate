@@ -12,6 +12,7 @@ import { OUTLINE_RANGES } from "./outline-component";
 import { CAMERA_FIELD_OF_VIEW_RANGE, CAMERA_LENS_RANGES } from "./project";
 import { REFLECTION_PROBE_CLASS_ID, REFLECTION_PROBE_RANGES } from "./reflection-probe";
 import { RENDER_TARGET_CAPTURE_RANGES } from "./render-target";
+import { SCENE_STREAMING_RANGES } from "./scene-streaming";
 import { SKYBOX_RANGES } from "./skybox";
 import { SPRING_ARM_COMPONENT_CLASS_ID, SPRING_ARM_RANGES } from "./spring-arm-component";
 import { TEXT_3D_RANGES } from "./text3d";
@@ -70,6 +71,7 @@ export const PHYSICS_CONSTRAINT_RANGES = {
 const COMPONENT_VALUE_RANGES = componentPropertyTable<ValueRange>([
   ["CameraComponent", { fieldOfView: CAMERA_FIELD_OF_VIEW_RANGE, ...CAMERA_LENS_RANGES }],
   [PORTAL_CLASS_ID, PORTAL_RANGES],
+  ["SceneStreamingComponent", SCENE_STREAMING_RANGES],
   [MIRROR_CLASS_ID, MIRROR_RANGES],
   [AREA_RECT_LIGHT_CLASS_ID, AREA_RECT_LIGHT_RANGES],
   ["RenderTargetCaptureComponent", RENDER_TARGET_CAPTURE_RANGES],

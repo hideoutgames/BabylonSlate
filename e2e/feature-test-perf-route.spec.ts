@@ -28,7 +28,7 @@ import {
  * frames. It records one JSON report and asserts only that the route ran
  * cleanly; it never asserts a frame rate.
  *
- * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d, default main,stress, or none with workloads),
+ * Env: HAPTIC_PERF_SCENES (comma list of main|stress|world|lights|2d|sprites, default main,stress, or none with workloads),
  *      HAPTIC_PERF_WORKLOADS (comma list of `name:count`, e.g. `static:20000,crowd:200`: scenes built at that scale over a
  *      Feature Test scene's assets, `render-scale-workloads.ts`, each measured as a scene is),
  *      HAPTIC_PERF_SAMPLE_MS (default 15000), HAPTIC_PERF_SAMPLES (default 2),

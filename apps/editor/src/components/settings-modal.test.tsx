@@ -173,6 +173,10 @@ vi.mock("../context/document-context", async () => {
           path: "assets/Tools.class.hasset",
         },
         {
+          header: { guid: "class-tools-2", name: "Level Tools", type: "Class", parentClass: "EditorUtilityObject" },
+          path: "assets/Tools_2.class.hasset",
+        },
+        {
           header: {
             guid: "class-game",
             name: "MyGame",
@@ -234,6 +238,7 @@ afterEach(async () => {
   receiveActiveAppSettingsUpdate({ collapsedSettingsSections: [] });
   lastProjectRender.current = null;
   projectTwoD.current = null;
+  projectGeneral.current = null;
   authoringLock.current = { readOnly: false, reason: null };
   updateProjectSettings.mockClear();
   updateProjectVersion.mockClear();
@@ -1537,7 +1542,7 @@ describe("SettingsModal project authoring", () => {
   // Explanations are the label's tooltip and stay the control's screen-reader description;
   // live state (a missing requirement) stays visible.
   it.each([
-    ["general", "settings-infinite-loop-detection", /Stops runaway scripts/, "hint"],
+    ["general", "settings-infinite-loop-detection", /Ends the game at a runaway script loop/, "hint"],
     ["game", "settings-pixel-perfect", /Draws the 2D editor view at device pixels/, "hint"],
     ["game", "settings-nearest-textures", /nearest-neighbour filtering/, "hint"],
     ["game", "settings-nearest-textures", /Needs Pixel-Perfect Mode/, "status"],
@@ -1600,6 +1605,13 @@ describe("SettingsModal project authoring", () => {
         editorUtilityObjects: ["Tools"],
       }),
     );
+  });
+
+  it("names each registered Editor Utility Object by its Class's name", () => {
+    projectGeneral.current = { editorUtilityObjects: ["Tools_2", "Gone"] };
+    render(<SettingsModal open onOpenChange={() => {}} scope="project" />);
+    fireEvent.click(screen.getByTestId("settings-modal-category-general"));
+    expect([0, 1].map((index) => screen.getByTestId(`settings-editor-utility-objects-${index}`).textContent)).toEqual(["Level ToolsClass", "GoneClass"]);
   });
 
   it("opens a Plugins category for enablement and New Plugin", () => {

@@ -8,8 +8,8 @@ import { KeyedListStore } from "./keyed-list-store";
  * document dirty and nothing reaches an export. A location is the session's: for a Class, the compiler's
  * Class asset path, the graph a script reports under (`event-graph`, or a function's export name) and
  * the node id; for a Behaviour Tree, the tree's guid, `behaviour-tree` and the tree node id. The session
- * and a stop speak the same terms. Each entry keeps the names it was set with, for the Breakpoints
- * window to list assets that are not open.
+ * and a stop speak the same terms. Each entry keeps the names it was set with: the Breakpoints
+ * window lists assets that are not open. It names the asset itself as that is called now, while it is there.
  */
 export type BreakpointEntry = BreakpointLocation & BreakpointSettings & {
   enabled: boolean;

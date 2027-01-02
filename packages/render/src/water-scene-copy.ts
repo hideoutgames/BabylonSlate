@@ -24,6 +24,7 @@ import "@babylonjs/core/Shaders/postprocess.vertex";
 import "@babylonjs/core/Shaders/ShadersInclude/helperFunctions";
 import { ManagedShadowObjectRendererTask } from "./framegraph-managed-shadows";
 import { fragmentDiscards } from "./full-target-clear";
+import { meshReadsSceneColor, sceneHasColorMaterials } from "./material-scene-color";
 import type { LateSurfaces } from "./material-scene-depth";
 import { LightNeutralObjectRendererTask } from "./light-neutral-tasks";
 import {
@@ -47,8 +48,8 @@ export const WATER_SCENE_COPY_SKY_DEPTH = 65000;
 const WATER_SCENE_COPY_SHADER = "hapticWaterSceneCopy";
 
 /**
- * One view's opaque scene copy, sampled by built-in water drawn in that view's
- * transparent pass. Look it up per draw with `waterSceneCopyForPass`.
+ * One view's opaque scene copy, sampled in that view's transparent pass by built-in water
+ * (`waterSceneCopyForPass`) and by Materials that read the scene's color (`sceneColorForPass`).
  */
 export interface WaterSceneCopy {
   /**
@@ -66,22 +67,59 @@ export interface WaterSceneCopy {
   readonly revision: number;
 }
 
-type RegistryEntry = { texture: ThinTexture; invSize: [number, number]; scale: number; revision: number };
+/**
+ * What a pass that draws the scene into a target of its own gives Materials that read its color: a plain copy of that
+ * target (`target-scene-color.ts`).
+ */
+export interface TargetSceneColorEntry {
+  /** In the target's own encoding, clamped and bilinear. Its alpha is the target's. */
+  readonly texture: ThinTexture;
+  /** 1 / the target's size in pixels. */
+  readonly invSize: [number, number];
+  readonly own: {
+    /** The pass's programs write display color. */
+    encoded: boolean;
+    /** Its alpha where nothing drew: no picture of the scene, which something else stands in for. Null where it marks nothing. */
+    openAlpha: 0 | 1 | null;
+    /** The part of it that the pass draws, in uv from the middle of its first pixel to that of its last. */
+    readonly within: [number, number, number, number];
+  };
+}
+
+/** `water`: whether the water of the view's quality level reads it, and not only Materials. */
+type RegistryEntry = { texture: ThinTexture; invSize: [number, number]; scale: number; revision: number; water: boolean };
 const registries = new WeakMap<Scene, Map<number, RegistryEntry>>();
+const targetEntries = new WeakMap<Scene, Map<number, TargetSceneColorEntry>>();
 let revisions = 0;
 
 /**
- * The scene copy for a render pass, or null. Only a ForwardSceneFrameGraph's
- * "Forward transparent" pass has one; captures and other passes use other
- * pass ids and keep today's blended water.
+ * The scene's color for a render pass, or null. A ForwardSceneFrameGraph's "Forward transparent" pass has the view's
+ * scene copy, and a pass that draws into a target of its own the copy of that target, which water does not read.
+ */
+export function sceneColorForPass(scene: Scene, renderPassId: number): WaterSceneCopy | TargetSceneColorEntry | null {
+  return registries.get(scene)?.get(renderPassId) ?? targetEntries.get(scene)?.get(renderPassId) ?? null;
+}
+
+/** Gives the passes of `renderPassId` the color of their own target, until the function returned is called. */
+export function registerTargetSceneColor(scene: Scene, renderPassId: number, entry: TargetSceneColorEntry): () => void {
+  let entries = targetEntries.get(scene);
+  if (!entries) targetEntries.set(scene, entries = new Map());
+  entries.set(renderPassId, entry);
+  return () => { if (entries.get(renderPassId) === entry) entries.delete(renderPassId); };
+}
+
+/**
+ * The view's scene copy for water: null at a quality level without Refraction and Screen-Space Reflections, and in every
+ * pass outside a view's frame graph, which keeps blended water.
  */
 export function waterSceneCopyForPass(scene: Scene, renderPassId: number): WaterSceneCopy | null {
-  return registries.get(scene)?.get(renderPassId) ?? null;
+  const entry = registries.get(scene)?.get(renderPassId);
+  return entry?.water ? entry : null;
 }
 
 /** Whether `renderPassId` is a main view's water pass, which samples a scene copy. */
 export function isMainWaterPass(scene: Scene, renderPassId: number): boolean {
-  return registries.get(scene)?.has(renderPassId) ?? false;
+  return registries.get(scene)?.get(renderPassId)?.water === true;
 }
 
 /** Device-effective features that sample the copy (planar uses it for its screen-space fallback). */
@@ -91,6 +129,12 @@ function refractionDemand(clamp: WaterQualityDeviceClamp): boolean {
 function screenSpaceDemand(clamp: WaterQualityDeviceClamp): boolean {
   const reflections = clamp.quality.reflections;
   return reflections === "screenSpace" || (reflections === "planar" && clamp.screenSpaceFallback);
+}
+
+/** Whether the water of `scene` samples a copy at the quality level it has. */
+export function sceneWaterSamplesCopy(scene: Scene): boolean {
+  const clamp = sceneWaterQualityDeviceClamp(scene), refraction = refractionDemand(clamp), screenSpace = screenSpaceDemand(clamp);
+  return (refraction || screenSpace) && sceneWaterSamplesSceneCopy(scene, refraction, screenSpace);
 }
 
 /** A per-group clear would wipe the opaque depth before the transparent pass draws (groups share one depth buffer). */
@@ -115,24 +159,22 @@ function copyDimension(output: number, scale: number): number {
 }
 
 /**
- * The copy scale the scene and view ask for, or 0: device-effective Refraction
- * or a screen-space reflection march, built-in water whose asset samples that
- * feature (Refraction above 0, or Object Reflections), half-float render
- * targets, no per-group depth clear in groups 1–3, (when the output itself
+ * The copy scale the scene and view ask for, or 0: a Material that reads the
+ * scene's color, whose copy is as large as the view, as it shows it for the
+ * scene itself; or device-effective Refraction or a screen-space reflection
+ * march with built-in water whose asset samples that feature (Refraction
+ * above 0, or Object Reflections). Either way with half-float render targets, no per-group depth clear in groups 1–3, (when the output itself
  * cannot be sampled and an own colour/depth pair stands in) a cleared frame,
  * and an output large enough for a copy texel. Cheap and allocation-free: a
  * view compares it every frame and re-plans when it changes.
  */
 export function waterSceneCopyDemand(scene: Scene, camera: Camera): number {
-  const clamp = sceneWaterQualityDeviceClamp(scene);
-  const refraction = refractionDemand(clamp), screenSpace = screenSpaceDemand(clamp);
-  if (!refraction && !screenSpace) return 0;
-  const engine = scene.getEngine();
-  if (!engine.getCaps().textureHalfFloatRender) return 0;
-  if (!sceneWaterSamplesSceneCopy(scene, refraction, screenSpace)) return 0;
+  const material = sceneHasColorMaterials(scene);
+  if (!scene.getEngine().getCaps().textureHalfFloatRender) return 0;
+  if (!material && !sceneWaterSamplesCopy(scene)) return 0;
   if (clearsDepthBetweenGroups(scene)) return 0;
   if (!sampleableOutput(camera) && !(scene.autoClear && scene.autoClearDepthAndStencil)) return 0;
-  const scale = clamp.quality.refractionScale;
+  const scale = material ? 1 : sceneWaterQualityDeviceClamp(scene).quality.refractionScale;
   const { width, height } = sceneViewRenderSize(scene, camera.outputRenderTarget);
   if (copyDimension(width, scale) < 1 || copyDimension(height, scale) < 1) return 0;
   return scale;
@@ -321,7 +363,7 @@ class WaterSceneCopyTask extends FrameGraphTask {
   whenReleased(): Promise<void> { return this.retirement?.released ?? Promise.resolve(); }
 }
 
-/** Runs once per frame after culling: switches the split on visible copy-sampling water. */
+/** Runs once per frame after culling: switches the split on visible water or Materials that sample the copy. */
 class WaterSplitTask extends FrameGraphTask {
   private readonly split: () => void;
   constructor(name: string, graph: FrameGraph, split: () => void) {
@@ -373,6 +415,8 @@ export interface WaterSceneCopyGraphOptions {
    * colour + depth pair and copies its colour to `output`.
    */
   scene?: { color: FrameGraphTextureHandle; depth: FrameGraphTextureHandle };
+  /** Whether `scene` is what its samples resolve to. Its depth then does so in the frames that read it. */
+  multisampled: boolean;
   /** The view's output colour, written by the own pair's final copy. */
   output: { color: FrameGraphTextureHandle; texture: boolean };
   /** Optional extra consumer (such as projected decals) that also requires splitting opaque and transparent draws. */
@@ -429,6 +473,9 @@ export class WaterSceneCopyGraph {
   private readonly screenSpace: boolean;
   private readonly extraSplitDemand?: () => boolean;
   private readonly late?: LateSurfaces;
+  private readonly multisampled: boolean;
+  /** Whether a reader of the view besides this split and `late` needs the objects pass's depth resolved every frame. */
+  private readonly resolvesDepthAnyway: boolean;
   private lease: ManagedRenderLease;
   /** Leases of targets a resize replaced: released once the rebuilt targets are committed. */
   private readonly replacedLeases: ManagedRenderLease[] = [];
@@ -486,6 +533,8 @@ export class WaterSceneCopyGraph {
     this.screenSpace = screenSpaceDemand(clamp);
     this.extraSplitDemand = options.extraSplitDemand;
     this.late = options.late;
+    this.multisampled = options.multisampled && !this.ownTargets;
+    this.resolvesDepthAnyway = options.objects.resolveMSAADepth;
     const textures = graph.textureManager;
     const handles = specs.map((spec) => {
       const handle = textures.createRenderTargetTexture(spec.name, {
@@ -563,7 +612,7 @@ export class WaterSceneCopyGraph {
     this.late?.attach(transparent);
     const placeholder = new ThinTexture(null);
     placeholder.wrapU = placeholder.wrapV = Texture.CLAMP_ADDRESSMODE;
-    this.entry = { texture: placeholder, invSize: [1 / options.width, 1 / options.height], scale: options.scale, revision: ++revisions };
+    this.entry = { texture: placeholder, invSize: [1 / options.width, 1 / options.height], scale: options.scale, revision: ++revisions, water: this.refraction || this.screenSpace };
     let registry = registries.get(scene);
     if (!registry) { registry = new Map(); registries.set(scene, registry); }
     registry.set(this.passId, this.entry);
@@ -612,12 +661,12 @@ export class WaterSceneCopyGraph {
   }
 
   /**
-   * Whether this plan draws `mesh` only in its transparent pass: copy-sampling water is alpha-blended and, on a frame
-   * it is visible, leaves the main object pass. The view's other probes skip it, so no variant that no pass draws
-   * is compiled.
+   * Whether this plan draws `mesh` only in its transparent pass: copy-sampling water and Materials that read the scene's
+   * color are alpha-blended and, on a frame one is visible, leave the main object pass. The view's other probes skip it,
+   * so no variant that no pass draws is compiled.
    */
   drawsInCopyPass(mesh: AbstractMesh): boolean {
-    return waterMeshSamplesSceneCopy(mesh, this.refraction, this.screenSpace);
+    return waterMeshSamplesSceneCopy(mesh, this.refraction, this.screenSpace) || meshReadsSceneColor(mesh, true);
   }
 
   /** Probe with every current candidate: the transparent pass only with those it can draw. */
@@ -633,9 +682,11 @@ export class WaterSceneCopyGraph {
   private splitFrame(): void {
     const culled = this.cull.outputObjectList;
     const meshes = culled.meshes ?? this.scene.meshes;
+    /** Something that samples the copy is in view: water, or a Material that reads the scene's color. */
     let waterVisible = false;
     for (let index = 0; index < meshes.length; index += 1) {
-      if (waterMeshSamplesSceneCopy(meshes[index]!, this.refraction, this.screenSpace)) { waterVisible = true; break; }
+      const mesh = meshes[index]!;
+      if (waterMeshSamplesSceneCopy(mesh, this.refraction, this.screenSpace) || meshReadsSceneColor(mesh)) { waterVisible = true; break; }
     }
     const extraVisible = this.extraSplitDemand?.() === true;
     const lateVisible = this.late?.prepare(meshes) === true;
@@ -649,6 +700,8 @@ export class WaterSceneCopyGraph {
 
   private apply(waterVisible: boolean, extraVisible = false, lateVisible = false): void {
     if (this.visible === waterVisible && this.extraVisible === extraVisible && this.lateVisible === lateVisible) return;
+    // The copy samples the depth, and so do the later pass's own readers of it (`LateSurfaces`).
+    if (this.multisampled) this.objects.resolveMSAADepth = this.resolvesDepthAnyway || waterVisible || lateVisible;
     this.visible = waterVisible;
     this.extraVisible = extraVisible;
     this.lateVisible = lateVisible;

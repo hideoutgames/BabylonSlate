@@ -4,8 +4,9 @@
  * `worlddebug spritebatching off` draws them). It holds overlapping sprites of one sorting order spawned out of
  * order, a tilemap of that order whose actor sorts between theirs, a mirrored sprite, a crossfading animated sprite (two
  * sheet cells at once), a lit sprite receiving the sun's shadow and a sprite casting it onto a wall. Small nearest
- * images, so the batches sample the Scene's shared page. The spec compares the two runs' frames byte for byte, still
- * and after the sprites move, and the batched run draws fewer calls.
+ * images, so the batches sample the Scene's shared page. A see-through sprite lies in the pile, over some of it and under
+ * the rest. The spec compares the two runs' frames byte for byte, still and after the sprites move, and the batched run
+ * draws fewer calls. With `hidden`, a see-through copy of one opaque sprite lies right under it, which must not show.
  */
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
@@ -68,7 +69,7 @@ export type WorldSpriteBatchingFrame = { pixels: number[]; draws: number; batche
  * Draws the world once, with batching on or off; its still frame and its frame after the sprites move. With `restore`,
  * the graphics context is then lost and restored (`WEBGL_lose_context`) and the same world is drawn again.
  */
-export async function runWorldSpriteBatchingProof(batching: boolean, restore = false): Promise<{
+export async function runWorldSpriteBatchingProof(batching: boolean, restore = false, hidden = false): Promise<{
   width: number; height: number; still: WorldSpriteBatchingFrame; moved: WorldSpriteBatchingFrame; renderer: string;
   restored: WorldSpriteBatchingFrame | null;
 }> {
@@ -158,13 +159,18 @@ export async function runWorldSpriteBatchingProof(batching: boolean, restore = f
     assign(9, "sprite-a", "actor-i", { shadingMode: "3d" });
     assign(10, "sprite-b", "actor-j", { shadingMode: "3d", castShadows: true });
     assign(11, "sprite-c", "actor-k", { shadingMode: "3d" });
+    const look = (alpha: number) => ({ primaryComponentId: "sprite", spriteLook: { tint: [1, 0.2, 0.2, alpha] as [number, number, number, number], flipX: false, flipY: false } });
+    // See-through: one among the pile's actors, and one that the sprite of slot 4 hides.
+    assign(12, "sprite-c", "actor-dd", look(0.5));
+    if (hidden) assign(13, "sprite-a", "actor-gg", { ...look(0.7), orderInLayer: -1 });
 
     const place = (frameId: number, shift: number) => {
       const actors: Placed[] = [
         { slotId: 1, x: -260 + shift, y: 30 }, { slotId: 2, x: -290, y: 50 }, { slotId: 3, x: -230, y: 20 + shift },
         { slotId: 4, x: -200, y: 40 }, { slotId: 5, x: -275 - shift, y: 65 }, { slotId: 6, x: -310, y: 90 },
         { slotId: 7, x: -90, y: 40, sx: -1 }, { slotId: 8, x: 10 + shift, y: 40 }, { slotId: 9, x: 120, y: 20, z: 30 },
-        { slotId: 10, x: 210, y: 60 - shift, z: -60 }, { slotId: 11, x: 280, y: 30, z: 40 },
+        { slotId: 10, x: 210, y: 60 - shift, z: -60 }, { slotId: 11, x: 280, y: 30, z: 40 }, { slotId: 12, x: -225 + shift, y: 45 },
+        ...(hidden ? [{ slotId: 13, x: -200, y: 40 }] : []),
       ];
       applySnapshotToScene(scene, binding, {
         frameId, tickIndex: frameId, actorCount: actors.length,

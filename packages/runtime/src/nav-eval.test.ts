@@ -962,7 +962,7 @@ describe("runtime navmesh import and crowd", () => {
   it("registers dynamic blockers onto a tile-cache mesh", async () => {
     const tileBytes = await generateNavMesh({
       ...groundPrism(),
-      settings: { supportDynamicObstacles: true },
+      settings: { type: "dynamicObstacles" },
     });
     const runtime = createInProcessRuntime({
       seed: 1,
@@ -1026,7 +1026,7 @@ describe("runtime navmesh import and crowd", () => {
     });
     const tileBytes = await generateNavMesh({
       ...floor,
-      settings: { plane: "xy", supportDynamicObstacles: true },
+      settings: { plane: "xy", type: "dynamicObstacles" },
     });
     const runtime = createInProcessRuntime({
       seed: 1,

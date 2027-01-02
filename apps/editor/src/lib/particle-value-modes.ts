@@ -1,9 +1,10 @@
 import type { ParticleBillboardMode, ParticleBlendMode } from "@haptic/core";
-import type {
-  ParticleEmitterPayload,
-  ParticleScalarValue,
-  ParticleShapeKind,
-  ParticleValueUnit,
+import {
+  PARTICLE_DYNAMIC_PARAMETER_IDS,
+  type ParticleEmitterPayload,
+  type ParticleScalarValue,
+  type ParticleShapeKind,
+  type ParticleValueUnit,
 } from "@haptic/assets";
 import { WORLD_LENGTH_ROW } from "./component-property-row-helpers";
 
@@ -102,6 +103,7 @@ export type ParticleModuleId =
   | "speedOverLife"
   | "speedLimit"
   | "drag"
+  | "dynamicParameters"
   | "gravity"
   | "render";
 
@@ -161,6 +163,8 @@ export function particleModuleSummary(
       );
     case "drag":
       return muted(particleScalarSummary(overLife.drag.amount));
+    case "dynamicParameters":
+      return muted(PARTICLE_DYNAMIC_PARAMETER_IDS.map((id) => particleScalarSummary(overLife.dynamicParameters[id])).join(", "));
     case "gravity":
       return muted(
         `${forces.gravity.acceleration.map(formatParticleNumber).join(", ")}`,

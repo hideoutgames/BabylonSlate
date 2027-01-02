@@ -161,6 +161,8 @@ type SlotBase = {
   emitterGuid: string;
   system: IParticleSystem;
   lease: ParticleMaterialLease;
+  /** Leases `lease` replaced, one of which the system still draws with: released once it is bound (`bindLease`). */
+  replaced: ParticleMaterialLease[];
   pending: number;
   /** Authored simulation speed; the live `updateSpeed` is this × the time scale, or 0 while halted. */
   updateSpeed: number;
@@ -348,6 +350,8 @@ type WarmSystem = {
 type UnstartedDraw = { system: ParticleSystem | GPUParticleSystem; speed: number; paused: boolean; prewarm: number; emit: number };
 /** Play's scene load as a holder of the systems it prepared for its starting-state draw. */
 const SCENE_LOAD_WARM = {};
+/** `refreshMaterials` as a holder of the systems it prepares for the programs of another quality level. */
+const REFRESH_WARM = {};
 /** Frames a latent warm system is drawn without its programs counting as drawn before it is taken as drawn anyway. */
 const WARM_DRAW_ATTEMPTS = 3;
 /** An edit's tier, and whether it needs the whole bundle prepared again. */
@@ -530,6 +534,8 @@ export class ParticleService {
   private static readonly applyRecordSpeed = (record: SlotRecord, service: ParticleService): void => service.applySpeed(record);
   /** Warm systems by Particle System guid (`prepareSpawnableSystems`, `warmSpawnableSystems`). */
   private readonly warmSystems = new Map<string, WarmSystem>();
+  /** What `refreshMaterials` keeps built between a system's warm-up and its change: a lease of each new Material, by key. */
+  private readonly refreshed = new Map<string, ParticleMaterialLease>();
   /** The slot ids of warm bundles, below every actor's. */
   private nextWarmSlot = -1;
   /** Systems drawn unstarted: by a starting-state draw (`drawingUnstartedSystems`) or a steady frame (`drawWarmSystems`). */
@@ -935,9 +941,9 @@ export class ParticleService {
     return played;
   }
 
-  /** Holds `guid`'s warm system for `owner`, preparing it unless it is held already. */
-  private holdWarmSystem(guid: string, owner: object, latent: boolean): WarmSystem {
-    const existing = this.warmSystems.get(guid);
+  /** Holds `guid`'s warm system for `owner`, preparing it unless it is held already, under a `key` of its own if given. */
+  private holdWarmSystem(guid: string, owner: object, latent: boolean, key = guid): WarmSystem {
+    const existing = this.warmSystems.get(key);
     if (existing) {
       existing.owners.add(owner);
       return existing;
@@ -945,9 +951,9 @@ export class ParticleService {
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
     const warm: WarmSystem = { owners: new Set([owner]), entry: null, programs: [], settled, settle };
-    this.warmSystems.set(guid, warm);
-    const command: Assignment = { type: "assignParticle", slotId: this.nextWarmSlot--, actorGuid: WARM_ACTOR, componentId: guid, particleSystemGuid: guid, play: true };
-    const entry: LiveComponent = { key: liveKey(WARM_ACTOR, guid), command, desiredPlaying: true, playGeneration: 0,
+    this.warmSystems.set(key, warm);
+    const command: Assignment = { type: "assignParticle", slotId: this.nextWarmSlot--, actorGuid: WARM_ACTOR, componentId: key, particleSystemGuid: guid, play: true };
+    const entry: LiveComponent = { key: liveKey(WARM_ACTOR, key), command, desiredPlaying: true, playGeneration: 0,
       parameterValues: new Map(), parametersDirty: false, state: "preparing", generation: 0,
       scene: null, node: null, systems: [], ghosts: [], spawned: [], source: null, earlyBursts: [], cancel: [], building: false, warm: true, latentWarm: latent };
     warm.entry = entry;
@@ -1115,6 +1121,7 @@ export class ParticleService {
 
   /** Ends every effect, at a change of Scene. The time scale stays: the worker keeps its own and sends only changes. */
   resetSession(): void {
+    this.endRefresh();
     for (const entry of this.live.values()) this.retire(entry);
     for (const warm of this.warmSystems.values()) {
       this.retireWarm(warm, false);
@@ -1731,7 +1738,7 @@ export class ParticleService {
       applyBasicEmitterPlan(system, plan, "create");
       return { record: { kind: "basic", index: slot.index, emitterGuid: slot.guid, system, lease, gpu, backend: context.backend,
         payload, basePlan, appliedPlan: plan, driver: createBasicEmissionDriver(system, plan.schedule), prewarmPending: gpu && plan.preWarmCycles > 0,
-        pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
+        replaced: [], pending: 0, updateSpeed: plan.updateSpeed, started: false, stopped: false, once: payload.emitter.loop === "once", effectScale,
         lifetime: plan.lifetimeBound, lifetimeSeen: -1, drainedTime: 0, hiddenTime: 0, lastFrame: -1, cancel: [] } };
     } catch (error) {
       system.dispose();
@@ -1770,7 +1777,7 @@ export class ParticleService {
     return {
       record: { kind: "graph", gpu: false, index: slot.index, emitterGuid: slot.guid, system, lease,
         set: realized.set, compileKey: plan.hash, materialGuid, document, parameterBlocks: realized.parameterBlocks,
-        pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
+        replaced: [], pending: 0, updateSpeed: system.updateSpeed, started: false, stopped: false, once: plan.settings.loop === "once", effectScale, bornScale, triggers, cancel: [],
         manual: createManualEmission(system, () => rate ? rate.call(system) : system.emitRate), requestedBurst: 0 },
       buildReady: realized.buildReady,
     };
@@ -1798,7 +1805,9 @@ export class ParticleService {
       record.lease = fallback;
       lease.release();
       try {
-        this.waitFor(entry, record, generation, bindParticleMaterial(record.system, fallback.resource), fallback);
+        const bound = bindParticleMaterial(record.system, fallback.resource), release = () => this.releaseReplaced(record);
+        void bound.then(release, release);
+        this.waitFor(entry, record, generation, bound, fallback);
         settle();
       } catch (failure) { this.failSlot(entry, record, generation, failure); }
     });
@@ -2271,13 +2280,49 @@ export class ParticleService {
   }
 
   /**
-   * Binds another Material to a running graph system. The previous lease is released once
-   * the new Material is bound (or fails), so the system never draws with a released one.
+   * Gives running systems the Materials their emitters ask for at quality `level` (a Quality Switch), one a call, and
+   * returns whether any is left: call it again each frame until none is. A system without its programs draws nothing, so
+   * each Particle System's are compiled and first drawn beside it first (`drawWarmSystems`), and until then its particles
+   * keep the Material they have. One that has not started yet, as in a load, takes the new one at once. Particles that
+   * spawn from then on lease the new one by themselves.
    */
+  refreshMaterials(level: string): boolean {
+    let left = false;
+    for (const entry of [...this.live.values()]) {
+      if (entry.warm || !entry.scene || entry.state === "failed") continue;
+      for (const record of entry.systems) {
+        const guid = record.kind === "graph" ? record.materialGuid : record.payload.render.materialGuid;
+        const lease = guid ? this.acquireMaterial?.(guid, { scene: entry.scene, instanceKey: this.materialKey }) : null;
+        if (!lease) continue;
+        const system = entry.command.particleSystemGuid!;
+        const same = lease.key === record.lease.key;
+        if (!same && !record.started) {
+          this.bindLease(entry, record, lease);
+          continue;
+        }
+        if (!same && !this.holdWarmSystem(system, REFRESH_WARM, true, `${system}:${level}`).entry) {
+          this.bindLease(entry, record, lease);
+          return true;
+        }
+        if (same || this.refreshed.has(lease.key)) lease.release();
+        else this.refreshed.set(lease.key, lease);
+        left ||= !same;
+      }
+    }
+    if (!left) this.endRefresh();
+    return left;
+  }
+
+  private endRefresh(): void {
+    for (const lease of this.refreshed.values()) lease.release();
+    this.refreshed.clear();
+    this.releaseWarmOwner(REFRESH_WARM);
+  }
+
+  /** Binds another Material to a running graph system. */
   private rebindGraphMaterial(entry: LiveComponent, record: GraphSlot, materialGuid: string): void {
     const host = entry.scene;
     if (!host) return;
-    const generation = entry.generation;
     const lease = this.acquireMaterial?.(materialGuid, { scene: host,
       instanceKey: this.materialKey }) ?? null;
     if (!lease) {
@@ -2285,20 +2330,43 @@ export class ParticleService {
         message: `${this.label("Particle Graph", record.emitterGuid, "A Particle Graph")} has no particle Material (it is missing, or its Domain is not Particle), so it does not play. Choose a Material whose Domain is Particle on it.` });
       return;
     }
-    const previous = record.lease;
-    record.lease = lease;
     record.materialGuid = materialGuid;
+    this.bindLease(entry, record, lease);
+  }
+
+  /**
+   * Draws a running system with the Material `lease` holds. What it replaces is released once the new Material is bound
+   * (or the slot goes), so the system never draws with a released one. A system that runs keeps the Material it has
+   * until the Textures of the new one have loaded: a particle program waits for none, and one that loads draws black.
+   */
+  private bindLease(entry: LiveComponent, record: SlotRecord, lease: ParticleMaterialLease): void {
+    const generation = entry.generation;
+    record.replaced.push(record.lease);
+    record.lease = lease;
+    const bind = () => {
+      const bound = bindParticleMaterial(record.system, lease.resource);
+      const release = () => this.releaseReplaced(record);
+      void bound.then(release, release);
+      return bound;
+    };
+    if (record.started && lease.ready) {
+      // Another one may have replaced it meanwhile, or the slot be gone.
+      this.waitFor(entry, record, generation, lease.ready.then(() => this.current(entry, generation) && entry.systems.includes(record) && record.lease === lease ? bind() : undefined), lease);
+      return;
+    }
     let ready: Promise<void>;
     try {
-      ready = bindParticleMaterial(record.system, lease.resource);
+      ready = bind();
     } catch (error) {
-      previous.release();
       this.failSlot(entry, record, generation, error);
       return;
     }
-    void ready.then(() => previous.release(), () => previous.release());
     this.waitFor(entry, record, generation, ready, lease);
     if (lease.ready) this.waitFor(entry, record, generation, lease.ready, lease);
+  }
+
+  private releaseReplaced(record: SlotRecord): void {
+    for (const lease of record.replaced.splice(0)) lease.release();
   }
 
   private disposeSlots(records: SlotRecord[]): void {
@@ -2312,6 +2380,7 @@ export class ParticleService {
         closeSpawnTriggers(record.triggers);
         record.set.dispose();
       } else record.system.dispose();
+      this.releaseReplaced(record);
     }
   }
 

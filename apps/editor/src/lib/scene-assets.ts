@@ -92,6 +92,8 @@ export type SceneAssetItem = {
   /** What `spawnPlacedActor` places. */
   item: PlaceActorItem;
   title: string;
+  /** What it is shown by: its title, with its folder for a Class whose name another one has. */
+  label: string;
   kind: SceneAssetKind;
   /** Containing folder of the asset file; empty for built-in 2D elements. */
   folder: string;
@@ -164,6 +166,7 @@ export function sceneAssetItems(options: {
                 id: item.id,
                 item,
                 title: item.title,
+                label: item.title,
                 kind: "element" as const,
                 folder: "",
                 pluginName: null,
@@ -201,6 +204,7 @@ export function sceneAssetItems(options: {
       id: item.id,
       item,
       title: item.title,
+      label: item.label ?? item.title,
       kind,
       folder: folderOf(path),
       pluginName: rootId && rootId.startsWith("plugin:") ? options.pluginName(rootId) : null,

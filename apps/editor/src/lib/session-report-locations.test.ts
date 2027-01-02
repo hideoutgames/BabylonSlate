@@ -46,3 +46,11 @@ describe("diagnosticLocationLabel on a Class graph", () => {
     expect(label).not.toMatch(/ghost|noSuchPin|flow\.|debug\./);
   });
 });
+
+it("names a Behaviour Tree's custom task and decorator by their Classes, where it is told how", () => {
+  const tree = { rootId: "gate", nodes: [{ id: "gate", kind: "task", classId: "Gate_c477a4", children: [], decorators: [{ id: "night", classId: "Night_2", abortMode: "none", properties: {} }], services: [], properties: {} }] };
+  const named: Record<string, string> = { Gate_c477a4: "日本 Gate", Night_2: "Night" };
+  const at = (nodeId: string, title?: (classId: string) => string) => diagnosticLocationLabel("Patrol", tree, "BehaviourTree", { nodeId }, title);
+  expect(["gate", "night"].map((id) => at(id, (classId) => named[classId]!))).toEqual(["Patrol › 日本 Gate", "Patrol › Night"]);
+  expect(at("gate")).toBe("Patrol › Gate C477a4");
+});

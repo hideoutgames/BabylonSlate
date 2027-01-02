@@ -49,7 +49,8 @@ import {
 import { pinTypeDisplayName } from "./pin-type-display-name";
 import { eventNameForEntry, localVariableIdent } from "./compile";
 import { collapseReroutes } from "./reroute";
-import { isSkippedNode, wiredNodeIds } from "./node-enabled-state";
+import { isSkippedNode, nodeEnabledState, wiredNodeIds } from "./node-enabled-state";
+import { skippedPassesOn } from "./compile-graph-index";
 import { missingInputReport } from "./missing-input";
 
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor as FunctionConstructor;
@@ -210,14 +211,38 @@ function validateBreakContext(
   return out;
 }
 
+/**
+ * Which nodes each node runs next without a wait or a choice, as an execution loop without an end needs. Branches and
+ * stateful flow controls may leave it, and latent actions yield to the runtime, but not through the output that runs at
+ * once beside the one that waits (Out of a Tween or a Move to). A skipped node waits for nothing and passes on.
+ */
+function syncExecAdjacency(graph: LogicGraph, { registry, callWaits }: ValidateOptions, skipped: (node: GraphNode) => boolean): Map<string, string[]> {
+  const adjacency = new Map(graph.nodes.map((node) => [node.id, [] as string[]]));
+  for (const edge of graph.edges) {
+    const source = findNode(graph, edge.sourceNodeId), target = findNode(graph, edge.targetNodeId);
+    if (!source || !target || findPin(source, edge.sourcePinId)?.kind !== "exec" || findPin(target, edge.targetPinId)?.kind !== "exec") continue;
+    if (skipped(source)) {
+      if (skippedPassesOn(source, edge.sourcePinId)) adjacency.get(source.id)!.push(target.id);
+      continue;
+    }
+    const definition = registry?.get(source.typeId), atOnce = definition?.latentOutput !== undefined && edge.sourcePinId !== definition.latentOutput;
+    if ((definition?.latent && !atOnce) || definition?.structuredFlow || source.properties.async === true || callWaits?.(source) ||
+      (!atOnce && source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out").length !== 1) ||
+      source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "in").length > 1) continue;
+    adjacency.get(source.id)!.push(target.id);
+  }
+  return adjacency;
+}
+
 function validateStructural(
   graph: LogicGraph,
   ctx: TypeContext,
   compiled: ReadonlySet<string>,
-  registry: ValidateOptions["registry"],
+  options: ValidateOptions,
   incoming: IncomingEdge,
+  skipped: (node: GraphNode, stripDevelopmentOnly: boolean) => boolean,
 ): Diagnostic[] {
-  const out: Diagnostic[] = [];
+  const { registry } = options, out: Diagnostic[] = [];
   const { dataDeps } = buildAdjacency(graph, registry);
 
   const dataCycle = hasCycle(dataDeps, compiled);
@@ -233,27 +258,22 @@ function validateStructural(
     );
   }
 
-  const execAdjacency = new Map(graph.nodes.map((node) => [node.id, [] as string[]]));
-  for (const edge of graph.edges) {
-    const source = findNode(graph, edge.sourceNodeId);
-    const target = findNode(graph, edge.targetNodeId);
-    if (!source || !target) continue;
-    // Warn only on unconditional synchronous paths. Branches and stateful
-    // flow controls may exit; latent actions yield to the runtime.
-    const definition = registry?.get(source.typeId);
-    if (definition?.latent || definition?.structuredFlow || source.properties.async === true ||
-      source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "out").length !== 1 ||
-      source.pins.filter((pin) => pin.kind === "exec" && pin.direction === "in").length > 1) continue;
-    if (findPin(source, edge.sourcePinId)?.kind === "exec" &&
-      findPin(target, edge.targetPinId)?.kind === "exec") {
-      execAdjacency.get(source.id)!.push(target.id);
-    }
-  }
-  const execCycle = hasCycle(execAdjacency, compiled);
+  const cycleNode = (stripDevelopmentOnly: boolean) => {
+    const cycle = (callWaits: ValidateOptions["callWaits"]) => hasCycle(syncExecAdjacency(graph, { registry, callWaits }, (node) => skipped(node, stripDevelopmentOnly)), compiled);
+    // Which Calls wait takes a look at other Classes, so it is asked only where there is a loop.
+    return cycle(undefined) && (options.callWaits ? cycle(options.callWaits) : cycle(undefined));
+  };
+  const execCycle = cycleNode(false);
+  // Only an export leaves Development Only nodes out: a loop that nothing else interrupts runs in Play and has no end there.
+  const exportCycle = execCycle || !graph.nodes.some((node) => nodeEnabledState(node) === "developmentOnly") ? null : cycleNode(true);
   if (execCycle) {
     out.push(diagnostic({ severity: "warning", code: "exec.cycle",
       message: `${nodeTitle(findNode(graph, execCycle)!, registry)} is in an execution loop that may never end. Add a Branch that leaves the loop, or a Delay inside it.`,
       assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: execCycle }));
+  } else if (exportCycle) {
+    out.push(diagnostic({ severity: "warning", code: "exec.cycle",
+      message: `${nodeTitle(findNode(graph, exportCycle)!, registry)} is in an execution loop that only Development Only nodes interrupt. An exported game without Bundle Debugger leaves them out, and the loop then never ends. Add a Branch that leaves the loop, or a Delay that is not Development Only.`,
+      assetGuid: ctx.assetGuid, graphId: graph.id, nodeId: exportCycle }));
   }
   for (const node of graph.nodes) {
     if (!compiled.has(node.id) || node.typeId !== "flow.whileLoop") continue;
@@ -2154,7 +2174,8 @@ export function validateGraphs(
     // event's wires are judged as authored, where a wire to a Reroute counts. Development Only
     // nodes run in Play, so they are validated.
     const wired = wiredNodeIds(authoredGraphs[graphIndex]!.edges);
-    const skipped = (node: GraphNode) => isSkippedNode(node, wired.has(node.id), false);
+    const skippedIn = (node: GraphNode, stripDevelopmentOnly: boolean) => isSkippedNode(node, wired.has(node.id), stripDevelopmentOnly);
+    const skipped = (node: GraphNode) => skippedIn(node, false);
     const byEntry = compiledNodeIdsByEntry(graph, skipped);
     const compiled = new Set(byEntry.flatMap((group) => [...group.nodeIds]));
     compiledByGraph.set(graph.id, compiled);
@@ -2162,7 +2183,7 @@ export function validateGraphs(
       keepCompiledNodeDiagnostics(diags, compiled);
     const incoming = indexIncomingEdges(graph);
     diagnostics.push(
-      ...keep(validateStructural(graph, ctx, compiled, options.registry, incoming)),
+      ...keep(validateStructural(graph, ctx, compiled, options, incoming, skippedIn)),
     );
     diagnostics.push(...keep(validateBreakContext(graph, ctx, compiled, options)));
     diagnostics.push(...keep(validatePinTyping(graph, ctx, options.registry, incoming)));

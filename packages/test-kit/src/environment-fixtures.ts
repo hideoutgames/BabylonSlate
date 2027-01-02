@@ -1,10 +1,10 @@
-/** Numeric HDR cube: every texel has the supplied linear RGBA, including roughness mips. */
+/** Numeric HDR cube: every texel has the supplied linear RGBA, including roughness mips, or that of its face and level. */
 export function buildFloatDdsCubeFixture(
   options: {
     size?: number;
     halfFloat?: boolean;
     dx10?: boolean;
-    color?: readonly [number, number, number, number];
+    color?: readonly [number, number, number, number] | ((face: number, level: number) => readonly [number, number, number, number]);
   } = {},
 ): Uint8Array<ArrayBuffer> {
   const size = options.size ?? 2;
@@ -37,9 +37,15 @@ export function buildFloatDdsCubeFixture(
     set(140, 1);
   }
   const color = options.color ?? [0.25, 0.5, 1, 1];
-  for (let offset = headerBytes; offset < bytes.length; offset += pixelBytes) {
+  // Each face has all its levels before the next begins.
+  const texels = Array.from({ length: 6 }, (_, face) => Array.from({ length: levels }, (_level, level) => {
+    const texel = typeof color === "function" ? color(face, level) : color;
+    return Array<typeof texel>((size / 2 ** level) ** 2).fill(texel);
+  })).flat(2);
+  for (const [index, texel] of texels.entries()) {
+    const offset = headerBytes + index * pixelBytes;
     for (let channel = 0; channel < 4; channel++) {
-      const value = color[channel]!;
+      const value = texel[channel]!;
       if (options.halfFloat) {
         // This numeric fixture deliberately uses only exactly representable powers of two and zero.
         if (value !== 0 && !Number.isInteger(Math.log2(value)))

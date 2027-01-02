@@ -45,6 +45,7 @@ const VARYINGS = {
   invWorld: "vDecalInvWorld",
   projAxis: "vDecalProjAxis",
   tangent: "vDecalTangent",
+  depthAxis: "vDecalDepthAxis",
   tintOpacity: "vDecalTintOpacity",
   params: "vDecalParams",
   origin: "vDecalOrigin",
@@ -84,6 +85,8 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
     this.registerOutput("fade", Types.Float, NodeMaterialBlockTargets.Fragment);
     this.registerOutput("tint", Types.Color3, NodeMaterialBlockTargets.Fragment);
     this.registerOutput("opacity", Types.Float, NodeMaterialBlockTargets.Fragment);
+    this.registerOutput("viewMatrix", Types.Matrix, NodeMaterialBlockTargets.Fragment);
+    for (const row of ["X", "Y", "Z"]) this.registerOutput(`componentRow${row}`, Types.Vector4, NodeMaterialBlockTargets.Fragment);
   }
 
   override getClassName(): string {
@@ -109,6 +112,10 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
   /** The decal's Tint, linear. */
   get tint(): NodeMaterialConnectionPoint { return this._outputs[11]!; }
   get opacity(): NodeMaterialConnectionPoint { return this._outputs[12]!; }
+  /** The pass's camera, relative to the eye as the surface point is. */
+  get viewMatrix(): NodeMaterialConnectionPoint { return this._outputs[13]!; }
+  /** As `MeshAxesBlock`'s: from the decal's axes and origin to the world, without the size of its box. */
+  get rows(): NodeMaterialConnectionPoint[] { return this._outputs.slice(14); }
 
   protected override _buildBlock(state: NodeMaterialBuildState): this {
     super._buildBlock(state);
@@ -141,6 +148,7 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
       [VARYINGS.params, Types.Vector4, "decalParams"],
       [VARYINGS.origin, Types.Vector3, "decalWorld3.xyz"],
     ];
+    if (this.rows.some((row) => row.hasEndpoints)) varyings.push([VARYINGS.depthAxis, Types.Vector3, "normalize(decalWorld2.xyz)"]);
     for (const [name, type, value] of varyings) {
       if (vertex._emitVaryingFromString(name, type)) vertex.compilationString += `${name} = ${value};\n`;
       state._emitVaryingFromString(name, type);
@@ -170,7 +178,9 @@ export class DecalProjectionBlock extends NodeMaterialBlock {
       + declare(this.origin, VARYINGS.origin)
       + declare(this.fade, "decalFade")
       + declare(this.tint, `toLinearSpace(${VARYINGS.tintOpacity}.rgb)`)
-      + declare(this.opacity, `${VARYINGS.tintOpacity}.a`);
+      + declare(this.opacity, `${VARYINGS.tintOpacity}.a`)
+      + declare(this.viewMatrix, u.view)
+      + this.rows.map((row, index) => declare(row, `vec4(${[VARYINGS.tangent, VARYINGS.projAxis, VARYINGS.depthAxis, VARYINGS.origin].map((axis) => `${axis}.${"xyz"[index]}`).join(", ")})`)).join("");
   }
 }
 RegisterClass("BABYLON.DecalProjectionBlock", DecalProjectionBlock);

@@ -98,13 +98,16 @@ New assets are named after their source. If an asset of the same type in the fol
 
 | Name ends in | Wired to |
 | --- | --- |
-| `_normal`, `_norm`, `_nrm`, `_nor`, or has the word normal or normalmap anywhere | **Normal**, through a Normal Map node |
+| `_normal`, `_norm`, `_nrm`, `_nor`, or has the word normal, normals or normalmap anywhere | **Normal**, through a Normal Map node |
 | `_roughness`, `_rough`, `_rgh` | **Roughness** (red channel) |
 | `_metallic`, `_metalness`, `_mtl` | **Metallic** (red channel) |
+| `_ao`, `_occlusion`, `_ambientocclusion` | **Ambient Occlusion** (red channel) |
+| `_orm`, `_arm` with a size after it, or occlusion, roughness and metallic written out in that order: one image for all three | **Ambient Occlusion** (red channel), **Roughness** (green channel) and **Metallic** (blue channel) |
+| `_roughnessMetallic`, `_metallicRoughness`: one image for both | **Roughness** (green channel) and **Metallic** (blue channel) |
 | `_emissive`, `_emission`, `_emit` | **Emissive** |
 | `_basecolor`, `_albedo`, `_diffuse`, `_diff`, `_color`, `_col`, or none of these | **Base Color** |
 
-A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`, and `Wall_01` and `Wall_Normal_01` one named `Wall_01`. [Import](importing.md#textures) picks the **Usage** of normal, roughness, metalness and occlusion maps by the same words. Textures ending in `_ao` or `_occlusion` join their group but are not used, because Materials have no occlusion input. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. The Normal, Roughness and Metallic samples read their Texture as **Data (Linear)**.
+A `-`, `.` or space works in place of `_`, or a capital starts the word, and case does not matter otherwise, so `Rock_albedo`, `RockNormal` and `rock-rough` make one Material named `Rock`. A number or a size may follow the word and stays in the name: `Wall_01` and `Wall_Normal_01` make one named `Wall_01`, and `brick_diff_2k`, `brick_nor_gl_2k` and `brick_rough_2k` one named `brick_2k`. [Import](importing.md#textures) picks the **Usage** of normal, roughness, metalness and occlusion maps by the same words. A group without a Base Color Texture keeps the default color. If two Textures in a group end the same way, the first in name order is used. A normal map that ends in `dx` looks right because Import turns on [**Flip Green Channel**](../assets/texture.md#settings) in it. With that off, a `gl` map in the group [is used instead](importing.md#textures), and without one the bumps look upside down and a window says so. An image with several maps in one, such as `brick_orm`, `brick_arm_2k`, `T_Brick_OcclusionRoughnessMetallic` or `brick_metallicRoughness`, gives each of its inputs one channel. A separate occlusion, roughness or metallic map in the group wins for its own input: with `brick_orm` and `brick_rough`, **Roughness** comes from `brick_rough`, and **Ambient Occlusion** and **Metallic** still from `brick_orm`. All samples but those of Base Color and Emissive read their Texture as **Data (Linear)**.
 
 ## New folders
 

@@ -1,3 +1,4 @@
+export { sceneContentBounds, type SceneContentSizes } from "./scene-content-bounds";
 export { authoredActorTransformUnder, authoredActorWorldTransform } from "./authored-transform-matrices";
 export * from "./editor-clear-color";
 export * from "./create-engine";
@@ -76,7 +77,7 @@ export type { ViewFrameSource } from "./view-frames";
 export * from "./two-d";
 export * from "./sorting";
 export * from "./pixel-perfect";
-export { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setTextureSamplers, textureSamplerIdentity } from "./nearest-textures";
+export { nearestTexturesEnabled, observeNearestTextures, setNearestTextures, setTextureSamplers, setTextureSizes, textureSamplerIdentity } from "./nearest-textures";
 export type { PixelArtResolveMode } from "./pixel-art-shaders";
 export * from "./flip-read-pixels";
 export * from "./font-registry";

@@ -160,7 +160,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: group ? `quality ${group}` : "quality", tier: "core", category: "engine",
       description: "Query, set or reset rendering scalability",
       parameters: [
-        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
+        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "materials" ? ["qualitySwitch"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
         { name: "value", type: "string", optional: true },
       ],
       run: (args, host) => host.quality(group, args.choice as string | undefined, args.value as string | undefined),
@@ -278,7 +278,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "worlddebug",
       tier: "debug",
       category: "engine",
-      description: "Switch one share of the world's drawing off or back on, to size it: every world mesh of the view's passes (world), lighting (lit surfaces draw their base colour), shadow lookups (shadowtaps; maps still drawn, every lookup lit), point, spot and rect lights (locallights), all shading (every surface one constant colour); or, the picture unchanged, the geometry pass the screen-space effects read drawn once (geometryonce; off, it is drawn a second time first into targets nothing reads) or its second pass's fragments (geometryoncescissor; off, the second pass runs under a 1x1 scissor), or, the picture unchanged, Play world sprites drawn in thin-instanced batches (spritebatching; off, every sprite draws as a quad of its own)",
+      description: "Switch one share of the world's drawing off or back on, to size it: every world mesh of the view's passes (world), lighting (lit surfaces draw their base colour), shadow lookups (shadowtaps; maps still drawn, every lookup lit), point, spot and rect lights (locallights), all shading (every surface one constant colour); or, the picture unchanged, the geometry pass the screen-space effects read drawn once (geometryonce; off, it is drawn a second time first into targets nothing reads) or its second pass's fragments (geometryoncescissor; off, the second pass runs under a 1x1 scissor), or, the picture unchanged, Play world sprites drawn in thin-instanced batches (spritebatching; off, every sprite draws as a quad of its own), or the second draw that puts a see-through Sprite under the opaque ones over it at its Z-Order (spriteorder; off, it shows over them)",
       parameters: [{ name: "part", type: "enum", enumValues: [...WORLD_DEBUG_PARTS] }, FLAG],
       run(args, host) {
         const part = args.part as WorldDebugPart, enabled = Boolean(args.enabled);
@@ -351,11 +351,11 @@ export function builtinCommands(): RegisteredCommand[] {
       name: "layerdebug",
       tier: "debug",
       category: "engine",
-      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture",
-      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears"] }, FLAG],
+      description: "Clear depth and stencil before each Scene Layer drawn over the world (clears on, the default) or leave them (clears off), to measure what the clears cost, where a layer whose meshes use depth may then draw differently; or leave out only the clears the backbuffer already holds, the world's own clear taking the first layer's (skipclears on, the default), or clear before every layer (skipclears off), which draws the same picture; or have one draw of a layer read a single texture (mixtextures off, the default) or up to four (mixtextures on), to measure what sharing draws across images saves and costs, with the same picture",
+      parameters: [{ name: "part", type: "enum", enumValues: ["clears", "skipclears", "mixtextures"] }, FLAG],
       run(args, host) {
         const enabled = Boolean(args.enabled);
-        const part = args.part as "clears" | "skipclears";
+        const part = args.part as "clears" | "skipclears" | "mixtextures";
         if (!host.setLayerDebug) return fail("layerdebug is unavailable here");
         host.setLayerDebug(part, enabled);
         return ok(`layerdebug ${part} ${enabled ? "on" : "off"}`);

@@ -14,7 +14,7 @@ import {
   NamedListEditor,
   NumberField,
   assetRowIdentity,
-  classRowIdentity,
+  pickedClassIdentity,
   selectedPickerIdentity,
   type AssetCreateOptions,
   EditorReadOnlyContext,
@@ -131,7 +131,7 @@ interface SettingsModalProps {
 const PROJECT_ASSET_CREATE_OPTIONS: AssetCreateOptions = { ownerPath: null };
 
 // Label tooltips that also stay their control's screen-reader description.
-const INFINITE_LOOP_HINT = "Stops runaway scripts in Play and Preview. Off in release exports.";
+const INFINITE_LOOP_HINT = "Ends the game at a runaway script loop; an export without Bundle Debugger checks only some loops.";
 const PHYSICS_RATE_HINT = "Fixed physics steps per second, whatever the frame rate. Higher is steadier and costs more every second.";
 const MAX_PHYSICS_STEPS_HINT = "A longer frame drops the rest of its time, so the game slows instead of jumping; this many steps over the Physics Rate is the longest Delta Seconds.";
 const GARBAGE_COLLECTION_HINT = "How often unreferenced Create Object objects are collected, in real time at any frame rate.";
@@ -584,7 +584,7 @@ export function SettingsModal({
                     onClick={() => setUtilityPick(index)}
                   >
                       {selectedPickerIdentity(
-                        classRowIdentity({ id: value, name: value }),
+                        pickedClassIdentity(pickerLists.editorUtilityClasses, value),
                       )}
                   </Button>
                 )}
