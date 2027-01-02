@@ -301,7 +301,7 @@ const jobs = [
   "unit-editor-logic",
   "unit-editor-dom",
   "unit",
-  ...Array.from({ length: 6 }, (_, i) => `e2e (${i + 1})`),
+  ...Array.from({ length: 8 }, (_, i) => `e2e (${i + 1})`),
 ].map((name) => ({ name, status: "completed", conclusion: "success" }));
 /** The run's jobs with one of them replaced, or left out when `patch` is null. */
 const jobsWith = (name, patch) =>
