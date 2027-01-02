@@ -12,6 +12,8 @@ test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
 const guid = (index: number) => `54000000-0000-4000-8000-0000000000${String(index).padStart(2, "0")}`;
 const TINT = guid(1), LINES = guid(2), FACES = guid(3), COLD = guid(4), BLOCKS = guid(5), METAL = guid(6), LAMP = guid(7), LUT = guid(8), HUD = guid(9), DIRECTOR = guid(10), GREEN = guid(11);
 const SIZES = [[640, 360], [450, 350]] as const;
+/** What these draw depends on the picture's size: blocks of the screen, and lower resolutions. */
+const RESIZED = ["passes", "registered", "low", "fsr"];
 const STAGE_NAMES = ["passes", "parameters", "registered", "taken off", "low", "fsr", "no effects", "cel"] as const;
 
 const DIRECT = `
@@ -93,7 +95,7 @@ const game: TestGame = {
 
 test("a Scene's post-process passes and effects look alike in Play, a Preview Build and both packages: in order, by their parameters, added and taken off by a script, and at a lower level", async ({ page }, info) => {
   test.setTimeout(600_000);
-  const found = await inEveryHost(page, game, (host) => showStages(host, STAGE_NAMES, { keys: ["starts", "entry", "refused"], sizes: SIZES }));
+  const found = await inEveryHost(page, game, (host) => showStages(host, STAGE_NAMES, { keys: ["starts", "entry", "refused"], sizes: SIZES, resized: RESIZED }));
   await expectSameShown(page, info, found);
   const shown = (name: string) => found.Play.pictures[`${name} 640x360`]!.toString("base64");
   expect(new Set(["passes", "parameters", "registered", "fsr", "no effects", "cel"].map(shown)).size).toBe(6);

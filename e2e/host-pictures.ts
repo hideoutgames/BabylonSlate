@@ -35,15 +35,15 @@ export async function nextStage(host: GameHost, name: string): Promise<void> {
 /** What one host showed: a picture for each stage, and the lines that the game and the engine printed. */
 export interface Shown { pictures: Record<string, Buffer>; lines: string[] }
 
-/** Takes a picture of each of `stages`, at each of `sizes` of the window, and then the lines under `keys`. A heavy game is drawn in a small one: in software each pixel costs. */
-export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]] }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[] } = {}): Promise<Shown> {
+/** Takes a picture of each of `stages`, at each of `sizes` of the window (only `resized` of them, where given: the others at the first), and then the lines under `keys`. A heavy game is drawn in a small one: in software each pixel costs. */
+export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]], resized = stages }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[]; resized?: readonly string[] } = {}): Promise<Shown> {
   const { page } = host, pictures: Shown["pictures"] = {}, warnings = new Set<string>();
   const hear = (message: { type(): string; text(): string }) => { if (["warning", "error"].includes(message.type())) warnings.add(message.text().split("\n")[0]!.slice(0, 300)); };
   page.on("console", hear);
   try {
     for (const name of stages) {
       await expect(host.said("stage")).toHaveText(`stage: ${name}`, { timeout: 90_000 });
-      for (const [width, height] of sizes) {
+      for (const [width, height] of resized.includes(name) ? sizes : sizes.slice(0, 1)) {
         await page.setViewportSize({ width, height });
         pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host);
       }
