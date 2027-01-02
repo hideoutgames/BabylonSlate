@@ -7,6 +7,7 @@ import { isDisposedGpuTexture } from "./gpu-resource-live";
 import { ejectPooledLeaf } from "./pooled-visuals";
 import { allowSceneOcclusionCulling, sceneOcclusionBuffer, setSceneOcclusionFrozen } from "./view-occlusion";
 import { applyGamepadRumble } from "./gamepad-rumble";
+import { acceptRefusedGamepads } from "./refused-gamepads";
 import { applyDeviceVibration } from "./device-vibration";
 import { applyClipboardWrite, applyOpenUrl } from "./browser-requests";
 import { drainEngineAfterRelease } from "./idle-engine-drain";
@@ -464,6 +465,7 @@ function projectEngineOptions(largeWorldRendering: boolean): EngineOptions {
 
 /** A new project Engine built with `projectEngineOptions`. */
 function newProjectEngine(canvas: HTMLCanvasElement, largeWorldRendering: boolean): Engine {
+  acceptRefusedGamepads();
   const engine = new Engine(canvas, false, projectEngineOptions(largeWorldRendering));
   saveGlCalls(engine);
   return engine;

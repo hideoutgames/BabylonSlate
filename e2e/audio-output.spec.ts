@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { listenIn, sine } from "./heard";
-import { createActor, createDefaultScene, identitySerializedTransform, MAIN_SCENE_FILE, PROJECT_FILE, type SerializedGraph } from "../packages/core/src/index";
+import { createActor, createDefaultScene, identitySerializedTransform, MAIN_SCENE_FILE, PROJECT_FILE } from "../packages/core/src/index";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createDefaultAudioChannelPayload, createDefaultAudioPayload, createDefaultSoundAttenuationPayload } from "../packages/assets/src/audio-payload";
 import { createDefaultMigrationRegistry } from "../packages/assets/src/migration";
 import { minimalProjectFiles } from "../packages/assets/src/test-support/minimal-project";
+import { inGame, listenIn, script, sine } from "./heard";
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded } from "./play";
@@ -14,16 +14,6 @@ const guid = (n: number) => `41000000-0000-4000-8000-${String(n).padStart(12, "0
 const MIXER = guid(1), MUSIC = guid(2), NEAR = guid(3), SONG = guid(4), ENGINE = guid(5), GAME = guid(6);
 /** What each sound plays, in Hz, so the output tells them apart. */
 const SONG_HZ = 600, ENGINE_HZ = 1400;
-
-/** A Game Instance that runs, in its next tick, the code a test asks for. */
-const script: SerializedGraph = {
-  nodes: [
-    { id: "tick", type: "flow.event.tick", position: { x: 0, y: 0 }, data: {} },
-    { id: "run", type: "debug.executeScript", position: { x: 300, y: 0 }, data: { async: false, body:
-      `globalThis.__audioTest ??= { state: {}, jobs: [] }; for (const job of globalThis.__audioTest.jobs.splice(0)) job.done(new Function("ctx", "state", job.code)(ctx, globalThis.__audioTest.state));` } },
-  ],
-  edges: [{ id: "edge", source: "tick", sourceHandle: "execOut", target: "run", targetHandle: "execIn" }],
-} as unknown as SerializedGraph;
 
 async function project(): Promise<Map<string, Uint8Array>> {
   const files = await minimalProjectFiles(), versions = createDefaultMigrationRegistry();
@@ -49,14 +39,6 @@ async function project(): Promise<Map<string, Uint8Array>> {
   scene.actors = [{ ...camera, transform: identitySerializedTransform() }, createActor("empty", "Empty")];
   await put(MAIN_SCENE_FILE, "00000000-0000-4000-8000-000000000001", "Scene", "Main", scene);
   return files;
-}
-
-/** Runs code in the game's next tick and answers with what it returns, as the game's Execute Script node does. */
-async function inGame(page: Page, code: string): Promise<unknown> {
-  for (const worker of page.workers())
-    if (await worker.evaluate(() => "__audioTest" in globalThis).catch(() => false))
-      return worker.evaluate((code) => new Promise((done) => { (globalThis as unknown as { __audioTest: { jobs: object[] } }).__audioTest.jobs.push({ code, done }); }), code);
-  return undefined;
 }
 
 /**

@@ -68,6 +68,18 @@ This is the policy Haptic's desktop, Android and iOS games use.
 - `frame-ancestors` decides which sites may show the game in a frame. Leave it out, or list those sites, if a portal embeds your game; `'none'` stops it working there.
 - If you add another site's script to `index.html`, such as a web portal's script, add that site to `script-src` and to the other directives it needs.
 
+## Features a host can withhold
+
+A `Permissions-Policy` header, or a frame around the game whose `allow` attribute leaves a feature out, keeps that feature of the browser from the game. The game runs all the same, without what the feature gives:
+
+| Feature | What the game goes without |
+| --- | --- |
+| `gamepad` | Gamepads and their rumble. |
+| `accelerometer`, `gyroscope` | [Motion](../input/index.md#motion): tilt stays at zero. |
+| `clipboard-write` | [Copy to Clipboard](../scripting/class/copy-to-clipboard.md). |
+
+If your host sends a `Permissions-Policy` header, leave out the features your game uses. A page that shows the game in a frame from another address names them: `<iframe src="…" allow="gamepad; accelerometer; gyroscope; clipboard-write">`.
+
 ## Example header settings
 
 These set the isolation headers and the `.wasm` type on common hosts. Where to put each file, and whether your plan allows it, is in your host's documentation.
