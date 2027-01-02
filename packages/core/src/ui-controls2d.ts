@@ -175,13 +175,19 @@ const PART_ASSET_KEYS = Object.fromEntries(UI_CONTROL_2D_VISUAL_PARTS.map((part)
 
 /**
  * What a control draws `part` with: its own Material or Texture, or for the background of one that is off its Disabled
- * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`).
+ * Material, where it has one. A disabled 2D Button that holds it turns it off too (`enabled`). Written to `into`, for one
+ * who asks at each new value.
  */
-export function uiControl2DPartAssets(properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled): { materialGuid: string | null; textureGuid: string | null } {
-  if (part === "background" && !enabled && properties.disabledMaterialGuid) return { materialGuid: properties.disabledMaterialGuid, textureGuid: null };
-  const keys = PART_ASSET_KEYS[part];
-  return { materialGuid: properties[keys.material], textureGuid: properties[keys.texture] };
+export function uiControl2DPartAssets(
+  properties: UIControl2DProperties, part: UIControl2DVisualPart, enabled = properties.enabled, into: UIControl2DPartAssets = { materialGuid: null, textureGuid: null },
+): UIControl2DPartAssets {
+  const keys = PART_ASSET_KEYS[part], disabled = part === "background" && !enabled && properties.disabledMaterialGuid;
+  into.materialGuid = disabled || properties[keys.material];
+  into.textureGuid = disabled ? null : properties[keys.texture];
+  return into;
 }
+
+export type UIControl2DPartAssets = { materialGuid: string | null; textureGuid: string | null };
 
 const assetGuid = (value: unknown): string | null => (typeof value === "string" && value.trim()) || null;
 

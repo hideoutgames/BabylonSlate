@@ -285,6 +285,7 @@ const INVENTORY: Record<string, Row[]> = {
     patched("RenderingManager", "render", "the group stages are walked by index", ["before[at]", "after[at]"], ["for (const step of"]),
     patched("Scene", "_renderWithFrameGraphAfterBeforeRender", "the stages are walked by index", ["_beforeClearStage[index]"], ["for (const step of"]),
     patched("Scene", "_renderFrame", "the stages are walked by index", ["_beforeCameraUpdateStage[index]", "_afterRenderStage[index]"], ["for (const step of this._beforeCameraUpdateStage", "for (const step of this._afterRenderStage"]),
+    patched("Material", "_checkScenePerformancePriority", "a closure only a new observer needs is made only then", ["_followScenePerformancePriority"], ["=>"]),
     patched("Texture", "getTextureMatrix", "a closure only an identity change needs is made only then", ["_markItsMaterialsAsTextureDirty"], ["=>"]),
   ],
   "allocation-checkpoint.ts": [field("Engine", "_renderTargetWrapperCache", "array")],

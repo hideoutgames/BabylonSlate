@@ -93,7 +93,7 @@ abstract class FrameKeys<K> {
   protected readonly keys: (K | undefined)[] = [];
   protected used = 0;
   private held = 0;
-  private visits = 0;
+  protected visits = 0;
   private readonly places: FramePlaces<K>;
 
   constructor(places: FramePlaces<K> = new WeakMap<K & object, number>() as unknown as FramePlaces<K>) {
@@ -207,7 +207,16 @@ export class FrameMap<K, V> extends FrameKeys<K> {
   }
 
   forEach(each: (value: V, key: K) => void): void {
-    this.visit((key, at) => each(this.values[at]!, key));
+    // As `visit`, written out: a function around `each` would be made at every walk.
+    this.visits += 1;
+    try {
+      for (let at = 0; at < this.used; at++) {
+        const key = this.keys[at];
+        if (key !== undefined) each(this.values[at]!, key);
+      }
+    } finally {
+      this.visits -= 1;
+    }
   }
 
   protected override vacate(at: number): void {

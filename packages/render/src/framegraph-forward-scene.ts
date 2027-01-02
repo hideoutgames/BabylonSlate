@@ -1459,7 +1459,7 @@ export class ForwardSceneFrameGraph {
       // current demand, and that preparation's own probe compiles it under the pass that draws it.
       // An auxiliary view draws only inside the scene view's ready frames, and
       // the scene probe would bind (refit) shadow maps for its camera.
-      if (!this.auxiliary && !this.timedProbe(() => this.collectingEffects(() => isSceneFrameReady(this.scene, [], isBuiltInWaterMesh)))) {
+      if (!this.auxiliary && !this.probeScene()) {
         this.noteFailedProbe();
         return false;
       }
@@ -1467,6 +1467,11 @@ export class ForwardSceneFrameGraph {
     }
     this.markGraphProbed();
     return true;
+  }
+
+  /** The Scene's own probe, which few frames need: here, since what its closures capture is made at every call of the function that holds them. */
+  private probeScene(): boolean {
+    return this.timedProbe(() => this.collectingEffects(() => isSceneFrameReady(this.scene, [], isBuiltInWaterMesh)));
   }
 
   /** A strict probe runs: count why, while measuring. */

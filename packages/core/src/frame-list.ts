@@ -13,8 +13,9 @@ export class FrameList<T> {
   }
 
   clear(): void {
-    if (this.length === 0) return;
-    (this.items as Array<T | undefined>).fill(undefined, 0, this.length);
+    // One by one: V8 may answer a `fill` of the whole list with new room for it.
+    const items = this.items as Array<T | undefined>;
+    for (let index = 0; index < this.length; index += 1) items[index] = undefined;
     this.length = 0;
   }
 

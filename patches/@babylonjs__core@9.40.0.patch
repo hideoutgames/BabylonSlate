@@ -310,6 +310,21 @@ index 492cb9ce4bef51cd1a489e687d88e426d9605302..9132cdbf5fb054b08dd3a0e39cf741ce
              }
          }
          finally {
+diff --git a/FrameGraph/frameGraphTextureManager.js b/FrameGraph/frameGraphTextureManager.js
+index b54a771c142a10b76f5c98211f67458a9c6ad21d..e9e938890eb64ef3bfaa40bbe0e784b80459dc06 100644
+--- a/FrameGraph/frameGraphTextureManager.js
++++ b/FrameGraph/frameGraphTextureManager.js
+@@ -587,6 +587,10 @@ export class FrameGraphTextureManager {
+     }
+     /** @internal */
+     _updateHistoryTextures() {
++        // Haptic: every frame asks, and most graphs have none.
++        if (this._historyTextures.size === 0) {
++            return;
++        }
+         this._historyTextures.forEach((entry) => {
+             entry.index = entry.index ^ 1;
+             const currentTexture = entry.textures[entry.index];
 diff --git a/Lights/Shadows/cascadedShadowGenerator.pure.js b/Lights/Shadows/cascadedShadowGenerator.pure.js
 index 06b5fba998b70940c9b7bb0e5a74190961206ddb..4ea8873b3bd3fe23c7b546bdc9523dfa19328372 100644
 --- a/Lights/Shadows/cascadedShadowGenerator.pure.js
@@ -610,7 +625,7 @@ index f6a3ae46a6644b1e5ed86784c4e5447fc4917418..43c3f5277ed67b8f86a46bdf9430b330
              }
              this._vertexSourceCode = migratedVertexCode;
 diff --git a/Materials/material.pure.js b/Materials/material.pure.js
-index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..9084220d25f81b917e25c6201399f73b8185a3f2 100644
+index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..41e5071f483205f6fb13d8a719e124f7c1bd2eed 100644
 --- a/Materials/material.pure.js
 +++ b/Materials/material.pure.js
 @@ -1458,7 +1458,9 @@ let Material = (() => {
@@ -624,34 +639,38 @@ index 33779c6babd4fd69e78ca23f6406a5bdeddfd9f6..9084220d25f81b917e25c6201399f73b
                          return;
                      }
                      const clipPlaneState = scene.clipPlane;
-@@ -1699,14 +1701,23 @@ let Material = (() => {
+@@ -1699,13 +1701,25 @@ let Material = (() => {
              _checkScenePerformancePriority() {
                  if (this._scene.performancePriority !== 0 /* ScenePerformancePriority.BackwardCompatible */) {
                      this.checkReadyOnlyOnce = true;
-+                    // One observer per material until the priority changes, not one per readiness pass.
-+                    if (this._performancePriorityObserver) {
-+                        return;
-+                    }
-                     // re-set the flag when the perf priority changes
+-                    // re-set the flag when the perf priority changes
 -                    const observer = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
-+                    this._performancePriorityObserver = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
-+                        this._performancePriorityObserver = null;
-                         this.checkReadyOnlyOnce = false;
-                     });
-                     // if this material is disposed before the scene is disposed, cleanup the observer
--                    this.onDisposeObservable.add(() => {
--                        this._scene.onScenePerformancePriorityChangedObservable.remove(observer);
+-                        this.checkReadyOnlyOnce = false;
 -                    });
-+                    if (!this._performancePriorityDisposeObserved) {
-+                        this._performancePriorityDisposeObserved = true;
-+                        this.onDisposeObservable.add(() => {
-+                            this._scene.onScenePerformancePriorityChangedObservable.remove(this._performancePriorityObserver);
-+                            this._performancePriorityObserver = null;
-+                        });
+-                    // if this material is disposed before the scene is disposed, cleanup the observer
++                    // One observer per material until the priority changes, not one per readiness pass.
++                    if (!this._performancePriorityObserver) {
++                        this._followScenePerformancePriority();
 +                    }
++                }
++            }
++            /** Haptic: its own function: what a closure captures is made at every call, and each readiness pass asks. */
++            _followScenePerformancePriority() {
++                // re-set the flag when the perf priority changes
++                this._performancePriorityObserver = this._scene.onScenePerformancePriorityChangedObservable.addOnce(() => {
++                    this._performancePriorityObserver = null;
++                    this.checkReadyOnlyOnce = false;
++                });
++                // if this material is disposed before the scene is disposed, cleanup the observer
++                if (!this._performancePriorityDisposeObserved) {
++                    this._performancePriorityDisposeObserved = true;
+                     this.onDisposeObservable.add(() => {
+-                        this._scene.onScenePerformancePriorityChangedObservable.remove(observer);
++                        this._scene.onScenePerformancePriorityChangedObservable.remove(this._performancePriorityObserver);
++                        this._performancePriorityObserver = null;
+                     });
                  }
              }
-             /**
 diff --git a/Materials/materialHelper.geometryrendering.js b/Materials/materialHelper.geometryrendering.js
 index db1ee4e93476935494330cab26bad058b109a9ee..8db7784c54d755212747c2afae3d5ee1f524de33 100644
 --- a/Materials/materialHelper.geometryrendering.js

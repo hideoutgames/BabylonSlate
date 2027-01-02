@@ -1030,7 +1030,11 @@ export class SceneLayerCompositor {
    */
   private drawWorldHosts(presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     this.worldHostDraws = 0;
-    if (this.hosted.length === 0) return;
+    if (this.hosted.length > 0) this.drawHostsInWorld(presentingLayers, draw);
+  }
+
+  /** Its own function: what its closures capture is made at every call. */
+  private drawHostsInWorld(presentingLayers: ReadonlySet<string>, draw: DrawLayer): void {
     const camera = this.worldCamera();
     // The world camera's view this frame, which an Update Rate redraw needs its quad in.
     const planes = camera ? scratchHostPlanes : null;

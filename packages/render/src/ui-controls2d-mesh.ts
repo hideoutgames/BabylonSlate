@@ -80,12 +80,15 @@ function refreshControlsBelow(node: Node, assets?: MeshAssetContext): void {
   }
 }
 
+/** What `refreshControl` last asked for: read at once, one part after the other. */
+const partAssets = { materialGuid: null, textureGuid: null };
+
 function refreshControl(mesh: AbstractMesh, assets?: MeshAssetContext): void {
   const visual = controls.get(mesh);
   if (!visual) return;
   for (let at = 0; at < visual.surfaces.length; at += 1) {
     const surface = visual.surfaces[at]!;
-    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled);
+    const { materialGuid, textureGuid } = uiControl2DPartAssets(visual.properties, surface.role, visual.enabled, partAssets);
     const resolved = materialGuid ? assets?.resolveMaterial?.(materialGuid, { scene: mesh.getScene(), unlit: true }) : null;
     // Only a User Interface Material; any other leaves the part as a missing one does.
     const material = acceptsUserInterfaceMaterial(resolved) ? resolved : null;

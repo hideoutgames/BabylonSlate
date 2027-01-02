@@ -211,6 +211,14 @@ interface List {
 }
 
 const NO_CANDIDATES: AbstractMesh[] = [];
+const scratchEye = new Float64Array(4);
+
+/** Puts `from`'s number `index` into `key` at `at`; true when it was another. By its places: a number handed on may be an object made for it. */
+function keepNumber(key: Float64Array, at: number, from: ArrayLike<number>, index: number): boolean {
+  if (key[at] === from[index] || (Number.isNaN(key[at]) && Number.isNaN(from[index]))) return false;
+  key[at] = from[index]!;
+  return true;
+}
 
 /**
  * One Scene Layer's retained draw list (see the module comment). What walks every visual in every frame, here and in the
@@ -466,13 +474,7 @@ export class LayerDrawList {
       for (let index = 0; index < this.walked.length; index += 1) this.reread(renderer, this.walked[index]!, false);
       this.markAll();
     } else {
-      named.forEach((kinds, mesh) => {
-        const entry = this.entries.get(mesh);
-        // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
-        if (!entry || !(kinds & ~RenderChange.Style)) return;
-        if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
-        else this.reread(renderer, entry, true);
-      });
+      named.forEach(this.rereadNamed);
     }
     named.clear();
     // Babylon asks a mesh that was not ready every frame, and one the journal cannot hear changes unheard.
@@ -495,14 +497,24 @@ export class LayerDrawList {
   /** Whether the camera's view, projection, eye or layer mask changed since the last render (the key is kept). */
   private readCamera(camera: Camera): boolean {
     const key = this.cameraKey, view = camera.getViewMatrix().m, projection = camera.getProjectionMatrix().m, eye = camera.globalPosition;
+    scratchEye[0] = eye.x; scratchEye[1] = eye.y; scratchEye[2] = eye.z; scratchEye[3] = camera.layerMask;
     let changed = false;
-    const put = (at: number, value: number) => {
-      if (key[at] !== value && !(Number.isNaN(value) && Number.isNaN(key[at]))) { key[at] = value; changed = true; }
-    };
-    for (let index = 0; index < 16; index += 1) { put(index, view[index]!); put(16 + index, projection[index]!); }
-    put(32, eye.x); put(33, eye.y); put(34, eye.z); put(35, camera.layerMask);
+    for (let index = 0; index < 16; index += 1) {
+      changed = keepNumber(key, index, view, index) || changed;
+      changed = keepNumber(key, 16 + index, projection, index) || changed;
+    }
+    for (let index = 0; index < 4; index += 1) changed = keepNumber(key, 32 + index, scratchEye, index) || changed;
     return changed;
   }
+
+  /** What the journal named, read again by the pass's renderer: a kept function, as the walk is every frame's. */
+  private readonly rereadNamed = (kinds: number, mesh: AbstractMesh): void => {
+    const entry = this.entries.get(mesh), renderer = this.renderer;
+    // Style alone moves neither membership nor list (where crossing full opacity does, it marks the readiness revision).
+    if (!entry || !renderer || !(kinds & ~RenderChange.Style)) return;
+    if (!(kinds & ~(RenderChange.Transform | RenderChange.BoundsReplaced | RenderChange.Style))) this.repose(renderer, entry);
+    else this.reread(renderer, entry, true);
+  };
 
   /** Whether the renderer's or its groups' settings the list reads changed since the last render. */
   private readSettings(renderer: ObjectRenderer): boolean {

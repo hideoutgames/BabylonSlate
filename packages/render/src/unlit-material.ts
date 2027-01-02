@@ -549,7 +549,7 @@ export function isUnlitMaterial(material: Material | null | undefined): material
 /** Whether `material` is an unlit Material instance that draws MSDF glyphs (`UnlitMaterialKey.msdf`). */
 export function isMsdfUnlitMaterial(material: Material): boolean {
   const key = instanceOf.get(material)?.key;
-  return key !== undefined && surfaceKind(key).msdf;
+  return key !== undefined && key.textured && key.msdf === true;
 }
 
 /**
@@ -575,6 +575,11 @@ export function setUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, bind
   // Asked again with what it draws, as a control's parts are at each value a game gives it: nothing to write or make.
   const drawn = memberOf.get(mesh);
   if (drawn && mesh.material === drawn.material && hasUnlitBinding(mesh) && unlitBinding(mesh) === binding && sameKey(drawn.key, key)) return drawn.material;
+  return changeUnlitMaterial(mesh, key, binding);
+}
+
+/** Its own function: what its closure captures is made at every call, and most of `setUnlitMaterial`'s change nothing. */
+function changeUnlitMaterial(mesh: AbstractMesh, key: UnlitMaterialKey, binding: UnlitBinding): NodeMaterial {
   const material = unlitMaterial(mesh.getScene(), key);
   const instance = instanceOf.get(material)!;
   const previous = memberOf.get(mesh);

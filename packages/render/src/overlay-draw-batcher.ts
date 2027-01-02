@@ -10,6 +10,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import type { SubMesh } from "@babylonjs/core/Meshes/subMesh";
 import type { Node } from "@babylonjs/core/node";
 import type { Scene } from "@babylonjs/core/scene";
+import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import type { FloatArray, IndicesArray, Nullable } from "@babylonjs/core/types";
 import { FrameList, sameOverlayClip, type OverlayLayoutRect } from "@haptic/core";
@@ -2167,15 +2168,11 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
   /** Uploads the stretches of the slot's arrays in `spans`, in place: the buffers, which hold the arrays for a rebuild, stay. */
   private upload(slot: Slot): void {
     const { mesh } = slot, { spans } = this, engine = mesh.getEngine();
-    const send = (array: number, buffer: { getBuffer(): Nullable<DataBuffer> } | null, data: Float32Array | null) => {
-      const target = data && spans.has(array) ? buffer?.getBuffer() : null;
-      if (target) engine.updateDynamicVertexBuffer(target, data!.subarray(spans.from[array]!, spans.to[array]!), spans.from[array]! * 4);
-    };
-    send(POSITIONS, mesh.getVertexBuffer(VertexBuffer.PositionKind), slot.positions);
-    for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) if (slot.extras[kind]) send(EXTRAS + kind, mesh.getVertexBuffer(EXTRA_KINDS[kind]!), slot.extras[kind]!);
-    send(WORLDS, slot.worldBuffer, slot.worlds);
-    send(STYLES, slot.styleBuffer, slot.styles);
-    send(TEXTS, slot.textBuffer, slot.texts);
+    send(engine, spans, POSITIONS, mesh.getVertexBuffer(VertexBuffer.PositionKind), slot.positions);
+    for (let kind = 0; kind < EXTRA_KINDS.length; kind += 1) if (slot.extras[kind]) send(engine, spans, EXTRAS + kind, mesh.getVertexBuffer(EXTRA_KINDS[kind]!), slot.extras[kind]!);
+    send(engine, spans, WORLDS, slot.worldBuffer, slot.worlds);
+    send(engine, spans, STYLES, slot.styleBuffer, slot.styles);
+    send(engine, spans, TEXTS, slot.textBuffer, slot.texts);
     if (spans.has(INDICES)) mesh.updateIndices(slot.indices, 0, true);
   }
 
@@ -2344,6 +2341,12 @@ class OverlayDrawBatcher implements SceneDrawBatcher {
       if (arrays.extras[kind] && differ(slot.extras[kind]!, from * EXTRA_SIZES[kind]!, arrays.extras[kind]!, vertices * EXTRA_SIZES[kind]!)) return EXTRA_KINDS[kind]!;
     return null;
   }
+}
+
+/** Uploads the stretch of `data` that `spans` holds for `array` into `buffer`. */
+function send(engine: AbstractEngine, spans: Spans, array: number, buffer: { getBuffer(): Nullable<DataBuffer> } | null, data: Float32Array | null): void {
+  const target = data && spans.has(array) ? buffer?.getBuffer() : null;
+  if (target) engine.updateDynamicVertexBuffer(target, data!.subarray(spans.from[array]!, spans.to[array]!), spans.from[array]! * 4);
 }
 
 /** A difference `check` found: the kind of input missed, and which draw or batch it was missed for. */
