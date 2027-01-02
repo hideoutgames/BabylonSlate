@@ -20,6 +20,7 @@ describe("nav bake save flush", () => {
             },
           ],
         }),
+        createActor("built", "Built in play", { components: [{ id: "nav-dynamic", classId: "NavMeshComponent", properties: { autoBakeOnSave: true, type: "dynamic" } }] }),
         createActor("skip", "Other", {
           components: [
             {

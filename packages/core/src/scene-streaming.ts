@@ -146,6 +146,21 @@ export function remapSceneStreamingReferences(
   }));
 }
 
+const COPY_ID = "scene-stream:";
+
+/**
+ * The id of an actor (`ids`: its own) or component (its actor's and its own) in the streamed copy `instanceId`. Tuple
+ * encoding avoids collisions when ids themselves contain separators.
+ */
+export function streamedCopyId(instanceId: string, ...ids: readonly string[]): string {
+  return `${COPY_ID}${JSON.stringify([instanceId, ...ids])}`;
+}
+
+/** The ids a streamed copy's actor or component has in its Scene; null for anything that is no part of that. */
+export function streamedCopyIds(id: string): string[] | null {
+  return id.startsWith(COPY_ID) ? (JSON.parse(id.slice(COPY_ID.length)) as string[]).slice(1) : null;
+}
+
 export type SceneStreamingActorClone = {
   actors: SerializedActor[];
   idMap: Map<string, string>;
@@ -162,13 +177,12 @@ export function* cloneSceneStreamingActorsSteps(
   const componentCounts = new Map<string, number>();
   for (const actor of source) {
     if (idMap.has(actor.id)) throw new Error(`Duplicate scene actor id: ${actor.id}`);
-    // Tuple encoding avoids collisions when ids themselves contain separators.
-    idMap.set(actor.id, `scene-stream:${JSON.stringify([options.instanceId, actor.id])}`);
+    idMap.set(actor.id, streamedCopyId(options.instanceId, actor.id));
     const components = new Map<string, string>();
     componentIdMaps.set(actor.id, components);
     for (const component of actor.components) {
       if (components.has(component.id)) throw new Error(`Duplicate component id on actor ${actor.id}: ${component.id}`);
-      components.set(component.id, `scene-stream:${JSON.stringify([options.instanceId, actor.id, component.id])}`);
+      components.set(component.id, streamedCopyId(options.instanceId, actor.id, component.id));
       componentCounts.set(component.id, (componentCounts.get(component.id) ?? 0) + 1);
     }
     yield;

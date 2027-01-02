@@ -81,7 +81,7 @@ type NeedsGame =
   | "setPhysicsVelocity" | "addForce" | "addTorque" | "setMotionType" | "getMotionType" | "setAxisLocks" | "getAxisLocks" | "setActorCollisionEnabled"
   | "isActorCollisionEnabled" | "setColliderShape" | "findPathTo" | "moveTo" | "waitMoveTo" | "stopMovement" | "isPathValid" | "isNavigationBeingBuilt" | "getClosestNavigablePoint"
   | "getRandomPointInRadius" | "addObstacle" | "removeObstacle"
-  | "playSound" | "playSoundAtLocation" | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying"
+  | "playSoundAttached" | "playSound2D" | "playSoundAtLocation" | "stopSoundHandle" | "setSoundVolume" | "setSoundPitch" | "fadeInSound" | "fadeOutSound" | "isSoundPlaying"
   | "getSoundVolume" | "getSoundPitch" | "pauseSound" | "resumeSound" | "isSoundPaused" | "getChannelVolume" | "setChannelVolume" | "getGlobalVolume" | "setGlobalVolume"
   // Input.
   | "inputBindings" | "getInputState" | "isInputActionHeld" | "getInputAxisValue" | "getPressedKeys" | "isKeyDown" | "getCursorPosition" | "getTouches"

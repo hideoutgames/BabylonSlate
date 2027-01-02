@@ -460,7 +460,7 @@ describe("GroundWays", () => {
       mesh.ways.work();
       most = Math.max(most, visits.mock.calls.length);
     }
-    expect([asked, most <= DYNAMIC_NAVMESH.searchPerTick]).toEqual([0, true]);
+    expect([asked, most <= DYNAMIC_NAVMESH.searchPerStep]).toEqual([0, true]);
   });
 
   it("searches anew when a tile it came over is built again", () => {

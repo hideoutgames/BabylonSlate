@@ -15,7 +15,7 @@ The viewport shows only the actor's icon and the target scene's name. The stream
 
 ## Load by itself
 
-Turn on **Auto Load** in the **Inspector** of a Scene Streaming actor to have its scene load when the player comes near and unload when they have gone. It is off by default, so you choose for each streaming actor.
+Turn on **Auto Load** in the **Inspector** of a Scene Streaming actor to have its scene load when the player comes near, or sees it through a Portal, and unload when they have gone. It is off by default, so you choose for each streaming actor.
 
 1. Turn on **Auto Load**.
 2. Check the box in the viewport: it must hold the streamed scene. Choosing a **Target Scene** fits it to what that scene's actors show and collide with, until you change **Bounds Center** or **Bounds Size** yourself. After you have changed the streamed scene, choose **Fit Bounds to Target Scene**.
@@ -25,16 +25,32 @@ The player is the actor the game looks through: the possessed camera's actor or 
 
 Distances count from the box. If it is too small, a player deep inside a large room can be beyond **Unload Distance**, and the room unloads around them. With a size of 0 they count from its center.
 
+### Through Portals
+
+A [Portal](../components/portal.md) that leads into the scene loads it too: while the game's camera sees that Portal, within its **Max View Distance** and also through other Portals, or while the player is within **Load Distance** of it. There are two ways to lead into the scene:
+
+- Place the Portal it links to inside the box, in the parent scene. Keep it out of the boxes of other Scene Streaming actors: in two boxes it waits for both scenes.
+- Link it with a Portal of the streamed scene by script, once that has loaded. Call [Link Portal](../components/portal.md#script-it) once: the link stays when the scene unloads and leads to the same Portal each time the scene is back. So does a link that a script gives the streamed scene's Portal back out. The link ends when a script sets another, when the Scene Streaming actor is destroyed, or while that has another **Target Scene**. A [save](../scripting/save-games.md) doesn't hold a link that a script set: set it again when the game has loaded.
+
+- Until the scene has loaded, the Portal is closed: it shows its last image, softer than before, or black, and nothing goes through. Of very many closed Portals, those seen longest ago turn black.
+- Rooms behind rooms load one after another as each new one shows the next Portal, as deep as **Max Recursion** lets the view go.
+- The scene stays while such a Portal is in view, and **Unload Delay** counts from when it is neither in view nor near.
+- Only the eight views that the camera draws in a frame count, and no [Render Target Capture](../components/render-target-capture.md). A Portal hidden behind [occluders](../graphics/index.md#occlusion-culling) doesn't count.
+- A Portal counts as seen once its opening covers about a ten-thousandth of the picture: a patch of 14 by 14 pixels at 1920 × 1080, or a door 2.5 m high from about 145 m away. A smaller one loads its scene only when the player is near it or the box. Set **Max View Distance** to have scenes load from less far.
+- Scenes that stream each other from inside stay loaded all the way up, since a scene keeps those around it. Scenes placed side by side in the parent scene unload one by one.
+
+### What to expect
+
 - The game never waits. A player who is faster than the load sees the scene appear, and can fall where its floor is still missing: keep such floors in the parent scene, or raise **Load Distance**.
 - Scenes that are near the start camera when the parent scene begins load behind its loading screen, before any **Event Begin Play**.
-- Scenes load one after another, the nearest first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
-- A scene unloads once the player has been beyond **Unload Distance** for **Unload Delay** seconds. It starts fresh the next time, unless [Persistent State](#keep-a-scene-as-it-was) is on.
+- Scenes load one after another, the near ones first, then those seen through Portals, the largest in the picture first. There is no limit on how many are loaded at once, but each takes memory and time to draw, above all on phones and tablets.
+- A scene unloads once the player has been beyond **Unload Distance**, with no Portal into it in view, for **Unload Delay** seconds. It starts fresh the next time, unless [Persistent State](#keep-a-scene-as-it-was) is on.
 - A scene is never unloaded while the player belongs to it, such as a character placed in the streamed scene, even after it left through a door or a Portal. Every other actor of the scene goes with it, wherever it stands.
 - A scene also stays while another one that it streams in itself is near the player with **Auto Load** on, or was loaded by a script.
 - The free camera of the console is not the player, nor is the editor's view while you simulate: scenes load around the game's own camera.
-- A scene that fails to load logs an error, and is tried again the next time the player comes near.
+- A scene that fails to load logs an error, and is tried again the next time the player comes near or a Portal into it comes into view.
 
-Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. When **Auto Load** is just unloading it, the load follows at once. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**. The events and the nodes that check on a load work as for a script's load.
+Scripts always win: [Load Scene (Async)](../scripting/class/load-scene-async.md) and [Load Scene (Blocking)](../scripting/class/load-scene-blocking.md) keep the scene loaded, however far the player is, until a script unloads it. When **Auto Load** is just unloading it, the load follows at once. After [Unload Scene (Async)](../scripting/class/unload-scene-async.md) or [Unload Scene (Blocking)](../scripting/class/unload-scene-blocking.md), **Auto Load** waits until the player has been farther away than **Load Distance**, with no Portal into it in view. The events and the nodes that check on a load work as for a script's load.
 
 ## Load and unload from scripts
 
@@ -69,11 +85,13 @@ What does not:
 - Components added and objects created while the game ran, with a warning in the **Output Log**, and tiles and Material parameters that a script changed.
 - References that the rest of the game holds to actors of the scene. They are empty once it has unloaded.
 
-When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
+When the scene loads again, its actors run **Event Begin Play** as always, with what was kept already in place. Once all have run, the kept state is put back, so it wins over what **Event Begin Play** sets, and an actor that one of them spawned is removed: the kept one is there. What cannot be kept, such as an object that **Event Begin Play** creates, stays as it makes it. What **Event Begin Play** spawns later, after a [Delay](../scripting/class/delay.md) or once its class has loaded, is not removed. It is kept as well, so there is one more on every visit. Put [Is Loading](../scripting/class/is-loading.md) in front of such a spawn, and spawn on **False** only. **True** runs in every **Event Begin Play** of a scene that comes back. Then [Event On State Restored](../scripting/class/event-on-state-restored.md) runs on each actor and on the Scene Script. Start there what does not come back by itself.
 
 **Begin Play on Load** in a class's [Actor Defaults](../scripting/events.md#actor-defaults) is for save games: in a streamed scene every actor begins play each time.
 
 Each Scene Streaming actor keeps its own copy of each scene it streamed. A scene inside another one is kept when both have **Persistent State** on.
+
+What counts is the moment at which the scene is told to unload. What the rest of the game does to its actors after that is lost with them.
 
 The state lives in memory while the game runs. Only what differs from the scene as you made it is kept, so a room in which nothing happened takes almost nothing. [Stats](../debugging/index.md#memory) shows the amount under **Kept Scenes**.
 
@@ -85,6 +103,7 @@ The state is forgotten by [Change Scene](../scripting/class/change-scene.md), by
 
 - Its actors, placed relative to the streaming actor. Each Scene Streaming actor holds one copy, so several actors can stream the same scene in different places.
 - Actors and particle effects that its scripts spawn, placed relative to the streaming actor like its own actors, so [Get Actor Location](../scripting/class/get-actor-location.md) of one of its actors is a place to spawn at. They are removed when it unloads.
+- Ground for [Nav Agents](../components/nav-agent.md), when the parent scene's NavMesh is of Type **Dynamic**: agents walk from one scene into the other. A baked NavMesh does not reach into streamed scenes.
 - Not its settings. The parent scene keeps its own environment, gravity, camera, post-processing and navigation mesh, and the streamed scene's [Scene Layers](scene-layers.md) are not created.
 
 Unloading removes only that actor's copy, including anything it streamed in itself.

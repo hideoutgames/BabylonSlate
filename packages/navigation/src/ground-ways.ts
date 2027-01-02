@@ -121,14 +121,14 @@ export class GroundWays {
     return flood;
   }
 
-  /** Searches on over what was built, and names the tiles it needs (`NavTileDemand.wanted`) and those it has come over. */
-  work(): void {
+  /** Searches on over what was built, as far as `steps` of game time allow, and names the tiles it needs (`NavTileDemand.wanted`) and those it has come over. */
+  work(steps = 1): void {
     const { demand } = this.mesh, { navMesh } = this.mesh.detour;
     demand.searched.length = demand.wanted.length = 0;
     let working = 0;
     for (const flood of this.floods) if (!flood.stale && flood.working) working++;
     for (const flood of this.floods) {
-      if (!flood.stale && flood.working) flood.step(navMesh, Math.floor(DYNAMIC_NAVMESH.searchPerTick / working));
+      if (!flood.stale && flood.working) flood.step(navMesh, Math.max(1, Math.floor(DYNAMIC_NAVMESH.searchPerStep * steps / working)));
       // Ground so large that the mesh could hold little else is not searched to its end.
       if (flood.stale || flood.tiles.size > DYNAMIC_NAVMESH.maxTiles / 2) continue;
       demand.searched.push(flood.tiles);

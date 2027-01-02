@@ -61,7 +61,7 @@ export const SCALABILITY_FIELD_OWNERS = {
     ambientOcclusionDetail: "postprocessing",
     volumetricDetail: "postprocessing",
   },
-  lighting: { localLightMode: "lighting", maxLocalLights: "lighting" },
+  lighting: { localLightMode: "lighting", maxLocalLights: "lighting", emissiveLight: "lighting" },
 } as const satisfies {
   [G in QualityGroup]: Record<
     Exclude<keyof ScalabilityGroupFields[G], "profile" | "preset">,

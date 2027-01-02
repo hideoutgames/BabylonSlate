@@ -32,6 +32,8 @@ export interface ActorStateHost {
   world: World;
   /** The id that saved data names a live actor by. */
   identify(actor: Actor): string;
+  /** How the data names an object as it was at an earlier moment, whatever has become of it; undefined for one it did not note. */
+  reference?(object: EngineObject): SaveGameValue | undefined;
   /** Whether the data does not hold this actor, so that what names it is saved as empty. */
   leavesOut(actor: Actor): boolean;
   /** The id of the actor that `actor` is attached to now; null without a parent, or with one the data does not hold. */
@@ -145,6 +147,8 @@ export class ActorState {
   constructor(host: ActorStateHost) { this.host = host; }
 
   encode(value: unknown, seen = new Set<object>()): SaveGameValue {
+    const noted = value instanceof EngineObject ? this.host.reference?.(value) : undefined;
+    if (noted !== undefined) return noted;
     // A destroyed object counts as empty everywhere, before the collector has cleared the variable that holds it; so
     // does a spawned actor the save does not hold, which no load finds again.
     if (value instanceof ActorComponent) {
@@ -196,7 +200,7 @@ export class ActorState {
    * The values of `entries` on an actor or a component, by entry. One whose variable is gone saves nothing. `captured`
    * hears of each value right after it was encoded.
    */
-  captureValues(object: EngineObject, entries: readonly string[], captured?: (variable: { name: string; key: string }) => void): Record<string, SaveGameValue> {
+  captureValues(object: Pick<EngineObject, "classId" | "getVariable">, entries: readonly string[], captured?: (variable: { name: string; key: string }) => void): Record<string, SaveGameValue> {
     const values: Record<string, SaveGameValue> = {};
     for (const entry of entries) {
       const resolved = resolveEntry(this.host.world, object.classId, entry);

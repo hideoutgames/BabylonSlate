@@ -4,6 +4,7 @@ import {
   type GraphNode,
   type LogicGraph,
   type NodeRegistry,
+  validateGraphs,
 } from "@haptic/scripting";
 import { audioNodes, createDefaultNodeRegistry } from "./index";
 
@@ -25,15 +26,15 @@ function node(
 }
 
 describe("audio nodes", () => {
-  it("compiled Play Sound calls ctx.playSound with asset and volume", () => {
-    expect(audioNodes.map((n) => n.id)).toContain("audio.play");
+  it("compiled Play Sound Attached passes its asset, what it is attached to, and volume", () => {
+    expect(audioNodes.map((n) => n.id)).toContain("audio.playAttached");
     const registry = createDefaultNodeRegistry();
     const graph: LogicGraph = {
       id: "g",
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "play", "audio.play", { "default:asset": "jump.wav", "default:volume": 0.5 }),
+        node(registry, "play", "audio.playAttached", { "default:asset": "jump.wav", "default:volume": 0.5 }),
       ],
       edges: [
         {
@@ -46,7 +47,7 @@ describe("audio nodes", () => {
       ],
     };
     const compiled = compileGraph(graph, { assetGuid: "a", registry });
-    expect(compiled.source).toContain("ctx.playSound");
+    expect(compiled.source).toContain("ctx.playSoundAttached");
     const body = compiled.source.replace(
       /export\s+(async\s+)?function\s+/g,
       "$1function ",
@@ -56,16 +57,45 @@ describe("audio nodes", () => {
     };
     const plays: Array<[string, number]> = [];
     mod.onBeginPlay({
-      playSound: (asset: string, volume: number) => {
+      playSoundAttached: (asset: string, _to: unknown, _bone: unknown, _at: unknown, _turn: unknown, _type: unknown, _stop: unknown, volume: number) => {
         plays.push([asset, volume]);
       },
     });
     expect(plays).toEqual([["jump.wav", 0.5]]);
   });
 
-  it("Play Sound uses an Audio assetRef pin and defaults volume to 1", () => {
+  it("is an error in Play Sound at Location whose Location is neither wired nor set, and not one whose Location is the origin as typed", () => {
     const registry = createDefaultNodeRegistry();
-    const def = registry.get("audio.play");
+    const problems = (properties: Record<string, unknown>, wired = false) => validateGraphs([{
+      id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "play", "audio.playAtLocation", { "default:asset": "shot", ...properties }), node(registry, "where", "transform.getLocation")],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "play", targetPinId: "execIn" },
+        ...(wired ? [{ id: "e2", sourceNodeId: "where", sourcePinId: "location", targetNodeId: "play", targetPinId: "location" }] : [])],
+    }], { assetGuid: "a" }, { registry }).filter((entry) => entry.nodeId === "play").map((entry) => [entry.severity, entry.message]);
+    expect(problems({})).toEqual([["error", "\"Location\" on Play Sound at Location is not set, so the node cannot play anywhere. Type a value, or wire one into it."]]);
+    expect([problems({ "default:location": { x: 0, y: 0, z: 0 } }), problems({}, true)]).toEqual([[], []]);
+  });
+
+  it("compiles Play Sound 2D into a play with no place", () => {
+    const registry = createDefaultNodeRegistry();
+    const def = registry.get("audio.play2D")!;
+    expect([def.title, def.pins({}).map((pin) => `${pin.direction} ${pin.name}`)]).toEqual(["Play Sound 2D",
+      ["in exec", "out then", "in Sound", "in Volume", "in Pitch Multiplier", "out Handle"]]);
+    const compiled = compileGraph({
+      id: "g", kind: "event",
+      nodes: [node(registry, "begin", "flow.event.beginPlay"), node(registry, "play", "audio.play2D", { "default:asset": "click", "default:volume": 7, "default:pitch": 2 })],
+      edges: [{ id: "e1", sourceNodeId: "begin", sourcePinId: "execOut", targetNodeId: "play", targetPinId: "execIn" }],
+    }, { assetGuid: "a", registry });
+    const mod = new Function(`${compiled.source.replace(/export\s+(async\s+)?function\s+/g, "$1function ")}\nreturn { onBeginPlay };`)() as { onBeginPlay(ctx: unknown): void };
+    const plays: unknown[][] = [];
+    mod.onBeginPlay({ playSound2D: (...args: unknown[]) => { plays.push(args); } });
+    // As the other play nodes, a volume is held to 0..1.
+    expect(plays).toEqual([["click", 1, 2]]);
+  });
+
+  it("Play Sound Attached uses an Audio assetRef pin and defaults volume to 1", () => {
+    const registry = createDefaultNodeRegistry();
+    const def = registry.get("audio.playAttached");
     expect(def).toBeTruthy();
     const assetPin = def!.pins({}).find((pin) => pin.id === "asset");
     expect(assetPin?.type).toEqual({ kind: "assetRef", assetType: "Audio" });
@@ -74,7 +104,7 @@ describe("audio nodes", () => {
       kind: "event",
       nodes: [
         node(registry, "begin", "flow.event.beginPlay"),
-        node(registry, "play", "audio.play", { "default:asset": "audio-1" }),
+        node(registry, "play", "audio.playAttached", { "default:asset": "audio-1" }),
       ],
       edges: [
         {
@@ -96,7 +126,7 @@ describe("audio nodes", () => {
     };
     const plays: Array<[string, number]> = [];
     mod.onBeginPlay({
-      playSound: (asset: string, volume: number) => {
+      playSoundAttached: (asset: string, _to: unknown, _bone: unknown, _at: unknown, _turn: unknown, _type: unknown, _stop: unknown, volume: number) => {
         plays.push([asset, volume]);
       },
     });
@@ -106,7 +136,7 @@ describe("audio nodes", () => {
   it("compiled Set Channel Volume and Set Global Volume clamp 0..1", () => {
     expect(audioNodes.map((n) => n.id)).toEqual(
       expect.arrayContaining([
-        "audio.play",
+        "audio.playAttached",
         "audio.setChannelVolume",
         "audio.setGlobalVolume",
       ]),

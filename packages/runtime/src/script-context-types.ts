@@ -926,8 +926,11 @@ export interface ScriptContext {
     offset?: number,
     collider?: EngineObject | null,
   ): void;
-  /** Play Sound: a Sound Handle naming the new voice (`script:<Id>`). */
-  playSound(asset: string, volume?: number, pitch?: unknown): { Id: number };
+  /** Play Sound Attached: a voice that follows a component (or an actor; the running one when empty). Returns a Sound Handle naming the voice (`script:<Id>`). */
+  playSoundAttached(asset: string, attachTo?: unknown, bone?: unknown, location?: unknown, rotation?: unknown, locationType?: unknown, stopWithTarget?: unknown,
+    volume?: number, pitch?: unknown): { Id: number };
+  /** Play Sound 2D: a voice with no place and no attenuation, whatever its Audio asset uses. */
+  playSound2D(asset: string, volume?: number, pitch?: unknown): { Id: number };
   /** Play Sound at Location: a voice at a fixed world position (spatial when its Audio has Sound Attenuation). */
   playSoundAtLocation(asset: string, location: unknown, volume?: number, pitch?: unknown): { Id: number };
   spawnParticlesAtLocation(system: unknown, location: unknown, rotation: unknown, scale: unknown, autoDestroy?: unknown): Actor | null;

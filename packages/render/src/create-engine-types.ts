@@ -469,6 +469,8 @@ export interface CreateEngineOptions {
   onAnimVisibility?: (visible: Uint32Array, maxSlotId: number) => void;
   /** Inside Frustum: the watched components' bitset (`insideFrustum` control), when an answer or the newest watch changed. */
   onInsideFrustum?: (inside: Uint32Array, maxWatchId: number, serial: number) => void;
+  /** The Portals into Scenes with Auto Load that the game's view sees (`portalsInView` control), when that changed. */
+  onPortalsInView?: (portals: [key: string, size: number][]) => void;
   /** Reports the tick index polled from an attached shared-memory snapshot pair (for worker input stamping). */
   onSharedSnapshotTick?: (tickIndex: number) => void;
   onRuntimeOutputChanged?: (settings: RenderSettings) => void;

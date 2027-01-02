@@ -1,4 +1,5 @@
 import type { GraphPin } from "./ir";
+import { pinAcceptsLiteralDefault } from "./pin-defaults";
 import type { PinType } from "./types";
 
 /** What `pin.missing_input` reports for one empty required input: how bad it is, and the Compiler Results text; null when it reports nothing. */
@@ -46,6 +47,9 @@ export function missingInputReport({ place, pin, type, interfaceOutput }: Missin
     return { severity: "error", message: `${place} is a required property of the Class it creates and ${empty === "is not connected" ? "is not set" : empty}. Wire or set a value.` };
   }
   if (pin.requiredToRun) {
+    if (pinAcceptsLiteralDefault(type) && kind !== "classRef" && kind !== "assetRef") {
+      return { severity: "error", message: `${place} is not set, so the node cannot ${pin.requiredToRun}. Type a value, or wire one into it.` };
+    }
     return { severity: "error", message: `${place} ${empty}, so the node cannot ${pin.requiredToRun}. ${fix}` };
   }
   if ((kind === "objectRef" || kind === "delegate") && pin.subject === true) {

@@ -73,6 +73,42 @@ When more local lights are on than the budget allows, Haptic keeps the lights ne
 
 Turning lights on or off, adding, moving or removing them, and starting or stopping their shadows never builds a new shader, so each change shows in the next frame. Each device also has a light capacity: up to 32 point, 16 spot, 4 area and 4 directional lights at once, plus one fill, the same on phones and tablets as on desktops. Lights past it show a yellow icon.
 
+## Light from glowing Materials
+
+A Material's **Emissive** makes a surface glow. To have it light what is near it too, turn on **Emit Light** in the [Material](../assets/material.md#settings)'s settings. Every object that uses the Material then gives off light, and so do objects that use a Material Instance of it. Hundreds of them cost the GPU about as much as one.
+
+1. Open a Surface Material and click an empty spot of its graph, so the **Inspector** shows its settings.
+2. Turn on **Emit Light**.
+3. Leave **Light Color** on **From Emissive**, or choose **Custom** and pick a color.
+4. Set how strong the light is and how far it reaches with **Light Intensity** and **Light Range**.
+
+Large and bright objects give off more light than small and dim ones, and a long tube lights along its whole length.
+
+### The light's color
+
+**From Emissive** works while fixed colors, numbers and parameters decide the Emissive, multiplied, added or subtracted. A Material Instance that changes such a parameter, or a node such as [Set Material Color Parameter](../scripting/class/set-material-color-parameter.md), changes the light with it. An Unlit Material lights with its Base Color as well.
+
+Emit Light cannot read any other Emissive: one with a texture, Time or UV in it, or a Global Parameter, or any other math. The Inspector then says so, and the objects give off no light. Choose **Custom** there. A flicker made with Time does not reach the light: to have both flicker, set a parameter from a script or a Timeline.
+
+### What it does and does not do
+
+- **No shadows:** the light passes through walls and floors. Keep **Light Range** short inside buildings. Behind a wall thinner than about a metre some light shows even where the wall faces away from the object.
+- **No highlights:** a shiny floor shows no reflection of the lamp from it. [Real-Time Reflections](post-processing.md) and [Bloom](post-processing.md) show the glowing surface itself.
+- **Soft:** light within a metre of a small object blurs.
+- Where shadows, highlights or a sharp pool of light matter, place a [Light](../components/light.md) at the object instead, or as well.
+- **Around the camera only:** it reaches about 38 m ahead of the camera, 22 m behind it and 30 m to its sides, and 14 m above and below it, and fades out over the last 4 m. A camera more than about 20 m above the ground sees objects glow without lighting it. Mirrors, Portals, Reflection Probes and Render Targets show the same light, so what they see far from the camera stays dark, such as a distant room behind a Portal.
+- Meshes and Models give off light. Foliage, particles, Sprites, Tilemaps, Landscapes, water, decals and Scene Layers do not. Every lit surface in the world receives it, in PBR and in CEL.
+- **In steps when many change at once:** each frame has a fixed amount of work for lights that move or change their color, near ones first. Up to about 25 such objects at the default **Light Range** follow smoothly. With a longer range it is fewer: at 10 m the light of 8 pulsing objects changes about every third frame, and that of 25 or more, or of 8 that move, in visible steps. Objects that stay as they are cost nothing, however many.
+- After the camera jumps far, or goes through a Portal to a distant place, the light is dark for a moment and then comes up.
+
+### When a Scene has it
+
+A Scene draws this light when a Material with Emit Light on belongs to it as it loads: on a placed object, or on a Class it may spawn. When a script brings the first such Material later, its objects glow but light nothing, and the log says so once. The same happens when a [streamed Scene](../scenes/streaming.md) brings the first one. Place one object with it in the Scene the game loads, or spawn its Class with **Preload Class** on.
+
+It needs one of the textures a lit Material can read. Where a game uses it, a Material that reads more than 9 textures (8 with Contact Hardening shadows) is drawn without this light. An Environment Sample, Scene Color or Scene Depth counts as one, a Mirror Reflection as two and the water nodes as up to eight. **Packaging** and the log name such Materials.
+
+**Engine Settings > Scalability > Allow Emissive Light** is on at Medium, High and Ultra, and off at Low, where every pixel's work counts most on a budget phone. Off, the objects still glow.
+
 ## Environment lighting
 
 Image-based lighting lights and reflects surfaces with the colors around them. Open the scene and clear the selection so the **Inspector** shows the scene's settings, then choose an **Environment Source**:

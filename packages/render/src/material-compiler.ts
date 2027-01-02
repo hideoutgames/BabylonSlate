@@ -50,7 +50,7 @@ import type {
   MaterialValueType,
 } from "@haptic/shader-graph";
 import { fnv1a, globalParameterSelection, humanizePropertyLabel } from "@haptic/core";
-import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isMaterialTextureParameter, isPerInstanceParameter, materialNodeDefinition, materialNodeHandsTextureOn, materialNodeTakesCubeTexture } from "@haptic/shader-graph";
+import { MATERIAL_GLOBAL_PARAMETER_NODE_TYPE, PER_INSTANCE_RANDOM_TYPE, POSITION_TRANSFORM_TYPE, VECTOR_TRANSFORM_TYPE, componentCount, isMaterialTextureParameter, isPerInstanceParameter, materialNodeDefinition, materialNodeHandsTextureOn, materialNodeTakesCubeTexture, materialTextureUnits } from "@haptic/shader-graph";
 import { globalParameterDefaults, type GlobalParameterValueSource } from "./global-parameter-values";
 import { createGlobalParameterBlock } from "./material-global-parameter";
 import { attachInstanceParameters, createInstanceParameterBlock, indexLetters, INSTANCE_RANDOM, instanceParameterAttribute, type InstanceParameter } from "./instance-parameters";
@@ -84,6 +84,7 @@ import { FlatNormalBlock } from "./flat-normal-block";
 import { createPortalOpening, PortalViewBlock } from "./portal-view-block";
 import { GeometrySurfaceOutputBlock, connectGeometrySurfaceOutput } from "./geometry-surface-output-block";
 import { MeshAxesBlock } from "./mesh-frame-blocks";
+import { noteEmissiveLightMaterial, refreshEmissiveLight } from "./emissive-light";
 import { followReflectiveParameters, noteReflectiveMaterial, planCouldReflect, refreshReflection } from "./reflective-materials";
 import { HapticLightingBlock, followLightingDefines } from "./haptic-lighting-block";
 import {
@@ -476,7 +477,7 @@ export function compileMaterialPlan(
     trackMirroredWinding(material);
     // `plannedStockVertexStage`: its plan's vertex stage is Babylon's own (identity World Position Offset, no custom
     // blocks), known before the build that `hasStockVertexStage` waits for (`instance-pool.ts` groups by it at once).
-    material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape };
+    material.metadata = { boundsPadding: plan.boundsPadding ?? 0, materialDomain: plan.domain, plannedStockVertexStage: cacheableShadowShape, textureUnits: materialTextureUnits(plan) };
     if ((!auxiliary || objectId) && options.overlay) drawsLayer3DWithDepth(material, plan);
     if (!auxiliary && planCouldReflect(plan)) noteReflectiveMaterial(material);
     // Drawn late by the views of its Scene, with their depth to read. A Scene Layer's has none.
@@ -1729,6 +1730,8 @@ function registerSurfaceVariants(
   let registration: AuthoredVariantRegistration | undefined;
   const auxiliary = options.surfaceVariant !== undefined;
   followReflectiveParameters(material, plan, parameters.getParameter);
+  // A water mesh is no glowing object, and a Scene Layer draws no light.
+  if (plan.emitLight && !auxiliary && !options.water && !options.overlay) noteEmissiveLightMaterial(material, plan, parameters.getParameter);
   if ((plan.domain === "surface" || plan.domain === "landscape") && !auxiliary) {
     const acquireVariant = (kind: AuthoredVariantKind): AuthoredMaterialVariant => {
       if (disposed) throw new Error("Cannot retain a disposed authored material.");
@@ -1780,12 +1783,14 @@ function registerSurfaceVariants(
     setParameter: (name: string, value: MaterialParameterValue): boolean => {
       if (!parameters.setParameter(name, value)) return false;
       refreshReflection(material);
+      refreshEmissiveLight(material);
       for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;
     },
     resetParameter: (name: string): boolean => {
       if (!parameters.resetParameter(name)) return false;
       refreshReflection(material);
+      refreshEmissiveLight(material);
       const value = parameters.getParameter(name);
       if (value) for (const { made } of variants.values()) made.compiled.setParameter(name, value);
       return true;

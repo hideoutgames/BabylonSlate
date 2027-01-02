@@ -11,6 +11,7 @@ import {
   type SerializedScene,
 } from "@haptic/core";
 import {
+  hasDynamicNavMesh,
   AUDIO_DEFAULT_SOURCE_CHUNK,
   AUDIO_REVERB_CHUNK_ID,
   collectFoliageChunksForPlay,
@@ -581,7 +582,8 @@ export async function loadExportDocuments(
     },
     fontMsdfJsonByGuid: (guid) => fontMsdfJson.get(guid) ?? null,
     fontMsdfPngByGuid: (guid) => fontMsdfPng.get(guid) ?? null,
-    navmeshByGuid: (guid) => navmeshes.get(guid) ?? null,
+    // A Dynamic NavMesh ignores the bake its Scene may still hold.
+    navmeshByGuid: (guid) => navmeshes.has(guid) && !hasDynamicNavMesh([scenes.get(guid)]) ? navmeshes.get(guid)! : null,
     audioReverbByGuid: (guid) => {
       if (audioReverbErrors.has(guid)) throw audioReverbErrors.get(guid);
       return audioReverbs.get(guid) ?? null;

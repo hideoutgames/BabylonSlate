@@ -160,7 +160,7 @@ export function builtinCommands(): RegisteredCommand[] {
       name: group ? `quality ${group}` : "quality", tier: "core", category: "engine",
       description: "Query, set or reset rendering scalability",
       parameters: [
-        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "materials" ? ["qualitySwitch"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
+        { name: "choice", type: "enum", optional: true, enumValues: [...QUALITY_LEVELS, "reset", ...(group === "shadows" ? ["budget", "distance", "enabled", "screen", "filter", "reflections"] : group === "lighting" ? ["budget", "emissive"] : group === "resolution" ? ["scale", "pixelArtSamples"] : group === "materials" ? ["qualitySwitch"] : group === "geometry" ? ["lod", "distance", "occlusion", "mirrors"] : group === "water" ? WATER_QUALITY_FIELDS : group === "postprocessing" ? [...POST_PROCESSING_EFFECT_FIELDS, ...POST_PROCESSING_DETAIL_FIELDS, "antialiasing"] : [])] },
         { name: "value", type: "string", optional: true },
       ],
       run: (args, host) => host.quality(group, args.choice as string | undefined, args.value as string | undefined),
@@ -451,7 +451,7 @@ export function builtinCommands(): RegisteredCommand[] {
       (host, enabled) => host.setFreeCam?.(enabled),
       "Detached fly camera; pointer/WASD stolen, gamepad still forwards; overlay Play shows a fly stick; simulation keeps running",
     ),
-    flagCommand("shownav", (host, enabled) => host.setShowNav?.(enabled), "Show the baked navigation mesh and blockers"),
+    flagCommand("shownav", (host, enabled) => host.setShowNav?.(enabled), "Show the navigation mesh and blockers"),
     flagCommand("shownavdebug", (host, enabled) => host.setShowNav?.(enabled), "Show the navigation mesh (alias of shownav)"),
     flagCommand("showpathfinding", (host, enabled) => host.setShowPathfinding?.(enabled), "Show active navigation paths, corners and destinations"),
     flagCommand("shownavagent", (host, enabled) => host.setShowNavAgent?.(enabled), "Show navigation agent bounds, paths, names and live state"),
