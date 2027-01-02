@@ -1,3 +1,4 @@
+import { GameClasses } from "./game-classes";
 import type { LayerComponents } from "./layer-components";
 import { LoadingDeadlines } from "./loading-deadlines";
 import type { SimulationSceneCaptureResult } from "./simulation-scene-capture";
@@ -227,6 +228,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly sessionGeneration: number;
   readonly sessionMode: GameSessionMode;
   readonly demandAssetCatalog: boolean;
+  readonly gameClasses: GameClasses;
   private readonly onCommand?: (command: CommandMessage) => void;
   readonly dt: number;
   readonly maxPhysicsStepsPerFrame: number;
@@ -509,6 +511,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.sessionGeneration = options.sessionGeneration ?? 0;
     this.sessionMode = options.sessionMode ?? "play";
     this.demandAssetCatalog = options.classAssetGuids !== undefined;
+    this.gameClasses = new GameClasses(options);
     this.scriptRuntime = createScriptRuntime(this, options);
     this.inspector = createInspector(this, options);
 

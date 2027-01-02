@@ -248,6 +248,21 @@ describe("script load handles in a running session", () => {
     } finally { runtime.stop(); }
   });
 
+  it("a Scene that Play enters by its name brings the Classes it refers to, through others and their parents, and no others", async () => {
+    const entry = (guid: string, type: string, dependencies: string[] = [], parentClass?: string) => ({ guid, name: guid, type, path: `assets/${guid}.hasset`, dependencies, requiredDependencies: [], ...(parentClass ? { parentClass } : {}) });
+    const { runtime, commands } = await start("export async function begin() {}", { Bat: "bat", Cave: "roost", Wing: "wing", Crate: "crate" }, {
+      assetCatalog: [entry("loader-script", "Class")], unpackagedAssetCatalog: [entry("cave", "Scene", ["roost", "gone"]), entry("roost", "Class", ["bat"]), entry("bat", "Class", ["cave"], "Wing"), entry("wing", "Class"), entry("crate", "Class")],
+      acquireScene: async () => ({ scene: { ...createDefaultScene(), actors: [createActor("bats", "Bats", { classId: "Actor" })] }, release: () => {} }),
+    });
+    try {
+      const known = () => ["Bat", "Cave", "Wing", "Crate"].filter((classId) => (runtime as unknown as { scriptRuntime: { classAssetGuid(id: string): string | undefined } }).scriptRuntime.classAssetGuid(classId));
+      expect(known()).toEqual([]);
+      await runtime.changeSceneAsync("cave");
+      expect(known()).toEqual(["Bat", "Cave", "Wing"]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
   it("a Class of the project that the game's asset catalog does not hold is missing, as in a package, and asks the host for nothing", async () => {
     const { runtime, commands, actor } = await start(`export async function begin(ctx) {
       const told = async (run) => { try { return String(await run()); } catch (error) { return error.message; } };

@@ -195,21 +195,10 @@ export function createCamera(rt: RuntimeComposition, options: RuntimeDriverOptio
   });
 }
 
-/**
- * The Classes that a script can name by text: those the game's asset catalog holds. Play names every Class of the
- * project, and its catalog is what a package would hold, so such a Class is missing in Play too. A session without a
- * catalog keeps all it was given.
- */
-function gameClassGuids({ classAssetGuids = {}, assetCatalog }: RuntimeDriverOptions): Readonly<Record<string, string>> {
-  if (!assetCatalog?.length) return classAssetGuids;
-  const held = new Set(assetCatalog.map((entry) => entry.guid));
-  return Object.fromEntries(Object.entries(classAssetGuids).filter(([, guid]) => held.has(guid)));
-}
-
 export function createScriptRuntime(rt: RuntimeComposition, options: RuntimeDriverOptions): ScriptRuntime {
   return new ScriptRuntime(rt.admission, {
     gameInstanceClass: options.gameInstanceClass ?? "GameInstance",
-    classAssetGuids: gameClassGuids(options),
+    classAssetGuids: rt.gameClasses.guids(),
   }, {
     world: () => rt.world,
     stopped: () => rt.stopped,

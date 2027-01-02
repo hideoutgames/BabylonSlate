@@ -1,3 +1,4 @@
+import type { GameClasses } from "./game-classes";
 import type { LayerComponents } from "./layer-components";
 import type { LoadingDeadlines } from "./loading-deadlines";
 import type { RuntimeGlobalParameters } from "./runtime-global-parameters";
@@ -91,6 +92,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly sessionGeneration: number;
   readonly sessionMode: GameSessionMode;
   readonly demandAssetCatalog: boolean;
+  readonly gameClasses: GameClasses;
   /** The fixed physics step: 1 / Physics Rate. */
   readonly dt: number;
   /** Max Physics Steps per Frame: with `dt`, the frame clamp. */
