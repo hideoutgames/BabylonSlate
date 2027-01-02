@@ -1,3 +1,4 @@
+import type { GameClasses } from "./game-classes";
 import type { LayerComponents } from "./layer-components";
 import type { StreamedPortals } from "./streamed-portals";
 import type { LoadingDeadlines } from "./loading-deadlines";
@@ -93,6 +94,7 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly sessionGeneration: number;
   readonly sessionMode: GameSessionMode;
   readonly demandAssetCatalog: boolean;
+  readonly gameClasses: GameClasses;
   /** The fixed physics step: 1 / Physics Rate. */
   readonly dt: number;
   /** Max Physics Steps per Frame: with `dt`, the frame clamp. */
@@ -187,6 +189,8 @@ export interface RuntimeComposition extends Pick<RuntimeDriver,
   readonly particleEffects: RuntimeParticleEffects;
   readonly spriteClips: SpriteClipTrace;
   readonly assetPreloads: RuntimeAssetPreloads;
+  /** Whether a save is being restored now. */
+  readonly gameLoading: import("./game-loading").GameLoading;
   readonly blocks: SimulationBlocks;
   readonly painters: Painter2DRuntime;
   readonly textAppear: Text2DAppearRuntime;

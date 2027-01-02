@@ -48,11 +48,17 @@ describe("a loop that waits only at a Development Only node", () => {
 
 describe("a loop that ends by itself after more passes than the default Loop Count", () => {
   // Its Call may have lost its wait, so an export without Bundle Debugger counts it as well.
-  const N = { id: "n", kind: "variable" as const, name: "N", typeId: "float", defaultValue: 0 }, PASSES = 1_000_500;
-  const loop = node("while", "flow.whileLoop"), read = getVar("read", N), less = node("less", "math.less", { "default:b": PASSES }), add = node("add", "math.add", { "default:b": 1 }), write = setVar("write", N);
-  const doc = main(["begin while", "while:loopBody write call", "while:completed DONE"], [loop, read, less, add, write, call], { lines: ["in B:true d1 out", "B:false out"], nodes: [node("B", "flow.branch", { "default:condition": false })] });
-  doc.graph.members!.push(N);
-  doc.graph.edges.push(link(read, "N", less, "a"), link(less, "out", loop, "condition"), link(read, "N", add, "a"), link(add, "out", write, "N"));
+  const N = { id: "n", kind: "variable" as const, name: "N", typeId: "float", defaultValue: 0 };
+  /** The loop with so many passes. */
+  const counting = (passes: number): ClassDoc => {
+    const loop = node("while", "flow.whileLoop"), read = getVar("read", N), less = node("less", "math.less", { "default:b": passes }), add = node("add", "math.add", { "default:b": 1 }), write = setVar("write", N);
+    const doc = main(["begin while", "while:loopBody write call", "while:completed DONE"], [loop, read, less, add, write, call], { lines: ["in B:true d1 out", "B:false out"], nodes: [node("B", "flow.branch", { "default:condition": false })] });
+    doc.graph.members!.push(N);
+    doc.graph.edges.push(link(read, "N", less, "a"), link(less, "out", loop, "condition"), link(read, "N", add, "a"), link(add, "out", write, "N"));
+    return doc;
+  };
+  // More than the default count in each build, and no more: a release counts the loop once a pass, the other two each of its three nodes.
+  const INSTRUMENTED = counting(340_000), STRIPPED = counting(1_000_500);
   const settings = async (bundleDebugger: boolean, project: { infiniteLoopDetection?: boolean; loopCount?: number }) => {
     const exported = await exportGame({ platform: "web", bundleDebugger, startupSceneGuid: "scene", scripts: [], renderSettings: normalizeRenderSettings(DEFAULT_RENDER_PROJECT_SETTINGS),
       assets: [{ guid: "scene", type: "Scene", sceneGuid: "scene", bytes: new Uint8Array([1]) }], playerFiles: new Map([["index.html", new TextEncoder().encode("<html></html>")]]), ...project });
@@ -64,11 +70,11 @@ describe("a loop that ends by itself after more passes than the default Loop Cou
   it.each([
     ["the default settings", {}, ["nfinite loop"]], ["a higher Loop Count", { loopCount: 5_000_000 }, []], ["Infinite Loop Detection off", { infiniteLoopDetection: false }, []],
   ])("comes to its end or not by %s, alike in Play, a build with the debugger and a release", async (_what, project, problems) => {
-    for (const [build, compile, options] of [["Play", {}, project], ["with the debugger", {}, await settings(true, project)], ["a release", RELEASE, await settings(false, project)]] as const) {
+    for (const [build, doc, compile, options] of [["Play", INSTRUMENTED, {}, project], ["with the debugger", INSTRUMENTED, {}, await settings(true, project)], ["a release", STRIPPED, RELEASE, await settings(false, project)]] as const) {
       const run = await ticks([doc], 1, compile, undefined, { options });
       expect([build, run.lines, run.problems]).toEqual([build, problems.length ? [] : ["0 DONE"], problems.map((text) => expect.stringContaining(text))]);
     }
-    // Three runs of a million passes each: a coverage run took 16 s for them, so the default 15 s is too short here.
+    // A million counted passes in each of three builds: a coverage run on a slow runner needs several times what a plain one does.
   }, 60_000);
 });
 

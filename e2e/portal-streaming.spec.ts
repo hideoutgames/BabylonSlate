@@ -5,7 +5,7 @@ import { createSceneStreamingActor, PROJECT_FILE, type SerializedActor, type Ser
 import { openMinimalTestProject } from "./minimal-project";
 import { openMainScene } from "./open-test-project";
 import { clickPlayAndWaitForOverlay, waitForPlayLoaded, waitForPreviewBuildBoot } from "./play";
-import { addScene, collectErrors, cube, expectThrough, placed, portal, projectWith } from "./portal-project";
+import { addScene, collectErrors, cube, expectThrough, linkPortal, placed, portal, projectWith } from "./portal-project";
 import { expectPlayRefusedUntilTrusted, trustProject } from "./project-trust";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
@@ -126,5 +126,35 @@ for (const host of HOSTS) test(`a door that a script linked into a streamed Scen
   await expect(overlay).toContainText("done", { timeout: 90_000 });
   expect((await overlay.innerText()).trim()).toBe("linked; first away true; first back; second away true; second back; closed true done;");
   await expectThrough(canvas, "Red", "last-image");
+  expect(errors).toEqual([]);
+});
+
+test("a Portal is linked in the Inspector with one of a streamed Scene, and the link and Link Back are one step each to undo and redo", async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  const files = await projectWith((camera) => [camera, portal("door", "Door", [0, 200, 0], [0, 0, 0], null), { ...stream("room", ROOM, "Room", 9000), name: "Room Stream" }]);
+  await addScene(files, ROOM, "Room", [portal("inner", "Inner Door", [0, 200, 0], [0, 0, 0], null)]);
+  await openMinimalTestProject(page, files);
+  await openMainScene(page);
+  await linkPortal(page, "door", /^Room Stream: Inner Door/);
+  const details = page.getByTestId("scene-details-panel"), back = details.getByRole("checkbox", { name: "Link Back" });
+  const undo = page.getByTestId("undo-document"), redo = page.getByTestId("redo-document");
+  /** What the Inspector shows: whether the door is linked, and Link Back where it has one. */
+  const shows = (linked: boolean, leadsBack?: boolean) => expect.poll(async () => [
+    await details.getByText("Room Stream: Inner Door").count(), await back.count() ? await back.isChecked() : undefined,
+  ]).toEqual([linked ? 1 : 0, leadsBack]);
+  await shows(true, true);
+  await back.click();
+  await shows(true, false);
+  await undo.click();
+  await shows(true, true);
+  await undo.click();
+  await shows(false);
+  await redo.click();
+  await shows(true, true);
+  await redo.click();
+  await shows(true, false);
+  // The other Portal is in another Scene, which the link leaves as it is.
+  await expect(page.getByTestId("editor-status-bar")).toContainText("1 Unsaved Document");
   expect(errors).toEqual([]);
 });

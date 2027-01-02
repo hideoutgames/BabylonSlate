@@ -82,7 +82,7 @@ function resolveTickInput(rt: RuntimeComposition, simDt: number, realDt: number)
   // Gestures and touch velocity follow real time: the frame's real length.
   rt.resolvedInput = rt.resolver.resolve(pending, simDt, realDt);
   // The Scene's side hears the same events through the input mode's gate.
-  rt.inputMode.resolve(pending, simDt, realDt);
+  rt.inputMode.resolve(pending, simDt, realDt, rt.admission.canTickScene());
   syncMouseLock(rt);
   rt.connectionBox.current = rt.resolvedInput.gamepadConnections;
   for (const connection of rt.resolvedInput.gamepadConnections) {

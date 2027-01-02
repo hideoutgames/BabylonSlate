@@ -1,5 +1,5 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete";
-import { codeBaseTicksOnPause, type CodeBaseMember } from "@haptic/object-model";
+import { codeBaseBeginsOnLoad, codeBaseTicksOnPause, type CodeBaseMember } from "@haptic/object-model";
 import { ScriptHost, type ScriptHostServices } from "@haptic/runtime";
 import { codeAncestorStub, codeBaseTicks, codeMemberSignature } from "./code-members";
 import type { CodeAncestor, CodeParentMembers } from "./code-override-completions";
@@ -26,6 +26,7 @@ export const CODE_TICK_MEMBERS: readonly Completion[] = [
 ];
 
 /** What a class of an actor or the Game Instance has besides: its Tick on Pause. */
+const CODE_BEGIN_ON_LOAD: Completion = { label: "beginPlayOnLoad", type: "property", detail: "whether beginPlay runs when Load Game makes the actor" };
 const CODE_TICK_ON_PAUSE: Completion = { label: "tickOnPause", type: "property", detail: "whether tick runs while the game is paused" };
 
 let contextMembers: readonly string[] | null = null;
@@ -133,7 +134,7 @@ export function codeCompletionSource(
       ...(analysis?.methods ?? []).map((method): Completion => ({ label: method.name, type: "method", boost: 10, apply: applyCall(method) })),
     ];
     const inherited = (parents?.ancestors ?? []).flatMap(ancestorCompletions);
-    const base = parents && codeBaseTicks(parents.members) ? [...CODE_BASE_MEMBERS, ...CODE_TICK_MEMBERS, ...(parents.engineBase && codeBaseTicksOnPause(parents.engineBase) ? [CODE_TICK_ON_PAUSE] : [])] : CODE_BASE_MEMBERS;
+    const base = parents && codeBaseTicks(parents.members) ? [...CODE_BASE_MEMBERS, ...CODE_TICK_MEMBERS, ...(parents.engineBase && codeBaseTicksOnPause(parents.engineBase) ? [CODE_TICK_ON_PAUSE] : []), ...(parents.engineBase && codeBaseBeginsOnLoad(parents.engineBase) ? [CODE_BEGIN_ON_LOAD] : [])] : CODE_BASE_MEMBERS;
     // The first of a name wins: the class's own, then the nearest ancestor's, then the base API's.
     const byLabel = new Map<string, Completion>();
     for (const option of [...own, ...inherited, ...base]) if (!byLabel.has(option.label)) byLabel.set(option.label, option);

@@ -544,7 +544,8 @@ export function* nodeApiBuilder(source: NodeRegistry, options: NodeApiOptions = 
     yield;
     const replacement = NODE_API_HANDWRITTEN_FOR[def.id];
     if (replacement) {
-      exclude(def, `Its field is set up in the node: use ${replacement} (hand-written), which takes the field's name.`);
+      exclude(def, def.id === "saveGame.isLoading" ? `It answers by the output that runs: use ${replacement} (hand-written), which returns a Bool.`
+        : `Its field is set up in the node: use ${replacement} (hand-written), which takes the field's name.`);
       continue;
     }
     const namespace = NODE_API_NAMESPACES[def.category];

@@ -1,4 +1,4 @@
-import { createDefaultScene, createSceneStreamingActor, parsePortalProperties, type PortalLink, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
+import { createDefaultScene, createSceneStreamingActor, parsePortalProperties, portalLinkValue, type PortalLink, type SerializedActor, type SerializedComponent, type SerializedScene } from "@haptic/core";
 import { engineScriptApiFor } from "@haptic/object-model";
 import { createDefaultMaterialDocument, type MaterialDocument } from "@haptic/shader-graph";
 import { actor, comp, instanceComponents, meshComp, SCENE_SAVE_ORDER, tfm, type FeatureTestContext, type Vec3 } from "./context";
@@ -16,8 +16,8 @@ import { m } from "./layout";
  * ever, and a Portal whose script closes, opens and links it anew with every Portal node.
  *
  * Rooms Two and Three each stream in a column with Auto Load: it arrives as the character comes into the room, and goes
- * once it has left. In Room Two a Portal on the back wall, ahead of the character as it comes in, leads into an alcove that is no more than its exit until it streams in, while
- * that Portal is in view or the character near it.
+ * once it has left. In Room Two a Portal on the back wall, ahead of the character as it comes in, leads into an alcove that streams in
+ * while that Portal is in view or the character near it: its Link to names the Portal in that Scene, which leads back.
  */
 const PORTAL_SCENE = "FT_Portals";
 const COLUMN_SCENE = "FT_PortalColumn", ALCOVE_SCENE = "FT_PortalAlcove";
@@ -324,11 +324,12 @@ export async function buildFeatureTestPortals(ctx: FeatureTestContext): Promise<
     Object.assign(streaming.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(1.5), 0], boundsSize: [m(1), m(3), m(1)], loadDistance: m(12), unloadDistance: m(16), unloadDelay: 1 });
     add({ ...streaming, name: `Column Stream ${name === "two" ? "Two" : "Three"}` });
   }
-  // Only the exit stands there until the alcove around it streams in.
+  // Nothing stands there until the alcove streams in, its own Portal included.
   const alcove = middle(-1), alcoveScene = await saveArrival(ctx, ALCOVE_SCENE, "FT_PortalAlcoveArrival", colors.FT_PortalRoomOne!, [0, 1.5, -5],
-    room("ft-portal-alcove-room", "Alcove", 0, colors.FT_PortalRoomThree!));
-  add(portal("ft-portal-alcove", "Alcove Portal", [middle(1) - 2.3, half, -ROOM_DEPTH + 0.02], "ft-portal-alcove-exit", { rotationDeg: [0, 180, 0] }));
-  add(portal("ft-portal-alcove-exit", "Alcove Exit", [alcove, half, 0], "ft-portal-alcove"));
+    [...room("ft-portal-alcove-room", "Alcove", 0, colors.FT_PortalRoomThree!), portal("ft-portal-alcove-exit", "Alcove Exit", [0, half, 0], null)]);
+  add(portal("ft-portal-alcove", "Alcove Portal", [middle(1) - 2.3, half, -ROOM_DEPTH + 0.02], null, {
+    rotationDeg: [0, 180, 0], properties: { linkTo: portalLinkValue({ streamingActorId: "ft-portal-stream-alcove", actorId: "ft-portal-alcove-exit", componentId: surfaceOf("ft-portal-alcove-exit") }), linkBack: true },
+  }));
   const alcoveStream = createSceneStreamingActor("ft-portal-stream-alcove", alcoveScene, ALCOVE_SCENE, tfm([alcove, 0, 0]));
   Object.assign(alcoveStream.components[0]!.properties, { autoLoad: true, boundsCenter: [0, m(ROOM_HEIGHT / 2), m(-ROOM_DEPTH / 2)], boundsSize: [m(ROOM_WIDTH + 1), m(ROOM_HEIGHT + 1), m(ROOM_DEPTH + 1)], loadDistance: m(8), unloadDistance: m(10), unloadDelay: 1 });
   add({ ...alcoveStream, name: "Alcove Stream" });

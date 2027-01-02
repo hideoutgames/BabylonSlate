@@ -120,6 +120,11 @@ export class ScriptRuntime {
   /** Class id → asset guid, for on-demand Class asset preparation. */
   get classAssetGuids(): ReadonlyMap<string, string> { return this.classGuids; }
 
+  /** Classes that the game did not hold as it started (`GameClasses.ofScene`). */
+  admitClasses(classes: ReadonlyArray<readonly [classId: string, guid: string]>): void {
+    for (const [classId, guid] of classes) this.classGuids.set(classId, guid);
+  }
+
   classAssetGuid(classId: string): string | undefined {
     return this.classGuids.get(classId);
   }

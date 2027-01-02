@@ -95,8 +95,12 @@ const scene = (playerId: string): SerializedScene => ({
   ],
 });
 
-/** A Play session with the Player in the Scene and a Menu layer whose actor has a 2D Button that can take focus. */
-async function play() {
+/**
+ * A Play session with the Player in the Scene and a Menu layer whose actor has a 2D Button that can take focus. With
+ * `loading` the Scene waits for the host to show it (`shown`), as in Play and a package, and a Game Instance and a Game
+ * Subsystem log the pads they hear of as `session` and `subsystem`.
+ */
+async function play({ loading = false } = {}) {
   const commands: CommandMessage[] = [];
   const menu = createDefaultSceneLayer();
   menu.actors = [createActor("menu", "Menu", {
@@ -110,10 +114,15 @@ async function play() {
   })];
   const runtime = createInProcessRuntime({
     seed: 1, preferSoftwarePhysics: true, dt: 1 / 60, inputAssets,
-    playScene: scene("player"), playSceneGuid: "first", sceneLibrary: { next: scene("next-player") }, sceneLayerLibrary: { menu },
+    deferSceneModelsReady: loading, ...(loading ? { gameInstanceClass: "Session" } : {}), playScene: scene("player"), playSceneGuid: "first", sceneLibrary: { next: scene("next-player") }, sceneLayerLibrary: { menu },
     onCommand: (command) => commands.push(command),
   });
+  const hearsPads = (classId: string, parentClassId: string, side: string) => ({
+    assetGuid: `${classId}.class`, classId, parentClassId, anchors: [], entryPoints: [{ name: "onTick", event: "onTick", isAsync: false }],
+    source: `export function onTick(ctx) { for (const { gamepadIndex, connected } of ctx.gamepadConnections ?? []) ctx.log("log", "${side}-pad-" + (connected ? "on" : "off"), String(gamepadIndex)); }`,
+  });
   await runtime.loadScripts([
+    ...(loading ? [hearsPads("Session", "GameInstance", "session"), hearsPads("Lobby", "GameSubsystem", "subsystem")] : []),
     compileClassScript({ registry, classId: "Player", graph: inputGraph("scene") }),
     compileClassScript({ registry, classId: "Menu", parentClassId: "SceneLayerActor", graph: inputGraph("layer") }),
     {
@@ -142,7 +151,7 @@ async function play() {
   /** The log lines (`category:message`) since the last call. */
   const lines = () => {
     const out = commands.slice(seen).flatMap((command) =>
-      command.type === "log" && /^(scene|layer|mode|probe)/.test(command.category ?? "")
+      command.type === "log" && /^(scene|layer|mode|probe|session|subsystem)/.test(command.category ?? "")
         ? [`${command.category}:${command.message}`] : []);
     seen = commands.length;
     return out;
@@ -163,7 +172,15 @@ async function play() {
   const press = () => {
     for (const event of ["onPressStart", "onPressEnd"] as const) runtime.applySceneLayerPointer({ type: "sceneLayerPointer", layerId: layer.guid, actorGuid: menuActor.guid, componentId: "button", event });
   };
-  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, press, probe, axes };
+  /** The host shows the layers and the Scene that it was told of. */
+  const shown = (what: "sceneLayerRealized" | "sceneRealized") => {
+    for (const command of commands) {
+      if (command.type !== what) continue;
+      if (command.type === "sceneRealized") runtime.notifySceneModelsReady(command.sceneAssetGuid, command.sceneLoadId);
+      else if (command.type === "sceneLayerRealized") runtime.notifySceneLayerReady(command.layerId, command.layerLoadId);
+    }
+  };
+  return { runtime, commands, layer, player, menuActor, button, above, lines, step, call, poll, press, probe, axes, shown };
 }
 
 const space = (phase: "down" | "up") => ({ kind: "key", code: "Space", phase });
@@ -496,6 +513,45 @@ describe("Set Input Mode", () => {
       run.runtime.stop();
     }
   });
+
+  it("tells a Scene that has loaded of the gamepads that came meanwhile, while a Scene Layer and the Game Instance hear each one at once", async () => {
+    const run = await play({ loading: true });
+    const pads = () => run.lines().filter((line) => line.includes("-pad-")).sort();
+    const heardBy = (sides: readonly string[], what: string) => sides.map((side) => `${side}-pad-${what}`);
+    const ALL = ["layer", "scene", "session", "subsystem"], RUNNING = ["layer", "session", "subsystem"];
+    try {
+      run.shown("sceneLayerRealized");
+      // Pad 0 is there from the first frame, pad 1 comes and goes while the Scene loads.
+      run.step(pad(0), pad(1));
+      run.step({ kind: "gamepadDisconnect", gamepadIndex: 1 });
+      expect(pads()).toEqual([...heardBy(RUNNING, "on:0"), ...heardBy(RUNNING, "on:1"), ...heardBy(RUNNING, "off:1")].sort());
+      run.shown("sceneRealized");
+      run.step();
+      run.step();
+      expect(pads()).toEqual(["scene-pad-on:0"]);
+      // From then on all hear the same.
+      run.step(pad(2));
+      expect(pads()).toEqual(heardBy(ALL, "on:2"));
+      run.step({ kind: "gamepadDisconnect", gamepadIndex: 2 });
+      expect(pads()).toEqual(heardBy(ALL, "off:2"));
+
+      // The next Scene hears of pad 1, which connects while it loads, and of pad 3, which goes, not of pad 0, which the game knows.
+      run.step(pad(3));
+      expect(pads()).toEqual(heardBy(ALL, "on:3"));
+      run.call("Next");
+      run.step();
+      run.step(pad(1), { kind: "gamepadDisconnect", gamepadIndex: 3 });
+      expect(pads()).toEqual([...heardBy(RUNNING, "on:1"), ...heardBy(RUNNING, "off:3")].sort());
+      run.shown("sceneRealized");
+      run.step();
+      run.step();
+      expect(run.runtime.getWorld().findActor("next-player")).toBeDefined();
+      expect(pads()).toEqual(["scene-pad-off:3", "scene-pad-on:1"]);
+    } finally {
+      run.runtime.stop();
+    }
+  });
+
   it("keeps a direction held when Scene Only ends from focus navigation until released, while a fresh Activate works at once on what has the focus", async () => {
     const run = await play();
     const arrow = (phase: "down" | "up") => key("ArrowUp", phase);

@@ -27,6 +27,8 @@ export const DYNAMIC_NAVMESH = {
   stepsPerTick: 2,
   /** Tiles around each agent and the player, in every direction, that are built before the Scene is shown. */
   startRings: 1,
+  /** Made-up tiles that are built and thrown away before the first Scene is shown (`DynamicNavMesh.warmUp`): more make loading longer and the first ticks no shorter. */
+  warmTiles: 8,
   /** Actors that came at once are counted in no faster than this, so that a large streamed Scene is no hitch. */
   actorsPerStep: 16,
   /** An actor or NavMesh Blocker that moves counts where it last rested until it has stood still this many steps. */

@@ -3,6 +3,7 @@ import { createActor, createDefaultScene } from "@haptic/core";
 import type { CommandMessage } from "@haptic/bridge";
 import { Actor } from "@haptic/object-model";
 import { createInProcessRuntime } from "./driver";
+import type { RuntimeDriverOptions } from "./driver-types";
 import { ScriptHost, type CompiledScript, type ScriptHostServices } from "./script-host";
 
 const flush = async () => { for (let index = 0; index < 12; index++) await Promise.resolve(); };
@@ -13,11 +14,11 @@ function loader(source: string): CompiledScript {
 }
 
 /** One Loader actor whose Begin Play runs `source`; the Class catalog makes the host demand-driven. */
-async function start(source: string, classAssetGuids: Record<string, string> = {}) {
+async function start(source: string, classAssetGuids: Record<string, string> = {}, options: Partial<RuntimeDriverOptions> = {}) {
   const commands: CommandMessage[] = [];
   const runtime = createInProcessRuntime({ seed: 1, preferSoftwarePhysics: true, sessionGeneration: 1,
     playScene: { ...createDefaultScene(), actors: [createActor("actor", "Actor", { classId: "Loader" })] }, playSceneGuid: "root",
-    classAssetGuids: { Loader: "loader-script", ...classAssetGuids }, onCommand: command => commands.push(command) });
+    classAssetGuids: { Loader: "loader-script", ...classAssetGuids }, onCommand: command => commands.push(command), ...options });
   await runtime.loadScripts([loader(source)]);
   await runtime.realizePlayWorld();
   runtime.start();
@@ -244,6 +245,34 @@ describe("script load handles in a running session", () => {
       expect(actor.getVariable("missing")).toEqual(["Failed", "Class Nowhere is missing from the asset catalog; choose a Class from this project"]);
       expect(actor.getVariable("engine")).toBe("Loaded");
       expect(requests(commands)).toHaveLength(1);
+    } finally { runtime.stop(); }
+  });
+
+  it("a Scene that Play enters by its name brings the Classes it refers to, through others and their parents, and no others", async () => {
+    const entry = (guid: string, type: string, dependencies: string[] = [], parentClass?: string) => ({ guid, name: guid, type, path: `assets/${guid}.hasset`, dependencies, requiredDependencies: [], ...(parentClass ? { parentClass } : {}) });
+    const { runtime, commands } = await start("export async function begin() {}", { Bat: "bat", Cave: "roost", Wing: "wing", Crate: "crate" }, {
+      assetCatalog: [entry("loader-script", "Class")], unpackagedAssetCatalog: [entry("cave", "Scene", ["roost", "gone"]), entry("roost", "Class", ["bat"]), entry("bat", "Class", ["cave"], "Wing"), entry("wing", "Class"), entry("crate", "Class")],
+      acquireScene: async () => ({ scene: { ...createDefaultScene(), actors: [createActor("bats", "Bats", { classId: "Actor" })] }, release: () => {} }),
+    });
+    try {
+      const known = () => ["Bat", "Cave", "Wing", "Crate"].filter((classId) => (runtime as unknown as { scriptRuntime: { classAssetGuid(id: string): string | undefined } }).scriptRuntime.classAssetGuid(classId));
+      expect(known()).toEqual([]);
+      await runtime.changeSceneAsync("cave");
+      expect(known()).toEqual(["Bat", "Cave", "Wing"]);
+      expect(commands.filter((command) => command.type === "diagnostic")).toEqual([]);
+    } finally { runtime.stop(); }
+  });
+
+  it("a Class of the project that the game's asset catalog does not hold is missing, as in a package, and asks the host for nothing", async () => {
+    const { runtime, commands, actor } = await start(`export async function begin(ctx) {
+      const told = async (run) => { try { return String(await run()); } catch (error) { return error.message; } };
+      ctx.$setVariable("told", [await told(() => ctx.spawnActorAsync("Crate")), await told(() => ctx.beginDeferredSpawnActorAsync("Crate")),
+        (await ctx.waitForAssetLoad(ctx.requestClassLoad("Crate"))).errorMessage]);
+    }`, { Crate: "crate-script" }, { assetCatalog: [{ guid: "loader-script", name: "Loader", type: "Class", path: "assets/Loader.hasset", dependencies: [], requiredDependencies: [] }] });
+    try {
+      const missing = "Class Crate is missing from the asset catalog";
+      await vi.waitFor(() => expect(actor.getVariable("told")).toEqual([missing, missing, `${missing}; choose a Class from this project`]));
+      expect(requests(commands)).toEqual([]);
     } finally { runtime.stop(); }
   });
 });

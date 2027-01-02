@@ -3,7 +3,7 @@ import { cookComplexCollisionMesh, createDefaultTilemapPayload, encodeGlbJsonBin
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type CollisionTriangleMesh, type SerializedActor, type SerializedScene } from "@haptic/core";
 import { navMeshDebugPrimitives, type NavigationBackend } from "@haptic/navigation";
-import { DYNAMIC_NAVMESH } from "@haptic/navigation/dynamic";
+import { DYNAMIC_NAVMESH, DynamicNavMesh } from "@haptic/navigation/dynamic";
 import { createInProcessRuntime } from "./driver";
 import type { NavigationGround } from "./navigation-ground";
 import type { RuntimeNavigation } from "./runtime-navigation";
@@ -87,6 +87,17 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     const gathered = vi.spyOn(mesh.demand, "clear"), built = vi.spyOn(mesh, "build");
     game.tick(20);
     expect([mesh.built, gathered.mock.calls.length, built.mock.calls.length]).toEqual([100, 0, 0]);
+    game.runtime.stop();
+  });
+
+  it("has first use over before the Scene is shown, and never again", async () => {
+    const warmed = vi.spyOn(DynamicNavMesh.prototype, "warmUp");
+    const game = await play([navMesh(), floor("floor", 0, 0, 20 * M, 20 * M)]);
+    expect(warmed).toHaveBeenCalledTimes(1);
+    expect(warmed.mock.results[0]!.value.next().done).toBe(true);
+    game.settle();
+    expect(warmed).toHaveBeenCalledTimes(1);
+    warmed.mockRestore();
     game.runtime.stop();
   });
 
@@ -318,6 +329,22 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     for (let tick = 0; tick < 30; tick++) { send(0); game.tick(1); }
     expect(routes.mock.calls.length).toBeLessThanOrEqual(200);
     game.runtime.stop();
+  }, 30_000);
+
+  it("sends Play's Show Navmesh the same ground at the same game time at 30, 60 and 120 frames a second", async () => {
+    const shown = async (frames: number) => {
+      const sent: number[] = [];
+      let time = 0;
+      const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => { if (command.type === "setShowNav" && command.navmesh) sent.push(Math.round(time * 10) / 10); }, playSceneGuid: "level",
+        playScene: { name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [], actors: [navMesh(), floor("floor", 0, 0, 200 * M, 200 * M)] } });
+      runtime.start();
+      await runtime.realizePlayWorld();
+      runtime.executeConsoleCommand("shownav");
+      for (let frame = 1; frame <= 3.5 * frames; frame++) { time = frame / frames; runtime.frame(1 / frames); }
+      runtime.stop();
+      return sent;
+    };
+    for (const frames of [30, 60, 120]) expect(await shown(frames), `${frames}`).toEqual([0, 1, 2, 3]);
   }, 30_000);
 
   it("draws the ground there is in Play's Show Navmesh, not a stored bake, and again when more was built", async () => {

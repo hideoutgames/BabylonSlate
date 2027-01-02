@@ -63,6 +63,8 @@ export type ComponentPropertyContext = {
   onPickAsset: (request: AssetPickRequest) => void;
   actorLabel?: (actorId: string) => string | undefined;
   actorComponents?: (actorId: string) => readonly SerializedComponent[];
+  /** The Scenes that the open Scene's Scene Streaming actors stream, for a Portal linked into one. */
+  streamedPortals?: import("./portal-links").StreamedPortalLookup;
   /**
    * The axes a Scene Layer slot sizes a component through its own properties, with its laid-out size
    * (`componentLayoutAxes`): those rows show the laid-out size, disabled. Omitted outside Scene Layer layout.

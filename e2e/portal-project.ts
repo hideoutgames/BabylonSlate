@@ -10,8 +10,8 @@ import {
 import { createDefaultMaterialDocument } from "../packages/shader-graph/src/document";
 
 export type Vec = [number, number, number];
-const COLORS = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], Grey: [0.35, 0.35, 0.35], White: [0.9, 0.9, 0.9], Magenta: [1, 0, 1] } as const;
-type ColorName = keyof typeof COLORS;
+export const COLORS = { Red: [1, 0, 0], Green: [0, 1, 0], Blue: [0, 0, 1], Grey: [0.35, 0.35, 0.35], White: [0.9, 0.9, 0.9], Magenta: [1, 0, 1] } as const;
+export type ColorName = keyof typeof COLORS;
 export const materialGuid = (color: ColorName) => `00000000-0000-4000-8000-00000000005${Object.keys(COLORS).indexOf(color)}`;
 
 export const placed = (position: Vec, rotation: Vec = [0, 0, 0], scale: Vec = [1, 1, 1]) =>
@@ -58,8 +58,9 @@ function gaugeMaterial() {
   return doc;
 }
 
-export async function projectWith(actors: (camera: SerializedActor) => SerializedActor[]): Promise<Map<string, Uint8Array>> {
-  const files = await minimalProjectFiles();
+/** The Materials of `COLORS`, unlit, and the gauge, by path. */
+export async function colorFiles(): Promise<Map<string, Uint8Array>> {
+  const files = new Map<string, Uint8Array>();
   files.set("assets/Gauge.material.hasset", await encodeAssetDocument({
     guid: GAUGE, type: "Material", name: "Gauge", version: MATERIAL_PAYLOAD_VERSION, payload: gaugeMaterial() as unknown as Record<string, unknown>,
   }));
@@ -71,6 +72,12 @@ export async function projectWith(actors: (camera: SerializedActor) => Serialize
       guid: materialGuid(name as ColorName), type: "Material", name, version: MATERIAL_PAYLOAD_VERSION, payload: material as unknown as Record<string, unknown>,
     }));
   }
+  return files;
+}
+
+export async function projectWith(actors: (camera: SerializedActor) => SerializedActor[]): Promise<Map<string, Uint8Array>> {
+  const files = await minimalProjectFiles();
+  for (const [path, bytes] of await colorFiles()) files.set(path, bytes);
   const sceneFile = files.get(MAIN_SCENE_FILE)!;
   const decoded = await decodeAssetDocument(sceneFile);
   const scene = decoded.payload as unknown as SerializedScene;
@@ -147,4 +154,13 @@ export async function addScene(files: Map<string, Uint8Array>, guid: string, nam
   }, { dependencies: Object.keys(COLORS).map((color) => materialGuid(color as ColorName)) }));
   const main = files.get(MAIN_SCENE_FILE)!;
   files.set(MAIN_SCENE_FILE, await encodeAssetDocument(await decodeAssetDocument(main), { dependencies: [...readHassetHeader(main).dependencies, guid] }));
+}
+
+/** Opens the Link to picker of the actor `id`'s Portal in the Inspector and takes `option`. */
+export async function linkPortal(page: Page, id: string, option: RegExp): Promise<void> {
+  await page.getByTestId(`tree-row-actor:${id}`).click();
+  await page.getByRole("button", { name: /^Link to/ }).or(page.getByTestId(`property-component-${id}-surface-linkTo`)).first().click();
+  const picker = page.getByTestId("details-portal-link-picker");
+  await picker.getByRole("option", { name: option }).click();
+  await expect(picker).toBeHidden();
 }

@@ -4,7 +4,6 @@ import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import type { BaseTexture } from "@babylonjs/core/Materials/Textures/baseTexture";
 import type { CubeTexture } from "@babylonjs/core/Materials/Textures/cubeTexture";
 import type { Texture } from "@babylonjs/core/Materials/Textures/texture";
-import type { BoundingInfo } from "@babylonjs/core/Culling/boundingInfo";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -57,6 +56,7 @@ import { setSpriteTint } from "./sprite-tint";
 import { isSorted2DVisual, setSceneCoverPlanner, SpriteCoverPlan, type CoverVisual, type DrawnCoverPlan } from "./sprite-cover-order";
 import { setUnlitMaterial, type UnlitBinding, type UnlitMaterialKey } from "./unlit-material";
 import { UNLIT_TEXEL_WHOLE, unlitTexelGrid, updateUnlitBinding } from "./unlit-material-blocks";
+import { writeBoundingInfo } from "./write-bounding-info";
 
 export { batchedSpriteOf, isBatchedSpriteRoot, worldSpriteBounds };
 export type { BaseBatchedSpriteHandle as BatchedSpriteHandle };
@@ -270,20 +270,6 @@ const NO_SPLITTERS: AbstractMesh[] = [];
 /** The change of a batch's `binding`; null between changes. */
 const boundTexture: { texture: BaseTexture | null } = { texture: null };
 
-/**
- * `BoundingInfo.reConstruct`, which has a function give its sphere the distance of the corners: an object for the number
- * and one for its square, wherever V8 does not inline it, and each copy takes other bounds as covers come and go.
- */
-function writeBoundingInfo({ boundingBox: box, boundingSphere: sphere }: BoundingInfo, min: Vector3, max: Vector3, world: Matrix): void {
-  box.reConstruct(min, max, world);
-  sphere.minimum.copyFrom(min);
-  sphere.maximum.copyFrom(max);
-  sphere.center.copyFrom(box.center);
-  const x = max.x - min.x, y = max.y - min.y, z = max.z - min.z;
-  sphere.radius = Math.sqrt(x * x + y * y + z * z) * 0.5;
-  sphere._update(world);
-}
-
 function keepsUvs(texture: BaseTexture): boolean {
   const matrix = texture.getTextureMatrix();
   return matrix.isIdentityAs3x2() || matrix.isIdentity();
@@ -394,6 +380,23 @@ function blends(mesh: AbstractMesh): boolean {
   return mesh.isVisible && mesh.visibility > 0 && mesh.material?.needAlphaBlendingForMesh(mesh) === true && mesh.isEnabled();
 }
 
+/** Batches that draw nothing, the last one put back taken first. It keeps its room: an array that `pop` empties gives it up, and the next one put back makes it anew. */
+class BatchPool {
+  private readonly batches: (SpriteBatch | null)[] = [];
+  count = 0;
+
+  put(batch: SpriteBatch): void {
+    this.batches[this.count++] = batch;
+  }
+
+  take(): SpriteBatch | null {
+    if (this.count === 0) return null;
+    const batch = this.batches[--this.count]!;
+    this.batches[this.count] = null;
+    return batch;
+  }
+}
+
 /**
  * Per-scene persistent thin-instanced sprite batcher.
  */
@@ -407,8 +410,8 @@ export class WorldSpriteBatcher {
   private readonly dirtyBuckets: CutoutBucket[] = [];
   private readonly queuedBatches: (SpriteBatch | null)[] = [];
   private queuedBatchCount = 0;
-  private readonly freeNormal: SpriteBatch[] = [];
-  private readonly freeMirrored: SpriteBatch[] = [];
+  private readonly freeNormal = new BatchPool();
+  private readonly freeMirrored = new BatchPool();
   /** See-through layers, each in a batch of its own. */
   private readonly alone: Layer[] = [];
   /** Sorted 2D meshes this batcher does not draw (tilemaps, ejected sprites), as the last scan found them. */
@@ -488,7 +491,7 @@ export class WorldSpriteBatcher {
     return {
       sprites: this.spriteCount,
       batches: this.activeBatchCount,
-      poolSize: this.activeBatchCount + this.freeNormal.length + this.freeMirrored.length,
+      poolSize: this.activeBatchCount + this.freeNormal.count + this.freeMirrored.count,
       atlasImages: atlasCounts.images,
       atlasDrawn: atlasCounts.drawn,
       bufferUploads: this.bufferUploads,
@@ -934,8 +937,6 @@ export class WorldSpriteBatcher {
     for (const byAlpha of this.buckets.values()) {
       for (const bucket of byAlpha.values()) for (const batch of bucket.batches) batch.mesh.dispose(false, false);
     }
-    for (const batch of this.freeNormal) batch.mesh.dispose(false, false);
-    for (const batch of this.freeMirrored) batch.mesh.dispose(false, false);
     this.buckets.clear();
     this.alone.length = 0;
     for (const batch of this.copies) batch.mesh.dispose(false, false);
@@ -943,8 +944,7 @@ export class WorldSpriteBatcher {
     this.others.length = 0;
     this.cover.clear();
     setSceneCoverPlanner(this.scene, null);
-    this.freeNormal.length = 0;
-    this.freeMirrored.length = 0;
+    for (const pool of [this.freeNormal, this.freeMirrored]) for (let batch = pool.take(); batch; batch = pool.take()) batch.mesh.dispose(false, false);
     this.atlas?.dispose();
     this.atlas = null;
     if (batchers.get(this.scene) === this) batchers.delete(this.scene);
@@ -1460,8 +1460,7 @@ export class WorldSpriteBatcher {
   }
 
   private acquireBatch(mirrored: boolean): SpriteBatch {
-    const pool = mirrored ? this.freeMirrored : this.freeNormal;
-    const pooled = pool.pop();
+    const pooled = (mirrored ? this.freeMirrored : this.freeNormal).take();
     if (pooled) {
       pooled.claim = 0;
       return pooled;
@@ -1552,7 +1551,7 @@ export class WorldSpriteBatcher {
     // The mesh keeps its Material, which a next use of the same lighting draws with.
     batch.boundBlend = null;
     findSceneReflectionProbes(this.scene)?.forget(batch.mesh);
-    (batch.mirrored ? this.freeMirrored : this.freeNormal).push(batch);
+    (batch.mirrored ? this.freeMirrored : this.freeNormal).put(batch);
   }
 
   private queueBatch(batch: SpriteBatch): void {

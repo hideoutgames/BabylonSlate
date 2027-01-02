@@ -348,6 +348,30 @@ it("offers a Portal every other Portal of the scene, itself and none", () => {
   ]);
 });
 
+it("links a Portal into a streamed Scene, which then has a Link Back", () => {
+  const stored = { $sceneValue: "streamedReference", streamingActorId: "cave", streamedActor: "door", streamedComponent: "opening" };
+  const opening = { id: "opening", classId: "PortalComponent", properties: {} }, portal = (linkTo: unknown) => ({ ...opening, properties: { ...defaultPropertiesFor("PortalComponent"), linkTo } });
+  const source = { streamingActorId: "cave", name: "Cave Stream", actors: [{ id: "door", components: [opening] }, { id: "crate", components: [] }], names: new Map([["door", "Door"]]) };
+  const rowsWith = (streamedPortals: ComponentPropertyContext["streamedPortals"], linkTo: unknown = stored) => {
+    const { rows, update } = rowsFor(portal(linkTo), { onPickActor: () => {}, streamedPortals });
+    return { rows, update, label: (rows.find((row) => row.label === "Link to") as Extract<PropertyRow, { kind: "asset" }>).displayLabel };
+  };
+  expect(rowsWith(() => source).label).toBe("Cave Stream: Door");
+  expect(rowsWith(() => "reading").label).toBe("Reading Scene");
+  expect(rowsWith(() => null).label).toBe("Missing Portal");
+  expect(rowsWith(() => ({ ...source, actors: [] })).label).toBe("Missing Portal");
+  const { rows, update } = rowsWith(() => source), back = rows.find((row) => row.label === "Link Back");
+  if (back?.kind !== "boolean") throw new Error("Missing Link Back");
+  expect(back.value).toBe(true);
+  back.onChange(false);
+  expect(update).toHaveBeenCalledWith("linkBack", false);
+  expect(rowsWith(() => source, null).rows.some((row) => row.label === "Link Back")).toBe(false);
+
+  const items = portalLinkItems([{ id: "hall", components: [opening] }], new Map([["hall", "Hall"]]), { actorId: "hall", componentId: "opening" }, [source]);
+  expect(items.map(({ label, group }) => [label, group])).toEqual([["None", undefined], ["Self", undefined], ["Cave Stream: Door", "Portals in Streamed Scenes"]]);
+  expect(portalLinkFromId(items[2]!.id)).toEqual({ streamingActorId: "cave", actorId: "door", componentId: "opening" });
+});
+
 it("edits a Mirror's Update Rate", () => {
   const { rows, update } = rowsFor({ id: "mirror", classId: "MirrorComponent", properties: defaultPropertiesFor("MirrorComponent") });
   const rate = rows.find((row) => row.label === "Update Rate");

@@ -51,7 +51,7 @@ const EDITOR_TOOL_HAS = [
 
 type NeedsGame =
   // Save Games, the game's own objects, its clock, and work the simulation or its tick finishes.
-  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "newGame" | "saveGame" | "loadGame" | "listSaves" | "deleteSave"
+  | "getSaveData" | "getSaveField" | "setSaveField" | "saveGameFieldNamed" | "newGame" | "saveGame" | "loadGame" | "isLoading" | "listSaves" | "deleteSave"
   | "registerSaveActor" | "registerSaveMigration" | "getSaveMigrationField" | "setSaveMigrationField"
   | "createObject" | "$createObject" | "collectGarbage" | "getSubsystem" | "getGameInstance" | "callInterface" | "callGlobalEvent"
   | "getDeltaSeconds" | "getFrameCount" | "getGameTimeSeconds" | "getRealTimeSeconds" | "getFramesPerSecond" | "getTimeDilation" | "setTimeDilation"

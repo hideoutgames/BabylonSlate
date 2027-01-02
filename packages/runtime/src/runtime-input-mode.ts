@@ -3,7 +3,7 @@ import {
   type DeviceMotionState, type InputKey, type InputMode, type InputTypeValue, type InputValueState, type TouchInput,
 } from "@haptic/core";
 import { InputResolver, InputSideGate, type HeldControls, type RawInputEvent, type ResolvedInputTick } from "@haptic/input";
-import { Actor, ActorComponent, SceneLayer, type EngineObject } from "@haptic/object-model";
+import { Actor, ActorComponent, type EngineObject, GameInstance, GameSubsystem, SceneLayer } from "@haptic/object-model";
 
 /** Which side of the input mode an object is on: a Scene Layer's (the layer, its actors and their components) or the Scene's (everything else). */
 export type InputSide = "scene" | "layers";
@@ -15,10 +15,14 @@ export function inputSideOf(owner: EngineObject | null | undefined): InputSide {
   return "scene";
 }
 
+/** Whether `owner` ticks while the Scene loads, though it is on the Scene's side: the Game Instance and its Game Subsystems. */
+const outlivesScenes = (owner: EngineObject | null | undefined): boolean => owner instanceof GameInstance || owner instanceof GameSubsystem;
+
 const NO_TOUCHES: readonly TouchInput[] = Object.freeze([]);
 const NO_KEYS: readonly InputKey[] = Object.freeze([]);
 const NO_EVENTS: readonly RawInputEvent[] = Object.freeze([]);
 const IDLE_CURSOR = Object.freeze({ x: 0, y: 0, pressed: false });
+const NO_CONNECTIONS: GamepadConnections = Object.freeze([]);
 const NOTHING_HELD: HeldControls = Object.freeze({ keys: [], pointers: [], pads: [], padButtons: [], padAxes: [], touchAxes: [], motion: false });
 /**
  * One side's input as the objects that do not tick on pause hear it, from the tick Set Game Paused pauses the game until
@@ -93,6 +97,10 @@ export class RuntimeInputMode {
   /** The Scene's side's resolver: the session resolver's bindings, fed through `gate`. */
   private readonly scene: InputResolver;
   private sceneTick: ResolvedInputTick;
+  /** The pads the Scene's side was told of, and whether others came or went since while the Scene loads and nothing on it hears. */
+  private readonly toldPads = new Set<number>();
+  private padsUntold = false;
+  private sceneConnections: GamepadConnections = NO_CONNECTIONS;
   /** What a switch has the Scene's resolver take before this tick's events: releases, or the pads as they stand. */
   private switchEvents: readonly RawInputEvent[] = NO_EVENTS;
   /** The same gate for Scene Layer controls' focus navigation, which Scene Only silences (`controlEvents`). */
@@ -163,8 +171,11 @@ export class RuntimeInputMode {
     } else this.pausable = { scene: new PausableInput(this.scene, this.sceneTick), layers: new PausableInput(this.device, deviceTick) };
   }
 
-  /** Resolves the Scene's side's input for the tick from the events the session resolver took. */
-  resolve(events: readonly RawInputEvent[], deltaSeconds: number, inputSeconds: number): void {
+  /**
+   * Resolves the Scene's side's input for the tick from the events the session resolver took. `sceneRuns`: its objects
+   * tick, which they do not while the Scene loads.
+   */
+  resolve(events: readonly RawInputEvent[], deltaSeconds: number, inputSeconds: number, sceneRuns: boolean): void {
     // From the tick after the one that let go of the last control held as the pause ended: that one is not heard.
     if (this.pausable?.scene.settled && this.pausable.layers.settled) this.pausable = null;
     const passed = this.gate.filter(events);
@@ -172,6 +183,7 @@ export class RuntimeInputMode {
     this.switchEvents = NO_EVENTS;
     const sceneEvents = switched.length > 0 ? [...switched, ...passed] : passed;
     this.sceneTick = this.scene.resolve(sceneEvents, deltaSeconds, inputSeconds);
+    this.sceneConnections = this.connectionsToTell(sceneRuns);
     if (this.pausable) {
       this.pausable.scene.resolve(sceneEvents, deltaSeconds, inputSeconds);
       this.pausable.layers.resolve(events, deltaSeconds, inputSeconds);
@@ -179,6 +191,28 @@ export class RuntimeInputMode {
     const controls = this.controlsGate.filter(events);
     this.controls = this.controlsSwitchEvents.length > 0 ? [...this.controlsSwitchEvents, ...controls] : controls;
     this.controlsSwitchEvents = NO_EVENTS;
+  }
+
+  /** A pad connects once: what came or went while the Scene loaded is told on the first tick that runs it, as it stands by then. */
+  private connectionsToTell(sceneRuns: boolean): GamepadConnections {
+    let connections: GamepadConnections = this.sceneTick.gamepadConnections;
+    if (!sceneRuns) {
+      if (connections.length > 0) this.padsUntold = true;
+      return NO_CONNECTIONS;
+    }
+    if (this.padsUntold) {
+      this.padsUntold = false;
+      const { pads } = this.scene.heldControls();
+      connections = [
+        ...[...this.toldPads].filter((pad) => !pads.includes(pad)).map((gamepadIndex) => ({ gamepadIndex, connected: false })),
+        ...pads.filter((pad) => !this.toldPads.has(pad)).map((gamepadIndex) => ({ gamepadIndex, connected: true })),
+      ];
+    }
+    for (const { gamepadIndex, connected } of connections) {
+      if (connected) this.toldPads.add(gamepadIndex);
+      else this.toldPads.delete(gamepadIndex);
+    }
+    return connections;
   }
 
   /**
@@ -197,6 +231,9 @@ export class RuntimeInputMode {
     this.controlsSwitchEvents = NO_EVENTS;
     this.controls = NO_EVENTS;
     this.sceneTick = this.scene.reset();
+    this.toldPads.clear();
+    this.padsUntold = false;
+    this.sceneConnections = NO_CONNECTIONS;
     this.pausable?.scene.reset();
     this.pausable?.layers.reset();
   }
@@ -269,9 +306,12 @@ export class RuntimeInputMode {
     return tick ? { ...tick.deviceMotion, available: motion.available } : motion;
   }
 
-  /** The pads that came or went this tick for `owner`, given the device's: the Scene's side hears none without input. */
+  /** The pads that came or went this tick for `owner`, given the device's: the Scene's side hears none without input, or while it loads. */
   gamepadConnections(owner: EngineObject | null | undefined, connections: GamepadConnections): GamepadConnections {
-    return this.tickOf(owner)?.gamepadConnections ?? connections;
+    const paused = this.pausedInput(owner);
+    if (paused) return paused.tick.gamepadConnections;
+    if (inputSideOf(owner) === "layers") return connections;
+    return outlivesScenes(owner) ? this.sceneTick.gamepadConnections : this.sceneConnections;
   }
 
   /** The cursor and touches the Scene's side projects into the Scene from (Project Cursor / Touch to Scene). */

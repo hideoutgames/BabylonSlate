@@ -32,6 +32,8 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
     releaseAssets: (ownerGuid) => rt.assetPreloads.releaseOwner(ownerGuid),
     releaseScriptState: (owner) => rt.scriptHost.releaseObject(owner),
     activateScriptState: (owner) => rt.scriptHost.activateGlobalEvents(owner),
+    constructScript: (actor) => rt.scriptHost.construct(actor),
+    gameLoading: () => rt.gameLoading,
     ownerCreated: (owner) => rt.scriptHost.notePhysicsTickOwner(owner),
     prepareActorCreation: (actor) => rt.physics.forActor(actor)?.prepareForCreation(actor, rt.world),
     reportError: (error) => { rt.reportError(error); },
@@ -41,9 +43,10 @@ export function createAdmission(rt: RuntimeComposition): OwnerAdmission {
 /** The host's Scene loader; a Scene it gives releases its sources once no actor's load relies on them any more. */
 function sceneAcquisition(rt: RuntimeComposition): AcquireRuntimeScene | undefined {
   const acquire = rt.acquireScene;
-  return acquire && ((guid, options) => acquire(guid, options).then((source) => ({
-    scene: source.scene, release: () => rt.assetPreloads.releaseAfterReliant(() => source.release()),
-  })));
+  return acquire && ((guid, options) => acquire(guid, options).then((source) => {
+    rt.scriptRuntime.admitClasses(rt.gameClasses.ofScene(guid));
+    return { scene: source.scene, release: () => rt.assetPreloads.releaseAfterReliant(() => source.release()) };
+  }));
 }
 
 export function createStreams(rt: RuntimeComposition, options: Pick<RuntimeDriverOptions, "assetCatalog">): SceneStreams {
@@ -205,6 +208,7 @@ export function createBoundaries(rt: RuntimeComposition, options: Pick<RuntimeDr
       if (guid) void rt.assetPreloads.acquire([guid], actor.guid, { priority: "High" });
     },
     releaseClasses: (ownerId) => rt.assetPreloads.releaseOwner(ownerId),
+    gameLoading: () => rt.gameLoading,
     savedValueSchemas: () => rt.dataCatalog.savedValueSchemas(),
     scripts: () => rt.scriptHost,
     streams: () => rt.streams,

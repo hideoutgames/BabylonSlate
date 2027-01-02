@@ -1,3 +1,4 @@
+import { GameClasses } from "./game-classes";
 import type { LayerComponents } from "./layer-components";
 import type { StreamedPortals } from "./streamed-portals";
 import { LoadingDeadlines } from "./loading-deadlines";
@@ -8,6 +9,7 @@ import { RuntimeDataCatalog } from "./data-catalog";
 import type { CameraShakeCatalogEntry, CurveAssetCatalogEntry, SaveGameService, TimelineClipAssetCatalogEntry } from "@haptic/core";
 import type { SessionBoundaries, RuntimeSaveGameOptions } from "./session-boundaries";
 import { RuntimeMaterialParameters } from "./runtime-material-parameters";
+import { GameLoading } from "./game-loading";
 import { RuntimeAssetPreloads } from "./asset-preloads";
 import type { ParticlesFinishedReason, RuntimeAssetLoadState, RuntimeAssetPreloadHostResult } from "@haptic/core";
 import type { SceneLayerOverlay } from "./scene-layer-overlay";
@@ -231,6 +233,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly sessionGeneration: number;
   readonly sessionMode: GameSessionMode;
   readonly demandAssetCatalog: boolean;
+  readonly gameClasses: GameClasses;
   private readonly onCommand?: (command: CommandMessage) => void;
   readonly dt: number;
   readonly maxPhysicsStepsPerFrame: number;
@@ -337,6 +340,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
   readonly spriteClips = new SpriteClipTrace();
   /** Each actor's shown sprite frame as last sent with its 2D light casters (`spriteLightKey`). */
   private readonly spriteLightKeys = new WeakMap<Actor, unknown>();
+  readonly gameLoading = new GameLoading();
   readonly assetPreloads = new RuntimeAssetPreloads(command => this.emit(command));
   /** Blocking Scene stream and asset loads hold the simulation here; a settled hold resumes it. */
   readonly blocks = new SimulationBlocks({
@@ -520,6 +524,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.sessionGeneration = options.sessionGeneration ?? 0;
     this.sessionMode = options.sessionMode ?? "play";
     this.demandAssetCatalog = options.classAssetGuids !== undefined;
+    this.gameClasses = new GameClasses(options);
     this.scriptRuntime = createScriptRuntime(this, options);
     this.inspector = createInspector(this, options);
 

@@ -16,6 +16,7 @@ Select an actor, then choose **Add Component > Rendering > Portal**. You can als
 | --- | --- |
 | Enabled | Off hides the Portal: it draws no view and nothing goes through. Default on. |
 | Link to | The Portal this one shows and leads to. **None** leads nowhere, and the surface is black. **Self** turns back out of the same opening. Default None. See [Links](#links). |
+| Link Back | Shows when **Link to** names a Portal in a [streamed scene](#into-a-streamed-scene): that one leads back here while its own **Link to** is None. Default on. |
 | Teleport Enabled | Lets actors through. Off, the Portal still shows its view, like a window. Default on. |
 | Width | Width along local X, in centimetres, 1 or more. Default 200. |
 | Height | Height along local Y, in centimetres, 1 or more. Default 250. |
@@ -40,7 +41,15 @@ A link to a Portal that is disabled or destroyed leads nowhere: the surface is b
 
 ### Into a streamed scene
 
-A Portal can lead into a [streamed scene](../scenes/streaming.md#through-portals) that loads by itself. Turn on **Auto Load** on its Scene Streaming actor and place the other Portal inside that actor's box, or link this one by script with a Portal of the streamed scene. The scene then loads while this Portal is in view, within its **Max View Distance** and covering at least about a ten-thousandth of the picture, or the player is near it. Until it has loaded, the Portal is closed: it shows its last image, a little softer, or black before the first one, and nothing goes through. The game never waits for it.
+A Portal can lead into a [streamed scene](../scenes/streaming.md#through-portals) that loads by itself:
+
+1. Place a Portal in the scene to stream, and save it.
+2. In the parent scene, turn on **Auto Load** on the Scene Streaming actor that streams it.
+3. In the parent scene's Portal, open **Link to** and pick the other Portal. It's listed after the Scene Streaming actor's name, such as **Cave Stream: Door**.
+
+The link stays as the scene unloads and loads. The streamed scene can't name a Portal of the scene around it, so **Link Back** makes its Portal lead back; turn it off for a one-way door. Instead you can link with a Portal that stands in the parent scene inside the Scene Streaming actor's box, or link by script.
+
+The scene loads while this Portal is in view, within its **Max View Distance** and covering at least about a ten-thousandth of the picture, or the player is near it. Until it has loaded, the Portal is closed: it shows its last image, a little softer, or black before the first one, and nothing goes through. The game never waits for it.
 
 ### Self
 
@@ -80,7 +89,7 @@ Call these functions on the Portal component:
 | **Enable Teleport**, **Disable Teleport** | Set **Teleport Enabled**. |
 | **Link Portal** | Sets the Target's **Link to**. Leave its own **Link to** input unconnected to unlink the Target, or connect the Target itself to make it turn back. **Success** is false, and nothing changes, when that Portal no longer exists. |
 
-Every setting is also a variable you can get and set. Changes show in the next frame. A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it, so a **Width** of 0 sets 1: to close a Portal, call **Disable Portal**. A value that is not a finite number keeps the current one.
+Every setting but **Link Back** is also a variable you can get and set. Changes show in the next frame. A script that sets a number outside the range in [Settings](#settings) sets the nearest one in it, so a **Width** of 0 sets 1: to close a Portal, call **Disable Portal**. A value that is not a finite number keeps the current one.
 
 [Event On Actor Traveled](../scripting/class/event-on-actor-traveled.md) runs on a Portal's actor when something goes into it, and [Event On Portal Traveled](../scripting/class/event-on-portal-traveled.md) on the actor that went. [Teleport](../scripting/class/teleport.md) is no way through, nor is a node with its **Teleport** checkbox on, such as [Set Actor Location](../scripting/class/set-actor-location.md): an actor moved past a Portal that way stays on this side. Neither is where a script puts an actor in the frame that spawns it.
 
@@ -104,7 +113,8 @@ A character walks into a Portal on a solid wall, so you need no hole behind it, 
 - Ragdolls don't go through while they simulate, nor do line traces and cursor projection.
 - Seen from the side or from behind, an actor halfway through a free-standing Portal sticks out of its back. Hang the Portal on a wall or give it a frame.
 - Outlines, mirrors and planar water reflections don't show what lies through a Portal: outlines are left out, and reflections show its last image.
-- **Link to** offers the Portals of the same scene. To link one with a Portal of a [streamed scene](../scenes/streaming.md), call **Link Portal** once that scene has loaded. The link stays when the scene unloads and loads again. A [save](../scripting/save-games.md) doesn't hold it: set it again when the game has loaded.
+- **Link to** offers the Portals of the same scene and of the [scenes it streams](#into-a-streamed-scene), not those of scenes streamed inside these. In the editor a Portal into a streamed scene is black.
+- A [save](../scripting/save-games.md) doesn't hold a link that a script set: set it again when the game has loaded.
 - With a Self link and a third-person camera, the actor walks back toward its own camera, and past it.
 
 ## Related

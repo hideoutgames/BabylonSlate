@@ -15,6 +15,7 @@ import type { OwnerAdmission } from "./owner-admission";
 import type { PhysicsInterpolation } from "./physics-interpolation";
 import type { RuntimeNavigation } from "./runtime-navigation";
 import type { RuntimePhysicsWorlds } from "./runtime-physics-worlds";
+import type { GameLoading } from "./game-loading";
 import { SaveGameWorld } from "./save-game-world";
 import type { SceneRealizer } from "./scene-realizer";
 import type { SceneStreams } from "./scene-streams";
@@ -42,6 +43,7 @@ interface SessionBoundariesHost {
   /** Keeps a restored actor's Class loaded while it lives, as Spawn Actor does. */
   holdClass(actor: Actor): void;
   releaseClasses(ownerId: string): void;
+  gameLoading(): GameLoading;
   /** Project Enums and Structures with their member and field ids, which saved values are keyed by (`RuntimeDataCatalog.savedValueSchemas`). */
   savedValueSchemas(): SavedValueSchemas;
   scripts(): Pick<ScriptHost, "scriptsFor" | "classIds" | "hooksFor" | "bindInterfaceHandlers" | "invokeEvent" | "setSaveGameService">;
@@ -213,7 +215,8 @@ export class SessionBoundaries {
           this.host.navigation().placeAgent(actor);
         }
         // A Layer Component whose selected variables the save changed (Source, Space, Draw Size) follows them.
-        for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
+        // Only once the load is committed (`placed`): what goes runs its Event On Actor Destroyed, and nothing undoes that.
+        if (placed) for (const actor of actors) if (!actor.destroyed && actor.world === world) this.host.layerComponents().attach(actor);
         this.host.publishSnapshot();
       },
       copyTruePose: (actor, out) => this.host.physicsInterpolation().copyTruePose(actor, out),
@@ -278,8 +281,12 @@ export class SessionBoundaries {
           if (!this.host.stopped()) {
             // User callbacks run after commit. They cannot turn an applied
             // checkpoint into an apparent load failure.
-            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, loaded, () => this.admission.flush()]) {
-              try { notify?.(); }
+            // What a load puts off, such as the items of a virtualized list, is of the load as well.
+            const run = loaded ? (notify: () => void) => this.host.gameLoading().restore(notify) : (notify: () => void) => notify();
+            // The actors that the load made begin play before On Game Loaded, which finds the game as it was saved.
+            const begin = loaded && state.settles ? () => this.beginLoadedActors(state, service, loaded) : null;
+            for (const notify of [publishOverlays ? () => this.host.publishSnapshot() : null, begin ?? loaded, () => this.admission.flush()]) {
+              try { if (notify) run(notify); }
               catch (error) {
                 try { this.host.reportError(error); } catch { /* The host may be disconnected. */ }
               }
@@ -308,7 +315,7 @@ export class SessionBoundaries {
       applyState: (staged) => {
         assertRunning();
         // Each actor it made holds its own Class from here on.
-        try { return state.apply(staged); } finally { this.host.releaseClasses(SAVED_CLASSES); }
+        try { return this.host.gameLoading().restore(() => state.apply(staged)); } finally { this.host.releaseClasses(SAVED_CLASSES); }
       },
       resetState: () => { assertRunning(); state.reset(); },
       onGameLoaded: (info) => {
@@ -317,8 +324,8 @@ export class SessionBoundaries {
           // Only the Game Instance and GameSubsystems handle On Game Loaded.
           const owners: Array<EngineObject | null> = [world.gameInstance, ...world.getGameSubsystems()];
           for (const owner of owners) {
-            if (owner && !owner.destroyed) this.admission.run(owner, () => this.admission.guard(() =>
-              this.host.scripts().invokeEvent(owner.classId, "onGameLoaded", owner, { ...info })));
+            if (owner && !owner.destroyed) this.admission.run(owner, () => this.admission.guard(() => this.host.gameLoading().event(true, () =>
+              this.host.scripts().invokeEvent(owner.classId, "onGameLoaded", owner, { ...info }))));
           }
         };
       },
@@ -326,6 +333,30 @@ export class SessionBoundaries {
     this.service = service;
     this.host.scripts().setSaveGameService(service);
     return service;
+  }
+
+  /**
+   * Runs the Begin Play of what a load made, then puts the save's values back, and only then runs On Game Loaded
+   * (`loaded`), which finds the game as it was saved and whose own changes stay. While the game is held (a pause of the
+   * host, or a Class that one of these Begin Plays waits for) all of it waits in the Game Instance's queue as one piece.
+   */
+  private beginLoadedActors(state: SaveGameWorld, service: SaveGameService, loaded: () => void): void {
+    const world = this.host.world(), fields = structuredClone(service.getSaveData());
+    const settle = () => this.host.gameLoading().restore(() => {
+      // Those still waiting, and no one else's work: the Game Instance's own would run ahead of the values.
+      for (const actor of state.loadedActors()) this.admission.beginActor(actor);
+      // As at the load itself: what goes runs no event, and nothing of the game runs before all is in place.
+      this.boundaryActive = true;
+      try {
+        Object.assign(service.getSaveData(), fields);
+        state.settle();
+      } finally {
+        this.boundaryActive = false;
+        loaded();
+      }
+    });
+    this.admission.flush();
+    if (world.gameInstance) this.admission.run(world.gameInstance, settle); else settle();
   }
 
   registerSaveActor(actor: EngineObject, persistentId?: string): void {

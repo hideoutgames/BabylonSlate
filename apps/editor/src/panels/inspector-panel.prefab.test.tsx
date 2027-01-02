@@ -577,6 +577,19 @@ describe("Inspector prefab component details", () => {
     expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ tickOnPause: true });
   });
 
+  it("shows Begin Play on Load in Actor Defaults, on unless turned off, and not for what no save holds", () => {
+    const { unmount } = renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    const begins = screen.getByTestId("property-beginPlayOnLoad");
+    expect(begins.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(begins);
+    expect(applyGraphChange.mock.calls.at(-1)![1].actorDefaults).toEqual({ beginPlayOnLoad: false });
+    unmount();
+    classState.parentClass = "SceneLayerActor";
+    renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
+    expect(screen.getByTestId("property-tickOnPause")).toBeTruthy();
+    expect(screen.queryByTestId("property-beginPlayOnLoad")).toBeNull();
+  });
+
   it("shows Tags in Actor Defaults", () => {
     renderInspector({ selectedComponentId: PREFAB_ROOT_ID });
     expect(screen.getByTestId("inspector-actor-defaults").contains(screen.getByTestId("property-actorTags"))).toBe(true);
