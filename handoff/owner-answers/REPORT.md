@@ -542,4 +542,26 @@ So the longest single piece is now the 5 ms of noting. That is the price of F3.
 - **The hosts' tests, `00d54e927e`:** 5 of 5 runs with all 9 tests.
 - **The audit branch, `fb7af59a9e`:** 296 near tests after the fix, and 5 of 5 browser runs with all three tests.
 
+# 16. The second round of reviews: P2's S1, P3's S1 to S4
+
+| Branch | Head |
+| --- | --- |
+| `agent/persistent-state-p2-s15al` | `005cd626b9` |
+| `agent/persistent-state-p3-s15at` | `b8040f96af`, with P2 above |
+
+Each point has a test that failed first.
+
+- **P2, S1:** an unload of the outer Scene takes over what an inner one, already unloading, has not stored yet. Tested with the outer one done first, and with the inner one zero, one and two steps ahead.
+- **P3, S1:** the save holds that a script had turned Persistent State on, or had chosen the Target Scene, and a load sets that first. It counts for a room that is away as well, and in the same session after the script turned it off again.
+- **P3, S2:** one rule (`inSaves`) now decides what a save holds, what a load takes away and which files it gets first. Inner on and outer off: both stay as they are. Inner off and outer on: the inner one goes with the outer one and is loaded again, fresh. Both are on the page.
+  - The same rule covers a room whose Scene Streaming actor was spawned without a Save Game component: a load now leaves it alone, as no save holds it.
+  - **Limit:** in a new session the inner room with the setting off is not loaded, as saves hold nothing of it.
+- **P3, S3:** an actor of another Class gets nothing of the save, Event Tick included.
+- **P3, S4:** done now, since the remembered Portal links are already in main. A load forgets what scripts linked a saved room's Portals to since. Tested with the room loaded and away; both cases fail without it.
+- **The browser test** makes a new session in Play and a Preview Build as well. The four points of P3 are one commit, as they share the same functions.
+
+## Checks
+
+P2 at its head: 299 files of the runtime with 4,579 tests, 6,166 of the other packages, 2,613 of the editor, docs and player, and tooling 316 of 316 passed; its browser tests are running. P3: 262 near tests and its browser test passed; the full checks and five browser runs are running.
+
 Skills used: writing-tests, wait-efficiently.

@@ -2,19 +2,19 @@
 
 For an agent or person with no history of this work. Nothing below is in `main` unless it says so. `main` was at `6602e03f88`. Pull request 2327, then in CI, holds Class by text, Is Loading at `978f06f652` and the shared state code.
 
-**The reports** are `handoff/owner-answers/REPORT.md` on this branch (P3 is section 14, the review points section 15) and `handoff/animation-ai/REPORT.md` on `agent/animation-ai-report-s15av`.
+**The reports** are `handoff/owner-answers/REPORT.md` on this branch (P3 is section 14, the review points sections 15 and 16) and `handoff/animation-ai/REPORT.md` on `agent/animation-ai-report-s15av`.
 
 ## Branches, in the order to merge them
 
 | Branch | Head | Holds | State |
 | --- | --- | --- | --- |
 | `agent/play-class-by-text-s15ak` | `6c8c741f4c` | A Class that only text names fails in Play as in a package; a Scene that only text names brings its Classes | In pull request 2327 |
-| `agent/is-loading-game-s15ag` | `e543bccba2` | Is Loading, Begin Play on Load, C1. New above `978f06f652`: D1 | D1 waits for a review |
+| `agent/is-loading-game-s15ag` | `e543bccba2` | Is Loading, Begin Play on Load, C1, D1 | Taken for the next batch |
 | `agent/persistent-state-p1-s15ah` | `adbf62c9b6` | Shared state code | In pull request 2327 |
-| `agent/persistent-state-p2-s15al` | `e512708877` | Persistent State with S1 to S4, F1 to F4 and the owner's answer 2. Contains the two above it, D1 and main | Waits for a review |
-| `agent/persistent-state-p3-s15at` | `7d224da6e2` | Saves hold streamed Scenes. Contains P2 | Waits for a first review |
-| `agent/hosts-parity-clean-s15aj` | `00d54e927e` | Tests of the four hosts, main merged in | Waits for the merge |
-| `agent/hosts-animation-ai-s15as` | `fb7af59a9e` | Three tests of the four hosts, and the Behaviour Tree's Move to | Waits for a first review |
+| `agent/persistent-state-p2-s15al` | `005cd626b9` | Persistent State with all review points and the owner's answer 2. Contains the two above it, D1 and main | Reviewed; its last point is fixed and waits for a look |
+| `agent/persistent-state-p3-s15at` | `b8040f96af` | Saves hold streamed Scenes. Contains P2 | Reviewed; its four points are fixed and wait for a look |
+| `agent/hosts-parity-clean-s15aj` | `00d54e927e` | Tests of the four hosts, main merged in | Taken for the next batch |
+| `agent/hosts-animation-ai-s15as` | `fb7af59a9e` | Three tests of the four hosts, and the Behaviour Tree's Move to | The Move to fix waits for a first review |
 
 Merging P3 brings Is Loading, P1, P2 and D1 with it.
 
@@ -44,6 +44,9 @@ Merging P3 brings Is Loading, P1, P2 and D1 with it.
 - **Question for the owner:** when a room is loaded now but was away at the save, Load Game loads it again as it was saved. Recommended: keep it so. The other way is that it goes away.
 - **Still to do after the merge:** a browser test of a kept room with Auto Load by sight, in Play and a Preview Build. Away and back twice, an opened door open in the first frame, a destroyed actor gone, one spawned actor there once, State Restored once for each return, and a Portal link into the room.
 
+- **When main is merged into P2 or P3 again,** `.agents/reference/architecture/object-model.md` conflicts: keep both sides.
+- **A room inside a saved one, with its own Persistent State off,** is not loaded in a new session: a player who stood in it would fall. By the rule that such rooms are in no save.
+
 ## What was measured
 
 - The cost of Persistent State, by `HAPTIC_STREAM_BENCH=1 pnpm test packages/runtime/src/scene-stream-state.bench.test.ts`. Figures in section 15.
@@ -52,6 +55,10 @@ Merging P3 brings Is Loading, P1, P2 and D1 with it.
 **Not measured:** anything on a phone or tablet; a save with very large rooms; sprite animation, custom tasks and decorators, tweens and Scene Layer clips across the hosts.
 
 ## Checks
+
+P2 at its head: 299 files of the runtime with 4,579 tests, 6,166 of the other packages, 2,613 of the editor, docs and player, and tooling 316 of 316 passed; its browser tests are running. P3: 262 near tests and its browser test passed; the full checks and five browser runs are running.
+
+One round earlier:
 
 | Check | P2, `e512708877` | P3, `7d224da6e2` |
 | --- | --- | --- |
