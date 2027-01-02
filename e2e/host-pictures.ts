@@ -17,25 +17,8 @@ const named = (name) => ctx.getAllActorsOfClass("Actor").find((actor) => actor.g
 /** The game's picture with nothing of the page over it. A Preview Build's is in a frame, which stays. */
 const shot = ({ canvas }: GameHost) => canvas.screenshot({ style: "*:not(canvas):not(iframe):not(:has(canvas, iframe)) { visibility: hidden !important; transition: none !important; }" });
 
-/** Counts the frames in which a page or a frame in it draws, for `frames` of `showStages`. Before the page is opened. */
-export const countFrames = (page: Page) => page.addInitScript(() => {
-  const counted = window as typeof window & { __drawnFrames?: number }, context = WebGL2RenderingContext.prototype;
-  let drew = false;
-  for (const name of ["drawElements", "drawElementsInstanced", "drawArrays"] as const) {
-    const draw = context[name] as (...args: unknown[]) => void;
-    Object.assign(context, { [name]: function (this: WebGL2RenderingContext, ...args: unknown[]) { drew = true; draw.apply(this, args); } });
-  }
-  counted.__drawnFrames = 0;
-  const next = () => { if (drew) counted.__drawnFrames! += 1; drew = false; requestAnimationFrame(next); };
-  requestAnimationFrame(next);
-});
-
-/** The picture once it holds still: two in a row that are the same, after `frames` more were drawn. */
-export async function settledPicture(host: GameHost, frames = 0): Promise<Buffer> {
-  if (frames) {
-    const drawn = () => host.canvas.evaluate(() => (window as typeof window & { __drawnFrames?: number }).__drawnFrames!), from = await drawn();
-    await expect.poll(drawn, { timeout: 60_000 }).toBeGreaterThanOrEqual(from + frames);
-  }
+/** The picture once it holds still: two in a row that are the same. */
+export async function settledPicture(host: GameHost): Promise<Buffer> {
   let last: Buffer = Buffer.alloc(0);
   await expect.poll(async () => { const now = await shot(host), same = now.equals(last); last = now; return same; }, { timeout: 60_000, intervals: [250] }).toBe(true);
   return last;
@@ -52,17 +35,22 @@ export async function nextStage(host: GameHost, name: string): Promise<void> {
 /** What one host showed: a picture for each stage, and the lines that the game and the engine printed. */
 export interface Shown { pictures: Record<string, Buffer>; lines: string[] }
 
-/** Takes a picture of each of `stages`, at each of `sizes` of the window (only `resized` of them, where given: the others at the first), and then the lines under `keys`. `frames`: how many a stage draws before it shows what it will. A heavy game is drawn in a small one: in software each pixel costs. */
-export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]], resized = stages, frames = {} }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[]; resized?: readonly string[]; frames?: Readonly<Record<string, number>> } = {}): Promise<Shown> {
+/** Takes a picture of each of `stages`, at each of `sizes` of the window (only `resized` of them, where given: the others at the first), and then the lines under `keys`. `made`, where each stage has to make something before it shows what it will, counts what was made so far: a stage waits for more than the one before it had. Those in `unseen` are stopped at without a picture. A heavy game is drawn in a small one: in software each pixel costs. */
+export async function showStages(host: GameHost, stages: readonly string[], { keys = [], sizes = [[1280, 720]], resized = stages, unseen = [], made }: { keys?: readonly string[]; sizes?: readonly (readonly [number, number])[]; resized?: readonly string[]; unseen?: readonly string[]; made?: () => Promise<number> } = {}): Promise<Shown> {
   const { page } = host, pictures: Shown["pictures"] = {}, warnings = new Set<string>();
+  let before = 0;
   const hear = (message: { type(): string; text(): string }) => { if (["warning", "error"].includes(message.type())) warnings.add(message.text().split("\n")[0]!.slice(0, 300)); };
   page.on("console", hear);
   try {
     for (const name of stages) {
       await expect(host.said("stage")).toHaveText(`stage: ${name}`, { timeout: 90_000 });
-      for (const [width, height] of resized.includes(name) ? sizes : sizes.slice(0, 1)) {
+      if (made) {
+        await expect.poll(made, { message: `what "${name}" has to make`, timeout: 60_000 }).toBeGreaterThan(before);
+        before = await made();
+      }
+      for (const [width, height] of unseen.includes(name) ? [] : resized.includes(name) ? sizes : sizes.slice(0, 1)) {
         await page.setViewportSize({ width, height });
-        pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host, frames[name]);
+        pictures[sizes.length > 1 ? `${name} ${width}x${height}` : name] = await settledPicture(host);
       }
       await nextStage(host, name);
     }

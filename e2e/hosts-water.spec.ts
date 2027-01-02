@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { encodeAssetDocument } from "../packages/assets/src/asset-document";
 import { createActor, createDefaultWaterDefinition, createMeshComponent, createSkyboxComponent } from "../packages/core/src/index";
 import { createWaterMaterialDocument } from "../packages/shader-graph/src/index";
 import { inEveryHost, onEvent, type TestGame } from "./four-hosts";
 import { component, put, shape, sun } from "./host-game-parts";
-import { countFrames, expectSameShown, showStages, STAGES } from "./host-pictures";
+import { expectSameShown, showStages, STAGES } from "./host-pictures";
 import { SOFTWARE_GL_ARGS } from "./software-gl";
 
 test.use({ launchOptions: { args: SOFTWARE_GL_ARGS } });
@@ -16,13 +16,23 @@ const DIRECT = `
 await frozenAt(1.505);
 say("time", ctx.getGameTimeSeconds().toFixed(4));
 say("starts", JSON.stringify(ctx.getScalability().effective?.render?.quality?.water ?? null));
+await stage("stopped");
 for (const preset of ["low", "medium", "high"]) { await quality({ kind: "preset", preset }); await stage(preset); }
+const camera = named("camera"), above = ctx.getActorWorldLocation(camera);
+ctx.setActorWorldLocation(camera, { x: 0, y: -120, z: -900 });
+await quality({ kind: "preset", preset: "medium" });
+await stage("below");
+ctx.setActorWorldLocation(camera, above);
+const highest = () => Math.max(...Array.from({ length: 60 }, (_, index) => Math.abs(ctx.sampleWater({ x: index * 20 - 600, y: 0, z: 700 }).height))), calm = highest();
+await quality({ kind: "preset", preset: "low" });
 await quality({ kind: "patch", render: { water: { style: "storm" } } });
+// The waves of another style rise over 2.4 seconds of the water's time.
+await frozenAt(4.505);
+await stage("stopped again");
+await quality({ kind: "preset", preset: "medium" });
+say("storm", highest() > 2 * calm ? "waves of its own" : "the waves before it: " + [calm, highest()]);
 await stage("storm");
 await quality({ kind: "reset" });
-await quality({ kind: "preset", preset: "medium" });
-ctx.setActorWorldLocation(named("camera"), { x: 0, y: -120, z: -900 });
-await stage("below");
 ctx.setTimeDilation(1);
 const crate = named("crate");
 let steps = 0;
@@ -32,6 +42,21 @@ const at = ctx.getActorWorldLocation(crate), water = ctx.sampleWater({ x: at.x, 
 say("crate", "floats " + (Math.abs(at.y - water.height) < 60) + ", stays " + (Math.hypot(at.x, at.z + 4000) < 100));
 say("dry", ctx.sampleWater({ x: -250, y: -50, z: 100 }).found + " in the hull, " + ctx.sampleWater({ x: 0, y: 500, z: 2400 }).found + " beside the lake");
 say("stage", "done");`;
+
+/**
+ * Counts the grids of waves a page has drawn, which alone get mip levels for a stack of layers. Each level draws its waves
+ * into another one, which is worked out over several frames in which the sea lies flat; and as time stands still it is drawn
+ * once, so its foam does not hang on the frames a host drew before. Before the page is opened.
+ */
+const countWaveGrids = (page: Page) => page.addInitScript(() => {
+  const counting = window as typeof window & { __waveGrids?: number }, context = WebGL2RenderingContext.prototype, grids = new WeakSet<WebGLTexture>(), build = context.generateMipmap;
+  counting.__waveGrids = 0;
+  context.generateMipmap = function (target) {
+    const grid = target === this.TEXTURE_2D_ARRAY ? this.getParameter(this.TEXTURE_BINDING_2D_ARRAY) as WebGLTexture | null : null;
+    if (grid && !grids.has(grid)) { grids.add(grid); counting.__waveGrids! += 1; }
+    build.call(this, target);
+  };
+});
 
 const game: TestGame = {
   classes: {
@@ -70,10 +95,12 @@ const game: TestGame = {
 
 test("water looks and carries alike in Play, a Preview Build and both packages: at each level, in another style, from below, in a Custom Material and where a volume removes it", async ({ page }, info) => {
   test.setTimeout(600_000);
-  await countFrames(page);
-  // At High the waves get a grid of their own, worked out over a dozen frames in which the sea lies flat.
-  const found = await inEveryHost(page, game, (host) => showStages(host, ["low", "medium", "high", "storm", "below"], { keys: ["time", "starts", "crate", "dry", "refused"], sizes: [[640, 360]], frames: { high: 24 } }));
+  await countWaveGrids(page);
+  const found = await inEveryHost(page, game, (host) => showStages(host, ["stopped", "low", "medium", "high", "below", "stopped again", "storm"], {
+    keys: ["time", "starts", "storm", "crate", "dry", "refused"], sizes: [[640, 360]], unseen: ["stopped", "stopped again"],
+    made: () => host.canvas.evaluate(() => (window as typeof window & { __waveGrids?: number }).__waveGrids!),
+  }));
   await expectSameShown(page, info, found);
   expect(new Set(Object.values(found.Play.pictures).map((picture) => picture.toString("base64"))).size).toBe(5);
-  expect(found.Play.lines).toEqual(expect.arrayContaining(["crate: floats true, stays true", "dry: false in the hull, false beside the lake"]));
+  expect(found.Play.lines).toEqual(expect.arrayContaining(["storm: waves of its own", "crate: floats true, stays true", "dry: false in the hull, false beside the lake"]));
 });
