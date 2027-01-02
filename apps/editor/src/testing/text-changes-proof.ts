@@ -2,7 +2,8 @@
  * Test-build-only proof that a text a game rewrites shows what it says in the very next frame, letter for letter where
  * a text made anew puts it: counting 2D Texts of every kind (wrapped, outlined, MSDF, of a pixel font, rich), a 2D
  * Numeric Input and a Progress Bar change in every frame of a Scene Layer, and texts change their font (one that loads
- * late), size, colour, wrap width and language. At each of two output scales it is played three times: as Play does it
+ * late), size, colour, wrap width and language. At each of two output scales, and with one that changes twice while the
+ * texts are shown, as a resolution scale or quality does, it is played three times: as Play does it
  * (`kept`), with the layer drawn from nothing it keeps (`full`), whose pictures must be the same, and with each text made
  * anew at every change (`anew`), whose letters must stand in the same places. The pictures of that one may differ where
  * letters overlap: glyphs that other texts let go of leave its letters other places in the Scene's atlas, and a text
@@ -28,7 +29,7 @@ const ONEST_MSDF_JSON_URL = "/engine-content/fonts/Onest/Onest-msdf.json";
 const ONEST_MSDF_PNG_URL = "/engine-content/fonts/Onest/Onest-msdf.png";
 
 /** A frame after a change: its picture's digest and, by text, how many letters it draws and a digest of where they stand. */
-export interface TextFrame { scale: number; frame: number; picture: string; letters: Record<string, string>; /** How wide "Font changes" is laid out. */ fontWidth: number; unsettled: boolean }
+export interface TextFrame { output: string; frame: number; picture: string; letters: Record<string, string>; /** How wide "Font changes" is laid out. */ fontWidth: number; unsettled: boolean }
 
 type Properties = Record<string, unknown>;
 interface Text { name: string; at: [number, number]; rich?: boolean; of: (frame: number) => Properties }
@@ -66,6 +67,12 @@ const CONTROLS: Array<{ name: string; classId: string; at: [number, number]; of:
 ];
 
 const FRAMES = 24;
+/** The output scales that are played: by frame, the one each text of that frame is drawn for. */
+export const TEXT_OUTPUTS: Record<string, (frame: number) => number> = {
+  "1x": () => 1,
+  "2x": () => 2,
+  "1x, then 2x, then 1.5x": (frame) => (frame < 8 ? 1 : frame < 16 ? 2 : 1.5),
+};
 /** The frame before which the late font arrives. */
 const FONT_ARRIVES = 9;
 
@@ -76,23 +83,31 @@ type Font = { onest: ArrayBuffer; json: Uint8Array; png: Uint8Array };
 type Way = "kept" | "full" | "anew";
 
 /** On an Engine of its own: glyphs lie on pages that all its Scenes share, and a play would find those of the one before it there. */
-async function play(scale: number, way: Way, font: Font): Promise<TextFrame[]> {
+async function play(output: string, way: Way, font: Font): Promise<TextFrame[]> {
   const canvas = document.createElement("canvas");
   document.getElementById("root")!.append(canvas);
   const engine: AbstractEngine = new Engine(canvas, false, { preserveDrawingBuffer: true, stencil: true, useLargeWorldRendering: true });
   try {
-    return await playOn(engine, scale, way, font);
+    return await playOn(engine, output, way, font);
   } finally {
     engine.dispose();
     canvas.remove();
   }
 }
 
-async function playOn(engine: AbstractEngine, scale: number, way: Way, font: Font): Promise<TextFrame[]> {
-  const anew = way === "anew";
+async function playOn(engine: AbstractEngine, output: string, way: Way, font: Font): Promise<TextFrame[]> {
+  const anew = way === "anew", scaleAt = TEXT_OUTPUTS[output]!;
+  let scale = 0;
+  /** Gives the output another size; whether it had another one before. What is shown stays as it is until it is rewritten. */
+  const drawAt = (next: number): boolean => {
+    if (next === scale) return false;
+    scale = next;
+    engine.setHardwareScalingLevel(1 / scale);
+    engine.setSize(WIDTH * scale, HEIGHT * scale);
+    return true;
+  };
   drawLayersFullPath(way === "full");
-  engine.setHardwareScalingLevel(1 / scale);
-  engine.setSize(WIDTH * scale, HEIGHT * scale);
+  drawAt(scaleAt(0));
   const compositor = new SceneLayerCompositor({ engine, layerGlyphRasterScale: () => scale }), resourceCache = new ResourceCache();
   const late = new FontFace(LATE_FAMILY, font.onest.slice(0));
   const { scene } = compositor.create({ type: "sceneLayerCreate", layerId: "hud", assetGuid: "hud", zOrder: 0, ownerSceneGuid: null,
@@ -167,20 +182,28 @@ async function playOn(engine: AbstractEngine, scale: number, way: Way, font: Fon
     show(0);
     await settle();
     const frames: TextFrame[] = [];
+    const record = async (frame: number, unsettled: boolean) => {
+      const read = await engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight()), pixels = new Uint8Array(read.buffer as ArrayBuffer, read.byteOffset, read.byteLength);
+      frames.push({ output, frame, picture: await hex(pixels), letters: await letters(),
+        fontWidth: (texts.get("font")!.metadata as { text2dLayoutWidth: number }).text2dLayoutWidth, unsettled });
+    };
     for (let frame = 1; frame <= FRAMES; frame += 1) {
       if (frame === FONT_ARRIVES) {
         // As the font registry brings a project's Font in, in Play and in the editor.
         document.fonts.add(await late.load());
         forgetRasterizedGlyphs();
       }
+      if (drawAt(scaleAt(frame))) {
+        // The layer makes its own output again for the new size. It is ready with the letters of the old scale first.
+        await settle();
+        await record(frame - 0.5, false);
+      }
       show(frame);
       draw();
       // A text made anew may ask for a program of its own first: that frame is drawn again once it has it.
       const waits = pendingDriverEffects(engine).length > 0 || !compositor.isReady("hud");
       if (waits) await settle();
-      const read = await engine.readPixels(0, 0, engine.getRenderWidth(), engine.getRenderHeight()), pixels = new Uint8Array(read.buffer as ArrayBuffer, read.byteOffset, read.byteLength);
-      frames.push({ scale, frame, picture: await hex(pixels), letters: await letters(),
-        fontWidth: (texts.get("font")!.metadata as { text2dLayoutWidth: number }).text2dLayoutWidth, unsettled: waits });
+      await record(frame, waits);
     }
     return frames;
   } finally {
@@ -199,7 +222,7 @@ export async function runTextChangesProof(): Promise<Record<Way, TextFrame[]>> {
   document.fonts.add(await face.load());
   try {
     const frames: Record<Way, TextFrame[]> = { kept: [], full: [], anew: [] };
-    for (const scale of [1, 2]) for (const way of ["kept", "full", "anew"] as const) frames[way].push(...await play(scale, way, font));
+    for (const output of Object.keys(TEXT_OUTPUTS)) for (const way of ["kept", "full", "anew"] as const) frames[way].push(...await play(output, way, font));
     return frames;
   } finally {
     document.fonts.delete(face);

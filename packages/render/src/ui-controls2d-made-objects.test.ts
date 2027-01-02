@@ -21,11 +21,13 @@ describe("what a changing 2D control makes", () => {
     return { joined, count: made.reduce((sum, [, count]) => sum + count, 0), makers: made.map(([maker, count]) => `${count} ${maker}`).join("\n") };
   };
 
-  // Each limit is the count rounded up: one more object at a change is over it.
+  // Each limit is the count rounded up to a tenth, the mean of twenty changes: the Map that has the letters in the order of
+  // their last use gets another table in some of them, the same ones at every run, which gives the fraction.
+  // One more object at a change is over it.
   it("rewrites a number with the meshes it has, and with few objects", () => {
     const { joined, count, makers } = change("2DNumericInputComponent", (step) => 12 + (step % 2) * 31);
     expect(joined).toBe(0);
-    expect(count, makers).toBeLessThanOrEqual(216);
+    expect(count, makers).toBeLessThanOrEqual(215.2);
   });
 
   it("moves a bar with few objects", () => {
