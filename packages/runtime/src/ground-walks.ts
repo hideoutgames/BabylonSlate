@@ -7,7 +7,7 @@ interface GroundWalk extends Readonly<NavPoint> {
   readonly reachable: boolean | null;
   readonly waits: boolean;
   readonly since: number;
-  readonly still: number;
+  readonly stood: number;
   readonly waited: number;
   readonly ended: boolean;
 }
@@ -23,10 +23,14 @@ export interface GroundWalksHost {
   placeOf(actorGuid: string): NavPoint | null;
   /** The place of the actor whose camera is the view: the player, for what is built first. */
   player(): NavPoint | null;
-  tickIndex(): number;
+  /** Game time that has passed, this tick's included. */
+  gameTimeSeconds(): number;
   /** The walk goes on over the ground that is there now, or ends; `patient`, it may wait again. */
   resume(actorGuid: string, patient: boolean): void;
 }
+
+/** Steps are added up from the lengths of frames, which leaves a rounding. */
+export const STEP_EPSILON = 1e-4;
 
 /** How far from the ground a destination may be and still find it, in every direction (the backend's query reach). */
 const GROUND_REACH = 400;
@@ -45,9 +49,8 @@ export class GroundWalks {
   private readonly point: NavPoint = { x: 0, y: 0, z: 0 };
   /** Ground was being built, or is still to be counted or told of, in the last tick. */
   private busy = true;
-  /** What tiles may still cost, as of tick `creditAt`: the next one is built when it is more than 0 (`DYNAMIC_NAVMESH.costPerTick`). */
-  private credit: number = DYNAMIC_NAVMESH.costPerTick;
-  private creditAt = 0;
+  /** The steps of game time that the tiles built so far are still paid off in; under 0, the next one may be built. */
+  private owed = 0;
   /** Tiles built when it last came to rest. */
   private restedBuilt = 0;
   /** Building came to rest in this tick. */
@@ -83,20 +86,20 @@ export class GroundWalks {
     while (ground.mesh.buildNear()) yield;
   }
 
-  /** When nothing of the level changed this does nothing at all. */
-  tick(): void {
-    const { ground } = this.host, { mesh } = ground;
+  /** One tick, `seconds` of game time long. When nothing of the level changed this does nothing at all. */
+  tick(seconds: number): void {
+    const { ground } = this.host, { mesh } = ground, { lookEverySteps, stepsPerSecond, stepsPerTick } = DYNAMIC_NAVMESH;
+    const passed = seconds * stepsPerSecond, steps = Math.min(passed, stepsPerTick);
+    // Time nobody needed is not saved up.
+    this.owed = Math.max(0, this.owed) - steps;
     if (!this.busy && ground.idle && this.waits.size === 0 && !mesh.ways.active) return;
-    const { costPerTick, lookEveryTicks } = DYNAMIC_NAVMESH, now = this.host.tickIndex();
-    this.credit = Math.min(costPerTick, this.credit + (now - this.creditAt) * costPerTick);
-    this.creditAt = now;
-    ground.update();
+    const now = this.host.gameTimeSeconds() * stepsPerSecond;
+    ground.update(steps);
     // A level larger than the mesh has always more to build; who needs which part of it is asked now and then.
-    const turn = now % lookEveryTicks === 0, wanted = mesh.building || mesh.ways.active || this.waits.size > 0 || (turn && !mesh.settled);
-    const cost = mesh.cost, built = wanted && this.credit > 0 ? this.build() : 0;
+    const turn = Math.floor(now / lookEverySteps + STEP_EPSILON) !== Math.floor((now - passed) / lookEverySteps + STEP_EPSILON), wanted = mesh.building || mesh.ways.active || this.waits.size > 0 || (turn && !mesh.settled);
+    const built = wanted && this.owed < -STEP_EPSILON ? this.build(steps) : 0;
     // Looking for a way has a limit of its own, and goes on while a dear tile is paid off.
-    if (wanted && built === 0 && mesh.ways.active) mesh.ways.work();
-    this.credit -= mesh.cost - cost;
+    if (wanted && built === 0 && mesh.ways.active) mesh.ways.work(steps);
     // In its turn too: a walk may have lost its patience with nothing built.
     if (this.waits.size > 0 && (turn || built > 0 || !ground.gathering)) this.resume();
     // A change that one tile holds is built in the tick that counts it. What was looked at and found as it was is no news,
@@ -110,7 +113,7 @@ export class GroundWalks {
   }
 
   /** Builds the tick's share of tiles, for the places that want ground first. */
-  private build(): number {
+  private build(steps: number): number {
     const { nav, ground, walks, agents } = this.host, { mesh } = ground, { demand } = mesh, { point } = this;
     demand.clear();
     for (const actorGuid of this.waits) {
@@ -128,14 +131,20 @@ export class GroundWalks {
       if (walk.reachable !== true) demand.ways.push(point.x, point.z, walk.x, walk.z);
       else if (mesh.full) this.keepRoute(actorGuid);
     }
-    if (searching) mesh.ways.work();
+    if (searching) mesh.ways.work(steps);
     else mesh.ways.clear();
     const player = this.host.player();
     if (player) {
       demand.playerX = player.x;
       demand.playerZ = player.z;
     }
-    return mesh.build();
+    let built = 0;
+    for (; this.owed < -STEP_EPSILON && built < DYNAMIC_NAVMESH.stepsPerTick; built++) {
+      const { cost } = mesh;
+      if (mesh.build() === 0) break;
+      this.owed += Math.max(1, (mesh.cost - cost) / DYNAMIC_NAVMESH.costPerStep);
+    }
+    return built;
   }
 
   private keepRoute(actorGuid: string): void {
@@ -179,14 +188,14 @@ export class GroundWalks {
     this.waits.add(actorGuid);
   }
 
-  /** Ticks a walk has stood waiting in all. */
-  waited({ waits, waited, since, still }: GroundWalk): number {
-    return waited + (waits ? this.host.tickIndex() - since : still);
+  /** Seconds of game time a walk has stood waiting in all. */
+  waited({ waits, waited, since, stood }: GroundWalk): number {
+    return waited + (waits ? this.host.gameTimeSeconds() - since : stood);
   }
 
   /** A walk has waited so long that what is still to come of the level no longer counts for it. */
   outOfPatience(walk: GroundWalk): boolean {
-    return this.waited(walk) > DYNAMIC_NAVMESH.patienceTicks;
+    return this.waited(walk) * DYNAMIC_NAVMESH.stepsPerSecond > DYNAMIC_NAVMESH.patienceSteps + STEP_EPSILON;
   }
 
   /** Walks whose ground is built now set out, or fail as they would have at once. */

@@ -6,7 +6,7 @@ type Control<Type extends ControlMessage["type"]> = Extract<ControlMessage, { ty
 /** What a running game hears from the page that shows it: the view's events, and how far each load's presentation is. */
 export type ViewControl = Control<
   | "sceneLayerScroll" | "sceneLayerControl" | "sceneLayerFocusNavigate" | "sceneLayerPointer" | "sceneLayerView" | "sceneLayerResize"
-  | "gameView" | "audioVoiceEnded" | "particlePlaybackEnded" | "scalabilityStatus" | "ragdollPoseCaptured" | "animVisibility" | "insideFrustum"
+  | "gameView" | "audioVoiceEnded" | "particlePlaybackEnded" | "scalabilityStatus" | "ragdollPoseCaptured" | "animVisibility" | "insideFrustum" | "portalsInView"
   | "sceneLoadingPainted" | "sceneLoadProgress" | "sceneModelsReady" | "sceneLayerLoadingPainted" | "sceneLayerReady"
   | "sceneStreamProgress" | "sceneStreamReady" | "sceneStreamFailed"
 >;
@@ -27,6 +27,7 @@ const VIEW_CONTROLS: { [Type in ViewControl["type"]]: (runtime: RuntimeDriver, c
   ragdollPoseCaptured: (runtime, control) => runtime.applyRagdollPoseCaptured(control),
   animVisibility: (runtime, { visible, maxSlotId }) => runtime.setAnimVisibility(visible, maxSlotId),
   insideFrustum: (runtime, { inside, serial }) => runtime.applyInsideFrustum(inside, serial),
+  portalsInView: (runtime, { portals }) => runtime.applyPortalsInView(portals),
   sceneLoadingPainted: (runtime, { sceneAssetGuid, sceneLoadId }) => runtime.notifySceneLoadingPainted(sceneAssetGuid, sceneLoadId),
   sceneLoadProgress: (runtime, { sceneAssetGuid, sceneLoadId, progress }) => runtime.notifySceneLoadProgress(sceneAssetGuid, sceneLoadId, progress),
   sceneModelsReady: (runtime, { sceneAssetGuid, sceneLoadId }) => runtime.notifySceneModelsReady(sceneAssetGuid, sceneLoadId),
@@ -80,6 +81,7 @@ export function viewToRuntimeCallbacks({ send }: RuntimePort) {
     onRagdollPoseCaptured: (result: Control<"ragdollPoseCaptured">) => send(result),
     onAnimVisibility: (visible: Uint32Array, maxSlotId: number) => send({ type: "animVisibility", visible, maxSlotId }),
     onInsideFrustum: (inside: Uint32Array, maxWatchId: number, serial: number) => send({ type: "insideFrustum", inside, maxWatchId, serial }),
+    onPortalsInView: (portals: Control<"portalsInView">["portals"]) => send({ type: "portalsInView", portals }),
   };
 }
 

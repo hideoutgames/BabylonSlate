@@ -20,6 +20,9 @@ export interface SceneLayerPostProcessPanelPayload {
   parentSlotId: number | null;
 }
 
+/** A place and turn on a voice's emitter, in the emitter's axes and not scaled with it. */
+export type VoiceOffset = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
+
 export type GameSessionMode = "play" | "simulate" | "preview";
 /** `rendering`: the view holds its last image while shaders it needs compile. */
 export type SessionPauseReason = "user" | "lifecycle" | "loading" | "rendering";
@@ -630,7 +633,13 @@ export type ControlMessage =
    * camera Play draws the world through. `serial` is the newest watch the renderer had taken when it measured, so a
    * recycled watch id reads nothing until a report covers it. Sent only when a bit or the serial changed.
    */
-  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number };
+  | { type: "insideFrustum"; inside: Uint32Array; maxWatchId: number; serial: number }
+  /**
+   * Main → worker: the `streamed` Portals of `portalLinks` that Play's view sees, also through other Portals, whether or
+   * not their Scene is there, with the share of the picture each covers (the nearest power of two). One that covers
+   * less than a ten-thousandth is left out. Sent only when it changes.
+   */
+  | { type: "portalsInView"; portals: Array<[key: string, size: number]> };
 
 export type DebugColliderPrimitive = {
   id: string;
@@ -842,8 +851,13 @@ export type CommandMessage =
    * children attach, or null when its probe is off (back to Arm Length).
    */
   | { type: "springArmProbe"; frameId: number; arms: Array<{ slotId: number; componentId: string; length: number | null }> }
-  /** Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. Sent when it changes. */
-  | { type: "portalLinks"; links: Array<[key: string, link: string | null]> }
+  /**
+   * Where every Portal leads, open or closed, by the keys their `assignMesh` parts name. `streamed` has those that lead
+   * into a streamed Scene, loaded or not, and whether that is there: until then the Portal is closed and shows its last
+   * image.
+   * Left out without any. Sent when either changes, and anew with each main Scene.
+   */
+  | { type: "portalLinks"; links: Array<[key: string, link: string | null]>; streamed?: Array<[key: string, ready: boolean]> }
   /**
    * The actors that may reach through an opening (`near`), and always the one the game's camera belongs to (`view`): its
    * slot, the middle of its collision in its own axes, and the slots of it and what is attached to it.
@@ -914,8 +928,8 @@ export type CommandMessage =
       sceneStreamActorGuid?: string;
       streamLoadId?: number;
     }
-  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. */
-  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number }
+  /** `serial`: the publish serial (`SeqLockSnapshotPair`) of the last snapshot written, which still lists the slot as this actor's. `place`: where the actor was, if a sound attached to it goes on there. */
+  | { type: "despawn"; slotId: number; actorGuid: string; serial?: number; place?: VoiceOffset }
   /**
    * Inside Frustum: from now on, report (`insideFrustum`) whether this component's visual meets the frustum of the
    * camera Play draws the world through. Sent on a script's first read only, so nothing is measured for components no
@@ -1596,6 +1610,16 @@ export type CommandMessage =
       emitterActorGuid?: string | null;
       /** The emitter has no place in the world (a Game Instance, a Scene, a Scene Layer): a spatial sound cannot come from it. */
       unplaced?: true;
+      /** Play Sound 2D: played with no place and no attenuation, whatever Sound Attenuation the Audio asset has. */
+      nonSpatial?: true;
+      /** Play Sound Attached: where the sound is on its emitter; at the emitter itself when omitted. */
+      emitterOffset?: VoiceOffset;
+      /** Where the emitter was as the sound was played: its place until a snapshot has one, and when it is gone before the page heard of it. */
+      emitterPlace?: VoiceOffset;
+      /** A bone or socket of the emitter's model that the sound follows; `emitterOffset` is then from it. Without that bone, from the emitter. */
+      emitterBone?: string;
+      /** With a bone, in place of `emitterOffset`: the point of the world where the sound starts, from which it goes with the bone. */
+      emitterWorld?: VoiceOffset;
       loop?: boolean;
       voiceId?: string;
       /**
@@ -1622,6 +1646,8 @@ export type CommandMessage =
     }
   /** Set Sound Pitch: replaces the voice's play-call pitch multiplier. */
   | { type: "setVoicePitch"; voiceId: string; pitch: number }
+  /** Play Sound Attached: the voice is now there on its emitter; null leaves it in the world where it is, its emitter no longer followed. */
+  | { type: "setVoiceOffset"; voiceId: string; offset: VoiceOffset | null }
   /** Game pause: hold or release one voice whose owner does not tick while the game is paused. */
   | { type: "setVoicePaused"; voiceId: string; paused: boolean }
   | { type: "setChannelVolume"; channelGuid: string; volume: number }

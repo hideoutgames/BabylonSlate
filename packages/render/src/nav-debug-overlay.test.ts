@@ -107,6 +107,25 @@ describe("NavMeshDebugOverlay", () => {
     expect(handle.scene.materials.some((material) => material.name === "navmeshDebugMat")).toBe(false);
   });
 
+  it("keeps what it draws until the next navmesh takes its place", async () => {
+    const small = await generateNavMesh(groundPrism());
+    const large = await generateNavMesh({ positions: groundPrism().positions.map((value) => value * 2), indices: groundPrism().indices });
+    const handle = createTestEngine();
+    handles.push(handle);
+    const overlay = new NavMeshDebugOverlay(handle.scene);
+    await overlay.sync(small);
+    const first = overlay.mesh!, pending = overlay.sync(large);
+    expect([overlay.mesh, first.isDisposed()]).toEqual([first, false]);
+    await pending;
+    expect(first.isDisposed()).toBe(true);
+    expect(overlay.mesh).not.toBe(first);
+    expect(isUnlitMaterial(overlay.mesh!.material)).toBe(true);
+    expect(handle.scene.materials).toContain(overlay.mesh!.material);
+    expect(handle.scene.meshes.filter((mesh) => mesh.name === "navmeshDebug")).toEqual([overlay.mesh]);
+    await overlay.sync(null);
+    expect(handle.scene.getMeshByName("navmeshDebug")).toBeNull();
+  });
+
   it("draws no navmesh fill when the bake has no walkable triangles", async () => {
     const bytes = await generateNavMesh(groundPrism());
     const handle = createTestEngine();

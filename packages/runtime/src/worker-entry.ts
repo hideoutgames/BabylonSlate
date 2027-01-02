@@ -537,6 +537,7 @@ function handleControl(msg: ControlMessage): void {
     case "sceneLayerReady":
     case "animVisibility":
     case "insideFrustum":
+    case "portalsInView":
       if (runtime) applyViewControl(runtime, msg);
       return;
     case "assetPreloadResult":

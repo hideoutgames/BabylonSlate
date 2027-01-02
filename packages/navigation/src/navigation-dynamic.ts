@@ -1,5 +1,6 @@
 /**
  * What only a Dynamic NavMesh needs: the game worker imports this on demand, so a game without one loads none of it.
+ * Packaging leaves its file out of such a game by its name (`selectPlayerRuntimeFiles`).
  */
 export { DynamicNavMesh, type DynamicNavMeshFaultListener } from "./dynamic-navmesh";
 export { DYNAMIC_NAVMESH } from "./dynamic-tuning";

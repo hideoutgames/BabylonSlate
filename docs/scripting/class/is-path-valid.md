@@ -24,4 +24,4 @@ Checks whether a walkable route exists between two points.
 ## Notes
 
 - **Valid** is false when no route exists, or when a point is more than 400 units (4 m) from the mesh.
-- Needs a baked navigation mesh in the current scene; use **Bake NavMesh** in the NavMesh actor's **Inspector**.
+- Needs a navigation mesh in the current scene: bake one with **Bake NavMesh** in the NavMesh actor's **Inspector**, or set its **Type** to **Dynamic**. While a Dynamic one [is being built](is-navigation-being-built.md), **Valid** can be false for a way that is still to come.

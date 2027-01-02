@@ -51,7 +51,7 @@ class Session {
       canPublish: () => true,
       applyOverlayLayouts: () => {},
       retireDetachedStreams: () => {},
-      removedActors: () => {},
+      soundPlaceLeft: () => undefined, removedActors: () => {},
       recorder: () => null,
       profilePublish: () => {},
       reportLog: () => {},

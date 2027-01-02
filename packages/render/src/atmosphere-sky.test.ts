@@ -13,6 +13,7 @@ import { ReflectedContent } from "./reflected-content";
 import { createSkyboxMeshFor, isSkyboxMesh, skyboxLightingCube } from "./skybox";
 import { setSceneFogColor, skyFogGlow, skyHaze, skyHazeAmount, withoutSkyHaze } from "./sky-fog";
 import { sunTint } from "./sun-tint";
+import { expectNoAnisotropyAtAnyLevel } from "./test-support/table-anisotropy";
 import { createTestEngine } from "./test-support/test-engine";
 import { probeVariantSwaps } from "./variant-swaps";
 import { createWorldLayerCamera } from "./world-layer-camera";
@@ -52,6 +53,15 @@ function skyScene(properties: Record<string, unknown> = { clouds: 0 }) {
 
 const lift = (sun: DirectionalLight, degrees: number) =>
   sun.direction.set(0, -Math.sin(degrees * Math.PI / 180), Math.cos(degrees * Math.PI / 180));
+
+it("is drawn the same whether its quality level is applied before it is made or after: its table is no picture, and takes no anisotropy", () => {
+  const { scene } = skyScene();
+  expectNoAnisotropyAtAnyLevel(scene, () => scene.textures.find(({ name }) => name === "Atmosphere sky table")!);
+  // Another sky of the same Scene, made once the level stands.
+  const later = createSkyboxMeshFor(scene, "later", parseSkyboxProperties({ clouds: 0 })) as Mesh;
+  expect(atmosphereSkyOf(later)).toBeTruthy();
+  expect(scene.textures.filter(({ name }) => name === "Atmosphere sky table").map(({ anisotropicFilteringLevel }) => anisotropicFilteringLevel)).toEqual([1, 1]);
+});
 
 it("follows the sun light: a low sun is redder and dimmer on every surface, and its sky is gone with its mesh", () => {
   const { sun, mesh, sky } = skyScene();

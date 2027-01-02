@@ -266,16 +266,20 @@ async function saveMixProbe(ctx: FeatureTestContext, cues: string, oneShot: stri
   if (oneShot) {
     nodes.push(
       // Volume 0: the check is about the handle, so nothing is heard.
-      gNode("play", "audio.play", 1800, 0, { "default:asset": oneShot, "default:volume": 0 }),
+      gNode("play", "audio.playAttached", 1800, 0, { "default:asset": oneShot, "default:volume": 0 }),
       gNode("playing", "audio.isSoundPlaying", 2060, 200),
-      gNode("assert-playing", "debug.assert", 2060, 0, { "default:message": "Is Sound Playing read false for a sound Play Sound started" }),
+      gNode("assert-playing", "debug.assert", 2060, 0, { "default:message": "Is Sound Playing read false for a sound Play Sound Attached started" }),
       gNode("pause", "audio.pauseSound", 2320, 0),
       gNode("paused", "audio.isSoundPaused", 2580, 200),
       gNode("assert-paused", "debug.assert", 2580, 0, { "default:message": "Pause Sound did not pause the sound" }),
       gNode("stop", "audio.stopSound", 2840, 0),
       gNode("stopped", "audio.isSoundPlaying", 3100, 200),
       gNode("assert-stopped", "debug.assertEqual", 3100, 0, { "default:expected": false, "default:message": "Is Sound Playing read true after Stop Sound" }),
-      printString("heard-sound", 3360, 0, FEATURE_TEST_AUDIO_PROBE_LINES.sound),
+      gNode("play-2d", "audio.play2D", 3360, 0, { "default:asset": oneShot, "default:volume": 0 }),
+      gNode("playing-2d", "audio.isSoundPlaying", 3620, 200),
+      gNode("assert-playing-2d", "debug.assert", 3620, 0, { "default:message": "Is Sound Playing read false for a sound Play Sound 2D started" }),
+      gNode("stop-2d", "audio.stopSound", 3880, 0),
+      printString("heard-sound", 4140, 0, FEATURE_TEST_AUDIO_PROBE_LINES.sound),
     );
     edges.push(
       gExec("heard-mixer", "play"),
@@ -284,8 +288,13 @@ async function saveMixProbe(ctx: FeatureTestContext, cues: string, oneShot: stri
       gExec("pause", "assert-paused"),
       gExec("assert-paused", "stop"),
       gExec("stop", "assert-stopped"),
-      gExec("assert-stopped", "heard-sound"),
+      gExec("assert-stopped", "play-2d"),
+      gExec("play-2d", "assert-playing-2d"),
+      gExec("assert-playing-2d", "stop-2d"),
+      gExec("stop-2d", "heard-sound"),
       ...["playing", "pause", "paused", "stop", "stopped"].map((id) => gWire("play", "handle", id, "handle")),
+      ...["playing-2d", "stop-2d"].map((id) => gWire("play-2d", "handle", id, "handle")),
+      gWire("playing-2d", "playing", "assert-playing-2d", "condition"),
       gWire("playing", "playing", "assert-playing", "condition"),
       gWire("paused", "paused", "assert-paused", "condition"),
       gWire("stopped", "playing", "assert-stopped", "actual"),

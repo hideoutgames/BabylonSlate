@@ -19,6 +19,56 @@ function key(tick: number, code: string, phase: "down" | "up"): RawInputEvent {
   return { kind: "key", tick, code, phase };
 }
 
+describe("gamepad triggers", () => {
+  const pull = (left: number, right = 0, axes: number[] = [0, 0, 0, 0]): RawInputEvent =>
+    ({ kind: "gamepad", tick: 0, gamepadIndex: 0, axes, buttons: [0, 0, 0, 0, 0, 0, left, right] });
+  const triggers = () => new InputResolver({
+    actions: [{ name: "Aim", bindings: [{ device: "gamepadButton", code: "0:6" }] }, { name: "AimAxis", bindings: [{ device: "gamepadAxis", code: "0:4" }] }],
+    axes: [
+      { name: "Left", kind: "1d", bindings: [{ device: "gamepadAxis", code: "0:4" }] },
+      { name: "Right", kind: "1d", bindings: [{ device: "gamepadAxis", code: "0:5", deadZone: 0.2 }] },
+      { name: "Both", kind: "2d", bindings: [{ device: "gamepadAxis", code: "0:4", component: "x", deadZone: 0.5 }, { device: "gamepadAxis", code: "0:5", component: "y", deadZone: 0.5 }] },
+    ],
+  });
+
+  it("read from 0 to 1 as axes and stay buttons that are pressed above half", () => {
+    const resolver = triggers();
+    const light = resolver.resolve([pull(0.3)]);
+    expect(light.axes.Left).toBeCloseTo(0.3, 9);
+    expect([light.actions.Aim!.held, light.actions.AimAxis!.held, resolver.isKeyDown("Gamepad1Button6"), light.pressedKeys]).toEqual([false, false, false, []]);
+    const deep = resolver.resolve([pull(0.7)]);
+    expect(deep.axes.Left).toBeCloseTo(0.7, 9);
+    // One pull is one pressed key: the button.
+    expect([deep.actions.Aim!.held, deep.actions.AimAxis!.held, resolver.isKeyDown("Gamepad1Axis4"), deep.pressedKeys]).toEqual([true, true, true, ["Gamepad1Button6"]]);
+    const let_go = resolver.resolve([pull(0)]);
+    expect([let_go.axes.Left, let_go.actions.Aim!.released]).toEqual([0, true]);
+  });
+
+  it("take a binding's Dead Zone each on its own, as no stick holds them", () => {
+    const resolver = triggers();
+    const state = resolver.resolve([pull(0.4, 0.6)]);
+    expect(state.axes.Right).toBeCloseTo(0.5, 9);
+    expect(state.axes2D.Both).toEqual({ x: 0, y: expect.closeTo(0.2, 9) });
+    expect(resolver.resolve([pull(0.4, 0.15)]).axes.Right).toBe(0);
+  });
+
+  it("are the pad's triggers whatever further axes it reports, and rest when it goes", () => {
+    const resolver = triggers();
+    expect(resolver.resolve([pull(0.3, 0, [0, 0, 0, 0, -1, -1])]).axes.Left).toBeCloseTo(0.3, 9);
+    expect(resolver.resolve([{ kind: "gamepadDisconnect", tick: 0, gamepadIndex: 0 }]).axes.Left).toBe(0);
+    resolver.resolve([pull(0.8)]);
+    expect(resolver.resolve([{ kind: "gamepad", tick: 0, gamepadIndex: 0, axes: [], buttons: [] }]).axes.Left).toBe(0);
+  });
+
+  it("count as held from their rest on for an input boundary", () => {
+    const resolver = triggers();
+    resolver.resolve([pull(0.3)]);
+    expect(resolver.heldControls()).toMatchObject({ padButtons: ["0:6"], padAxes: [] });
+    resolver.resolve([pull(0.9, 0.4, [0.5, 0, 0, 0])]);
+    expect(resolver.heldControls()).toMatchObject({ padButtons: ["0:6", "0:7"], padAxes: [["0:0", 0.5]] });
+  });
+});
+
 describe("InputResolver event transitions", () => {
   it.each([
     ["shift", "ShiftLeft", "ShiftRight"],

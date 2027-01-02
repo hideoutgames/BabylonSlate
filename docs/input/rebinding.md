@@ -16,7 +16,7 @@ Rebinding nodes change the player's copy of the bindings, never the Input assets
 | [Reset All Input Bindings](../scripting/class/reset-all-input-bindings.md) | Restores every input. |
 | [Export Input Bindings](../scripting/class/export-input-bindings.md), [Import Input Bindings](../scripting/class/import-input-bindings.md) | Turn the player's changes into text and back, for saving. |
 
-Keys are values of the **Key** enum: keyboard keys, five mouse buttons, the mouse's movement (**Mouse X** and **Mouse Y**), and the buttons and sticks of four gamepads. **None** binds nothing. Only an Input Axis takes the mouse's movement, and moving the mouse is no key press, so a "press a key" menu never picks it: offer it as a choice of its own.
+Keys are values of the **Key** enum: keyboard keys, five mouse buttons, the mouse's movement (**Mouse X** and **Mouse Y**), and the buttons, triggers and sticks of four gamepads. **None** binds nothing. Only an Input Axis takes the mouse's movement, and moving the mouse is no key press, so a "press a key" menu never picks it: offer it as a choice of its own.
 
 In [Code](../scripting/code.md#input-in-code) these are functions of `Engine.Input`. Give the input by its reference (**Copy Asset Reference** in the **Content Browser**), or as `Engine.Assets.loadAsset` gives it:
 
@@ -32,6 +32,8 @@ Engine.Input.addInputActionBinding("assets/Jump.inputaction.hasset#4b1e…", "Ke
 4. When **Success** is true, set Waiting to false and refresh the menu.
 
 Replacing W in a WASD binding keeps it on the Y direction with a positive value, so only the key changes.
+
+A player who pulls a trigger there binds its button, which an Input Axis reads as 0 or 1. To keep how far it is pulled, offer **Left Trigger Axis** and **Right Trigger Axis** as rows of your own, whose **Key** you choose on the node.
 
 ::: warning
 Rebinding does not pause gameplay input. While Waiting is true, your game should ignore the input it is about to rebind.

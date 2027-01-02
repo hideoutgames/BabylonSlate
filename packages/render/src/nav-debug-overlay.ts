@@ -107,18 +107,18 @@ export class NavMeshDebugOverlay {
     const request = { bytes, blockers: JSON.stringify(blockers) };
     const applied = this.applied;
     if (applied && sameBytes(applied.bytes, request.bytes) && applied.blockers === request.blockers && this.isLive()) return;
-    this.clear();
     this.applied = request;
-    const generation = this.generation;
+    const generation = ++this.generation;
     try {
       await this.build(bytes, blockers, generation);
     } catch (error) {
-      // A failed build must not make the identical request a no-op.
-      if (generation === this.generation) this.applied = null;
+      // A failed build must not make the identical request a no-op, nor leave what it was to replace.
+      if (generation === this.generation) this.clear();
       throw error;
     }
   }
 
+  /** What is drawn stays until the new one takes its place, so a mesh that grows in Play does not flicker. */
   private async build(
     bytes: Uint8Array | null,
     blockers: readonly NavDebugBlockerPose[],
@@ -146,6 +146,9 @@ export class NavMeshDebugOverlay {
         }
       }
     }
+    const drawn = this.mesh, drawnBlockers = this.blockerMeshes;
+    this.mesh = null;
+    this.blockerMeshes = [];
     // A bake with no walkable triangles draws no fill, only its blockers.
     if (positions.length > 0) {
       const mesh = new Mesh("navmeshDebug", this.scene);
@@ -177,6 +180,9 @@ export class NavMeshDebugOverlay {
       mesh.setPreTransformMatrix(Matrix.FromArray(pose.world));
       this.blockerMeshes.push(mesh);
     }
+    // The new one draws with the same material.
+    drawn?.dispose(false, this.mesh === null);
+    for (const mesh of drawnBlockers) mesh.dispose();
   }
 
   /** Every mesh this overlay built is still in the scene. */
