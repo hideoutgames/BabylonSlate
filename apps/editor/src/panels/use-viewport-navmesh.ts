@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { engineCommandBus, isSceneWorkspaceKind, type SerializedScene } from "@haptic/core";
 import { NAVMESH_CHUNK_ID } from "@haptic/navigation";
 import {
@@ -11,6 +11,9 @@ import { useDocumentActions, useRegistryState } from "../context/document-contex
 import { useSceneEditing } from "../context/scene-editing-context";
 import { useOptionalNavBake } from "../context/nav-bake-context";
 import type { OpenDocument } from "../services/document-service";
+
+/** How long a Scene with a Dynamic NavMesh must stay as it is before Show Navmesh builds it again. */
+const PREVIEW_DELAY_MS = 400;
 
 export interface ViewportNavmeshDeps {
   engineRef: RefObject<EngineHandle | null>;
@@ -73,7 +76,32 @@ export function useViewportNavmesh({
   const navmeshOverlayOn = Boolean(
     scene && (navmeshVisible || scene.settings.showNavmesh === true),
   );
-  const lastBakedNavmesh = navBake?.lastBytes ?? null;
+  // A Dynamic NavMesh has no bake: what the game would build is made from the Scene as it is, while it is shown.
+  const dynamicProperties = useMemo(
+    () => scene?.actors.flatMap((actor) => actor.components).find((component) => component.classId === "NavMeshComponent" && component.properties.type === "dynamic")?.properties ?? null,
+    [scene],
+  );
+  const previewDynamic = navBake?.previewDynamic;
+  const [preview, setPreview] = useState<Uint8Array | null>(null);
+  const previews = navmeshOverlayOn && dynamicProperties !== null;
+  useEffect(() => { if (!previews) setPreview(null); }, [previews]);
+  useEffect(() => {
+    void registryEpoch;
+    if (!navmeshOverlayOn || !dynamicProperties || !previewDynamic || !scene) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      previewDynamic(dynamicProperties, controller.signal).then(
+        (bytes) => { if (!controller.signal.aborted) setPreview(bytes); },
+        (error: unknown) => { if (!controller.signal.aborted) reportNavmeshFailure(error); },
+      );
+    }, PREVIEW_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [dynamicProperties, navmeshOverlayOn, previewDynamic, registryEpoch, reportNavmeshFailure, scene]);
+
+  const lastBakedNavmesh = dynamicProperties ? preview : navBake?.lastBytes ?? null;
   // The stored chunk changes only with the asset (a registry change), so scene
   // edits redraw blockers from the bytes already read.
   const [storedNavmesh, setStoredNavmesh] = useState<{
@@ -82,7 +110,7 @@ export function useViewportNavmesh({
   } | null>(null);
   useEffect(() => {
     void registryEpoch;
-    if (!navmeshOverlayOn || !navmeshPath || lastBakedNavmesh) return;
+    if (!navmeshOverlayOn || !navmeshPath || lastBakedNavmesh || dynamicProperties) return;
     let cancelled = false;
     void (async () => {
       let bytes: Uint8Array | null = null;
@@ -97,7 +125,7 @@ export function useViewportNavmesh({
     return () => {
       cancelled = true;
     };
-  }, [lastBakedNavmesh, navmeshOverlayOn, navmeshPath, readAssetChunk, registryEpoch, reportNavmeshFailure]);
+  }, [dynamicProperties, lastBakedNavmesh, navmeshOverlayOn, navmeshPath, readAssetChunk, registryEpoch, reportNavmeshFailure]);
 
   useEffect(() => {
     const overlay = navDebugRef.current;
@@ -105,14 +133,15 @@ export function useViewportNavmesh({
       overlay?.clear();
       return;
     }
-    const stored = storedNavmesh?.path === navmeshPath ? storedNavmesh : null;
-    // Wait for this scene's stored chunk unless a bake supplies the bytes.
-    if (navmeshPath && !lastBakedNavmesh && !stored) return;
+    const stored = storedNavmesh?.path === navmeshPath && !dynamicProperties ? storedNavmesh : null;
+    // Wait for this scene's stored chunk unless a bake supplies the bytes, or none is used.
+    if (navmeshPath && !lastBakedNavmesh && !stored && !dynamicProperties) return;
     overlay.sync(
       lastBakedNavmesh ?? stored?.bytes ?? null,
       navDebugBlockersFromActors(scene.actors),
     ).then(() => { navmeshFailureRef.current = null; }, reportNavmeshFailure);
   }, [
+    dynamicProperties,
     lastBakedNavmesh,
     navOverlayGeneration,
     navmeshOverlayOn,

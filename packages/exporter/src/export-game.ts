@@ -1,6 +1,6 @@
 import { packagedZipMtime, SAFE_ZIP_MTIME } from "./zip-time";
 import { err, ok, classIdForAssetPath, isClassAssetType, clampAudioScale, normalizeLoopCount, normalizeSceneLayer, normalizeSceneSettings, sceneLut, normalizeSortingLayers, normalizeGarbageCollectionIntervalSeconds, normalizeMaxPhysicsStepsPerFrame, normalizePhysicsRate, normalizePlayFrameCap, normalizeRenderSettings, normalizeFocusNavigationSettings, normalizeSceneLayerPostProcessStack, renderEffectsAssetGuids, consoleCommandMetadataFromGraph, normalizeCollisionPresets, normalizeColorPalettes, isBuildPlatform, type PhysicsWorldKind, type Result } from "@haptic/core";
-import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, dynamicNavMeshModelGuids, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
+import { collectAssetDependencyMetadata, complexCollisionModelGuids, cookComplexCollision, dynamicNavMeshModelGuids, hasDynamicNavMesh, gltfGeometryDecodersReady, sceneLayerPostProcessAssetGuids, decodePackedAudioAsset, decodePackedModelAsset, encodePackedAudioAsset, mimeForAudioBytes, peekPackedAudioPayload, sha256Hex, textureSampler, type AssetDependencyClass } from "@haptic/assets";
 import { zipSync } from "fflate";
 import {
   DEFAULT_FILE_COUNT_FAIL,
@@ -55,6 +55,12 @@ function documentParser(): ParseDocument {
   };
 }
 
+/** The documents whose components a game makes: its Scenes, Scene Layers, Classes and their compiled scripts. */
+function componentDocuments(assets: readonly ExportAssetBytes[], parse: ParseDocument): unknown[] {
+  return assets.flatMap((asset) => asset.type === "Scene" || asset.type === "SceneLayer" || asset.type === "Class" || asset.type === "CompiledScript"
+    ? [parse(asset)] : []);
+}
+
 /**
  * Complex Collision sidecars (`HPCC`) for the Models this export's Scenes, Scene Layers and Classes simulate with Use
  * Complex Collision, cooked here exactly as the player cooked them at runtime, so a game never parses a GLB for its
@@ -63,8 +69,7 @@ function documentParser(): ParseDocument {
  * whose geometry cannot be cooked (Draco compression, malformed data) ships none and gets a warning: it has no collision.
  */
 function complexCollisionSidecars(assets: readonly ExportAssetBytes[], parse: ParseDocument): { sidecars: ExportAssetBytes[]; warnings: string[] } {
-  const documents = assets.flatMap((asset) => asset.type === "Scene" || asset.type === "SceneLayer" || asset.type === "Class" || asset.type === "CompiledScript"
-    ? [parse(asset)] : []);
+  const documents = componentDocuments(assets, parse);
   const collides = complexCollisionModelGuids(documents), ground = dynamicNavMeshModelGuids(documents);
   const sidecars: ExportAssetBytes[] = [];
   const warnings: string[] = [];
@@ -421,6 +426,7 @@ export async function exportGame(
     for (const [path, bytes] of selectPlayerRuntimeFiles(options.playerFiles, {
       physicsWorlds: exportedPhysicsWorlds(options.physicsWorld ?? "3d", options.assets, parse),
       platform: options.platform,
+      dynamicNavMesh: hasDynamicNavMesh(componentDocuments(options.assets, parse)),
       includePreviewDiagnostics: options.includePreviewDiagnostics === true && options.bundleDebugger,
       bundleDebugger: options.bundleDebugger,
     })) {

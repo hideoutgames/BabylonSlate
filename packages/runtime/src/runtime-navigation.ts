@@ -265,6 +265,8 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** Nav Agent → its parsed `height`; re-parsed only when that variable changes. */
   private readonly navAgentHeights = new WeakMap<ActorComponent, { height: unknown; value: number }>();
   private showNav = false;
+  /** The Dynamic NavMesh the view last got: the tiles built by then, and when (`emitGround`). */
+  private shownGround = { built: 0, tick: 0 };
   /** The Dynamic blockers the view last got, and when (`emitNavBlockers`). */
   private shownNavBlockers = "";
   private lastNavBlockersMs = -Infinity;
@@ -1593,12 +1595,26 @@ export class RuntimeNavigation implements RuntimeSubsystem {
 
   /** The Play view draws the navmesh of the Scene in play, which only this side knows after a Change Scene. */
   setShowNav(enabled: boolean): void {
-    // A Dynamic NavMesh has no bytes, and a bake the Scene still holds is not the mesh in use.
-    const navmesh = enabled && !this.ground && this.navSceneGuid !== null ? this.sceneNavmeshBytes.get(this.navSceneGuid) : undefined;
+    // A bake that a Scene with a Dynamic NavMesh still holds is not the mesh in use.
+    const navmesh = !enabled || this.navSceneGuid === null ? undefined
+      : this.ground ? this.groundBytes(this.ground) : this.sceneNavmeshBytes.get(this.navSceneGuid);
     this.host.emit({ type: "setShowNav", enabled, navmesh: navmesh ?? null });
     this.showNav = enabled;
     this.shownNavBlockers = "";
     this.emitNavBlockers(true);
+  }
+
+  private groundBytes(ground: NavigationGround): Uint8Array {
+    this.shownGround = { built: ground.mesh.built, tick: this.host.tickIndex() };
+    return ground.mesh.bytes();
+  }
+
+  /** A Dynamic NavMesh for `shownav`: again when tiles were built since, once in 60 ticks at most. */
+  private emitGround(): void {
+    const { ground, navSceneGuid, shownGround } = this;
+    if (!this.showNav || !ground || navSceneGuid === null) return;
+    if (ground.mesh.built === shownGround.built || this.host.tickIndex() - shownGround.tick < 60) return;
+    this.host.emit({ type: "setShowNav", enabled: true, navmesh: this.groundBytes(ground) });
   }
 
   /** The Dynamic blockers where they are now, for `shownav`: at most every 200 ms unless forced, and only on a change. */
@@ -1642,6 +1658,7 @@ export class RuntimeNavigation implements RuntimeSubsystem {
   /** Stream crowd state while a navigation debug view is on, at most every 200 ms unless forced. */
   emitDebug(force = false): void {
     this.emitNavBlockers(force);
+    this.emitGround();
     if (!this.showPathfinding && !this.showNavAgent) return;
     const now = this.now();
     if (!force && now - this.lastNavigationDebugMs < 200) return;

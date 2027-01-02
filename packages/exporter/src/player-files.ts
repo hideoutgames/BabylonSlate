@@ -17,11 +17,11 @@ function platformModuleConditions(files: ReadonlyMap<string, Uint8Array>): Map<s
 
 /**
  * Drop editor-copy junk, the physics engines none of the game's `physicsWorlds` runs on (Havok 3D, Rapier 2D) and the
- * player's platform modules for other platforms, and what only a Preview Build or a game with the debugger uses.
+ * player's platform modules for other platforms, the builder of a Dynamic NavMesh when no Scene has one, and what only a Preview Build or a game with the debugger uses.
  */
 export function selectPlayerRuntimeFiles(
   files: ReadonlyMap<string, Uint8Array>,
-  options: { physicsWorlds: ReadonlySet<PhysicsWorldKind>; platform: BuildPlatform; includePreviewDiagnostics?: boolean; bundleDebugger?: boolean },
+  options: { physicsWorlds: ReadonlySet<PhysicsWorldKind>; platform: BuildPlatform; dynamicNavMesh?: boolean; includePreviewDiagnostics?: boolean; bundleDebugger?: boolean },
 ): Map<string, Uint8Array> {
   const symbols = platformSymbols(options.platform, { editor: false });
   const platformModules = platformModuleConditions(files);
@@ -34,6 +34,7 @@ export function selectPlayerRuntimeFiles(
     if (relative === "player-preview-diagnostics.js" && !options.includePreviewDiagnostics) continue;
     if (relative === "player-debug-memory.js" && !options.bundleDebugger) continue;
     if (relative.endsWith("README.md") || relative.endsWith(".keep")) continue;
+    if (!options.dynamicNavMesh && /(?:^|\/)navigation-(?:ground|dynamic)-[^/]*\.js$/.test(relative)) continue;
     if (!options.physicsWorlds.has("2d") && /rapier/i.test(relative)) continue;
     if (!options.physicsWorlds.has("3d") && /havok/i.test(relative)) continue;
     selected.set(relative, bytes);

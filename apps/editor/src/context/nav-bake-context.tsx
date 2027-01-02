@@ -24,6 +24,7 @@ import { createNavBakeWorker } from "../services/nav-bake-worker-host";
 import {
   navMeshGenerateSettings,
   parseNavMeshActorSettings,
+  type NavMeshActorSettings,
   type NavMeshPlane,
 } from "@haptic/navigation";
 import type { NavBakeCollectExtras } from "@haptic/render";
@@ -44,6 +45,8 @@ export type NavBakeCollector = {
 export type NavBakeContextValue = {
   registerCollector: (collector: NavBakeCollector | null) => void;
   startBake: (properties: Record<string, unknown>) => Promise<void>;
+  /** The mesh a game builds of the Scene as it is now, for Show Navmesh and stored nowhere; null without any ground. */
+  previewDynamic: (properties: Record<string, unknown>, signal: AbortSignal) => Promise<Uint8Array | null>;
   lastBytes: Uint8Array | null;
   baking: boolean;
 };
@@ -86,14 +89,39 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
     collectorRef.current = collector;
   }, []);
 
+  /** What a NavMesh with these settings is made from; null while the Scene's Viewport is not loaded. */
+  const collect = useCallback(async (scene: SerializedScene, settings: NavMeshActorSettings): Promise<NavBakeGeometry | null> => {
+    const { projectDocument, collectEditorTilemapContent } = latestRef.current;
+    const extras = await navBakeExtras(settings, async () => {
+      const { tilemaps, tilesets } = await collectEditorTilemapContent(scene);
+      return navBakeTilemapChains(scene, tilemaps, tilesets, resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit));
+    });
+    const collector = collectorRef.current;
+    return collector?.ready() ? collector.collect(settings.plane, extras) : null;
+  }, []);
+
+  const previewDynamic = useCallback(async (properties: Record<string, unknown>, signal: AbortSignal): Promise<Uint8Array | null> => {
+    const { getOpenDocuments, documentId } = latestRef.current;
+    const scene = getOpenDocuments().find((entry) => entry.id === documentId)?.content as SerializedScene | undefined;
+    const geometry = scene ? await collect(scene, parseNavMeshActorSettings(properties)) : null;
+    if (signal.aborted || !geometry || geometry.indices.length === 0) return null;
+    const worker = createNavBakeWorker();
+    const stop = () => { worker.terminate(); };
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      return await worker.generate({ ...geometry, settings: navMeshGenerateSettings(properties) });
+    } finally {
+      signal.removeEventListener("abort", stop);
+      worker.terminate();
+    }
+  }, [collect]);
+
   const startBake = useCallback(
     async (properties: Record<string, unknown>, admittedWriter?: ProjectSceneWriter) => {
       const bake = async ({ writeSceneNavmeshChunk }: ProjectSceneWriter) => {
         const {
           getOpenDocuments,
           documentId,
-          projectDocument,
-          collectEditorTilemapContent,
         } = latestRef.current;
         const doc = getOpenDocuments().find((entry) => entry.id === documentId);
         if (!doc || doc.ref.kind !== "scene" || !doc.content) {
@@ -111,21 +139,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
         try {
           const bytes = await runNavBake({
             waitPaintedFrame,
-            collect: async () => {
-              const scene = doc.content as SerializedScene;
-              const extras = await navBakeExtras(parsed, async () => {
-                const { tilemaps, tilesets } =
-                  await collectEditorTilemapContent(scene);
-                return navBakeTilemapChains(
-                  scene,
-                  tilemaps,
-                  tilesets,
-                  resolvePixelsPerUnit(projectDocument?.settings.twoD.pixelsPerUnit),
-                );
-              });
-              const collector = collectorRef.current;
-              return collector?.ready() ? collector.collect(parsed.plane, extras) : null;
-            },
+            collect: () => collect(doc.content as SerializedScene, parsed),
             generate: (input) => worker.generate(input),
             write: async (next) => {
               // The chunk travels with the Scene body as it is now, including
@@ -169,7 +183,7 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
       bakeQueueRef.current = queued.catch(() => undefined);
       return queued;
     },
-    [],
+    [collect],
   );
 
   useEffect(() => {
@@ -197,10 +211,11 @@ export function NavBakeProvider({ children }: { children: ReactNode }) {
     () => ({
       registerCollector,
       startBake,
+      previewDynamic,
       lastBytes,
       baking: phase !== null,
     }),
-    [lastBytes, phase, registerCollector, startBake],
+    [lastBytes, phase, previewDynamic, registerCollector, startBake],
   );
 
   return (

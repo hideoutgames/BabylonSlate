@@ -1,4 +1,5 @@
-import { Detour, Raw, statusSucceed } from "@recast-navigation/core";
+import { Detour, exportNavMesh, Raw, statusSucceed } from "@recast-navigation/core";
+import { packBakedNavMesh } from "./chunk";
 import { DYNAMIC_NAVMESH } from "./dynamic-tuning";
 import { GroundWays } from "./ground-ways";
 import { navMeshRecastConfig, type NavMeshRecastConfig } from "./recast-config";
@@ -71,6 +72,11 @@ export class DynamicNavMesh {
   get building(): boolean { return this.grid.building; }
   /** All of the level's ground is built: a tick has nothing to do, wherever anyone goes. */
   get settled(): boolean { return this.grid.settled; }
+
+  /** The mesh as it is now, in the form of a bake, for a view that draws it. */
+  bytes(): Uint8Array {
+    return packBakedNavMesh({ plane: this.settings.plane, tileCache: false, data: exportNavMesh(this.detour.navMesh) });
+  }
 
   /** Whether ground may still appear within `reach` of a place (Recast's space), because a tile there was never built. */
   unknownNear(x: number, z: number, reach: number): boolean {

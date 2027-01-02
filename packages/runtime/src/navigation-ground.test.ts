@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cookComplexCollisionMesh, createDefaultTilemapPayload, encodeGlbJsonBin, normalizeTilesetPayload, setTile, type TilemapPayload } from "@haptic/assets";
 import type { CommandMessage } from "@haptic/bridge";
 import { createActor, createDefaultSceneSettings, UNITS_PER_METRE, type CollisionTriangleMesh, type SerializedActor, type SerializedScene } from "@haptic/core";
-import type { NavigationBackend } from "@haptic/navigation";
+import { navMeshDebugPrimitives, type NavigationBackend } from "@haptic/navigation";
 import { DYNAMIC_NAVMESH } from "@haptic/navigation/dynamic";
 import { createInProcessRuntime } from "./driver";
 import type { NavigationGround } from "./navigation-ground";
@@ -262,14 +262,19 @@ describe("a Scene whose NavMesh is Dynamic", () => {
     game.runtime.stop();
   }, 30_000);
 
-  it("shows no stored bake in Play's Show Navmesh, which is not the mesh in use", async () => {
+  it("draws the ground there is in Play's Show Navmesh, not a stored bake, and again when more was built", async () => {
     const commands: CommandMessage[] = [];
     const runtime = createInProcessRuntime({ seed: 1, onCommand: (command) => { commands.push(command); }, playSceneGuid: "level", sceneNavmeshBytes: { level: new Uint8Array(9) },
       playScene: { name: "Level", viewportMode: "3d", settings: createDefaultSceneSettings("3d"), folders: [], actors: [navMesh(), floor("floor", 0, 0, 1000, 1000)] } });
     runtime.start();
     await runtime.realizePlayWorld();
     runtime.executeConsoleCommand("shownav");
-    expect(commands.find((command) => command.type === "setShowNav")).toMatchObject({ enabled: true, navmesh: null });
+    for (let tick = 0; tick < 200; tick++) runtime.tick();
+    const shown = commands.flatMap((command) => command.type === "setShowNav" && command.navmesh ? [command.navmesh] : []);
+    const triangles = shown.map((bytes) => navMeshDebugPrimitives(bytes).reduce((count, { type, vertices }) => count + (type === "tris" ? vertices.length / 3 : 0), 0));
+    // Once as it was asked for and once as more was there; nothing changed after that.
+    expect(shown).toHaveLength(2);
+    expect(triangles[1]).toBeGreaterThan(triangles[0]!);
     runtime.stop();
   });
 

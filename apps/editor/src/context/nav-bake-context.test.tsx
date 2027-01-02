@@ -6,11 +6,11 @@ import type { ProjectSceneWriter } from "../services/project-write-admission";
 import { DocumentWorkspaceProvider } from "./document-workspace-context";
 import { NavBakeProvider, useOptionalNavBake, type NavBakeCollector, type NavBakeContextValue } from "./nav-bake-context";
 
-const harness = vi.hoisted(() => ({ documents: [] as unknown[], generate: async (): Promise<Uint8Array> => new Uint8Array() }));
+const harness = vi.hoisted(() => ({ documents: [] as unknown[], generate: (async () => new Uint8Array()) as (input?: unknown) => Promise<Uint8Array>, terminated: 0 }));
 vi.mock("./document-context", async () =>
   (await import("../testing/document-context-mock")).documentContextMock(() => ({ openDocuments: harness.documents })));
 // The bake runs Recast in a real worker, which jsdom has none of.
-vi.mock("../services/nav-bake-worker-host", () => ({ createNavBakeWorker: () => ({ generate: () => harness.generate(), terminate: () => {} }) }));
+vi.mock("../services/nav-bake-worker-host", () => ({ createNavBakeWorker: () => ({ generate: (input: unknown) => harness.generate(input), terminate: () => { harness.terminated += 1; } }) }));
 
 const floor = { positions: [0, 0, 0, 1, 0, 0, 1, 0, 1], indices: [0, 2, 1] };
 const written = vi.fn(async () => {});
@@ -63,4 +63,25 @@ it("shows a bake error that says it aborted, and says when a bake needs the View
   act(() => navBake.registerCollector({ ready: () => true, collect: () => floor }));
   await save();
   expect(screen.getByTestId("nav-bake-phase").textContent).toBe("Aborted(OOM)");
+});
+
+it("makes a Dynamic NavMesh for Show Navmesh from the Scene as it is, stores nothing, and stops when it is no longer wanted", async () => {
+  const properties = { type: "dynamic" }, inputs: unknown[] = [];
+  harness.generate = async (input) => { inputs.push(input); return new Uint8Array([9]); };
+  const wanted = new AbortController();
+  expect(await navBake.previewDynamic(properties, wanted.signal)).toBeNull();
+  act(() => navBake.registerCollector({ ready: () => true, collect: () => floor }));
+  expect(await navBake.previewDynamic(properties, wanted.signal)).toEqual(new Uint8Array([9]));
+  expect(inputs).toEqual([expect.objectContaining({ ...floor, settings: expect.objectContaining({ type: "dynamic" }) })]);
+  harness.terminated = 0;
+  let answer: (bytes: Uint8Array) => void = () => {};
+  const asked = new Promise<void>((ask) => { harness.generate = () => new Promise((resolve) => { answer = resolve; ask(); }); });
+  const unwanted = new AbortController(), pending = navBake.previewDynamic(properties, unwanted.signal);
+  await asked;
+  unwanted.abort();
+  expect(harness.terminated).toBe(1);
+  answer(new Uint8Array());
+  await pending;
+  expect(written).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("nav-bake-dialog")).toBeNull();
 });
