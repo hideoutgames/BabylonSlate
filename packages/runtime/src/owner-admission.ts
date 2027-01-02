@@ -279,8 +279,10 @@ export class OwnerAdmission {
     if (ofRestore && actor && !actor.destroyed && !inSceneLayer(owner)) this.host.constructScript?.(actor);
     // An actor that a load makes has its saved values by now: it begins play once the load is done, which then puts
     // them back (`SaveGameWorld.settle`), unless its Class turned Begin Play on Load off. So does one in a Scene Layer
-    // (a Layer Component's content), which no save holds. What New Game makes again does not begin play.
-    if (this.host.saveBoundaryActive() && !inSceneLayer(owner) && !(ofRestore && actor?.beginPlayOnLoad)) {
+    // (a Layer Component's content), which no save holds. What New Game makes again does not begin play. The actors of a
+    // streamed Scene that comes back from its kept state (`SceneStreams.realize`) are of a restore as well.
+    const begins = this.host.saveBoundaryActive() ? ofRestore && actor?.beginPlayOnLoad === true : !ofRestore || actor?.beginPlayOnLoad !== false;
+    if (!begins && !inSceneLayer(owner)) {
       this.created.add(owner);
       this.join(owner, actor);
       return;
