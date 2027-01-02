@@ -501,7 +501,7 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
     this.streams = createStreams(this, options);
     this.autoStreams = createAutoStreams(this);
     this.sceneRealizer = createSceneRealizer(this);
-    this.boundaries = createBoundaries(this);
+    this.boundaries = createBoundaries(this, options);
     this.animGraphs = createAnimGraphs(this);
     this.behaviourTrees = createBehaviourTrees(this);
     this.actors = createActorRealization(this);
@@ -1186,6 +1186,10 @@ class InProcessRuntime implements RuntimeDriver, RuntimeComposition {
 
   registerComplexCollisionMeshes(meshes: ReadonlyMap<string, CollisionTriangleMesh>, unavailable: readonly string[] = []): void {
     this.physics.registerComplexCollisionMeshes(meshes, unavailable);
+  }
+
+  receiveModelTriangles(assetGuid: string, mesh: CollisionTriangleMesh | null): void {
+    this.navigation.receiveModelTriangles(assetGuid, mesh);
   }
 
   async loadNavMesh(bytes?: Uint8Array): Promise<void> {

@@ -169,17 +169,20 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
   };
   // Runtime fallback for a Complex Collision Model the content scan missed. The
   // answer is always asynchronous, so it never re-enters the requesting tick.
-  const answerComplexCollision = (assetGuid: string) => {
+  const answerModelTriangles = (assetGuid: string, type: "loadComplexCollision" | "loadModelTriangles") => {
+    const what = `${type === "loadComplexCollision" ? "Complex Collision" : "Dynamic NavMesh ground"} for ${assetGuid}`;
     void Promise.resolve()
       .then(() => options.cookComplexCollision?.(assetGuid) ?? null)
       .catch((error: unknown) => {
-        options.onLog?.(`Complex Collision for ${assetGuid}: ${error instanceof Error ? error.message : String(error)}`, "warning");
+        options.onLog?.(`${what}: ${error instanceof Error ? error.message : String(error)}`, "warning");
         return null;
       })
-      .then((mesh) => ctx.stopped() ? undefined : publishSourceControl(mesh
-        ? { type: "loadComplexCollision", meshes: [{ guid: assetGuid, positions: mesh.positions, indices: mesh.indices }] }
+      .then((mesh) => ctx.stopped() ? undefined : publishSourceControl(type === "loadModelTriangles"
+        // Copies: these are handed over, and the cooked mesh is kept for the next Play.
+        ? { type, assetGuid, mesh: mesh && { positions: mesh.positions.slice(), indices: mesh.indices.slice() } }
+        : mesh ? { type: "loadComplexCollision", meshes: [{ guid: assetGuid, positions: mesh.positions, indices: mesh.indices }] }
         : { type: "loadComplexCollision", meshes: [], unavailable: [assetGuid] }))
-      .catch((error: unknown) => options.onLog?.(`Complex Collision for ${assetGuid}: ${String(error)}`, "error"));
+      .catch((error: unknown) => options.onLog?.(`${what}: ${String(error)}`, "error"));
   };
   // Glyphs Scene Layer text met that the load's layout fonts lack: measured here as the renderer draws them, after the
   // requesting tick, and sent back once; the worker lays those layers out again.
@@ -478,7 +481,8 @@ export function createPlaySourceTracker(ctx: PlaySourceTrackerContext): PlaySour
       else request?.reject(new Error(command.error ?? "Script sources failed to prepare."));
       return true;
     }
-    if (command.type === "requestComplexCollision") { answerComplexCollision(command.assetGuid); return true; }
+    if (command.type === "requestComplexCollision") { answerModelTriangles(command.assetGuid, "loadComplexCollision"); return true; }
+    if (command.type === "requestModelTriangles") { answerModelTriangles(command.assetGuid, "loadModelTriangles"); return true; }
     if (command.type === "requestText2DGlyphs") { answerText2DGlyphs(command.requests); return true; }
     if (preloads.receive(command)) return true;
     return sceneSources?.receive(command) ?? false;

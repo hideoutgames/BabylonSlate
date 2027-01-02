@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { IDockviewPanelProps } from "dockview-react";
 import {
   AssetPicker,
@@ -12,11 +12,15 @@ import {
   type TreeViewNode,
 } from "@haptic/editor-kit";
 import {
+  DEFAULT_MODEL_IMPORT_SCALE,
+  IMPORTED_COLLISION_CHUNK_ID,
   SIMPLE_COLLIDER_KIND_LABELS,
   cookGeneratedCollisionFromGltf,
   createDefaultSimpleCollider,
+  importedModelCollision,
   normalizeModelPayload,
   uniqueSimpleColliderName,
+  withModelImportScale,
   type ModelPayload,
   type ModelSimpleCollider,
   type ModelSimpleColliderKind,
@@ -36,6 +40,7 @@ import {
 import { EditButton } from "./edit-button";
 import { useDocumentWorkspace } from "../context/document-workspace-context";
 import { useModelColliderSession } from "../context/model-collider-session";
+import { usePlayDiagnosticsActions } from "../context/play-context";
 import { useModelSourceBytes } from "../lib/use-model-source-bytes";
 import { usePreviewLoopActive } from "../lib/preview-loop";
 import { scaleLinkKey, useLinkedScale, type ScaleLink } from "../lib/linked-scale";
@@ -87,14 +92,19 @@ export function ModelPreviewPanel(props: IDockviewPanelProps) {
 export function ModelCollidersPanel(_props: IDockviewPanelProps) {
   void _props;
   const { documentId } = useDocumentWorkspace();
-  const { applyAssetDocumentChange } = useDocumentActions();
+  const { applyAssetDocumentChange, readAssetChunk } = useDocumentActions();
   const doc = useOpenDocument(documentId);
-  const { bytes: sourceBytes } = useModelSourceBytes(doc?.ref.path);
+  const path = doc?.ref.path;
+  const { bytes: sourceBytes } = useModelSourceBytes(path);
+  const { appendLog } = usePlayDiagnosticsActions();
   return (
     <PanelFrame data-testid="model-colliders-panel">
       <ModelColliders
         payload={asRecord(doc?.content)}
         sourceBytes={sourceBytes}
+        // Read as it is asked for: a Model that follows its file may hold a newer one by then.
+        readChunk={async (id) => path ? readAssetChunk(path, id) : null}
+        onNotice={(message) => appendLog(`${doc?.ref.label}: ${message}`)}
         onChange={(next, mergeKey) => {
           void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
@@ -112,8 +122,8 @@ export function ModelDetailsPanel(_props: IDockviewPanelProps) {
     <PanelFrame data-testid="model-details-panel">
       <ModelEditor
         payload={asRecord(doc?.content)}
-        onChange={(next) => {
-          void applyAssetDocumentChange(documentId, next);
+        onChange={(next, mergeKey) => {
+          void applyAssetDocumentChange(documentId, next, mergeKey);
         }}
       />
     </PanelFrame>
@@ -175,7 +185,8 @@ export function ModelEditor({
   onChange,
 }: {
   payload: Record<string, unknown>;
-  onChange: (next: Record<string, unknown>) => void;
+  /** `mergeKey` groups one scrub's edits into one undo entry. */
+  onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
   const model = normalizeModelPayload(payload);
   const [pickIndex, setPickIndex] = useState<number | null>(null);
@@ -232,9 +243,21 @@ export function ModelEditor({
     onChange: (autoLod) => commit({ ...model, autoLod: Boolean(autoLod) }),
   }];
 
+  const importRows: PropertyRow[] = [{
+    id: "importScale",
+    kind: "number",
+    label: "Import Scale",
+    value: model.importScale,
+    defaultValue: DEFAULT_MODEL_IMPORT_SCALE,
+    min: 0.0001,
+    description: "How many centimetres one unit of the file becomes: 100 for a file in metres.",
+    onChange: (importScale) => onChange(withModelImportScale(model, importScale) as unknown as Record<string, unknown>, "model-import-scale"),
+  }];
+
   return (
     <div data-testid="model-editor">
       <PropertyGrid rows={slotRows} />
+      <PropertyGrid title="Import" rows={importRows} />
       <PropertyGrid title="Level of Detail" rows={lodRows} />
       <AssetPicker
         open={pickIndex !== null}
@@ -377,10 +400,16 @@ function colliderPropertyRows(
 export function ModelColliders({
   payload,
   sourceBytes = null,
+  readChunk,
+  onNotice,
   onChange,
 }: {
   payload: Record<string, unknown>;
   sourceBytes?: Uint8Array | null;
+  /** Reads a chunk of the Model's file; without it nothing can be regenerated. */
+  readChunk?: (id: string) => Promise<Uint8Array | null>;
+  /** Told what Regenerate could not bring back. */
+  onNotice?: (message: string) => void;
   /** `mergeKey` groups one scrub's edits into one undo entry. */
   onChange: (next: Record<string, unknown>, mergeKey?: string) => void;
 }) {
@@ -416,6 +445,32 @@ export function ModelColliders({
     });
     setSelectedColliderId(created.id);
     setShowCollision(true);
+  };
+
+  const latest = useRef({ model, mounted: true });
+  useLayoutEffect(() => { latest.current.model = model; });
+  useEffect(() => {
+    const held = latest.current;
+    held.mounted = true;
+    return () => { held.mounted = false; };
+  }, []);
+  const [regenerateError, setRegenerateError] = useState<string | null>(null);
+  const regenerate = async () => {
+    setRegenerateError(null);
+    try {
+      const [source, chunk] = await Promise.all([readChunk!("source"), readChunk!(IMPORTED_COLLISION_CHUNK_ID)]);
+      if (!source) throw new Error("The Model source could not be read.");
+      if (!latest.current.mounted) return;
+      const { fileCollision, ...current } = latest.current.model;
+      commit({ ...current, ...importedModelCollision(current, source, chunk) });
+      if (fileCollision && !chunk) {
+        onNotice?.(`The Model was imported without a copy of its file's collision meshes, so Regenerate ${current.skeletonGuid ? "removed its colliders" : "made its collision from the mesh"}. Import the file again to have them.`);
+      }
+      setSelectedColliderId(null);
+      setShowCollision(true);
+    } catch (error) {
+      if (latest.current.mounted) setRegenerateError(error instanceof Error ? error.message : "The Model source could not be read.");
+    }
   };
 
   const addItems: NestedMenuItem[] = ADD_COLLIDER_KINDS.map((kind) => ({
@@ -472,7 +527,18 @@ export function ModelColliders({
         >
           Delete
         </EditButton>
+        <EditButton
+          size="sm"
+          variant="outline"
+          data-testid="model-regenerate-colliders"
+          title="Replaces every collider with those that an import of the Model's file makes."
+          disabled={!readChunk || !sourceBytes}
+          onClick={() => void regenerate()}
+        >
+          Regenerate
+        </EditButton>
       </div>
+      {regenerateError ? <p role="alert" className="border-b border-border p-2 text-xs text-destructive">{regenerateError}</p> : null}
       <div className="min-h-0 flex-1 p-2">
         <TreeView
           aria-label="Colliders"

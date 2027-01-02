@@ -10,7 +10,7 @@ import { SpotLight } from "@babylonjs/core/Lights/spotLight";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
-import { normalizeShadowSettings } from "@haptic/core";
+import { normalizeShadowSettings, UNITS_PER_METRE, type ShadowSettings } from "@haptic/core";
 import { FrameGraphObjectRendererTask } from "@babylonjs/core/FrameGraph/Tasks/Rendering/objectRendererTask";
 import { afterEach, expect, it, vi } from "vitest";
 import { setTileBasedGpu } from "./device-profile";
@@ -18,7 +18,8 @@ import { ForwardSceneFrameGraph } from "./framegraph-forward-scene";
 import { sceneShadowController } from "./shadow-controller";
 import { ShadowMapRefresh } from "./shadow-map-refresh";
 import { captureShadowDiagnostics } from "./shadow-diagnostics";
-import { shadowAtlasTexture, type AtlasShadowGenerator } from "./shadow-atlas";
+import { shadowAtlasTexture, type AtlasCascadedShadowGenerator, type AtlasShadowGenerator } from "./shadow-atlas";
+import { shadowCascadeReach } from "./shadow-filter";
 import { sceneRenderingSettings, updateSceneRenderingSettings } from "./render-settings";
 import { createColliderVisualMesh } from "./collider-visual";
 import { markSmoothNormalShadowCaster, SMOOTH_CASTER_NORMAL_BIAS_TEXELS } from "./shadow-bias";
@@ -29,7 +30,7 @@ afterEach(() => {
   for (const engine of engines.splice(0)) engine.dispose();
 });
 
-async function fixture(kind: "point" | "spot" | "sun" = "point") {
+async function fixture(kind: "point" | "spot" | "sun" = "point", shadows: Partial<ShadowSettings> = {}) {
   const engine = new NullEngine();
   engines.push(engine);
   // A shipped Engine's texture limit holds a point light's six tiles in the atlas, and it draws cascades: the sun's
@@ -60,6 +61,7 @@ async function fixture(kind: "point" | "spot" | "sun" = "point") {
       localMapSize: 256,
       mapSize: 256,
       maxLocalLights: 1,
+      ...shadows,
     }),
   });
   const mesh = MeshBuilder.CreateBox("caster", {}, scene);
@@ -373,6 +375,41 @@ it("insets smooth-normal casters by world texels while other casters keep the au
   expect(controller.effectiveBias(light)[0].worldTexelSize).toBeCloseTo(worldTexelSize, 8);
   expect(drawn.get(terrain)).toBeCloseTo(SMOOTH_CASTER_NORMAL_BIAS_TEXELS * worldTexelSize, 8);
   expect(drawn.get(mesh)).toBe(0.5);
+  graph.dispose();
+});
+
+it("insets smooth-normal casters in each cascade by as many of its texels as its own filter reads out to", async () => {
+  const { scene, camera, mesh, controller, generator, map, graph, render } =
+    await fixture("sun", { cascades: 3, distance: 25_000, filterQuality: "medium" });
+  const sun = generator as AtlasCascadedShadowGenerator;
+  camera.position.y = 200;
+  camera.minZ = 10;
+  camera.maxZ = 100_000;
+  // Ground under the whole shadow distance, so that every cascade draws it.
+  const terrain = MeshBuilder.CreateGround("terrain", { width: 60_000, height: 60_000 }, scene);
+  terrain.material = mesh.material;
+  markSmoothNormalShadowCaster(terrain);
+  controller.sync();
+  await generator.forceCompilationAsync();
+  let layer = -1, normalBias = Number.NaN, caster: unknown = null;
+  const drawn: number[] = [];
+  const setFloat3 = Effect.prototype.setFloat3;
+  vi.spyOn(Effect.prototype, "setFloat3").mockImplementation(function (this: Effect, name, x, y, z) {
+    if (name === "biasAndScaleSM") normalBias = y;
+    return setFloat3.call(this, name, x, y, z);
+  });
+  map.onBeforeRenderObservable.add((index) => { layer = index; });
+  generator.onBeforeShadowMapRenderMeshObservable.add((rendered) => { caster = rendered; });
+  generator.onAfterShadowMapRenderObservable.add(() => { if (caster === terrain) drawn[layer] = normalBias; });
+  expect(await graph.prepare(camera)).toEqual({ path: "frameGraph" });
+  drawn.length = 0;
+  render();
+  expect(drawn).toHaveLength(3);
+  const texels = sun.cascadeDensity.map(({ texelsPerMetre }, index) => drawn[index]! * texelsPerMetre / UNITS_PER_METRE);
+  texels.forEach((inset, index) => expect(inset).toBeCloseTo(shadowCascadeReach(sun, index), 4));
+  // The middle cascade's filter widens to the 10.5 texels its taps cover at most: half of them and one more. The last never widens.
+  expect(texels[1]).toBeCloseTo(6.25, 4);
+  expect(texels[2]).toBeCloseTo(4, 4);
   graph.dispose();
 });
 

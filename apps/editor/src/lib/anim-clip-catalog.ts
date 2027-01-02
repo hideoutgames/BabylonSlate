@@ -148,18 +148,22 @@ export function animClipCatalogFromAssets(
 }
 
 /**
- * A Play session's clip catalog: every clip the headers list, each Animation's root motion taken from `prepared` (the
- * Play closure's catalog, built from the documents preparation read, its travel scaled by the source Model's import
- * scale as export scales it). An Animation outside the closure has none and costs no read: a slot that plays one loads
+ * A Play session's clip catalog: every clip the headers list, each Animation's root motion and each Model's Import Scale
+ * taken from `prepared` (the Play closure's catalog, built from the documents preparation read). An Animation outside the closure has none and costs no read: a slot that plays one loads
  * it on demand first, and the load brings its track in the source union's catalog.
  */
 export function playAnimClipCatalog(
   assets: ReadonlyArray<CatalogAsset>,
   prepared: ReadonlyArray<AnimClipCatalogEntry>,
 ): AnimClipCatalogEntry[] {
-  const tracks = new Map<string, AnimClipRootMotion>();
-  for (const entry of prepared) if (entry.type === "Animation" && entry.rootMotion?.track) tracks.set(entry.guid, entry.rootMotion);
+  const tracks = new Map<string, AnimClipRootMotion>(), scales = new Map<string, number>();
+  for (const entry of prepared) {
+    if (entry.type === "Animation" && entry.rootMotion?.track) tracks.set(entry.guid, entry.rootMotion);
+    if (entry.type === "Model" && entry.importScale !== undefined) scales.set(entry.guid, entry.importScale);
+  }
   return animClipCatalogFromAssets(assets).map((entry) => {
+    const importScale = scales.get(entry.guid);
+    if (importScale !== undefined) return { ...entry, importScale };
     if (entry.type !== "Animation") return entry;
     const rootMotion = tracks.get(entry.guid);
     if (rootMotion) return { ...entry, rootMotion };

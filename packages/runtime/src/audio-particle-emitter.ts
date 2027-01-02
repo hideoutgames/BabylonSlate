@@ -26,17 +26,17 @@ interface AudioParticleEmitterHost {
  */
 export class AudioParticleEmitter {
   /** Authored playback starts once the actor's owner can run, else waits in its owner queue. */
-  private readonly admission: Pick<OwnerAdmission, "canRun" | "run">;
+  private readonly admission: Pick<OwnerAdmission, "canRun" | "runBeforeCreation">;
   private readonly host: AudioParticleEmitterHost;
 
-  constructor(admission: Pick<OwnerAdmission, "canRun" | "run">, host: AudioParticleEmitterHost) {
+  constructor(admission: Pick<OwnerAdmission, "canRun" | "runBeforeCreation">, host: AudioParticleEmitterHost) {
     this.admission = admission;
     this.host = host;
   }
 
   emitAudio(actor: Actor): void {
     if (!this.admission.canRun(actor)) {
-      this.admission.run(actor, () => this.emitAudio(actor));
+      this.admission.runBeforeCreation(actor, () => this.emitAudio(actor));
       return;
     }
     for (const component of actor.components) {
@@ -117,7 +117,7 @@ export class AudioParticleEmitter {
         ...particleOverridesField(component),
       });
       if (plays && !canRun) {
-        this.admission.run(actor, () => this.host.emit({ type: "setParticlePlaying", actorGuid: actor.guid,
+        this.admission.runBeforeCreation(actor, () => this.host.emit({ type: "setParticlePlaying", actorGuid: actor.guid,
           componentId: component.guid, playing: true }));
       }
     }

@@ -201,8 +201,9 @@ describe("the LUT a Scene shows", () => {
   const scene = (colorGrading?: unknown) => ({ actors: [], settings: { effectsOverrides: { ...(colorGrading ? { colorGrading } : {}), bloom: { enabled: true } } } });
 
   it.each([
-    ["none for a Scene that leaves Color Grading to the project", undefined, null, null],
+    ["the project's, while the project has it on, for a Scene that leaves it to the project", undefined, null, { guid: "project", shown: true }],
     ["the project's, by the Scene's own switch", { enabled: true }, { guid: "project", shown: true }, { guid: "project", shown: true }],
+    ["none for a Scene that has it off and names none", { enabled: false }, null, null],
     ["its own, by its own switch", { enabled: true, lutTextureGuid: "own" }, { guid: "own", shown: true }, { guid: "own", shown: true }],
     ["its own, by the project's switch", { lutTextureGuid: "own" }, { guid: "own", shown: false }, { guid: "own", shown: true }],
     ["none while the Scene has it off", { enabled: false, lutTextureGuid: "own" }, { guid: "own", shown: false }, { guid: "own", shown: false }],

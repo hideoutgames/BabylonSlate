@@ -869,7 +869,7 @@ describe("collectExportReachability", () => {
     expect(result.value.guids).not.toContain("unused-tex");
   });
 
-  it("packs the project grading LUT although no scene references it", () => {
+  it("packs what the project's render settings name although no scene references it", () => {
     const result = collectExportReachability({
       startupSceneGuid: "scene-1",
       renderAssetGuids: ["lut-1"],
@@ -919,6 +919,18 @@ describe("collectExportReachability", () => {
     expect(result.value.guids.includes("lut-1")).toBe(packed);
   });
 
+  it("packs the project LUT while project Color Grading is on only when a Scene shows it", () => {
+    const packed = (colorGrading?: Record<string, unknown>) => {
+      const scene = createDefaultScene();
+      scene.settings.effectsOverrides = colorGrading ? { colorGrading } : {};
+      const result = collectExportReachability({ startupSceneGuid: "scene-1", colorGrading: { enabled: true, lutTextureGuid: "lut-1" }, pluginEnabledGuids: new Set(), parentOf: () => null, sceneByGuid: () => scene, payloadByGuid: () => scene, graphByGuid: () => null,
+        assets: [asset({ guid: "scene-1", type: "Scene", name: "Main" }), asset({ guid: "lut-1", type: "Texture", name: "Warm LUT" }), asset({ guid: "lut-2", type: "Texture", name: "Scene LUT" })] });
+      if (!result.ok) throw new Error(result.error);
+      return result.value.guids.filter((guid) => guid.startsWith("lut"));
+    };
+    expect([packed(), packed({ enabled: false }), packed({ lutTextureGuid: "lut-2" })]).toEqual([["lut-1"], [], ["lut-2"]]);
+  });
+
   it("packs a LUT the Scene does not show when the Scene uses the same Texture elsewhere, and the one it shows by the project's switch", () => {
     const reached = (on: boolean, colorGrading: Record<string, unknown>, actors: SerializedScene["actors"] = []) => {
       const scene = { ...createDefaultScene(), actors };
@@ -928,6 +940,12 @@ describe("collectExportReachability", () => {
       if (!result.ok) throw new Error(result.error);
       return result.value.guids.includes("lut-2");
     };
+    const pass = createDefaultScene();
+    pass.settings.effectsOverrides = { colorGrading: { enabled: false, lutTextureGuid: "lut-2" } };
+    pass.settings.postProcessStack = [{ id: "grain", materialGuid: "grain", enabled: true, parameters: { Mask: { kind: "texture", textureAssetGuid: "lut-2" } } }] as never;
+    const masked = collectExportReachability({ startupSceneGuid: "scene-1", pluginEnabledGuids: new Set(), parentOf: () => null, sceneByGuid: () => pass, payloadByGuid: () => pass, graphByGuid: () => null,
+      assets: [asset({ guid: "scene-1", type: "Scene", name: "Main", dependencies: ["lut-2"] }), asset({ guid: "lut-2", type: "Texture", name: "Scene LUT" })] });
+    expect(masked.ok && masked.value.guids).toContain("lut-2");
     const sprite = createActor("sign", "Sign", { components: [{ id: "sprite", classId: "SpriteComponent", properties: { textureGuid: "lut-2" } }] as never });
     expect([reached(false, { enabled: false, lutTextureGuid: "lut-2" }), reached(false, { enabled: false, lutTextureGuid: "lut-2" }, [sprite])]).toEqual([false, true]);
     expect([reached(false, { lutTextureGuid: "lut-2" }), reached(true, { lutTextureGuid: "lut-2" })]).toEqual([false, true]);
